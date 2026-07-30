@@ -15,11 +15,19 @@ import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Table,
@@ -29,6 +37,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Archive, Ellipsis, FolderGit2, Info, Pencil } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
@@ -73,6 +83,7 @@ export function ProjectDetailPage() {
   const [editError, setEditError] = useState<ApiError | null>(null)
   const [editSubmitting, setEditSubmitting] = useState(false)
 
+  const [reposOpen, setReposOpen] = useState(false)
   const [repoOpen, setRepoOpen] = useState(false)
   const [editingRepo, setEditingRepo] = useState<ProjectRepo | null>(null)
   const [repoForm, setRepoForm] = useState<RepoForm>(emptyRepoForm)
@@ -263,27 +274,54 @@ export function ProjectDetailPage() {
         }
         title={project.name}
         description={
-          <>
-            <code className="rounded bg-muted px-1.5 py-0.5 text-[0.86em] text-muted-foreground uppercase">
-              {project.slug}
-            </code>
-            <Badge
-              variant={project.status === 'active' ? 'success' : 'muted'}
-              className="ml-2"
-            >
-              {project.status === 'active' ? t('status.active') : t('status.archived')}
-            </Badge>
-          </>
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <code className="rounded bg-muted px-1.5 py-0.5 text-[0.86em] uppercase">
+                {project.slug}
+              </code>
+              <Badge variant={project.status === 'active' ? 'success' : 'muted'}>
+                {project.status === 'active' ? t('status.active') : t('status.archived')}
+              </Badge>
+            </div>
+            <p className="leading-relaxed whitespace-pre-wrap">
+              {project.description || t('common.noDescription')}
+            </p>
+          </div>
         }
         actions={
-          <>
-            <Button onClick={openEdit}>{t('common.edit')}</Button>
-            {project.status === 'active' ? (
-              <Button variant="danger" onClick={onArchive}>
-                {t('project.archive')}
-              </Button>
-            ) : null}
-          </>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className={cn(
+                buttonVariants({ variant: 'secondary', size: 'icon' }),
+                'data-[state=open]:bg-muted-hover',
+              )}
+              aria-label={t('common.actions')}
+            >
+              <Ellipsis />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={openEdit}>
+                <Pencil />
+                {t('common.edit')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setReposOpen(true)}>
+                <FolderGit2 />
+                {t('project.repos')}
+              </DropdownMenuItem>
+              {project.status === 'active' ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:bg-destructive-soft focus:text-destructive [&_svg]:text-destructive"
+                    onSelect={onArchive}
+                  >
+                    <Archive />
+                    {t('project.archive')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         }
       />
 
@@ -298,104 +336,107 @@ export function ProjectDetailPage() {
         </Alert>
       ) : null}
 
-      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-        <h2 className="mb-2">{t('project.overview')}</h2>
-        <p className="leading-relaxed whitespace-pre-wrap">{project.description || t('common.noDescription')}</p>
-        <dl className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-4 gap-y-3">
-          <div>
-            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('project.createdAt')}</dt>
-            <dd className="text-heading">{formatDateTime(project.inserted_at, locale)}</dd>
-          </div>
-          <div>
-            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('project.updatedAt')}</dt>
-            <dd className="text-heading">{formatDateTime(project.updated_at, locale)}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-        <div className="mb-1 flex items-center justify-between gap-3">
-          <h2 className="mb-2">{t('project.repos')}</h2>
-          {project.status === 'active' ? (
-            <Button size="sm" variant="primary" onClick={openCreateRepo}>
-              {t('project.addRepo')}
-            </Button>
-          ) : null}
-        </div>
-        <p className="mb-3 text-[0.9rem] text-muted-foreground">{t('project.reposHint')}</p>
-
-        {project.repos.length === 0 ? (
-          <EmptyState
-            title={t('project.reposEmptyTitle')}
-            description={t('project.reposEmptyDesc')}
-            action={
-              project.status === 'active' ? (
-                <Button size="sm" variant="primary" onClick={openCreateRepo}>
-                  {t('project.addRepo')}
-                </Button>
-              ) : null
-            }
-          />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('project.repoColName')}</TableHead>
-                <TableHead>{t('project.repoColUrl')}</TableHead>
-                <TableHead>{t('project.repoColBranch')}</TableHead>
-                <TableHead>{t('project.repoColCredential')}</TableHead>
-                <TableHead>{t('project.repoColSync')}</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {project.repos.map((repo) => (
-                <TableRow key={repo.id}>
-                  <TableCell>
-                    <strong className="text-heading">{repo.name}</strong>
-                  </TableCell>
-                  <TableCell
-                    className="max-w-[280px] truncate font-mono text-[0.86em]"
-                    title={repo.git_url}
-                  >
-                    {repo.git_url}
-                  </TableCell>
-                  <TableCell>
-                    <code>{repo.branch}</code>
-                  </TableCell>
-                  <TableCell>{credentialLabel(repo.credential_id, credentials)}</TableCell>
-                  <TableCell>
-                    {repo.last_sync_error ? (
-                      <span className="font-semibold text-destructive" title={repo.last_sync_error}>
-                        {t('project.syncFailed')}
-                      </span>
-                    ) : (
-                      formatDateTime(repo.last_synced_at, locale)
-                    )}
-                  </TableCell>
-                  <TableCell className="flex justify-end gap-0.5 whitespace-nowrap">
-                    <Button size="sm" variant="ghost" onClick={() => openEditRepo(repo)}>
-                      {t('common.edit')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onDeleteRepo(repo)}
-                    >
-                      {t('common.delete')}
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </section>
-
       <section className="rounded-lg border border-border bg-muted px-5 py-[18px]">
         <h2 className="mb-2">{t('project.futureTitle')}</h2>
         <p className="text-[0.9rem] text-muted-foreground">{t('project.futureDesc')}</p>
       </section>
+
+      <Modal
+        open={reposOpen}
+        title={
+          <span className="flex items-center gap-1.5">
+            {t('project.repos')}
+            <Popover>
+              <PopoverTrigger
+                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 [&_svg]:size-3.5"
+                aria-label={t('project.reposHint')}
+              >
+                <Info />
+              </PopoverTrigger>
+              <PopoverContent>{t('project.reposHint')}</PopoverContent>
+            </Popover>
+          </span>
+        }
+        onClose={() => setReposOpen(false)}
+        wide
+      >
+        <div className="flex flex-col gap-3">
+          {project.status === 'active' ? (
+            <div className="flex justify-end">
+              <Button size="sm" variant="primary" onClick={openCreateRepo}>
+                {t('project.addRepo')}
+              </Button>
+            </div>
+          ) : null}
+
+          {project.repos.length === 0 ? (
+            <EmptyState
+              title={t('project.reposEmptyTitle')}
+              description={t('project.reposEmptyDesc')}
+              action={
+                project.status === 'active' ? (
+                  <Button size="sm" variant="primary" onClick={openCreateRepo}>
+                    {t('project.addRepo')}
+                  </Button>
+                ) : null
+              }
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('project.repoColName')}</TableHead>
+                  <TableHead>{t('project.repoColUrl')}</TableHead>
+                  <TableHead>{t('project.repoColBranch')}</TableHead>
+                  <TableHead>{t('project.repoColCredential')}</TableHead>
+                  <TableHead>{t('project.repoColSync')}</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {project.repos.map((repo) => (
+                  <TableRow key={repo.id}>
+                    <TableCell>
+                      <strong className="text-heading">{repo.name}</strong>
+                    </TableCell>
+                    <TableCell
+                      className="max-w-[280px] truncate font-mono text-[0.86em]"
+                      title={repo.git_url}
+                    >
+                      {repo.git_url}
+                    </TableCell>
+                    <TableCell>
+                      <code>{repo.branch}</code>
+                    </TableCell>
+                    <TableCell>{credentialLabel(repo.credential_id, credentials)}</TableCell>
+                    <TableCell>
+                      {repo.last_sync_error ? (
+                        <span className="font-semibold text-destructive" title={repo.last_sync_error}>
+                          {t('project.syncFailed')}
+                        </span>
+                      ) : (
+                        formatDateTime(repo.last_synced_at, locale)
+                      )}
+                    </TableCell>
+                    <TableCell className="flex justify-end gap-0.5 whitespace-nowrap">
+                      <Button size="sm" variant="ghost" onClick={() => openEditRepo(repo)}>
+                        {t('common.edit')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onDeleteRepo(repo)}
+                      >
+                        {t('common.delete')}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      </Modal>
 
       <Modal
         open={editOpen}

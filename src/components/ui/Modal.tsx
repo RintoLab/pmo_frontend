@@ -21,7 +21,7 @@ export function Modal({
   wide = false,
 }: {
   open: boolean
-  title: string
+  title: ReactNode
   children: ReactNode
   onClose: () => void
   footer?: ReactNode

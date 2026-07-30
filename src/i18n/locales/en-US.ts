@@ -12,6 +12,7 @@ const dict: Record<MessageKey, string> = {
   'common.create': 'Create',
   'common.retry': 'Retry',
   'common.edit': 'Edit',
+  'common.actions': 'Actions',
   'common.delete': 'Delete',
   'common.close': 'Close',
   'common.loading': 'Loading…',
@@ -125,9 +126,6 @@ const dict: Record<MessageKey, string> = {
   'project.archiveConfirm': 'Archive project "{name}"? This cannot be undone.',
   'project.archiveConfirmTitle': 'Archive project',
   'project.loadFailed': 'Unable to load project',
-  'project.overview': 'Overview',
-  'project.createdAt': 'Created',
-  'project.updatedAt': 'Updated',
   'project.repos': 'Repositories',
   'project.reposHint':
     'Mounted read-only so AI can read the real code. Until sync is wired up, this page only manages configuration.',
