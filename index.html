@@ -1,13 +1,28 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>rinto_pmo_frontend</title>
+    <title>Rinto PMO</title>
+    <script>
+      // 首帧前解析主题，避免明暗闪烁（FOUC）。
+      // 键与 ThemeProvider 的 localStorage 键、schemes 与 src/theme/themes.ts 保持一致。
+      ;(function () {
+        try {
+          var schemes = { light: 'light', solarized: 'light', dark: 'dark', dracula: 'dark' }
+          var mode = localStorage.getItem('pmo-theme') || 'system'
+          var dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          var theme = mode === 'system' ? (dark ? 'dark' : 'light') : mode
+          if (!schemes[theme]) theme = 'light'
+          document.documentElement.dataset.theme = theme
+          document.documentElement.style.colorScheme = schemes[theme]
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

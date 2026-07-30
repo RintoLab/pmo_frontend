@@ -1,0 +1,172 @@
+import { getActiveLocale, translate, type MessageKey } from '@/i18n'
+import type { ApiErrorBody } from '@/types/api'
+
+const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
+  validation_error: 'error.code.validation_error',
+  not_found: 'error.code.not_found',
+  stale_document: 'error.code.stale_document',
+  task_state_conflict: 'error.code.task_state_conflict',
+  dependency_cycle: 'error.code.dependency_cycle',
+  task_blocked: 'error.code.task_blocked',
+  review_round_open: 'error.code.review_round_open',
+  invalid_block_op: 'error.code.invalid_block_op',
+  invalid_estimate: 'error.code.invalid_estimate',
+  task_not_splittable: 'error.code.task_not_splittable',
+  unauthorized: 'error.code.unauthorized',
+  forbidden: 'error.code.forbidden',
+}
+
+function t(key: MessageKey, params?: Record<string, string | number>): string {
+  return translate(getActiveLocale(), key, params)
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+  readonly fieldErrors: Record<string, string[]>
+  readonly details: unknown
+  readonly body: ApiErrorBody | null
+
+  constructor(params: {
+    status: number
+    code: string
+    message: string
+    fieldErrors?: Record<string, string[]>
+    details?: unknown
+    body?: ApiErrorBody | null
+  }) {
+    super(params.message)
+    this.name = 'ApiError'
+    this.status = params.status
+    this.code = params.code
+    this.fieldErrors = params.fieldErrors ?? {}
+    this.details = params.details
+    this.body = params.body ?? null
+  }
+
+  get isValidation(): boolean {
+    return this.status === 422 || this.code === 'validation_error'
+  }
+
+  get isNotFound(): boolean {
+    return this.status === 404 || this.code === 'not_found'
+  }
+
+  /** Human-readable summary for toast / banner. */
+  get summary(): string {
+    if (Object.keys(this.fieldErrors).length > 0) {
+      const lines = Object.entries(this.fieldErrors).flatMap(([field, msgs]) =>
+        msgs.map((m) => t('error.fieldSummary', { field: fieldLabel(field), message: m })),
+      )
+      const separator = getActiveLocale().startsWith('zh') ? '；' : '; '
+      return lines.join(separator)
+    }
+    return this.message
+  }
+}
+
+const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
+  name: 'error.field.name',
+  slug: 'error.field.slug',
+  description: 'error.field.description',
+  kind: 'error.field.kind',
+  provider: 'error.field.provider',
+  model: 'error.field.model',
+  thinking_level: 'error.field.thinking_level',
+  system_prompt: 'error.field.system_prompt',
+  enabled: 'error.field.enabled',
+  git_url: 'error.field.git_url',
+  branch: 'error.field.branch',
+  credential_id: 'error.field.credential_id',
+  username: 'error.field.username',
+  token: 'error.field.token',
+  base: 'error.field.base',
+}
+
+function fieldLabel(field: string): string {
+  const key = FIELD_LABEL_KEYS[field]
+  return key ? t(key) : field
+}
+
+export function mapErrorCode(code: string | undefined, fallback: string): string {
+  if (!code) return fallback
+  const key = ERROR_CODE_MESSAGE_KEYS[code]
+  return key ? t(key) : fallback
+}
+
+export async function parseApiError(response: Response): Promise<ApiError> {
+  let body: ApiErrorBody | null = null
+  const contentType = response.headers.get('content-type') ?? ''
+
+  if (contentType.includes('application/json')) {
+    try {
+      body = (await response.json()) as ApiErrorBody
+    } catch {
+      body = null
+    }
+  }
+
+  const status = response.status
+  const code =
+    (body && 'code' in body && body.code) ||
+    (body && 'error' in body && typeof body.error === 'string' && body.error) ||
+    statusToCode(status)
+
+  const fieldErrors =
+    body && 'errors' in body && body.errors && typeof body.errors === 'object'
+      ? body.errors
+      : {}
+
+  const messageFromBody =
+    (body && 'message' in body && typeof body.message === 'string' && body.message) ||
+    null
+
+  const message =
+    messageFromBody ||
+    mapErrorCode(code, defaultStatusMessage(status))
+
+  return new ApiError({
+    status,
+    code,
+    message,
+    fieldErrors,
+    details: body && 'details' in body ? body.details : undefined,
+    body,
+  })
+}
+
+function statusToCode(status: number): string {
+  switch (status) {
+    case 401:
+      return 'unauthorized'
+    case 403:
+      return 'forbidden'
+    case 404:
+      return 'not_found'
+    case 409:
+      return 'conflict'
+    case 422:
+      return 'validation_error'
+    default:
+      return `http_${status}`
+  }
+}
+
+function defaultStatusMessage(status: number): string {
+  switch (status) {
+    case 401:
+      return t('error.http.401')
+    case 403:
+      return t('error.http.403')
+    case 404:
+      return t('error.http.404')
+    case 409:
+      return t('error.http.409')
+    case 422:
+      return t('error.http.422')
+    case 500:
+      return t('error.http.500')
+    default:
+      return t('error.http.fallback', { status })
+  }
+}
