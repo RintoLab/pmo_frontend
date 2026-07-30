@@ -1,37 +1,65 @@
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
+import { ChevronDown } from 'lucide-react'
+import type {
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from 'react'
+import { cn } from '@/lib/utils'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 
 export function Field({
   label,
-  htmlFor,
   hint,
   error,
   children,
 }: {
   label: string
-  htmlFor?: string
   hint?: string
   error?: string | string[]
   children: ReactNode
 }) {
   const errorText = Array.isArray(error) ? error.join('；') : error
   return (
-    <label className="field" htmlFor={htmlFor}>
-      <span className="field-label">{label}</span>
+    <label className="flex flex-col gap-1.5">
+      <span className="text-[0.86rem] font-semibold text-heading">{label}</span>
       {children}
-      {hint ? <span className="field-hint">{hint}</span> : null}
-      {errorText ? <span className="field-error">{errorText}</span> : null}
+      {hint ? <span className="text-[0.8rem] text-muted-foreground">{hint}</span> : null}
+      {errorText ? <span className="text-[0.8rem] text-destructive">{errorText}</span> : null}
     </label>
   )
 }
 
 export function TextInput(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className="input" {...props} />
+  return <Input {...props} />
 }
 
 export function TextArea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className="input textarea" {...props} />
+  return <Textarea rows={4} {...props} />
 }
 
-export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className="input select" {...props} />
+export function Select({
+  className,
+  children,
+  ...props
+}: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <span className="relative block">
+      <select
+        data-slot="select"
+        className={cn(
+          'w-full cursor-pointer appearance-none rounded-md border border-input bg-card px-2.5 py-[9px] pr-8 text-card-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/15 disabled:cursor-not-allowed disabled:opacity-50',
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </select>
+      <ChevronDown
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+    </span>
+  )
 }

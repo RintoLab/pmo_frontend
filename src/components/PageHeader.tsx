@@ -12,14 +12,20 @@ export function PageHeader({
   crumbs?: ReactNode
 }) {
   return (
-    <header className="page-header">
-      {crumbs ? <div className="breadcrumbs">{crumbs}</div> : null}
-      <div className="page-header-row">
+    <header>
+      {crumbs ? (
+        <div className="mb-2.5 flex items-center gap-2 text-[0.88rem] text-muted-foreground [&_a]:text-muted-foreground [&_a:hover]:text-primary">
+          {crumbs}
+        </div>
+      ) : null}
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1>{title}</h1>
-          {description ? <p className="page-desc">{description}</p> : null}
+          {description ? (
+            <p className="mt-2 max-w-[62ch] text-muted-foreground">{description}</p>
+          ) : null}
         </div>
-        {actions ? <div className="page-actions">{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </div>
     </header>
   )

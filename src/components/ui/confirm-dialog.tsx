@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { Button } from '@/components/ui/Button'
-import { Modal } from '@/components/ui/Modal'
+import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 
 /**
@@ -51,9 +51,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="prose" style={{ margin: 0 }}>
-        {children}
-      </p>
+      <p className="m-0 leading-relaxed whitespace-pre-wrap">{children}</p>
     </Modal>
   )
 }

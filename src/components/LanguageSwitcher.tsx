@@ -1,83 +1,39 @@
-import { useEffect, useRef, useState } from 'react'
+import { Globe } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n/context'
 import { LOCALES } from '@/i18n'
 
-function GlobeIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M2 12h20" />
-      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z" />
-    </svg>
-  )
-}
-
-function CheckIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  )
-}
-
 export function LanguageSwitcher() {
   const { locale, setLocale, t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const wrapRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
-
   const current = LOCALES.find((l) => l.id === locale)
 
   return (
-    <div className="theme-switcher" ref={wrapRef}>
-      <button
-        type="button"
-        className="theme-switcher-trigger"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={open}
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className="inline-flex size-[34px] cursor-pointer items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 data-[state=open]:bg-accent data-[state=open]:text-card-foreground [&_svg]:size-4"
         aria-label={t('language.switchTo', { label: current?.label ?? locale })}
         title={t('language.switchTo', { label: current?.label ?? locale })}
       >
-        <GlobeIcon />
-      </button>
-      {open && (
-        <div className="theme-menu" role="menu" aria-label={t('language.menuLabel')}>
+        <Globe />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label={t('language.menuLabel')}>
+        <DropdownMenuRadioGroup
+          value={locale}
+          onValueChange={(value) => setLocale(value as typeof locale)}
+        >
           {LOCALES.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={locale === l.id}
-              className={locale === l.id ? 'theme-menu-item is-active' : 'theme-menu-item'}
-              onClick={() => {
-                setLocale(l.id)
-                setOpen(false)
-              }}
-            >
-              <span className="theme-menu-label">{l.label}</span>
-              <span className="theme-menu-check">{locale === l.id && <CheckIcon />}</span>
-            </button>
+            <DropdownMenuRadioItem key={l.id} value={l.id}>
+              <span>{l.label}</span>
+            </DropdownMenuRadioItem>
           ))}
-        </div>
-      )}
-    </div>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

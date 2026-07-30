@@ -7,13 +7,21 @@ import {
 } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
-import { Alert } from '@/components/ui/Alert'
-import { Button } from '@/components/ui/Button'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { EmptyState } from '@/components/ui/EmptyState'
-import { Field, TextInput } from '@/components/ui/Field'
-import { Modal } from '@/components/ui/Modal'
-import { Spinner } from '@/components/ui/Spinner'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Field, TextInput } from '@/components/ui/field'
+import { Modal } from '@/components/ui/modal'
+import { Spinner } from '@/components/ui/spinner'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
@@ -119,7 +127,7 @@ export function CredentialsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="flex flex-col gap-5">
       <PageHeader
         title={t('credentials.title')}
         description={t('credentials.desc')}
@@ -139,7 +147,7 @@ export function CredentialsPage() {
       {error ? (
         <Alert variant="error" title={t('common.loadFailed')}>
           {error.summary}
-          <div style={{ marginTop: 8 }}>
+          <div className="mt-2">
             <Button size="sm" onClick={() => void reload()}>
               {t('common.retry')}
             </Button>
@@ -162,47 +170,45 @@ export function CredentialsPage() {
       ) : null}
 
       {data && data.length > 0 ? (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('credentials.colName')}</th>
-                <th>{t('credentials.colUsername')}</th>
-                <th>{t('credentials.colCreated')}</th>
-                <th>{t('credentials.colUpdated')}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((cred) => (
-                <tr key={cred.id}>
-                  <td>
-                    <strong>{cred.name}</strong>
-                  </td>
-                  <td className="mono">{cred.username}</td>
-                  <td>{formatDateTime(cred.inserted_at, locale)}</td>
-                  <td>{formatDateTime(cred.updated_at, locale)}</td>
-                  <td className="row-actions">
-                    <Button size="sm" variant="ghost" onClick={() => openEdit(cred)}>
-                      {t('common.edit')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onDelete(cred)}
-                    >
-                      {t('common.delete')}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('credentials.colName')}</TableHead>
+              <TableHead>{t('credentials.colUsername')}</TableHead>
+              <TableHead>{t('credentials.colCreated')}</TableHead>
+              <TableHead>{t('credentials.colUpdated')}</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.map((cred) => (
+              <TableRow key={cred.id}>
+                <TableCell>
+                  <strong className="text-heading">{cred.name}</strong>
+                </TableCell>
+                <TableCell className="font-mono text-[0.86em]">{cred.username}</TableCell>
+                <TableCell>{formatDateTime(cred.inserted_at, locale)}</TableCell>
+                <TableCell>{formatDateTime(cred.updated_at, locale)}</TableCell>
+                <TableCell className="flex justify-end gap-0.5 whitespace-nowrap">
+                  <Button size="sm" variant="ghost" onClick={() => openEdit(cred)}>
+                    {t('common.edit')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onDelete(cred)}
+                  >
+                    {t('common.delete')}
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       ) : null}
 
-      <section className="panel panel-muted" style={{ marginTop: 24 }}>
-        <p className="panel-hint">{t('credentials.note')}</p>
+      <section className="mt-1 rounded-lg border border-border bg-muted px-5 py-4">
+        <p className="text-[0.9rem] text-muted-foreground">{t('credentials.note')}</p>
       </section>
 
       <ConfirmDialog
@@ -239,7 +245,7 @@ export function CredentialsPage() {
           </>
         }
       >
-        <form id="cred-form" className="form-stack" onSubmit={onSubmit}>
+        <form id="cred-form" className="flex flex-col gap-3.5" onSubmit={onSubmit}>
           {formError ? <Alert variant="error">{formError.summary}</Alert> : null}
           <Field label={t('credentials.colName')} error={formError?.fieldErrors.name}>
             <TextInput

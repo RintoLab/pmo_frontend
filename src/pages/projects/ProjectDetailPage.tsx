@@ -13,13 +13,22 @@ import {
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
-import { Alert } from '@/components/ui/Alert'
-import { Button } from '@/components/ui/Button'
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
-import { EmptyState } from '@/components/ui/EmptyState'
-import { Field, Select, TextArea, TextInput } from '@/components/ui/Field'
-import { Modal } from '@/components/ui/Modal'
-import { Spinner } from '@/components/ui/Spinner'
+import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
+import { Modal } from '@/components/ui/modal'
+import { Spinner } from '@/components/ui/spinner'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
@@ -215,7 +224,7 @@ export function ProjectDetailPage() {
 
   if (projectQuery.status === 'loading' && !projectQuery.data) {
     return (
-      <div className="page">
+      <div className="flex flex-col gap-5">
         <Spinner />
       </div>
     )
@@ -223,10 +232,10 @@ export function ProjectDetailPage() {
 
   if (projectQuery.error && !projectQuery.data) {
     return (
-      <div className="page">
+      <div className="flex flex-col gap-5">
         <Alert variant="error" title={t('project.loadFailed')}>
           {projectQuery.error.summary}
-          <div style={{ marginTop: 8 }}>
+          <div className="mt-2 flex gap-2">
             <Button size="sm" onClick={() => void projectQuery.reload()}>
               {t('common.retry')}
             </Button>
@@ -243,7 +252,7 @@ export function ProjectDetailPage() {
   if (!project) return null
 
   return (
-    <div className="page">
+    <div className="flex flex-col gap-5">
       <PageHeader
         crumbs={
           <>
@@ -255,10 +264,15 @@ export function ProjectDetailPage() {
         title={project.name}
         description={
           <>
-            <code className="slug">{project.slug}</code>
-            <span className={`badge badge-${project.status}`} style={{ marginLeft: 8 }}>
+            <code className="rounded bg-muted px-1.5 py-0.5 text-[0.86em] text-muted-foreground uppercase">
+              {project.slug}
+            </code>
+            <Badge
+              variant={project.status === 'active' ? 'success' : 'muted'}
+              className="ml-2"
+            >
               {project.status === 'active' ? t('status.active') : t('status.archived')}
-            </span>
+            </Badge>
           </>
         }
         actions={
@@ -284,31 +298,31 @@ export function ProjectDetailPage() {
         </Alert>
       ) : null}
 
-      <section className="panel">
-        <h2 className="panel-title">{t('project.overview')}</h2>
-        <p className="prose">{project.description || t('common.noDescription')}</p>
-        <dl className="meta-grid">
+      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
+        <h2 className="mb-2">{t('project.overview')}</h2>
+        <p className="leading-relaxed whitespace-pre-wrap">{project.description || t('common.noDescription')}</p>
+        <dl className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-4 gap-y-3">
           <div>
-            <dt>{t('project.createdAt')}</dt>
-            <dd>{formatDateTime(project.inserted_at, locale)}</dd>
+            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('project.createdAt')}</dt>
+            <dd className="text-heading">{formatDateTime(project.inserted_at, locale)}</dd>
           </div>
           <div>
-            <dt>{t('project.updatedAt')}</dt>
-            <dd>{formatDateTime(project.updated_at, locale)}</dd>
+            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('project.updatedAt')}</dt>
+            <dd className="text-heading">{formatDateTime(project.updated_at, locale)}</dd>
           </div>
         </dl>
       </section>
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">{t('project.repos')}</h2>
+      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
+        <div className="mb-1 flex items-center justify-between gap-3">
+          <h2 className="mb-2">{t('project.repos')}</h2>
           {project.status === 'active' ? (
             <Button size="sm" variant="primary" onClick={openCreateRepo}>
               {t('project.addRepo')}
             </Button>
           ) : null}
         </div>
-        <p className="panel-hint">{t('project.reposHint')}</p>
+        <p className="mb-3 text-[0.9rem] text-muted-foreground">{t('project.reposHint')}</p>
 
         {project.repos.length === 0 ? (
           <EmptyState
@@ -323,63 +337,64 @@ export function ProjectDetailPage() {
             }
           />
         ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>{t('project.repoColName')}</th>
-                  <th>{t('project.repoColUrl')}</th>
-                  <th>{t('project.repoColBranch')}</th>
-                  <th>{t('project.repoColCredential')}</th>
-                  <th>{t('project.repoColSync')}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {project.repos.map((repo) => (
-                  <tr key={repo.id}>
-                    <td>
-                      <strong>{repo.name}</strong>
-                    </td>
-                    <td className="mono truncate" title={repo.git_url}>
-                      {repo.git_url}
-                    </td>
-                    <td>
-                      <code>{repo.branch}</code>
-                    </td>
-                    <td>{credentialLabel(repo.credential_id, credentials)}</td>
-                    <td>
-                      {repo.last_sync_error ? (
-                        <span className="text-danger" title={repo.last_sync_error}>
-                          {t('project.syncFailed')}
-                        </span>
-                      ) : (
-                        formatDateTime(repo.last_synced_at, locale)
-                      )}
-                    </td>
-                    <td className="row-actions">
-                      <Button size="sm" variant="ghost" onClick={() => openEditRepo(repo)}>
-                        {t('common.edit')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => onDeleteRepo(repo)}
-                      >
-                        {t('common.delete')}
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('project.repoColName')}</TableHead>
+                <TableHead>{t('project.repoColUrl')}</TableHead>
+                <TableHead>{t('project.repoColBranch')}</TableHead>
+                <TableHead>{t('project.repoColCredential')}</TableHead>
+                <TableHead>{t('project.repoColSync')}</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {project.repos.map((repo) => (
+                <TableRow key={repo.id}>
+                  <TableCell>
+                    <strong className="text-heading">{repo.name}</strong>
+                  </TableCell>
+                  <TableCell
+                    className="max-w-[280px] truncate font-mono text-[0.86em]"
+                    title={repo.git_url}
+                  >
+                    {repo.git_url}
+                  </TableCell>
+                  <TableCell>
+                    <code>{repo.branch}</code>
+                  </TableCell>
+                  <TableCell>{credentialLabel(repo.credential_id, credentials)}</TableCell>
+                  <TableCell>
+                    {repo.last_sync_error ? (
+                      <span className="font-semibold text-destructive" title={repo.last_sync_error}>
+                        {t('project.syncFailed')}
+                      </span>
+                    ) : (
+                      formatDateTime(repo.last_synced_at, locale)
+                    )}
+                  </TableCell>
+                  <TableCell className="flex justify-end gap-0.5 whitespace-nowrap">
+                    <Button size="sm" variant="ghost" onClick={() => openEditRepo(repo)}>
+                      {t('common.edit')}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onDeleteRepo(repo)}
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </section>
 
-      <section className="panel panel-muted">
-        <h2 className="panel-title">{t('project.futureTitle')}</h2>
-        <p className="panel-hint">{t('project.futureDesc')}</p>
+      <section className="rounded-lg border border-border bg-muted px-5 py-[18px]">
+        <h2 className="mb-2">{t('project.futureTitle')}</h2>
+        <p className="text-[0.9rem] text-muted-foreground">{t('project.futureDesc')}</p>
       </section>
 
       <Modal
@@ -403,7 +418,7 @@ export function ProjectDetailPage() {
           </>
         }
       >
-        <form id="edit-project-form" className="form-stack" onSubmit={submitEdit}>
+        <form id="edit-project-form" className="flex flex-col gap-3.5" onSubmit={submitEdit}>
           {editError ? <Alert variant="error">{editError.summary}</Alert> : null}
           <Field label={t('projects.form.name')} error={editError?.fieldErrors.name}>
             <TextInput
@@ -482,7 +497,7 @@ export function ProjectDetailPage() {
           </>
         }
       >
-        <form id="repo-form" className="form-stack" onSubmit={submitRepo}>
+        <form id="repo-form" className="flex flex-col gap-3.5" onSubmit={submitRepo}>
           {repoError ? <Alert variant="error">{repoError.summary}</Alert> : null}
           <Field
             label={t('project.repoColName')}

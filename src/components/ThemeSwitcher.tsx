@@ -1,68 +1,24 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Monitor, Moon, Sun } from 'lucide-react'
+import type { ReactNode } from 'react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n/context'
 import { useTheme } from '@/theme/context'
 
-function SunIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-    </svg>
-  )
-}
-
-function MoonIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
-    </svg>
-  )
-}
-
-function SystemIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-      <rect x="2" y="4" width="20" height="13" rx="2" />
-      <path d="M8 21h8M12 17v4" />
-    </svg>
-  )
-}
-
-function CheckIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  )
-}
-
-function schemeIcon(scheme: 'light' | 'dark') {
-  return scheme === 'dark' ? <MoonIcon /> : <SunIcon />
+function schemeIcon(scheme: 'light' | 'dark', className = 'size-4') {
+  return scheme === 'dark' ? <Moon className={className} /> : <Sun className={className} />
 }
 
 export function ThemeSwitcher() {
   const { mode, resolved, themes, setMode } = useTheme()
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const wrapRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (e: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
 
   const groups: { label: string; items: { id: string; label: string; icon: ReactNode }[] }[] = [
     {
@@ -83,48 +39,35 @@ export function ThemeSwitcher() {
   const currentLabel =
     mode === 'system' ? `${t('theme.system')} (${resolvedLabel})` : resolvedLabel
 
-  const renderItem = (opt: { id: string; label: string; icon: ReactNode }) => (
-    <button
-      key={opt.id}
-      type="button"
-      role="menuitemradio"
-      aria-checked={mode === opt.id}
-      className={mode === opt.id ? 'theme-menu-item is-active' : 'theme-menu-item'}
-      onClick={() => {
-        setMode(opt.id)
-        setOpen(false)
-      }}
-    >
-      <span className="theme-menu-icon">{opt.icon}</span>
-      <span className="theme-menu-label">{opt.label}</span>
-      <span className="theme-menu-check">{mode === opt.id && <CheckIcon />}</span>
-    </button>
-  )
-
   return (
-    <div className="theme-switcher" ref={wrapRef}>
-      <button
-        type="button"
-        className="theme-switcher-trigger"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="menu"
-        aria-expanded={open}
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        className="inline-flex size-[34px] cursor-pointer items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 data-[state=open]:bg-accent data-[state=open]:text-card-foreground [&_svg]:size-4"
         aria-label={t('theme.switchTo', { label: currentLabel })}
         title={t('theme.tooltip', { label: currentLabel })}
       >
-        {mode === 'system' ? <SystemIcon /> : schemeIcon(resolved.scheme)}
-      </button>
-      {open && (
-        <div className="theme-menu" role="menu" aria-label={t('theme.menuLabel')}>
-          {renderItem({ id: 'system', label: t('theme.system'), icon: <SystemIcon /> })}
+        {mode === 'system' ? <Monitor /> : schemeIcon(resolved.scheme)}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label={t('theme.menuLabel')}>
+        <DropdownMenuRadioGroup value={mode} onValueChange={setMode}>
+          <DropdownMenuRadioItem value="system">
+            <Monitor />
+            <span>{t('theme.system')}</span>
+          </DropdownMenuRadioItem>
           {groups.map((group) => (
-            <div key={group.label} className="theme-menu-group" role="group" aria-label={group.label}>
-              <div className="theme-menu-group-label">{group.label}</div>
-              {group.items.map(renderItem)}
+            <div key={group.label}>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
+              {group.items.map((opt) => (
+                <DropdownMenuRadioItem key={opt.id} value={opt.id}>
+                  {opt.icon}
+                  <span>{opt.label}</span>
+                </DropdownMenuRadioItem>
+              ))}
             </div>
           ))}
-        </div>
-      )}
-    </div>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

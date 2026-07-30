@@ -3,12 +3,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { createProject, listProjects } from '@/api/projects'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
-import { Alert } from '@/components/ui/Alert'
-import { Button } from '@/components/ui/Button'
-import { EmptyState } from '@/components/ui/EmptyState'
-import { Field, TextArea, TextInput } from '@/components/ui/Field'
-import { Modal } from '@/components/ui/Modal'
-import { Spinner } from '@/components/ui/Spinner'
+import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Field, TextArea, TextInput } from '@/components/ui/field'
+import { Modal } from '@/components/ui/modal'
+import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { slugify } from '@/lib/format'
@@ -73,7 +74,7 @@ export function ProjectListPage() {
   }
 
   return (
-    <div className="page">
+    <div className="flex flex-col gap-5">
       <PageHeader
         title={t('projects.title')}
         description={t('projects.desc')}
@@ -87,7 +88,7 @@ export function ProjectListPage() {
       {error ? (
         <Alert variant="error" title={t('common.loadFailed')}>
           {error.summary}
-          <div style={{ marginTop: 8 }}>
+          <div className="mt-2">
             <Button size="sm" onClick={() => void reload()}>
               {t('common.retry')}
             </Button>
@@ -110,21 +111,23 @@ export function ProjectListPage() {
       ) : null}
 
       {data && data.length > 0 ? (
-        <div className="card-grid">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3.5">
           {data.map((project) => (
             <Link
               key={project.id}
               to={`/projects/${project.slug}`}
-              className="project-card"
+              className="flex flex-col gap-2 rounded-lg border border-border bg-card p-[18px] text-inherit no-underline shadow-card transition hover:-translate-y-px hover:border-primary hover:no-underline"
             >
-              <div className="project-card-top">
-                <h2>{project.name}</h2>
-                <span className={`badge badge-${project.status}`}>
+              <div className="flex items-start justify-between gap-2">
+                <h2 className="text-[1.15rem]">{project.name}</h2>
+                <Badge variant={project.status === 'active' ? 'success' : 'muted'}>
                   {project.status === 'active' ? t('status.active') : t('status.archived')}
-                </span>
+                </Badge>
               </div>
-              <code className="slug">{project.slug}</code>
-              <p className="clamp-2">{project.description || t('common.noDescription')}</p>
+              <code className="w-fit rounded bg-muted px-1.5 py-0.5 text-[0.86em] text-muted-foreground uppercase">
+                {project.slug}
+              </code>
+              <p className="line-clamp-2 text-muted-foreground">{project.description || t('common.noDescription')}</p>
             </Link>
           ))}
         </div>
@@ -153,17 +156,15 @@ export function ProjectListPage() {
           </>
         }
       >
-        <form id="create-project-form" className="form-stack" onSubmit={onSubmit}>
+        <form id="create-project-form" className="flex flex-col gap-3.5" onSubmit={onSubmit}>
           {formError ? (
             <Alert variant="error">{formError.summary}</Alert>
           ) : null}
           <Field
             label={t('projects.form.name')}
-            htmlFor="project-name"
             error={formError?.fieldErrors.name}
           >
             <TextInput
-              id="project-name"
               value={form.name}
               onChange={(e) => onNameChange(e.target.value)}
               placeholder={t('projects.form.namePlaceholder')}
@@ -173,12 +174,10 @@ export function ProjectListPage() {
           </Field>
           <Field
             label={t('projects.form.slug')}
-            htmlFor="project-slug"
             hint={t('projects.form.slugHint')}
             error={formError?.fieldErrors.slug}
           >
             <TextInput
-              id="project-slug"
               value={form.slug.toUpperCase()}
               onChange={(e) => {
                 setSlugTouched(true)
@@ -191,12 +190,10 @@ export function ProjectListPage() {
           </Field>
           <Field
             label={t('projects.form.description')}
-            htmlFor="project-description"
             hint={t('projects.form.descriptionHint')}
             error={formError?.fieldErrors.description}
           >
             <TextArea
-              id="project-description"
               value={form.description}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, description: e.target.value }))
