@@ -1,0 +1,15 @@
+{
+  "network": {
+    "allowedDomains": [
+      "registry.npmjs.org",
+      "*.npmmirror.com",
+      "github.com",
+      "*.githubusercontent.com"
+    ]
+  },
+  "filesystem": {
+    "allowRead": [
+      "~/Kenton/pmo_doc"
+    ]
+  }
+}

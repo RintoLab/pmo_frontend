@@ -1,13 +1,6 @@
 {
   "mcpServers": {
-    "tidewave": {
-      "type": "http",
-      "url": "http://localhost:5173/tidewave/mcp?include_browser_tools=false",
-      "directTools": true,
-      "_source": "pi-acp-tidewave-sync"
-    }
-  },
-  "apifox-pmo": {
+    "apifox-pmo": {
       "command": "npx",
       "args": [
         "-y",
@@ -15,7 +8,14 @@
         "--project=8652400"
       ],
       "env": {
-        "APIFOX_ACCESS_TOKEN": "${APIFOX_ACCESS_TOKEN}"
+        "APIFOX_ACCESS_TOKEN": "APS-esAlpuJUSOJ2o77s1r35hIu6H0X9Fv3P"
       }
+    },
+    "tidewave": {
+      "type": "http",
+      "url": "http://localhost:5173/tidewave/mcp?include_browser_tools=false",
+      "directTools": true,
+      "_source": "pi-acp-tidewave-sync"
     }
+  }
 }
