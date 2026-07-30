@@ -6,5 +6,16 @@
       "directTools": true,
       "_source": "pi-acp-tidewave-sync"
     }
-  }
+  },
+  "apifox-pmo": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "apifox-mcp-server@latest",
+        "--project=8652400"
+      ],
+      "env": {
+        "APIFOX_ACCESS_TOKEN": "${APIFOX_ACCESS_TOKEN}"
+      }
+    }
 }
