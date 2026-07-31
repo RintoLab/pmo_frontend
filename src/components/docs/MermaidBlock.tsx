@@ -79,7 +79,7 @@ export function MermaidBlock({ code }: { code: string }) {
     return (
       <figure className="my-3 overflow-hidden rounded-lg border border-border bg-[#1d2021]">
         <figcaption className="flex items-center gap-2 border-b border-white/10 px-3 py-1 font-mono text-[0.72rem] tracking-wide uppercase">
-          <span className="text-white/50">mermaid</span>
+          <span className="text-white/70">mermaid</span>
           <span className="text-red-400 normal-case">
             {t('doc.block.mermaid.error')}
           </span>

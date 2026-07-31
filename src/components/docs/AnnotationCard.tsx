@@ -127,6 +127,7 @@ export function AnnotationCard({
               const { Icon, className } = KIND_ICON[annotation.kind]
               return (
                 <span
+                  role="img"
                   className={cn(
                     'inline-flex size-6 items-center justify-center rounded-full bg-muted',
                     className,
@@ -134,7 +135,7 @@ export function AnnotationCard({
                   title={t(`ann.kind.${annotation.kind}`)}
                   aria-label={t(`ann.kind.${annotation.kind}`)}
                 >
-                  <Icon className="size-3.5" />
+                  <Icon className="size-3.5" aria-hidden />
                 </span>
               )
             })()}
@@ -162,10 +163,9 @@ export function AnnotationCard({
             <button
               type="button"
               className={cn(
-                'ann-quote mt-1.5 w-full cursor-pointer border-l-[3px] px-2.5 py-1.5 text-left text-[0.82rem] leading-snug transition-colors',
+                'ann-quote mt-1.5 w-full cursor-pointer border-l-[3px] px-2.5 py-1.5 text-left text-[0.82rem] leading-snug text-heading transition-colors',
                 `ann-quote--${annotation.kind}`,
-                !active && 'opacity-90 hover:opacity-100',
-                quote.stale && 'opacity-70',
+                quote.stale && 'ann-quote--stale',
               )}
               onClick={() => onFocus?.(annotation)}
               title={t('ann.locateInDoc')}

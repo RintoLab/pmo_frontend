@@ -101,7 +101,8 @@ function HighlightedCode({ code, lang }: { code: string; lang: string }) {
   const fg = highlighted?.fg ?? '#ebdbb2'
   const darkBg = isDarkHex(bg)
   const captionBorder = darkBg ? 'border-white/10' : 'border-black/10'
-  const captionColor = darkBg ? 'text-white/50' : 'text-black/45'
+  // ≥4.5:1 on typical shiki backgrounds (white/50 and black/45 fail AA)
+  const captionColor = darkBg ? 'text-white/70' : 'text-black/60'
 
   return (
     <figure
@@ -233,7 +234,7 @@ function ImageBlock({ content }: { content: string }) {
         <span className="text-[0.9rem] text-muted-foreground">
           {valid ? alt : t('doc.block.image.invalid')}
         </span>
-        <span className="text-[0.75rem] text-muted-foreground/70">
+        <span className="text-[0.75rem] text-muted-foreground">
           {t('doc.block.image.pending')}
         </span>
       </div>

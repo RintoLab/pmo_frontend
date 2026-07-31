@@ -24,7 +24,8 @@ html[data-theme='light'] {
   --border-strong: #c9c3b5;
   --text: #3d3a34;
   --text-h: #1a1814;
-  --text-muted: #7a756a;
+  /* WCAG AA ≥4.5:1 on --bg / --bg-muted / --bg-elevated */
+  --text-muted: #706b61;
   --accent: #2f6f5e;
   --accent-hover: #255a4c;
   --accent-contrast: #ffffff;
@@ -85,7 +86,7 @@ html[data-theme='doom-one-light'] {
   --border-strong: #c6c7c7; /* base3 */
   --text: #383a42; /* fg */
   --text-h: #1b2229; /* base8 */
-  --text-muted: #9ca0a4; /* base4 / grey */
+  --text-muted: #6a6d70; /* grey, WCAG AA on surfaces */
   --accent: #4078f2; /* blue */
   --accent-hover: #2f66e0;
   --accent-contrast: #fafafa;
@@ -113,7 +114,7 @@ html[data-theme='doom-one'] {
   --border-strong: #5b6268; /* base5 */
   --text: #bbc2cf; /* fg */
   --text-h: #dfdfdf; /* base8 */
-  --text-muted: #5b6268; /* fg-alt */
+  --text-muted: #989ca0; /* fg-alt lightened for WCAG AA */
   --accent: #51afef; /* blue */
   --accent-hover: #6bbbf2;
   --accent-contrast: #282c34;
@@ -141,7 +142,7 @@ html[data-theme='solarized'] {
   --border-strong: #c3bb9e;
   --text: #657b83; /* base00 */
   --text-h: #073642; /* base02 */
-  --text-muted: #93a1a1; /* base1 */
+  --text-muted: #5c6565; /* base01-ish, WCAG AA on surfaces */
   --accent: #268bd2; /* blue */
   --accent-hover: #1c6fae;
   --accent-contrast: #ffffff;
@@ -169,7 +170,7 @@ html[data-theme='dracula'] {
   --border-strong: #5a5e78;
   --text: #d5d6cb;
   --text-h: #f8f8f2; /* foreground */
-  --text-muted: #6272a4; /* comment */
+  --text-muted: #9ea8c7; /* comment lightened for WCAG AA */
   --accent: #bd93f9; /* purple */
   --accent-hover: #caa8fc;
   --accent-contrast: #282a36;
@@ -197,7 +198,7 @@ html[data-theme='catppuccin-latte'] {
   --border-strong: #bcc0cc; /* surface1 */
   --text: #4c4f69; /* text */
   --text-h: #4c4f69;
-  --text-muted: #6c6f85; /* subtext0 */
+  --text-muted: #64677c; /* subtext0 darkened for WCAG AA */
   --accent: #1e66f5; /* blue */
   --accent-hover: #1a56d0;
   --accent-contrast: #eff1f5;
@@ -225,7 +226,7 @@ html[data-theme='gruvbox-light'] {
   --border-strong: #bdae93; /* bg3 */
   --text: #3c3836; /* fg1 */
   --text-h: #282828; /* fg0 */
-  --text-muted: #7c6f64; /* gray */
+  --text-muted: #70645a; /* gray darkened for WCAG AA */
   --accent: #427b58; /* aqua */
   --accent-hover: #326348;
   --accent-contrast: #fbf1c7;
@@ -253,7 +254,7 @@ html[data-theme='flexoki'] {
   --border-strong: #cecdc3; /* tx-3 light-ish */
   --text: #100f0f; /* black */
   --text-h: #100f0f;
-  --text-muted: #6f6e69; /* tx-2 */
+  --text-muted: #6d6c67; /* tx-2 darkened for WCAG AA */
   --accent: #205ea6; /* blue */
   --accent-hover: #1a4f8c;
   --accent-contrast: #fffcf0;
@@ -281,7 +282,7 @@ html[data-theme='nord'] {
   --border-strong: #5e6a7e;
   --text: #d8dee9; /* snow storm 0 */
   --text-h: #eceff4; /* snow storm 2 */
-  --text-muted: #a3adbe;
+  --text-muted: #b5bdcb; /* snow-storm blend, WCAG AA on polar night */
   --accent: #88c0d0; /* frost */
   --accent-hover: #8fbcbb;
   --accent-contrast: #2e3440;
@@ -337,7 +338,7 @@ html[data-theme='tokyo-night'] {
   --border-strong: #565f89;
   --text: #a9b1d6;
   --text-h: #c0caf5;
-  --text-muted: #565f89;
+  --text-muted: #898fac; /* comment lightened for WCAG AA */
   --accent: #7aa2f7; /* blue */
   --accent-hover: #89b4fa;
   --accent-contrast: #1a1b26;
@@ -365,7 +366,7 @@ html[data-theme='gruvbox'] {
   --border-strong: #665c54; /* bg3 */
   --text: #ebdbb2; /* fg1 */
   --text-h: #fbf1c7; /* fg0 */
-  --text-muted: #a89984; /* gray */
+  --text-muted: #afa18d; /* gray lightened for WCAG AA */
   --accent: #8ec07c; /* aqua */
   --accent-hover: #a3d194;
   --accent-contrast: #282828;
@@ -393,7 +394,7 @@ html[data-theme='flexoki-dark'] {
   --border-strong: #575653;
   --text: #cecdc3; /* tx */
   --text-h: #fffcf0; /* paper */
-  --text-muted: #878580; /* tx-2 */
+  --text-muted: #908e8a; /* tx-2 lightened for WCAG AA */
   --accent: #4385be; /* blue */
   --accent-hover: #5b97c9;
   --accent-contrast: #100f0f;
@@ -639,7 +640,8 @@ mark.doc-ann-mark--disagree:hover {
 
 /* —— 删除/不需要：删除线 + 淡红 —— */
 mark.doc-ann-mark--remove {
-  color: color-mix(in oklab, var(--danger) 55%, var(--text-muted));
+  /* Keep strike-through cue; text color stays readable (WCAG AA). */
+  color: var(--text-h);
   background: color-mix(in oklab, var(--danger-soft) 60%, transparent);
   text-decoration: line-through;
   text-decoration-thickness: 1.5px;
@@ -662,18 +664,24 @@ mark.doc-ann-mark--remove:hover {
 }
 
 /* 侧栏 quote 与正文 kind 对齐 */
+/*
+ * Quote chips: kind is signaled by border / tint / decoration.
+ * Text stays on --text-h so contrast holds even if the control is dimmed.
+ */
 .ann-quote--agree {
   border-left-color: var(--success) !important;
   background: color-mix(in oklab, var(--success-soft) 70%, transparent) !important;
-  color: var(--success) !important;
+  color: var(--text-h) !important;
 }
 .ann-quote--comment {
   border-left-color: var(--accent) !important;
   background: color-mix(in oklab, var(--accent-soft) 55%, transparent) !important;
+  color: var(--text-h) !important;
 }
 .ann-quote--disagree {
   border-left-color: var(--warning) !important;
   background: color-mix(in oklab, var(--warning-soft) 55%, transparent) !important;
+  color: var(--text-h) !important;
   text-decoration: underline wavy;
   text-decoration-color: color-mix(in oklab, var(--warning) 55%, transparent);
   text-underline-offset: 0.15em;
@@ -683,5 +691,12 @@ mark.doc-ann-mark--remove:hover {
   background: color-mix(in oklab, var(--danger-soft) 45%, transparent) !important;
   text-decoration: line-through;
   text-decoration-color: color-mix(in oklab, var(--danger) 55%, transparent);
-  color: color-mix(in oklab, var(--danger) 50%, var(--text-muted)) !important;
+  color: var(--text-h) !important;
+}
+/* Stale anchor: mute chrome only — avoid element opacity (it tanks text contrast). */
+.ann-quote--stale {
+  background: color-mix(in oklab, var(--bg-muted) 80%, transparent) !important;
+  border-left-color: var(--border-strong) !important;
+  color: var(--text-muted) !important;
+  text-decoration-color: color-mix(in oklab, var(--text-muted) 55%, transparent);
 }
