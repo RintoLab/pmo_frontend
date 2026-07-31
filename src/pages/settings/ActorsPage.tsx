@@ -266,13 +266,14 @@ export function ActorsPage() {
             <Field label={t('actors.kind')}>
               <Select
                 value={form.kind}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, kind: e.target.value as ActorKind }))
+                onValueChange={(kind) =>
+                  setForm((p) => ({ ...p, kind: kind as ActorKind }))
                 }
-              >
-                <option value="human">{t('actors.kindHuman')}</option>
-                <option value="ai">{t('actors.kindAi')}</option>
-              </Select>
+                options={[
+                  { value: 'human', label: t('actors.kindHuman') },
+                  { value: 'ai', label: t('actors.kindAi') },
+                ]}
+              />
             </Field>
           ) : (
             <p className="text-[0.9rem] text-muted-foreground">
@@ -345,19 +346,17 @@ export function ActorsPage() {
               >
                 <Select
                   value={form.thinking_level}
-                  onChange={(e) =>
+                  onValueChange={(thinking_level) =>
                     setForm((p) => ({
                       ...p,
-                      thinking_level: e.target.value as ThinkingLevel,
+                      thinking_level: thinking_level as ThinkingLevel,
                     }))
                   }
-                >
-                  {THINKING_LEVELS.map((level) => (
-                    <option key={level} value={level}>
-                      {level}
-                    </option>
-                  ))}
-                </Select>
+                  options={THINKING_LEVELS.map((level) => ({
+                    value: level,
+                    label: level,
+                  }))}
+                />
               </Field>
               <Field
                 label={t('actors.systemPrompt')}

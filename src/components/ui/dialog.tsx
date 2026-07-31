@@ -41,9 +41,23 @@ export function DialogOverlay({
   )
 }
 
+/** 下拉菜单 portal 在 dialog 外，避免点击选项被当成 outside 关掉弹层 */
+function keepOpenForPortaledOverlay(event: Event) {
+  const target = event.target
+  if (
+    target instanceof Element &&
+    target.closest('[data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]')
+  ) {
+    event.preventDefault()
+  }
+}
+
 export function DialogContent({
   className,
   children,
+  onInteractOutside,
+  onPointerDownOutside,
+  onFocusOutside,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content>) {
   return (
@@ -57,6 +71,18 @@ export function DialogContent({
             className,
           )}
           {...props}
+          onInteractOutside={(event) => {
+            keepOpenForPortaledOverlay(event)
+            onInteractOutside?.(event)
+          }}
+          onPointerDownOutside={(event) => {
+            keepOpenForPortaledOverlay(event)
+            onPointerDownOutside?.(event)
+          }}
+          onFocusOutside={(event) => {
+            keepOpenForPortaledOverlay(event)
+            onFocusOutside?.(event)
+          }}
         >
           {children}
           <DialogPrimitive.Close className="absolute top-3.5 right-3.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 focus-visible:outline-none [&_svg]:size-4">

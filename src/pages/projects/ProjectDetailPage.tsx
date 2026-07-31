@@ -633,17 +633,17 @@ export function ProjectDetailPage() {
           >
             <Select
               value={repoForm.credential_id}
-              onChange={(e) =>
-                setRepoForm((p) => ({ ...p, credential_id: e.target.value }))
+              onValueChange={(credential_id) =>
+                setRepoForm((p) => ({ ...p, credential_id }))
               }
-            >
-              <option value="">{t('project.noCredential')}</option>
-              {credentials.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.username})
-                </option>
-              ))}
-            </Select>
+              options={[
+                { value: '', label: t('project.noCredential') },
+                ...credentials.map((c) => ({
+                  value: c.id,
+                  label: `${c.name} (${c.username})`,
+                })),
+              ]}
+            />
           </Field>
         </form>
       </Modal>

@@ -395,15 +395,12 @@ export function DocumentListPage() {
           >
             <Select
               value={createProjectId}
-              onChange={(e) => setCreateProjectId(e.target.value)}
-            >
-              <option value="">{t('docs.form.noProject')}</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
+              onValueChange={setCreateProjectId}
+              options={[
+                { value: '', label: t('docs.form.noProject') },
+                ...projects.map((p) => ({ value: p.id, label: p.name })),
+              ]}
+            />
           </Field>
         </form>
       </Modal>
