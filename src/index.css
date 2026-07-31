@@ -73,6 +73,62 @@ html[data-theme='dark'] {
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
+/* Doom One Light — https://github.com/doomemacs/themes (MIT), based on Atom One Light */
+html[data-theme='doom-one-light'] {
+  color-scheme: light;
+
+  --bg: #fafafa;
+  --bg-elevated: #ffffff;
+  --bg-muted: #f0f0f0; /* bg-alt / base0 */
+  --bg-hover: #e7e7e7; /* base1 */
+  --border: #dfdfdf; /* base2 */
+  --border-strong: #c6c7c7; /* base3 */
+  --text: #383a42; /* fg */
+  --text-h: #1b2229; /* base8 */
+  --text-muted: #9ca0a4; /* base4 / grey */
+  --accent: #4078f2; /* blue */
+  --accent-hover: #2f66e0;
+  --accent-contrast: #fafafa;
+  --accent-soft: rgba(64, 120, 242, 0.12);
+  --danger: #e45649; /* red */
+  --danger-soft: rgba(228, 86, 73, 0.1);
+  --warning: #986801; /* yellow */
+  --warning-soft: rgba(152, 104, 1, 0.12);
+  --success: #50a14f; /* green */
+  --success-soft: rgba(80, 161, 79, 0.12);
+  --info: #0184bc; /* cyan */
+  --info-soft: rgba(1, 132, 188, 0.12);
+  --shadow: 0 1px 2px rgba(56, 58, 66, 0.06), 0 8px 24px rgba(56, 58, 66, 0.06);
+}
+
+/* Doom One — https://github.com/doomemacs/themes (MIT), based on Atom One Dark */
+html[data-theme='doom-one'] {
+  color-scheme: dark;
+
+  --bg: #282c34; /* bg */
+  --bg-elevated: #21242b; /* bg-alt */
+  --bg-muted: #2e333d;
+  --bg-hover: #3f444a; /* base4 / grey */
+  --border: #3f444a;
+  --border-strong: #5b6268; /* base5 */
+  --text: #bbc2cf; /* fg */
+  --text-h: #dfdfdf; /* base8 */
+  --text-muted: #5b6268; /* fg-alt */
+  --accent: #51afef; /* blue */
+  --accent-hover: #6bbbf2;
+  --accent-contrast: #282c34;
+  --accent-soft: rgba(81, 175, 239, 0.16);
+  --danger: #ff6c6b; /* red */
+  --danger-soft: rgba(255, 108, 107, 0.14);
+  --warning: #ecbe7b; /* yellow */
+  --warning-soft: rgba(236, 190, 123, 0.14);
+  --success: #98be65; /* green */
+  --success-soft: rgba(152, 190, 101, 0.14);
+  --info: #46d9ff; /* cyan */
+  --info-soft: rgba(70, 217, 255, 0.14);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
 /* Solarized Light — https://ethanschoonover.com/solarized/ */
 html[data-theme='solarized'] {
   color-scheme: light;
@@ -101,7 +157,7 @@ html[data-theme='solarized'] {
   --shadow: 0 1px 2px rgba(7, 54, 66, 0.07), 0 8px 24px rgba(7, 54, 66, 0.07);
 }
 
-/* Dracula — https://draculatheme.com/ */
+/* Dracula — https://draculatheme.com/ (MIT) */
 html[data-theme='dracula'] {
   color-scheme: dark;
 
@@ -127,6 +183,230 @@ html[data-theme='dracula'] {
   --info: #8be9fd; /* cyan */
   --info-soft: rgba(139, 233, 253, 0.12);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+/* Catppuccin Latte — https://github.com/catppuccin/catppuccin (MIT) */
+html[data-theme='catppuccin-latte'] {
+  color-scheme: light;
+
+  --bg: #eff1f5; /* base */
+  --bg-elevated: #ffffff;
+  --bg-muted: #e6e9ef; /* mantle */
+  --bg-hover: #dce0e8; /* crust */
+  --border: #ccd0da; /* surface0 */
+  --border-strong: #bcc0cc; /* surface1 */
+  --text: #4c4f69; /* text */
+  --text-h: #4c4f69;
+  --text-muted: #6c6f85; /* subtext0 */
+  --accent: #1e66f5; /* blue */
+  --accent-hover: #1a56d0;
+  --accent-contrast: #eff1f5;
+  --accent-soft: rgba(30, 102, 245, 0.12);
+  --danger: #d20f39; /* red */
+  --danger-soft: rgba(210, 15, 57, 0.1);
+  --warning: #df8e1d; /* yellow */
+  --warning-soft: rgba(223, 142, 29, 0.12);
+  --success: #40a02b; /* green */
+  --success-soft: rgba(64, 160, 43, 0.12);
+  --info: #04a5e5; /* sky */
+  --info-soft: rgba(4, 165, 229, 0.12);
+  --shadow: 0 1px 2px rgba(76, 79, 105, 0.06), 0 8px 24px rgba(76, 79, 105, 0.06);
+}
+
+/* Gruvbox Light Medium — https://github.com/morhetz/gruvbox */
+html[data-theme='gruvbox-light'] {
+  color-scheme: light;
+
+  --bg: #fbf1c7; /* bg0 */
+  --bg-elevated: #f9f5d7; /* bg0_h */
+  --bg-muted: #f2e5bc; /* bg0_s */
+  --bg-hover: #ebdbb2; /* bg1 */
+  --border: #d5c4a1; /* bg2 */
+  --border-strong: #bdae93; /* bg3 */
+  --text: #3c3836; /* fg1 */
+  --text-h: #282828; /* fg0 */
+  --text-muted: #7c6f64; /* gray */
+  --accent: #427b58; /* aqua */
+  --accent-hover: #326348;
+  --accent-contrast: #fbf1c7;
+  --accent-soft: rgba(66, 123, 88, 0.14);
+  --danger: #9d0006; /* red */
+  --danger-soft: rgba(157, 0, 6, 0.1);
+  --warning: #b57614; /* yellow */
+  --warning-soft: rgba(181, 118, 20, 0.12);
+  --success: #79740e; /* green */
+  --success-soft: rgba(121, 116, 14, 0.12);
+  --info: #076678; /* blue */
+  --info-soft: rgba(7, 102, 120, 0.12);
+  --shadow: 0 1px 2px rgba(60, 56, 54, 0.07), 0 8px 24px rgba(60, 56, 54, 0.07);
+}
+
+/* Flexoki Light — https://stephango.com/flexoki (MIT) */
+html[data-theme='flexoki'] {
+  color-scheme: light;
+
+  --bg: #fffcf0; /* paper */
+  --bg-elevated: #ffffff;
+  --bg-muted: #f2f0e5; /* ui */
+  --bg-hover: #e6e4d9; /* ui-2 */
+  --border: #dad8ce; /* ui-3 */
+  --border-strong: #cecdc3; /* tx-3 light-ish */
+  --text: #100f0f; /* black */
+  --text-h: #100f0f;
+  --text-muted: #6f6e69; /* tx-2 */
+  --accent: #205ea6; /* blue */
+  --accent-hover: #1a4f8c;
+  --accent-contrast: #fffcf0;
+  --accent-soft: rgba(32, 94, 166, 0.12);
+  --danger: #af3029; /* red */
+  --danger-soft: rgba(175, 48, 41, 0.1);
+  --warning: #ad8301; /* yellow */
+  --warning-soft: rgba(173, 131, 1, 0.12);
+  --success: #66800b; /* green */
+  --success-soft: rgba(102, 128, 11, 0.12);
+  --info: #24837b; /* cyan */
+  --info-soft: rgba(36, 131, 123, 0.12);
+  --shadow: 0 1px 2px rgba(16, 15, 15, 0.05), 0 8px 24px rgba(16, 15, 15, 0.06);
+}
+
+/* Nord — https://www.nordtheme.com/ (MIT) */
+html[data-theme='nord'] {
+  color-scheme: dark;
+
+  --bg: #2e3440; /* polar night 0 */
+  --bg-elevated: #3b4252; /* polar night 1 */
+  --bg-muted: #434c5e; /* polar night 2 */
+  --bg-hover: #4c566a; /* polar night 3 */
+  --border: #4c566a;
+  --border-strong: #5e6a7e;
+  --text: #d8dee9; /* snow storm 0 */
+  --text-h: #eceff4; /* snow storm 2 */
+  --text-muted: #a3adbe;
+  --accent: #88c0d0; /* frost */
+  --accent-hover: #8fbcbb;
+  --accent-contrast: #2e3440;
+  --accent-soft: rgba(136, 192, 208, 0.16);
+  --danger: #bf616a; /* aurora red */
+  --danger-soft: rgba(191, 97, 106, 0.16);
+  --warning: #ebcb8b; /* aurora yellow */
+  --warning-soft: rgba(235, 203, 139, 0.14);
+  --success: #a3be8c; /* aurora green */
+  --success-soft: rgba(163, 190, 140, 0.14);
+  --info: #81a1c1; /* frost */
+  --info-soft: rgba(129, 161, 193, 0.14);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+/* Catppuccin Mocha — https://github.com/catppuccin/catppuccin (MIT) */
+html[data-theme='catppuccin-mocha'] {
+  color-scheme: dark;
+
+  --bg: #1e1e2e; /* base */
+  --bg-elevated: #181825; /* mantle */
+  --bg-muted: #313244; /* surface0 */
+  --bg-hover: #45475a; /* surface1 */
+  --border: #45475a;
+  --border-strong: #585b70; /* surface2 */
+  --text: #cdd6f4; /* text */
+  --text-h: #cdd6f4;
+  --text-muted: #a6adc8; /* subtext0 */
+  --accent: #cba6f7; /* mauve */
+  --accent-hover: #d4b4f8;
+  --accent-contrast: #1e1e2e;
+  --accent-soft: rgba(203, 166, 247, 0.16);
+  --danger: #f38ba8; /* red */
+  --danger-soft: rgba(243, 139, 168, 0.14);
+  --warning: #f9e2af; /* yellow */
+  --warning-soft: rgba(249, 226, 175, 0.14);
+  --success: #a6e3a1; /* green */
+  --success-soft: rgba(166, 227, 161, 0.12);
+  --info: #89b4fa; /* blue */
+  --info-soft: rgba(137, 180, 250, 0.14);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* Tokyo Night — https://github.com/folke/tokyonight.nvim (Apache-2.0) */
+html[data-theme='tokyo-night'] {
+  color-scheme: dark;
+
+  --bg: #1a1b26;
+  --bg-elevated: #16161e;
+  --bg-muted: #24283b;
+  --bg-hover: #292e42;
+  --border: #3b4261;
+  --border-strong: #565f89;
+  --text: #a9b1d6;
+  --text-h: #c0caf5;
+  --text-muted: #565f89;
+  --accent: #7aa2f7; /* blue */
+  --accent-hover: #89b4fa;
+  --accent-contrast: #1a1b26;
+  --accent-soft: rgba(122, 162, 247, 0.16);
+  --danger: #f7768e; /* red */
+  --danger-soft: rgba(247, 118, 142, 0.14);
+  --warning: #e0af68; /* yellow */
+  --warning-soft: rgba(224, 175, 104, 0.14);
+  --success: #9ece6a; /* green */
+  --success-soft: rgba(158, 206, 106, 0.12);
+  --info: #7dcfff; /* cyan */
+  --info-soft: rgba(125, 207, 255, 0.14);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+/* Gruvbox Dark Medium — https://github.com/morhetz/gruvbox */
+html[data-theme='gruvbox'] {
+  color-scheme: dark;
+
+  --bg: #282828; /* bg0 */
+  --bg-elevated: #1d2021; /* bg0_h */
+  --bg-muted: #3c3836; /* bg1 */
+  --bg-hover: #504945; /* bg2 */
+  --border: #504945;
+  --border-strong: #665c54; /* bg3 */
+  --text: #ebdbb2; /* fg1 */
+  --text-h: #fbf1c7; /* fg0 */
+  --text-muted: #a89984; /* gray */
+  --accent: #8ec07c; /* aqua */
+  --accent-hover: #a3d194;
+  --accent-contrast: #282828;
+  --accent-soft: rgba(142, 192, 124, 0.16);
+  --danger: #fb4934; /* red */
+  --danger-soft: rgba(251, 73, 52, 0.14);
+  --warning: #fabd2f; /* yellow */
+  --warning-soft: rgba(250, 189, 47, 0.14);
+  --success: #b8bb26; /* green */
+  --success-soft: rgba(184, 187, 38, 0.12);
+  --info: #83a598; /* blue */
+  --info-soft: rgba(131, 165, 152, 0.14);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* Flexoki Dark — https://stephango.com/flexoki (MIT) */
+html[data-theme='flexoki-dark'] {
+  color-scheme: dark;
+
+  --bg: #100f0f; /* black */
+  --bg-elevated: #1c1b1a; /* bg */
+  --bg-muted: #282726; /* ui */
+  --bg-hover: #343331; /* ui-2 */
+  --border: #403e3c; /* ui-3 */
+  --border-strong: #575653;
+  --text: #cecdc3; /* tx */
+  --text-h: #fffcf0; /* paper */
+  --text-muted: #878580; /* tx-2 */
+  --accent: #4385be; /* blue */
+  --accent-hover: #5b97c9;
+  --accent-contrast: #100f0f;
+  --accent-soft: rgba(67, 133, 190, 0.16);
+  --danger: #d14d41; /* red */
+  --danger-soft: rgba(209, 77, 65, 0.14);
+  --warning: #d0a215; /* yellow */
+  --warning-soft: rgba(208, 162, 21, 0.14);
+  --success: #879a39; /* green */
+  --success-soft: rgba(135, 154, 57, 0.14);
+  --info: #3aa99f; /* cyan */
+  --info-soft: rgba(58, 169, 159, 0.14);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.5);
 }
 
 /* shadcn/Tailwind 语义 token → 主题原语变量 */
@@ -219,4 +499,39 @@ html[data-theme='dracula'] {
     font-family: var(--mono);
     font-size: 0.86em;
   }
+}
+
+/*
+ * 文档阅读设置（文档页「字体」弹层：标题/正文各自字体与字号）。
+ * --doc-font-* 由 DocumentPage 按 localStorage 偏好内联注入到 .doc-reader。
+ * 正文字号驱动段落/列表/表格/代码（em）；标题字号是独立基准，h1~h6 按倍率缩放。
+ * 规则不放进 @layer，确保压过标题的 font-serif 工具类与全局 h1/h2 尺寸。
+ */
+.doc-reader {
+  font-family: var(--doc-font-body, var(--ui));
+  font-size: var(--doc-font-size, 15px);
+}
+
+.doc-reader :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--doc-font-heading, var(--sans));
+}
+
+/* 倍率按 15px 基准校准到原 rem 渲染（误差 ≤1%） */
+.doc-reader h1 {
+  font-size: calc(var(--doc-heading-size, 15px) * 1.7);
+}
+.doc-reader h2 {
+  font-size: calc(var(--doc-heading-size, 15px) * 1.39);
+}
+.doc-reader h3 {
+  font-size: calc(var(--doc-heading-size, 15px) * 1.19);
+}
+.doc-reader h4 {
+  font-size: calc(var(--doc-heading-size, 15px) * 1.07);
+}
+.doc-reader h5 {
+  font-size: calc(var(--doc-heading-size, 15px) * 1);
+}
+.doc-reader h6 {
+  font-size: calc(var(--doc-heading-size, 15px) * 0.96);
 }

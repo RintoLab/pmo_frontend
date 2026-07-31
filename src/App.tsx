@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
+import { DocumentPage } from '@/pages/projects/DocumentPage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
 import { ProjectListPage } from '@/pages/projects/ProjectListPage'
 import { ActorsPage } from '@/pages/settings/ActorsPage'
@@ -13,6 +14,7 @@ export default function App() {
         <Route index element={<Navigate to="/projects" replace />} />
         <Route path="projects" element={<ProjectListPage />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />
+        <Route path="projects/:slug/documents/:docId" element={<DocumentPage />} />
         <Route path="settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="/settings/actors" replace />} />
           <Route path="actors" element={<ActorsPage />} />

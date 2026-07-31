@@ -1,0 +1,266 @@
+import { Fragment, useEffect, useState } from 'react'
+import { Image as ImageIcon } from 'lucide-react'
+import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
+import { MermaidBlock } from '@/components/docs/MermaidBlock'
+import { useDocReaderSettings } from '@/hooks/useDocReaderSettings'
+import { useT } from '@/i18n/context'
+import {
+  highlightCode,
+  type HighlightedLine,
+} from '@/lib/codeHighlight'
+import { resolveShikiTheme } from '@/lib/codeThemes'
+import { cn } from '@/lib/utils'
+import { useTheme } from '@/theme/context'
+import type { BlockKind } from '@/types/docs'
+
+/** 渲染所需的最小 block 形状（diff 视图渲染 before/after 内容时复用） */
+export interface RenderableBlock {
+  kind: BlockKind
+  content: string
+  heading_level: number | null
+}
+
+// 标题字号由 .doc-reader hN 的 CSS 控制（跟随 --doc-heading-size）；这里只负责间距
+const HEADING_STYLE: Record<number, string> = {
+  1: 'mt-2 mb-3',
+  2: 'mt-5 mb-2',
+  3: 'mt-4 mb-2',
+  4: 'mt-3 mb-1.5',
+  5: 'mt-3 mb-1',
+  6: 'mt-3 mb-1',
+}
+
+function HeadingBlock({ content, level }: { content: string; level: number }) {
+  const clamped = Math.min(Math.max(level, 1), 6)
+  const Tag = `h${clamped}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+  return (
+    <Tag className={cn('font-serif font-bold text-heading', HEADING_STYLE[clamped])}>
+      <InlineMarkdown text={content} />
+    </Tag>
+  )
+}
+
+function ListBlock({ content }: { content: string }) {
+  const lines = content.split('\n').filter((l) => l.trim().length > 0)
+  const ordered =
+    lines.length > 0 && lines.every((l) => /^\s*\d+[.)]\s+/.test(l))
+  const items = lines.map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''))
+  const Tag = ordered ? 'ol' : 'ul'
+  return (
+    <Tag
+      className={cn(
+        'my-2 flex flex-col gap-1 pl-6 leading-relaxed',
+        ordered ? 'list-decimal' : 'list-disc',
+      )}
+    >
+      {items.map((item, i) => (
+        <li key={i} className="pl-1">
+          <InlineMarkdown text={item} />
+        </li>
+      ))}
+    </Tag>
+  )
+}
+
+function CodeBlock({ content }: { content: string }) {
+  const fenced = content.match(/^```(\S*)\r?\n([\s\S]*?)\r?\n?```\s*$/)
+  const lang = fenced?.[1] ?? ''
+  const code = fenced ? fenced[2] : content
+  if (lang.toLowerCase() === 'mermaid') {
+    return <MermaidBlock code={code} />
+  }
+  return <HighlightedCode code={code} lang={lang} />
+}
+
+/** Shiki 高亮；加载中 / 失败时回退为等宽纯文本，避免布局跳动。 */
+function HighlightedCode({ code, lang }: { code: string; lang: string }) {
+  const { settings } = useDocReaderSettings()
+  const { resolved } = useTheme()
+  // auto → 应用主题配套；具体选项为覆盖（见 theme/companions）
+  const shikiTheme = resolveShikiTheme(settings.codeTheme, resolved)
+  const [highlighted, setHighlighted] = useState<{
+    lines: HighlightedLine[]
+    fg: string
+    bg: string
+  } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setHighlighted(null)
+    highlightCode(code, lang, shikiTheme).then((result) => {
+      if (!cancelled && result) {
+        setHighlighted({ lines: result.tokens, fg: result.fg, bg: result.bg })
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [code, lang, shikiTheme])
+
+  const bg = highlighted?.bg ?? '#1d2021'
+  const fg = highlighted?.fg ?? '#ebdbb2'
+  const darkBg = isDarkHex(bg)
+  const captionBorder = darkBg ? 'border-white/10' : 'border-black/10'
+  const captionColor = darkBg ? 'text-white/50' : 'text-black/45'
+
+  return (
+    <figure
+      className="my-3 overflow-hidden rounded-lg border border-border"
+      style={{ backgroundColor: bg }}
+    >
+      {lang ? (
+        <figcaption
+          className={cn(
+            'border-b px-3 py-1 font-mono text-[0.72rem] tracking-wide uppercase',
+            captionBorder,
+            captionColor,
+          )}
+        >
+          {lang}
+        </figcaption>
+      ) : null}
+      <pre
+        className="overflow-x-auto p-3.5 font-mono text-[0.91em] leading-relaxed"
+        style={{ color: fg }}
+      >
+        <code>
+          {highlighted
+            ? highlighted.lines.map((line, i) => (
+                <Fragment key={i}>
+                  {line.map((token, j) => (
+                    <span key={j} style={{ color: token.color, ...token.htmlStyle }}>
+                      {token.content}
+                    </span>
+                  ))}
+                  {i < highlighted.lines.length - 1 ? '\n' : null}
+                </Fragment>
+              ))
+            : code}
+        </code>
+      </pre>
+    </figure>
+  )
+}
+
+/** 粗判背景明暗，用于语言标签对比色（不引入完整色彩库）。 */
+function isDarkHex(color: string): boolean {
+  const hex = color.trim().replace(/^#/, '')
+  if (!/^[0-9a-f]{3}$|^[0-9a-f]{6}$/i.test(hex)) return true
+  const full =
+    hex.length === 3
+      ? hex
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : hex
+  const r = parseInt(full.slice(0, 2), 16)
+  const g = parseInt(full.slice(2, 4), 16)
+  const b = parseInt(full.slice(4, 6), 16)
+  // 相对亮度近似（sRGB）
+  return (r * 299 + g * 587 + b * 114) / 1000 < 140
+}
+
+function TableBlock({ content }: { content: string }) {
+  const rows = content
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0)
+    .map((l) => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim()))
+  const [head, , ...body] = rows
+  if (!head) return null
+  return (
+    <div className="my-3 overflow-x-auto rounded-lg border border-border">
+      <table className="w-full border-collapse text-[0.98em]">
+        <thead>
+          <tr className="bg-muted">
+            {head.map((cell, i) => (
+              <th
+                key={i}
+                className="border-b border-border px-3 py-2 text-left font-semibold text-heading"
+              >
+                <InlineMarkdown text={cell} />
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {body.map((row, r) => (
+            <tr key={r} className="border-b border-border last:border-0">
+              {row.map((cell, c) => (
+                <td key={c} className="px-3 py-2 align-top leading-relaxed">
+                  <InlineMarkdown text={cell} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function QuoteBlock({ content }: { content: string }) {
+  const lines = content
+    .split('\n')
+    .map((l) => l.replace(/^\s*>\s?/, ''))
+    .filter((l) => l.length > 0)
+  return (
+    <blockquote className="my-3 flex flex-col gap-1.5 border-l-[3px] border-primary/50 bg-primary-soft/40 px-4 py-2.5 leading-relaxed text-muted-foreground">
+      {lines.map((line, i) => (
+        <p key={i}>
+          <InlineMarkdown text={line} />
+        </p>
+      ))}
+    </blockquote>
+  )
+}
+
+function ImageBlock({ content }: { content: string }) {
+  const t = useT()
+  let alt = ''
+  let valid = false
+  try {
+    const parsed = JSON.parse(content) as { attachment_id?: string; alt?: string }
+    alt = parsed.alt ?? ''
+    valid = Boolean(parsed.attachment_id)
+  } catch {
+    valid = false
+  }
+  return (
+    <figure className="my-3">
+      <div className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/60 px-4 py-6 text-center">
+        <ImageIcon className="size-6 text-muted-foreground" />
+        <span className="text-[0.9rem] text-muted-foreground">
+          {valid ? alt : t('doc.block.image.invalid')}
+        </span>
+        <span className="text-[0.75rem] text-muted-foreground/70">
+          {t('doc.block.image.pending')}
+        </span>
+      </div>
+    </figure>
+  )
+}
+
+export function BlockView({ block }: { block: RenderableBlock }) {
+  switch (block.kind) {
+    case 'heading':
+      return <HeadingBlock content={block.content} level={block.heading_level ?? 2} />
+    case 'list':
+      return <ListBlock content={block.content} />
+    case 'code':
+      return <CodeBlock content={block.content} />
+    case 'table':
+      return <TableBlock content={block.content} />
+    case 'quote':
+      return <QuoteBlock content={block.content} />
+    case 'image':
+      return <ImageBlock content={block.content} />
+    case 'paragraph':
+    default:
+      return (
+        <p className="my-2 leading-relaxed">
+          <InlineMarkdown text={block.content} />
+        </p>
+      )
+  }
+}

@@ -10,6 +10,7 @@ import {
   deleteProjectRepo,
   updateProjectRepo,
 } from '@/api/repos'
+import { listDocuments } from '@/api/documents'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
@@ -76,6 +77,11 @@ export function ProjectDetailPage() {
   const credentialsQuery = useAsync(
     async (signal) => (await listRepoCredentials(signal)).data,
     [],
+  )
+
+  const docsQuery = useAsync(
+    async (signal) => (await listDocuments(slug, signal)).data,
+    [slug],
   )
 
   const [editOpen, setEditOpen] = useState(false)
@@ -336,9 +342,54 @@ export function ProjectDetailPage() {
         </Alert>
       ) : null}
 
-      <section className="rounded-lg border border-border bg-muted px-5 py-[18px]">
-        <h2 className="mb-2">{t('project.futureTitle')}</h2>
-        <p className="text-[0.9rem] text-muted-foreground">{t('project.futureDesc')}</p>
+      <section className="rounded-lg border border-border bg-card px-5 py-[18px]">
+        <div className="mb-3 flex items-center gap-2">
+          <h2>{t('docs.title')}</h2>
+          <Badge variant="warning">{t('docs.mockBadge')}</Badge>
+        </div>
+        {docsQuery.status === 'loading' && !docsQuery.data ? (
+          <Spinner />
+        ) : (docsQuery.data ?? []).length === 0 ? (
+          <EmptyState
+            title={t('docs.emptyTitle')}
+            description={t('docs.emptyDesc')}
+          />
+        ) : (
+          <ul className="flex flex-col divide-y divide-border">
+            {(docsQuery.data ?? []).map((doc) => (
+              <li key={doc.id}>
+                <Link
+                  to={`/projects/${slug}/documents/${doc.id}`}
+                  className="flex items-center gap-3 py-2.5 text-inherit no-underline hover:no-underline"
+                >
+                  <span className="font-medium text-heading">{doc.title}</span>
+                  <Badge
+                    variant={
+                      doc.status === 'baselined'
+                        ? 'success'
+                        : doc.status === 'in_review'
+                          ? 'accent'
+                          : 'muted'
+                    }
+                  >
+                    {t(`doc.status.${doc.status}`)}
+                  </Badge>
+                  {doc.tags.map((tag) => (
+                    <Badge key={tag} variant="muted">
+                      {tag}
+                    </Badge>
+                  ))}
+                  <span className="ml-auto text-[0.85rem] text-muted-foreground">
+                    {doc.current_version !== null
+                      ? t('doc.version.count', { n: doc.current_version })
+                      : t('doc.version.none')}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-3 text-[0.85rem] text-muted-foreground">{t('docs.mockNote')}</p>
       </section>
 
       <Modal

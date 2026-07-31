@@ -24,8 +24,8 @@
 ## 开发
 
 ```bash
-npm install --cache ./.npm-cache
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 环境变量（`.env`）：
@@ -40,7 +40,8 @@ npm run dev
 
 ## 脚本
 
-- `npm run dev` — 开发服务器
-- `npm run build` — 类型检查 + 生产构建
-- `npm run lint` — oxlint
-- `npm run preview` — 预览构建产物
+- `pnpm dev` — 开发服务器
+- `pnpm build` — 类型检查 + 生产构建
+- `pnpm lint` — oxlint
+- `pnpm test` — vitest
+- `pnpm preview` — 预览构建产物
