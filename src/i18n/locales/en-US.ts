@@ -63,14 +63,47 @@ const dict: Record<MessageKey, string> = {
   'error.field.credential_id': 'Credential',
   'error.field.username': 'Username',
   'error.field.token': 'Token',
+  'error.field.title': 'Title',
+  'error.field.project_id': 'Project',
   'error.field.base': 'Overall',
 
   // Navigation
   'nav.main': 'Main navigation',
+  'nav.home': 'Home',
   'nav.projects': 'Projects',
+  'nav.documents': 'Documents',
   'nav.actors': 'Actors',
   'nav.credentials': 'Repo credentials',
   'nav.settings': 'Settings',
+
+  // Home showcase
+  'home.title': 'Knowledge base',
+  'home.desc':
+    'Documents and projects live here. The home page is a display window—open each section for the full list.',
+  'home.seeAll': 'See all',
+  'home.seeAllCount': 'See all ({n})',
+  'home.docs.title': 'Documents',
+  'home.docs.subtitle': 'A few recent ones, like books on a shelf.',
+  'home.docs.empty': 'No documents yet. Create an empty one in the library.',
+  'home.docs.go': 'Open document library',
+  'home.projects.title': 'Projects',
+  'home.projects.subtitle': 'Active workflows—open one for repos and docs.',
+  'home.projects.empty': 'No projects yet. Create one from the projects list.',
+  'home.projects.go': 'Open projects',
+  'home.gantt.title': 'Schedule',
+  'home.gantt.subtitle':
+    'A glance at the current iteration. Read-only; CPM dates are projections, not commitments.',
+  'home.gantt.sample': 'Sample data',
+  'home.gantt.task': 'Task',
+  'home.gantt.boundary': 'Iteration end',
+  'home.gantt.unconfirmed': 'Estimate unconfirmed',
+  'home.gantt.disclaimer':
+    'Plan bars are derived from estimates and dependencies; actual bars from start/finish times. Larger σ means less certainty. Real iteration data lands with the schedule API.',
+  'home.gantt.aria': 'Gantt chart for iteration {name}',
+  'home.gantt.legend.plan': 'Plan',
+  'home.gantt.legend.critical': 'Critical path',
+  'home.gantt.legend.actual': 'Actual',
+  'home.gantt.legend.overdue': 'Overdue',
 
   // Status
   'status.active': 'Active',
@@ -111,7 +144,7 @@ const dict: Record<MessageKey, string> = {
   // Project list
   'projects.title': 'Projects',
   'projects.desc':
-    'Document-centric project management. Create a project first, then discuss documents and break down tasks within it.',
+    'Projects are a workflow on top of the knowledge base—for grouping documents, mounting repos, and running iterations.',
   'projects.new': 'New project',
   'projects.emptyTitle': 'No projects yet',
   'projects.emptyDesc':
@@ -162,16 +195,44 @@ const dict: Record<MessageKey, string> = {
   'project.noCredential': '(No credential)',
   'project.futureTitle': 'Coming next',
   'project.futureDesc':
-    'The document tree, AI sessions, annotation review, and task board APIs are not ready yet. This page gets projects and repository configuration working first.',
+    'AI sessions, annotation review, and the task board APIs are not ready yet. Browse documents from the top-level Documents entry.',
+  'project.docsLink': 'Open in document library',
+  'project.docsEmptyDesc':
+    'No documents in this project yet. Create one in the document library and assign it here.',
 
-  // Document list (mock preview)
+  // Document browse (T9.2, top-level)
   'docs.title': 'Documents',
-  'docs.mockBadge': 'Sample data',
-  'docs.mockNote':
-    'The documents API is not ready; the above is mock data used to build the reader, diff, and annotations first (T9.3 / T9.4).',
+  'docs.desc':
+    'Top-level entry to the knowledge base. Projects are just filters; being unassigned is a normal state.',
+  'docs.new': 'New document',
+  'docs.createFailed': 'Failed to create document',
   'docs.emptyTitle': 'No documents yet',
   'docs.emptyDesc':
-    'Once the documents API lands, create an empty document here and let AI fill it.',
+    'Create an empty document and let AI fill it later. You can leave the project unassigned.',
+  'docs.emptyUnassigned': 'No unassigned documents.',
+  'docs.emptyProject': 'No documents in this project yet.',
+  'docs.unassigned': 'Unassigned',
+  'docs.updatedAt': 'Revised {time}',
+  'docs.archive': 'Archive',
+  'docs.archived': 'Archived "{title}"',
+  'docs.archiveFailed': 'Failed to archive',
+  'docs.archiveConfirmTitle': 'Archive document',
+  'docs.archiveConfirm':
+    'Archive "{title}"? It will disappear from the default list, but direct links still work.',
+  'docs.filter.label': 'Scope',
+  'docs.filter.all': 'All',
+  'docs.filter.unassigned': 'Unassigned',
+  'docs.filter.unknownProject': 'Project not found',
+  'docs.filter.unknownProjectDesc': 'Filter project={slug} does not match any project.',
+  'docs.form.title': 'Title',
+  'docs.form.titlePlaceholder': 'e.g. System architecture notes',
+  'docs.form.project': 'Project',
+  'docs.form.projectHint': 'Optional. Leave empty for an unassigned document.',
+  'docs.form.noProject': '(Unassigned)',
+  'docs.reader.archived': 'Archived',
+  'docs.reader.revisions': '{n} revisions',
+  'docs.reader.noProject': 'Unassigned',
+  'docs.reader.latest': 'Current',
 
   // Document reader & diff (T9.3)
   'doc.status.draft': 'Draft',

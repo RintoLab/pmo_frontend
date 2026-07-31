@@ -1,100 +1,92 @@
 /**
- * 文档域 API。
+ * 文档域 API（顶层资源，不挂在 /projects/:slug 下）。
  *
- * 后端端点（design/08 §3）尚未实现，当前由 mock 数据层驱动（T9.3 先行）。
- * 端点就绪后把 USE_MOCK 置 false 并核对响应包装即可，函数签名保持不变：
+ *   GET    /documents[?project_id=<uuid>|none]  → listDocuments
+ *   POST   /documents                           → createDocument
+ *   GET    /documents/:id                       → getDocument
+ *   DELETE /documents/:id                       → archiveDocument（软归档）
+ *   GET    /documents/:id/revisions             → listRevisions
+ *   GET    /documents/:id/revisions/:revId      → getRevision
  *
- *   GET /projects/:slug/documents            → listDocuments
- *   GET /documents/:id                       → getDocument
- *   GET /documents/:id/versions              → listVersions
- *   GET /documents/:id/versions/:number      → getVersion
- *   GET /documents/:id/diff?from=&to=        → getDiff
+ * 尚未就绪：PATCH（改归属/父节点）、backlinks、versions/diff 编号接口、取消归档。
+ * 批注仍走 annotations.ts（mock）。
  */
 import { api } from '@/api/client'
-import {
-  mockGetDiff,
-  mockGetDocument,
-  mockGetVersion,
-  mockListDocuments,
-  mockListVersions,
-} from '@/api/mock/documents'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type {
-  DocDetail,
-  DocDiff,
-  DocSummary,
-  DocVersion,
-  DocVersionDetail,
+  Document,
+  DocumentCreateInput,
+  DocumentDetail,
+  DocumentListFilter,
+  DocRevision,
+  DocRevisionSummary,
 } from '@/types/docs'
 
-const USE_MOCK = true
+function listPath(filter: DocumentListFilter = { scope: 'all' }): string {
+  if (filter.scope === 'project') {
+    return `/documents?project_id=${encodeURIComponent(filter.projectId)}`
+  }
+  if (filter.scope === 'unassigned') {
+    return '/documents?project_id=none'
+  }
+  return '/documents'
+}
 
 export async function listDocuments(
-  projectSlug: string,
+  filter: DocumentListFilter = { scope: 'all' },
   signal?: AbortSignal,
-): Promise<ListResponse<DocSummary>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockListDocuments(projectSlug) }
-  }
-  return api.get<ListResponse<DocSummary>>(
-    `/projects/${encodeURIComponent(projectSlug)}/documents`,
-    signal,
-  )
+): Promise<ListResponse<Document>> {
+  return api.get<ListResponse<Document>>(listPath(filter), signal)
 }
 
 export async function getDocument(
   docId: string,
   signal?: AbortSignal,
-): Promise<DataResponse<DocDetail>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockGetDocument(docId) }
-  }
-  return api.get<DataResponse<DocDetail>>(`/documents/${encodeURIComponent(docId)}`, signal)
-}
-
-export async function listVersions(
-  docId: string,
-  signal?: AbortSignal,
-): Promise<ListResponse<DocVersion>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockListVersions(docId) }
-  }
-  return api.get<ListResponse<DocVersion>>(
-    `/documents/${encodeURIComponent(docId)}/versions`,
+): Promise<DataResponse<DocumentDetail>> {
+  return api.get<DataResponse<DocumentDetail>>(
+    `/documents/${encodeURIComponent(docId)}`,
     signal,
   )
 }
 
-export async function getVersion(
-  docId: string,
-  number: number,
+export async function createDocument(
+  input: DocumentCreateInput,
   signal?: AbortSignal,
-): Promise<DataResponse<DocVersionDetail>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockGetVersion(docId, number) }
+): Promise<DataResponse<DocumentDetail>> {
+  const body: Record<string, unknown> = {
+    title: input.title.trim(),
   }
-  return api.get<DataResponse<DocVersionDetail>>(
-    `/documents/${encodeURIComponent(docId)}/versions/${number}`,
+  if (input.project_id) {
+    body.project_id = input.project_id
+  }
+  return api.post<DataResponse<DocumentDetail>>('/documents', body, signal)
+}
+
+/** 软归档。直链仍可访问；默认列表不再出现。 */
+export async function archiveDocument(
+  docId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await api.delete(`/documents/${encodeURIComponent(docId)}`, signal)
+}
+
+export async function listRevisions(
+  docId: string,
+  signal?: AbortSignal,
+): Promise<ListResponse<DocRevisionSummary>> {
+  return api.get<ListResponse<DocRevisionSummary>>(
+    `/documents/${encodeURIComponent(docId)}/revisions`,
     signal,
   )
 }
 
-export async function getDiff(
+export async function getRevision(
   docId: string,
-  from: number,
-  to: number,
+  revisionId: string,
   signal?: AbortSignal,
-): Promise<DataResponse<DocDiff>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockGetDiff(docId, from, to) }
-  }
-  return api.get<DataResponse<DocDiff>>(
-    `/documents/${encodeURIComponent(docId)}/diff?from=${from}&to=${to}`,
+): Promise<DataResponse<DocRevision>> {
+  return api.get<DataResponse<DocRevision>>(
+    `/documents/${encodeURIComponent(docId)}/revisions/${encodeURIComponent(revisionId)}`,
     signal,
   )
 }

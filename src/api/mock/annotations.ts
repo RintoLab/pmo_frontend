@@ -351,7 +351,8 @@ async function quoteForBlocks(
 }
 
 export async function mockListAnnotations(docId: string): Promise<Annotation[]> {
-  assertDoc(docId)
+  // 真实文档 id 不在 mock 集合里：返回空，避免拖垮阅读页
+  if (docId !== DOC_ID && docId !== EMPTY_DOC_ID) return []
   if (docId === EMPTY_DOC_ID) return []
   const live = await liveBlockIdSet(docId)
   return clone(store.filter((a) => a.document_id === docId).map((a) => refreshStale(a, live)))

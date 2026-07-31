@@ -80,6 +80,8 @@ const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
   credential_id: 'error.field.credential_id',
   username: 'error.field.username',
   token: 'error.field.token',
+  title: 'error.field.title',
+  project_id: 'error.field.project_id',
   base: 'error.field.base',
 }
 
@@ -92,6 +94,57 @@ export function mapErrorCode(code: string | undefined, fallback: string): string
   if (!code) return fallback
   const key = ERROR_CODE_MESSAGE_KEYS[code]
   return key ? t(key) : fallback
+}
+
+/**
+ * 后端校验错误有两种形态：
+ * - `{ errors: { field: [msg] } }`（部分端点）
+ * - `{ details: { field: [msg] } }`（文档等端点）
+ * details 里还可能是 `revisions: [{ title: [...] }]` 这种嵌套。
+ */
+function extractFieldErrors(body: ApiErrorBody | null): Record<string, string[]> {
+  if (!body || typeof body !== 'object') return {}
+
+  if ('errors' in body && body.errors && typeof body.errors === 'object' && !Array.isArray(body.errors)) {
+    return normalizeStringArrayMap(body.errors as Record<string, unknown>)
+  }
+
+  if (!('details' in body) || !body.details || typeof body.details !== 'object' || Array.isArray(body.details)) {
+    return {}
+  }
+
+  const details = body.details as Record<string, unknown>
+  const out: Record<string, string[]> = {}
+
+  for (const [key, value] of Object.entries(details)) {
+    if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+      out[key] = value as string[]
+      continue
+    }
+    // revisions: [{ title: ["can't be blank"] }]
+    if (key === 'revisions' && Array.isArray(value)) {
+      for (const item of value) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+        for (const [fk, msgs] of Object.entries(item as Record<string, unknown>)) {
+          if (Array.isArray(msgs) && msgs.every((m) => typeof m === 'string')) {
+            out[fk] = msgs as string[]
+          }
+        }
+      }
+    }
+  }
+
+  return out
+}
+
+function normalizeStringArrayMap(input: Record<string, unknown>): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  for (const [key, value] of Object.entries(input)) {
+    if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
+      out[key] = value as string[]
+    }
+  }
+  return out
 }
 
 export async function parseApiError(response: Response): Promise<ApiError> {
@@ -112,10 +165,7 @@ export async function parseApiError(response: Response): Promise<ApiError> {
     (body && 'error' in body && typeof body.error === 'string' && body.error) ||
     statusToCode(status)
 
-  const fieldErrors =
-    body && 'errors' in body && body.errors && typeof body.errors === 'object'
-      ? body.errors
-      : {}
+  const fieldErrors = extractFieldErrors(body)
 
   const messageFromBody =
     (body && 'message' in body && typeof body.message === 'string' && body.message) ||

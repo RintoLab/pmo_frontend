@@ -7,7 +7,9 @@ import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
-const nav: { to: string; labelKey: MessageKey }[] = [
+const nav: { to: string; labelKey: MessageKey; end?: boolean }[] = [
+  { to: '/', labelKey: 'nav.home', end: true },
+  { to: '/documents', labelKey: 'nav.documents' },
   { to: '/projects', labelKey: 'nav.projects' },
 ]
 
@@ -29,6 +31,7 @@ export function AppShell() {
               <NavLink
                 key={item.to}
                 to={item.to}
+                end={item.end}
                 className={({ isActive }) =>
                   cn(
                     'rounded-full px-3 py-2 text-[0.92rem] text-muted-foreground no-underline hover:bg-muted hover:text-heading hover:no-underline',

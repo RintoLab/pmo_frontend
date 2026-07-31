@@ -1,0 +1,279 @@
+import { useMemo } from 'react'
+import { useI18n } from '@/i18n/context'
+import { cn } from '@/lib/utils'
+import type { GanttBar, GanttSchedule } from '@/types/gantt'
+
+const LABEL_WIDTH = 148
+const ROW_H = 36
+const HEAD_H = 28
+
+function clamp(n: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, n))
+}
+
+function pct(day: number, horizon: number) {
+  if (horizon <= 0) return 0
+  return clamp((day / horizon) * 100, 0, 100)
+}
+
+function formatDayLabel(startsOn: string, day: number, locale: string): string {
+  const base = new Date(`${startsOn}T12:00:00`)
+  if (Number.isNaN(base.getTime())) return `D${Math.round(day)}`
+  base.setDate(base.getDate() + Math.round(day))
+  return base.toLocaleDateString(locale, { month: 'numeric', day: 'numeric' })
+}
+
+/**
+ * 首页橱窗用的紧凑只读甘特。
+ * 计划条 + 实际条 + σ 尾、关键路径、迭代边界、超期段。
+ */
+export function MiniGantt({
+  schedule,
+  className,
+}: {
+  schedule: GanttSchedule
+  className?: string
+}) {
+  const { t, locale } = useI18n()
+  const { horizonDays, boundaryDay, bars, startsOn } = schedule
+
+  const tickDays = useMemo(() => {
+    const step = horizonDays <= 10 ? 2 : horizonDays <= 20 ? 3 : 5
+    const ticks: number[] = []
+    for (let d = 0; d <= horizonDays; d += step) ticks.push(d)
+    if (ticks[ticks.length - 1] !== horizonDays) ticks.push(horizonDays)
+    return ticks
+  }, [horizonDays])
+
+  const chartH = HEAD_H + bars.length * ROW_H
+
+  return (
+    <div
+      className={cn(
+        'overflow-hidden rounded-lg border border-border bg-card',
+        className,
+      )}
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="truncate font-serif text-[1.05rem] text-heading">
+            {schedule.iterationName}
+          </span>
+          <span className="text-[0.8rem] text-muted-foreground">
+            {schedule.startsOn} → {schedule.endsOn}
+          </span>
+          {schedule.sample ? (
+            <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.72rem] font-semibold text-warning">
+              {t('home.gantt.sample')}
+            </span>
+          ) : null}
+        </div>
+        <Legend />
+      </div>
+
+      <div className="overflow-x-auto">
+        <div
+          className="relative min-w-[560px]"
+          style={{ height: chartH }}
+          role="img"
+          aria-label={t('home.gantt.aria', { name: schedule.iterationName })}
+        >
+          {/* 左侧任务名 */}
+          <div
+            className="absolute top-0 left-0 z-10 border-r border-border bg-card/95 backdrop-blur-[2px]"
+            style={{ width: LABEL_WIDTH, height: chartH }}
+          >
+            <div
+              className="flex items-end px-3 pb-1 text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase"
+              style={{ height: HEAD_H }}
+            >
+              {t('home.gantt.task')}
+            </div>
+            {bars.map((bar) => (
+              <div
+                key={bar.id}
+                className="flex items-center gap-1.5 overflow-hidden px-3 text-[0.84rem] text-heading"
+                style={{
+                  height: ROW_H,
+                  paddingLeft: 12 + bar.depth * 12,
+                }}
+                title={bar.title}
+              >
+                <span className="truncate">{bar.title}</span>
+                {bar.unconfirmed ? (
+                  <span
+                    className="shrink-0 rounded bg-warning-soft px-1 text-[0.65rem] font-bold text-warning"
+                    title={t('home.gantt.unconfirmed')}
+                  >
+                    ?
+                  </span>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          {/* 时间轴区域 */}
+          <div
+            className="absolute top-0 right-0"
+            style={{ left: LABEL_WIDTH, height: chartH, right: 0 }}
+          >
+            {/* 表头刻度 */}
+            <div
+              className="relative border-b border-border"
+              style={{ height: HEAD_H }}
+            >
+              {tickDays.map((d) => (
+                <span
+                  key={d}
+                  className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 text-[0.72rem] text-muted-foreground tabular-nums"
+                  style={{ left: `${pct(d, horizonDays)}%` }}
+                >
+                  {formatDayLabel(startsOn, d, locale)}
+                </span>
+              ))}
+            </div>
+
+            {/* 网格 + 边界 */}
+            <div className="absolute inset-0 top-[28px]">
+              {tickDays.map((d) => (
+                <div
+                  key={`g-${d}`}
+                  className="absolute top-0 bottom-0 w-px bg-border/70"
+                  style={{ left: `${pct(d, horizonDays)}%` }}
+                />
+              ))}
+              {/* 迭代边界 */}
+              <div
+                className="absolute top-0 bottom-0 z-[1] w-0 border-l-2 border-dashed border-destructive/70"
+                style={{ left: `${pct(boundaryDay, horizonDays)}%` }}
+                title={t('home.gantt.boundary')}
+              />
+              <div
+                className="pointer-events-none absolute top-1 z-[1] -translate-x-1/2 rounded bg-destructive-soft px-1.5 py-0.5 text-[0.65rem] font-semibold text-destructive"
+                style={{ left: `${pct(boundaryDay, horizonDays)}%` }}
+              >
+                {t('home.gantt.boundary')}
+              </div>
+            </div>
+
+            {/* 任务行 */}
+            {bars.map((bar, i) => (
+              <GanttRow
+                key={bar.id}
+                bar={bar}
+                horizon={horizonDays}
+                boundary={boundaryDay}
+                top={HEAD_H + i * ROW_H}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
+        {t('home.gantt.disclaimer')}
+      </p>
+    </div>
+  )
+}
+
+function GanttRow({
+  bar,
+  horizon,
+  boundary,
+  top,
+}: {
+  bar: GanttBar
+  horizon: number
+  boundary: number
+  top: number
+}) {
+  const planLeft = pct(bar.planStart, horizon)
+  const planWidth = Math.max(pct(bar.planEnd, horizon) - planLeft, 0.8)
+  const sigmaWidth = pct(bar.sigma, horizon)
+
+  // 超期：计划条落在边界右侧的部分
+  const overdueStart = Math.max(bar.planStart, boundary)
+  const hasOverdue = bar.planEnd > boundary
+  const overdueLeft = pct(overdueStart, horizon)
+  const overdueWidth = hasOverdue
+    ? Math.max(pct(bar.planEnd, horizon) - overdueLeft, 0)
+    : 0
+
+  const hasActual = bar.actualStart != null && bar.actualEnd != null
+  const actLeft = hasActual ? pct(bar.actualStart!, horizon) : 0
+  const actWidth = hasActual
+    ? Math.max(pct(bar.actualEnd!, horizon) - actLeft, 0.8)
+    : 0
+
+  return (
+    <div
+      className="absolute right-0 left-0 border-b border-border/50"
+      style={{ top, height: ROW_H }}
+    >
+      {/* σ 误差范围（计划条尾部浅影） */}
+      {bar.sigma > 0 ? (
+        <div
+          className="absolute top-1/2 h-3 -translate-y-1/2 rounded-sm bg-muted-foreground/15"
+          style={{
+            left: `calc(${planLeft}% + ${planWidth}% - 2px)`,
+            width: `max(${sigmaWidth}%, 4px)`,
+          }}
+        />
+      ) : null}
+
+      {/* 计划条 */}
+      <div
+        className={cn(
+          'absolute top-[8px] h-[10px] rounded-sm',
+          bar.critical
+            ? 'bg-primary/55 ring-1 ring-primary/40'
+            : 'bg-muted-foreground/35',
+        )}
+        style={{ left: `${planLeft}%`, width: `${planWidth}%` }}
+      />
+
+      {/* 超期段（盖在计划条上） */}
+      {hasOverdue && overdueWidth > 0 ? (
+        <div
+          className="absolute top-[8px] h-[10px] rounded-r-sm bg-destructive/70"
+          style={{ left: `${overdueLeft}%`, width: `${overdueWidth}%` }}
+        />
+      ) : null}
+
+      {/* 实际条 */}
+      {hasActual ? (
+        <div
+          className={cn(
+            'absolute top-[20px] h-[7px] rounded-sm',
+            bar.status === 'done' ? 'bg-success' : 'bg-info',
+          )}
+          style={{ left: `${actLeft}%`, width: `${actWidth}%` }}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function Legend() {
+  const { t } = useI18n()
+  const items: { label: string; className: string }[] = [
+    { label: t('home.gantt.legend.plan'), className: 'bg-muted-foreground/40' },
+    { label: t('home.gantt.legend.critical'), className: 'bg-primary/70' },
+    { label: t('home.gantt.legend.actual'), className: 'bg-info' },
+    { label: t('home.gantt.legend.overdue'), className: 'bg-destructive/70' },
+  ]
+  return (
+    <ul className="hidden flex-wrap items-center gap-x-3 gap-y-1 sm:flex">
+      {items.map((item) => (
+        <li
+          key={item.label}
+          className="flex items-center gap-1.5 text-[0.72rem] text-muted-foreground"
+        >
+          <span className={cn('inline-block h-2 w-3.5 rounded-sm', item.className)} />
+          {item.label}
+        </li>
+      ))}
+    </ul>
+  )
+}
