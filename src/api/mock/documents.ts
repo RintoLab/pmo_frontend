@@ -1,7 +1,7 @@
 /**
  * 文档域 mock 数据层。
  *
- * 后端文档 API（design/08 §3）就绪前，由它驱动 T9.3 的阅读与 diff 视图。
+ * 后端文档 API（design/08 §3）就绪前，由它驱动 T9.3 阅读/diff 与 T9.4 批注。
  * mock 的 diff 由 src/lib/docDiff.ts 按 design/03 §5 的算法实时计算，
  * 与将来服务端产出结构一致。
  *

@@ -100,3 +100,99 @@ export interface DocDiff {
   to: number
   changes: BlockChange[]
 }
+
+// ---- 批注（design/02 §5、04 §2；T9.4） -------------------------------------
+
+/** 批注状态机，见 design/04 §2 */
+export type AnnotationStatus =
+  | 'open'
+  | 'addressed'
+  | 'resolved'
+  | 'obsolete'
+  | 'swept'
+
+/**
+ * 划选动作意图（前端先行；后端字段就绪后对齐）。
+ * - agree / remove：偏「仅标注」
+ * - comment / disagree：偏「要沟通的批注」
+ */
+export type AnnotationKind = 'agree' | 'comment' | 'disagree' | 'remove'
+
+/**
+ * 锚点 0..N。记的是 block 集合，不是「从 A 到 B」的范围
+ *（block 重排后范围锚点会圈进无关内容）。
+ *
+ * 两层语义（前端展示与将来喂 AI 共用）：
+ * - `anchor_quote`：整段快照 → **上下文背景**（发给 AI 的段落全文；UI 不主推）
+ * - `selected_text`：划选重点 → **批注焦点**（侧栏摘录 + 正文马克笔高亮）
+ */
+export interface AnnotationAnchor {
+  block_id: string
+  /** 提出时该 block 全文快照（上下文；UI 默认折叠） */
+  anchor_quote: string
+  /**
+   * 该 block 内被划选的重点文本。
+   * - 非空：批注焦点，正文高亮这段字
+   * - null：锚定整段（文档级批注则 anchors 为空数组）
+   */
+  selected_text: string | null
+  /** 在这条批注里的序号，保证展示顺序稳定 */
+  position: number
+  /**
+   * 派生字段：当前版本里该 block 是否仍存在。
+   * 部分失效时仍有效的批注靠它标记被删段落，用 anchor_quote 展示原文。
+   */
+  stale: boolean
+}
+
+export interface AnnotationReply {
+  id: string
+  actor_id: string
+  actor_kind: 'ai' | 'human'
+  actor_name: string
+  body: string
+  inserted_at: string
+}
+
+export interface Annotation {
+  id: string
+  document_id: string
+  /** 在哪一轮评审中提出的；nil = 平时随手提的 */
+  review_round_id: string | null
+  actor_id: string
+  actor_kind: 'ai' | 'human'
+  actor_name: string
+  /** 提出时文档的版本号（前端展示用；后端对应 anchor_version_id） */
+  anchor_version: number
+  /** 划选意图：赞同 / 写批注 / 不赞同 / 建议删除 */
+  kind: AnnotationKind
+  body: string
+  status: AnnotationStatus
+  addressed_note: string | null
+  /** AI 在哪个版本处理的 */
+  addressed_in_version: number | null
+  resolved_at: string | null
+  anchors: AnnotationAnchor[]
+  replies: AnnotationReply[]
+  inserted_at: string
+}
+
+/** 创建时每个锚点：block + 可选划选焦点 */
+export type AnnotationAnchorInput = {
+  block_id: string
+  /** 该 block 内划选的文本；null/空 = 锚定整段 */
+  selected_text?: string | null
+}
+
+export type AnnotationCreateInput = {
+  body: string
+  kind?: AnnotationKind
+  /** 0 = 文档级；1/N = 锚定这些 block（可带各自划选焦点） */
+  anchors: AnnotationAnchorInput[]
+  /** 可选：挂到当前 open 轮次 */
+  review_round_id?: string | null
+}
+
+export type AnnotationReplyInput = {
+  body: string
+}

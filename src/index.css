@@ -535,3 +535,153 @@ html[data-theme='flexoki-dark'] {
 .doc-reader h6 {
   font-size: calc(var(--doc-heading-size, 15px) * 0.96);
 }
+
+/*
+ * 批注联动高亮（T9.4）：
+ * - block 上下文 = 淡底（--context / --preview）
+ * - 划选焦点 = <mark class="doc-ann-mark"> 马克笔
+ * 正文默认可划选；不用 gutter。
+ */
+.doc-ann-block {
+  padding-left: 0.55rem;
+  margin-left: -0.55rem;
+  border-left: 3px solid transparent;
+}
+
+/* 整段锚定（无 selected_text）时的较强高亮 */
+.doc-ann-block--focus {
+  border-left-color: var(--accent);
+  background: color-mix(in oklab, var(--accent-soft) 85%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+/* 有划选焦点时：block 只作很淡的上下文底 */
+.doc-ann-block--context {
+  border-left-color: color-mix(in oklab, var(--accent) 40%, transparent);
+  background: color-mix(in oklab, var(--accent-soft) 35%, transparent);
+}
+
+.doc-ann-block--preview {
+  border-left-color: color-mix(in oklab, var(--accent) 35%, transparent);
+  background: color-mix(in oklab, var(--accent-soft) 28%, transparent);
+}
+
+/*
+ * 正文批注痕迹：按 kind 区分形态，tone（idle/preview/focus）调强弱。
+ * - agree   绿色底
+ * - comment 主题色/马克笔底
+ * - disagree 警告色 + 波浪下划线
+ * - remove  删除线 + 淡红
+ */
+mark.doc-ann-mark {
+  color: inherit;
+  border-radius: 0.12em;
+  padding: 0.02em 0.06em;
+  cursor: pointer;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  text-decoration: none;
+  background: transparent;
+}
+
+/* —— 赞同：绿色 —— */
+mark.doc-ann-mark--agree {
+  color: var(--success);
+  background: color-mix(in oklab, var(--success-soft) 92%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--success) 55%, transparent);
+}
+mark.doc-ann-mark--agree.doc-ann-mark--idle {
+  color: color-mix(in oklab, var(--success) 75%, var(--text));
+  background: color-mix(in oklab, var(--success-soft) 70%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--success) 40%, transparent);
+}
+mark.doc-ann-mark--agree.doc-ann-mark--preview {
+  background: color-mix(in oklab, var(--success-soft) 80%, transparent);
+}
+mark.doc-ann-mark--agree:hover {
+  background: color-mix(in oklab, var(--success-soft) 100%, transparent);
+}
+
+/* —— 写批注：主题色马克笔 —— */
+mark.doc-ann-mark--comment {
+  background: color-mix(in oklab, var(--accent-soft) 95%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--accent) 50%, transparent);
+}
+mark.doc-ann-mark--comment.doc-ann-mark--idle {
+  background: color-mix(in oklab, var(--accent-soft) 72%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--accent) 38%, transparent);
+}
+mark.doc-ann-mark--comment.doc-ann-mark--preview {
+  background: color-mix(in oklab, var(--accent-soft) 82%, transparent);
+}
+mark.doc-ann-mark--comment:hover {
+  background: color-mix(in oklab, var(--accent-soft) 100%, transparent);
+}
+
+/* —— 不赞同：警告色 + 波浪下划线 —— */
+mark.doc-ann-mark--disagree {
+  color: color-mix(in oklab, var(--warning) 70%, var(--text));
+  background: color-mix(in oklab, var(--warning-soft) 80%, transparent);
+  text-decoration: underline wavy;
+  text-decoration-color: color-mix(in oklab, var(--warning) 75%, transparent);
+  text-underline-offset: 0.18em;
+}
+mark.doc-ann-mark--disagree.doc-ann-mark--idle {
+  background: color-mix(in oklab, var(--warning-soft) 58%, transparent);
+  text-decoration-color: color-mix(in oklab, var(--warning) 60%, transparent);
+}
+mark.doc-ann-mark--disagree.doc-ann-mark--preview {
+  background: color-mix(in oklab, var(--warning-soft) 68%, transparent);
+}
+mark.doc-ann-mark--disagree:hover {
+  background: color-mix(in oklab, var(--warning-soft) 92%, transparent);
+}
+
+/* —— 删除/不需要：删除线 + 淡红 —— */
+mark.doc-ann-mark--remove {
+  color: color-mix(in oklab, var(--danger) 55%, var(--text-muted));
+  background: color-mix(in oklab, var(--danger-soft) 60%, transparent);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in oklab, var(--danger) 70%, transparent);
+}
+mark.doc-ann-mark--remove.doc-ann-mark--idle {
+  background: color-mix(in oklab, var(--danger-soft) 42%, transparent);
+  text-decoration-color: color-mix(in oklab, var(--danger) 55%, transparent);
+}
+mark.doc-ann-mark--remove.doc-ann-mark--preview {
+  background: color-mix(in oklab, var(--danger-soft) 52%, transparent);
+}
+mark.doc-ann-mark--remove:hover {
+  background: color-mix(in oklab, var(--danger-soft) 75%, transparent);
+}
+
+/* 有批注但未聚焦：极淡左边线，提示「这段挂过意见」 */
+.doc-ann-block--has {
+  border-left-color: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+/* 侧栏 quote 与正文 kind 对齐 */
+.ann-quote--agree {
+  border-left-color: var(--success) !important;
+  background: color-mix(in oklab, var(--success-soft) 70%, transparent) !important;
+  color: var(--success) !important;
+}
+.ann-quote--comment {
+  border-left-color: var(--accent) !important;
+  background: color-mix(in oklab, var(--accent-soft) 55%, transparent) !important;
+}
+.ann-quote--disagree {
+  border-left-color: var(--warning) !important;
+  background: color-mix(in oklab, var(--warning-soft) 55%, transparent) !important;
+  text-decoration: underline wavy;
+  text-decoration-color: color-mix(in oklab, var(--warning) 55%, transparent);
+  text-underline-offset: 0.15em;
+}
+.ann-quote--remove {
+  border-left-color: var(--danger) !important;
+  background: color-mix(in oklab, var(--danger-soft) 45%, transparent) !important;
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--danger) 55%, transparent);
+  color: color-mix(in oklab, var(--danger) 50%, var(--text-muted)) !important;
+}

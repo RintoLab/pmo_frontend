@@ -46,7 +46,7 @@ export function AppShell() {
             <SettingsMenu />
           </div>
         </header>
-        <main className="mx-auto w-[min(1100px,calc(100%-40px))] flex-1 pt-7 pb-16">
+        <main className="mx-auto w-[min(1360px,calc(100%-40px))] flex-1 pt-7 pb-16">
           <Outlet />
         </main>
       </div>
