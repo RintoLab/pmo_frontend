@@ -102,7 +102,7 @@ export function DocumentPage() {
   const [composerOpen, setComposerOpen] = useState(false)
   const overlayOpenRef = useRef(false)
   overlayOpenRef.current = actionMenuOpen || composerOpen
-  /** 正文常驻批注痕迹（默认开；静默时展示全部） */
+  /** 批注痕迹 + 右侧列表（默认开；关闭后只看文档） */
   const [showAnnMarks, setShowAnnMarks] = useState(true)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -718,7 +718,15 @@ export function DocumentPage() {
                 type="button"
                 title={t('ann.marks.toggle')}
                 aria-pressed={showAnnMarks}
-                onClick={() => setShowAnnMarks((v) => !v)}
+                onClick={() =>
+                  setShowAnnMarks((v) => {
+                    if (v) {
+                      // 关闭痕迹时同步收起侧栏焦点，只看文档
+                      clearFocusedAnnotation()
+                    }
+                    return !v
+                  })
+                }
                 className={cn(
                   'flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.84rem] transition-colors',
                   showAnnMarks
@@ -749,7 +757,14 @@ export function DocumentPage() {
           />
         </section>
       ) : mode === 'read' ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-4 xl:items-start',
+            showAnnMarks
+              ? 'xl:grid-cols-[minmax(0,1fr)_22rem]'
+              : 'xl:grid-cols-1',
+          )}
+        >
           <article
             ref={articleRef}
             className="doc-reader rounded-lg border border-border bg-card px-5 py-5 sm:px-7"
@@ -812,24 +827,26 @@ export function DocumentPage() {
             })}
           </article>
 
-          <AnnotationSidebar
-            annotations={annotations}
-            closedRoundIds={closedRoundIds}
-            loading={annotationsQuery.status === 'loading' && !annotationsQuery.data}
-            activeId={focusedAnnotationId}
-            onSelectAnnotation={focusAnnotation}
-            onHoverAnnotation={(ann) =>
-              setHoveredAnnotationId(ann?.id ?? null)
-            }
-            onCreateDocLevel={handleDocLevelCreate}
-            onResolve={(a) => void handleResolve(a)}
-            onReject={(a) => void handleReject(a)}
-            onReply={handleReply}
-            onDeleteReply={handleDeleteReply}
-            onDelete={(a) => void handleDelete(a)}
-            busyId={busyId}
-            className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-6rem)]"
-          />
+          {showAnnMarks ? (
+            <AnnotationSidebar
+              annotations={annotations}
+              closedRoundIds={closedRoundIds}
+              loading={annotationsQuery.status === 'loading' && !annotationsQuery.data}
+              activeId={focusedAnnotationId}
+              onSelectAnnotation={focusAnnotation}
+              onHoverAnnotation={(ann) =>
+                setHoveredAnnotationId(ann?.id ?? null)
+              }
+              onCreateDocLevel={handleDocLevelCreate}
+              onResolve={(a) => void handleResolve(a)}
+              onReject={(a) => void handleReject(a)}
+              onReply={handleReply}
+              onDeleteReply={handleDeleteReply}
+              onDelete={(a) => void handleDelete(a)}
+              busyId={busyId}
+              className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-6rem)]"
+            />
+          ) : null}
 
           <SelectionActionMenu
             visible={
