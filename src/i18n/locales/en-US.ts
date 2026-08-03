@@ -404,6 +404,11 @@ const dict: Record<MessageKey, string> = {
   'actors.provider': 'Provider',
   'actors.model': 'Model',
   'actors.thinkingLevel': 'Thinking level',
+  'actors.providerPlaceholder': 'Select provider',
+  'actors.modelPlaceholder': 'Select model',
+  'actors.thinkingLevelPlaceholder': 'Select thinking level',
+  'actors.modelsLoadFailed': 'Failed to load model list',
+  'actors.noThinkingLevels': 'This model does not support thinking',
   'actors.systemPrompt': 'System prompt',
   'actors.systemPromptHint': 'Standing instructions prepended before the pre-injection',
   'actors.systemPromptPlaceholder':

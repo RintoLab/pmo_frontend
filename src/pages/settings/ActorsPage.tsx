@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { listAiModels } from '@/api/aiModels'
 import { createActor, listActors, updateActor } from '@/api/actors'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
@@ -16,10 +17,10 @@ import type {
   Actor,
   ActorCreateInput,
   ActorKind,
+  AiModelInfo,
+  AiProviderModels,
   ThinkingLevel,
 } from '@/types/api'
-
-const THINKING_LEVELS: ThinkingLevel[] = ['off', 'low', 'medium', 'high', 'max']
 
 type FormState = {
   kind: ActorKind
@@ -32,14 +33,68 @@ type FormState = {
   system_prompt: string
 }
 
-const emptyForm = (kind: ActorKind = 'ai'): FormState => ({
+const EMPTY_CATALOG: AiProviderModels[] = []
+const EMPTY_MODELS: AiModelInfo[] = []
+const EMPTY_THINKING_LEVELS: ThinkingLevel[] = []
+
+const PREFERRED_THINKING_LEVELS: ThinkingLevel[] = [
+  'medium',
+  'high',
+  'low',
+  'off',
+  'max',
+  'minimal',
+  'xhigh',
+]
+
+function pickThinkingLevel(
+  levels: readonly ThinkingLevel[],
+  preferred?: ThinkingLevel | null,
+): ThinkingLevel {
+  if (preferred && levels.includes(preferred)) return preferred
+  for (const level of PREFERRED_THINKING_LEVELS) {
+    if (levels.includes(level)) return level
+  }
+  return levels[0] ?? 'off'
+}
+
+function findProvider(
+  catalog: AiProviderModels[],
+  provider: string,
+): AiProviderModels | undefined {
+  return catalog.find((item) => item.provider === provider)
+}
+
+function findModel(
+  catalog: AiProviderModels[],
+  provider: string,
+  model: string,
+): AiModelInfo | undefined {
+  return findProvider(catalog, provider)?.models.find((item) => item.model === model)
+}
+
+function defaultAiFields(catalog: AiProviderModels[]): Pick<
+  FormState,
+  'provider' | 'model' | 'thinking_level'
+> {
+  const provider = catalog[0]?.provider ?? ''
+  const modelInfo = catalog[0]?.models[0]
+  const model = modelInfo?.model ?? ''
+  const thinking_level = pickThinkingLevel(modelInfo?.thinking_levels ?? [])
+  return { provider, model, thinking_level }
+}
+
+const emptyForm = (
+  kind: ActorKind = 'ai',
+  catalog: AiProviderModels[] = [],
+): FormState => ({
   kind,
   name: '',
   description: '',
   enabled: true,
-  provider: '',
-  model: '',
-  thinking_level: 'medium',
+  ...(kind === 'ai'
+    ? defaultAiFields(catalog)
+    : { provider: '', model: '', thinking_level: 'off' as ThinkingLevel }),
   system_prompt: '',
 })
 
@@ -51,6 +106,12 @@ export function ActorsPage() {
     async (signal) => (await listActors(signal)).data,
     [],
   )
+  const {
+    status: modelsStatus,
+    data: modelsCatalog,
+    error: modelsError,
+    reload: reloadModels,
+  } = useAsync(async (signal) => (await listAiModels(signal)).data, [])
 
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Actor | null>(null)
@@ -62,29 +123,120 @@ export function ActorsPage() {
   const actors = data ?? []
   const humans = actors.filter((a) => a.kind === 'human')
   const ais = actors.filter((a) => a.kind === 'ai')
+  const catalog = modelsCatalog ?? EMPTY_CATALOG
+
+  const providerModels = useMemo(
+    () => findProvider(catalog, form.provider)?.models ?? EMPTY_MODELS,
+    [catalog, form.provider],
+  )
+  const selectedModel = useMemo(
+    () => findModel(catalog, form.provider, form.model),
+    [catalog, form.provider, form.model],
+  )
+  const thinkingLevels = useMemo(
+    () => selectedModel?.thinking_levels ?? EMPTY_THINKING_LEVELS,
+    [selectedModel],
+  )
+
+  const providerOptions = useMemo(() => {
+    const options = catalog.map((item) => ({
+      value: item.provider,
+      label: item.provider,
+    }))
+    if (form.provider && !options.some((opt) => opt.value === form.provider)) {
+      options.unshift({ value: form.provider, label: form.provider })
+    }
+    return options
+  }, [catalog, form.provider])
+
+  const modelOptions = useMemo(() => {
+    const options = providerModels.map((item) => ({
+      value: item.model,
+      label: item.name ? `${item.name} (${item.model})` : item.model,
+    }))
+    if (form.model && !options.some((opt) => opt.value === form.model)) {
+      options.unshift({ value: form.model, label: form.model })
+    }
+    return options
+  }, [providerModels, form.model])
+
+  const thinkingLevelOptions = useMemo(() => {
+    const options = thinkingLevels.map((level) => ({
+      value: level,
+      label: level,
+    }))
+    if (
+      form.thinking_level &&
+      !options.some((opt) => opt.value === form.thinking_level)
+    ) {
+      options.unshift({
+        value: form.thinking_level,
+        label: form.thinking_level,
+      })
+    }
+    return options
+  }, [thinkingLevels, form.thinking_level])
 
   function openCreate(kind: ActorKind) {
     setEditing(null)
-    setForm(emptyForm(kind))
+    setForm(emptyForm(kind, catalog))
     setFormError(null)
     setOpen(true)
   }
 
   function openEdit(actor: Actor) {
+    const provider = actor.provider ?? ''
+    const model = actor.model ?? ''
+    const modelInfo = findModel(catalog, provider, model)
+    const thinking_level = pickThinkingLevel(
+      modelInfo?.thinking_levels ?? (actor.thinking_level ? [actor.thinking_level] : []),
+      actor.thinking_level,
+    )
+
     setEditing(actor)
     setForm({
       kind: actor.kind,
       name: actor.name,
       description: actor.description ?? '',
       enabled: actor.enabled,
-      provider: actor.provider ?? '',
-      model: actor.model ?? '',
-      thinking_level: actor.thinking_level ?? 'medium',
+      provider,
+      model,
+      thinking_level,
       system_prompt: actor.system_prompt ?? '',
     })
     setFormError(null)
     setOpen(true)
   }
+
+  function onProviderChange(provider: string) {
+    const models = findProvider(catalog, provider)?.models ?? []
+    const modelInfo = models[0]
+    setForm((p) => ({
+      ...p,
+      provider,
+      model: modelInfo?.model ?? '',
+      thinking_level: pickThinkingLevel(modelInfo?.thinking_levels ?? []),
+    }))
+  }
+
+  function onModelChange(model: string) {
+    const modelInfo = findModel(catalog, form.provider, model)
+    setForm((p) => ({
+      ...p,
+      model,
+      thinking_level: pickThinkingLevel(
+        modelInfo?.thinking_levels ?? [],
+        p.thinking_level,
+      ),
+    }))
+  }
+
+  // 弹窗打开后模型目录才就绪时，给新建 AI 表单补默认值
+  useEffect(() => {
+    if (!open || editing || form.kind !== 'ai') return
+    if (form.provider || catalog.length === 0) return
+    setForm((p) => ({ ...p, ...defaultAiFields(catalog) }))
+  }, [open, editing, form.kind, form.provider, catalog])
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -318,30 +470,48 @@ export function ActorsPage() {
 
           {form.kind === 'ai' ? (
             <>
+              {modelsError ? (
+                <Alert variant="error" title={t('actors.modelsLoadFailed')}>
+                  {modelsError.summary}
+                  <div className="mt-2">
+                    <Button size="sm" onClick={() => void reloadModels()}>
+                      {t('common.retry')}
+                    </Button>
+                  </div>
+                </Alert>
+              ) : null}
+
+              {modelsStatus === 'loading' && !modelsCatalog ? (
+                <Spinner />
+              ) : null}
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label={t('actors.provider')} error={formError?.fieldErrors.provider}>
-                  <TextInput
+                  <Select
                     value={form.provider}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, provider: e.target.value }))
-                    }
-                    placeholder="anthropic"
-                    required
+                    onValueChange={onProviderChange}
+                    options={providerOptions}
+                    placeholder={t('actors.providerPlaceholder')}
+                    disabled={providerOptions.length === 0}
                   />
                 </Field>
                 <Field label={t('actors.model')} error={formError?.fieldErrors.model}>
-                  <TextInput
+                  <Select
                     value={form.model}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, model: e.target.value }))
-                    }
-                    placeholder="claude-sonnet-4-5"
-                    required
+                    onValueChange={onModelChange}
+                    options={modelOptions}
+                    placeholder={t('actors.modelPlaceholder')}
+                    disabled={!form.provider || modelOptions.length === 0}
                   />
                 </Field>
               </div>
               <Field
                 label={t('actors.thinkingLevel')}
+                hint={
+                  form.model && thinkingLevels.length === 0
+                    ? t('actors.noThinkingLevels')
+                    : undefined
+                }
                 error={formError?.fieldErrors.thinking_level}
               >
                 <Select
@@ -352,10 +522,9 @@ export function ActorsPage() {
                       thinking_level: thinking_level as ThinkingLevel,
                     }))
                   }
-                  options={THINKING_LEVELS.map((level) => ({
-                    value: level,
-                    label: level,
-                  }))}
+                  options={thinkingLevelOptions}
+                  placeholder={t('actors.thinkingLevelPlaceholder')}
+                  disabled={!form.model || thinkingLevelOptions.length === 0}
                 />
               </Field>
               <Field

@@ -1,6 +1,30 @@
 export type ActorKind = 'human' | 'ai'
-export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high' | 'max'
+/** 由 /ai_models 返回的候选值驱动；不同模型支持的集合不同。 */
+export type ThinkingLevel =
+  | 'off'
+  | 'minimal'
+  | 'low'
+  | 'medium'
+  | 'high'
+  | 'xhigh'
+  | 'max'
+  | (string & {})
 export type ProjectStatus = 'active' | 'archived'
+
+export interface AiModelInfo {
+  name: string
+  model: string
+  context_window: number
+  images: boolean
+  max_output: number
+  thinking: boolean
+  thinking_levels: ThinkingLevel[]
+}
+
+export interface AiProviderModels {
+  provider: string
+  models: AiModelInfo[]
+}
 
 export interface Actor {
   id: string
