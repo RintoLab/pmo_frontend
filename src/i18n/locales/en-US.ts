@@ -78,7 +78,7 @@ const dict: Record<MessageKey, string> = {
   'nav.settings': 'Settings',
 
   // Home showcase
-  'home.title': 'Knowledge base',
+  'home.title': 'PMO',
   'home.desc':
     'Documents and projects live here. The home page is a display window—open each section for the full list.',
   'home.seeAll': 'See all',

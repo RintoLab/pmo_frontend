@@ -75,7 +75,7 @@ export default {
   'nav.settings': '设置',
 
   // 首页橱窗
-  'home.title': '知识库',
+  'home.title': 'PMO',
   'home.desc': '文档与项目都在这里。首页只作橱窗陈列，完整列表请进各自入口。',
   'home.seeAll': '查看全部',
   'home.seeAllCount': '查看全部（{n}）',
