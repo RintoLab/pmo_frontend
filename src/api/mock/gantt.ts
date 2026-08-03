@@ -1,11 +1,12 @@
 /**
- * 首页甘特橱窗示例数据。
+ * 甘特示例数据。
  * 结构对齐 design/05 §9：计划条 + 实际条、σ、关键路径、超期、待确认。
+ * - 首页：按人汇聚（可跨项目，条更密）
+ * - 项目 Board：按项目汇聚（单人场景下更稀疏是正常的）
  * GET /iterations/:id/schedule 就绪后替换数据源即可。
  */
 import type { GanttSchedule } from '@/types/gantt'
 
-/** 以「今天往前 3 天」为迭代起点，便于实际条看起来在进行中 */
 function isoDaysFromToday(offset: number): string {
   const d = new Date()
   d.setHours(12, 0, 0, 0)
@@ -13,6 +14,7 @@ function isoDaysFromToday(offset: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+/** 首页个人橱窗：跨项目拼在一起，并行度更高 */
 export function mockHomeGanttSchedule(): GanttSchedule {
   // 迭代已进行到第 6 天（起点 = 今天 − 6）
   const nowDay = 6
@@ -99,6 +101,207 @@ export function mockHomeGanttSchedule(): GanttSchedule {
         actualStart: null,
         actualEnd: null,
         sigma: 0.6,
+        critical: true,
+        unconfirmed: false,
+      },
+    ],
+  }
+}
+
+/**
+ * 项目 Board 甘特：与 mockProjectBoard 同一迭代 / 任务树。
+ * 单人串行主路径，并行条很少——比首页个人排期更稀疏。
+ */
+export function mockProjectGanttSchedule(_projectSlug?: string): GanttSchedule {
+  const nowDay = 6
+  return {
+    sample: true,
+    iterationName: 'Iteration 3',
+    startsOn: isoDaysFromToday(-nowDay),
+    endsOn: isoDaysFromToday(14 - nowDay),
+    horizonDays: 16,
+    boundaryDay: 14,
+    bars: [
+      {
+        id: 't1',
+        title: '领域模型定稿',
+        depth: 0,
+        status: 'done',
+        planStart: 0,
+        planEnd: 1.5,
+        actualStart: 0,
+        actualEnd: 1.8,
+        sigma: 0.25,
+        critical: true,
+        unconfirmed: false,
+      },
+      {
+        id: 't4',
+        title: '仓库同步与凭据',
+        depth: 0,
+        status: 'done',
+        planStart: 1.5,
+        planEnd: 3,
+        actualStart: 1.8,
+        actualEnd: 2.9,
+        sigma: 0.2,
+        critical: false,
+        unconfirmed: false,
+      },
+      {
+        id: 'p-docs',
+        title: '文档 API 与阅读页',
+        depth: 0,
+        status: 'in_progress',
+        planStart: 3,
+        planEnd: 9,
+        actualStart: 3,
+        actualEnd: nowDay,
+        sigma: 0.9,
+        critical: true,
+        unconfirmed: false,
+      },
+      {
+        id: 't2a',
+        title: '文档列表与筛选',
+        depth: 1,
+        status: 'done',
+        planStart: 3,
+        planEnd: 4.2,
+        actualStart: 3,
+        actualEnd: 4,
+        sigma: 0.2,
+        critical: true,
+        unconfirmed: false,
+      },
+      {
+        id: 't2b',
+        title: '阅读器与历史 diff',
+        depth: 1,
+        status: 'in_progress',
+        planStart: 4.2,
+        planEnd: 7,
+        actualStart: 4.1,
+        actualEnd: nowDay,
+        sigma: 0.7,
+        critical: true,
+        unconfirmed: false,
+      },
+      {
+        id: 't2c',
+        title: '批注侧栏与话题入口',
+        depth: 1,
+        status: 'pending_review',
+        planStart: 7,
+        planEnd: 9,
+        actualStart: 5.2,
+        actualEnd: 5.9,
+        sigma: 0.5,
+        critical: true,
+        unconfirmed: false,
+      },
+      {
+        id: 'p-review',
+        title: '批注与评审轮次',
+        depth: 0,
+        status: 'todo',
+        planStart: 9,
+        planEnd: 12,
+        actualStart: null,
+        actualEnd: null,
+        sigma: 1.1,
+        critical: true,
+        unconfirmed: true,
+      },
+      {
+        id: 't3a',
+        title: '评审轮次状态机',
+        depth: 1,
+        status: 'todo',
+        planStart: 9,
+        planEnd: 10.5,
+        actualStart: null,
+        actualEnd: null,
+        sigma: 0.8,
+        critical: true,
+        unconfirmed: true,
+      },
+      {
+        id: 't3b',
+        title: '定稿后任务分解触发',
+        depth: 1,
+        status: 'todo',
+        planStart: 10.5,
+        planEnd: 12,
+        actualStart: null,
+        actualEnd: null,
+        sigma: 0.6,
+        critical: true,
+        unconfirmed: true,
+      },
+      {
+        id: 'p-board',
+        title: '看板与任务分解',
+        depth: 0,
+        status: 'todo',
+        // 单人：文档主路径走完才轮到看板，几乎不与关键路径并行
+        planStart: 12,
+        planEnd: 14.5,
+        actualStart: null,
+        actualEnd: null,
+        sigma: 0.9,
+        critical: false,
+        unconfirmed: true,
+      },
+      {
+        id: 't5a',
+        title: '看板泳道只读视图',
+        depth: 1,
+        status: 'todo',
+        planStart: 12,
+        planEnd: 12.8,
+        actualStart: null,
+        actualEnd: null,
+        sigma: 0.3,
+        critical: false,
+        unconfirmed: false,
+      },
+      {
+        id: 't5b',
+        title: '领取与拖拽状态转移',
+        depth: 1,
+        status: 'todo',
+        planStart: 12.8,
+        planEnd: 13.8,
+        actualStart: null,
+        actualEnd: null,
+        sigma: 0.5,
+        critical: false,
+        unconfirmed: true,
+      },
+      {
+        id: 't5c',
+        title: '任务裂解入口',
+        depth: 1,
+        status: 'todo',
+        planStart: 13.8,
+        planEnd: 14.5,
+        actualStart: null,
+        actualEnd: null,
+        sigma: 0.4,
+        critical: false,
+        unconfirmed: true,
+      },
+      {
+        id: 't6',
+        title: '迭代收尾与复盘',
+        depth: 0,
+        status: 'todo',
+        planStart: 14.5,
+        planEnd: 15.5, // 越过边界 → 超期标红
+        actualStart: null,
+        actualEnd: null,
+        sigma: 0.35,
         critical: true,
         unconfirmed: false,
       },

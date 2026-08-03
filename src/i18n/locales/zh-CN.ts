@@ -88,8 +88,7 @@ export default {
   'home.projects.empty': '还没有项目。去项目列表新建一个。',
   'home.projects.go': '进入项目列表',
   'home.gantt.title': '排期',
-  'home.gantt.subtitle': '当前迭代的甘特一瞥。只读；CPM 日期是推算不是承诺。',
-  'home.gantt.sample': '示例数据',
+  'home.gantt.subtitle': '你的跨项目个人排期一瞥。只读；CPM 日期是推算不是承诺。',
   'home.demo.ann.title': '批注与话题体验',
   'home.demo.ann.desc':
     '一篇本地示例文档：划选写批注，勾选批注开话题，AI 在后台聊。不落库，刷新重置。',
@@ -101,16 +100,18 @@ export default {
   'demo.ann.bannerTitle': '这是临时示例页',
   'demo.ann.bannerDesc':
     '正文与批注、话题都在浏览器内存里。划选 → 赞同/写批注/不赞同；勾选批注 → 开话题；话题 tab 看并发对话与 AI 提问。刷新回到初始样例。',
-  'home.gantt.task': '任务',
-  'home.gantt.boundary': '迭代边界',
-  'home.gantt.unconfirmed': '估时待确认',
-  'home.gantt.disclaimer':
-    '计划条由估时与依赖推导，实际条来自开始/完成时间。σ 越大越不确定。排期 API 就绪后换成真实迭代数据。',
-  'home.gantt.aria': '迭代 {name} 的甘特图',
-  'home.gantt.legend.plan': '计划',
-  'home.gantt.legend.critical': '关键路径',
-  'home.gantt.legend.actual': '实际',
-  'home.gantt.legend.overdue': '超期',
+  // 甘特共用（首页个人橱窗 / 项目 Board）
+  'gantt.sample': '示例数据',
+  'gantt.task': '任务',
+  'gantt.boundary': '迭代边界',
+  'gantt.unconfirmed': '估时待确认',
+  'gantt.disclaimer':
+    '计划条由估时与依赖推导，实际条来自开始/完成时间。σ 越大越不确定。排期 API 就绪后换成真实数据。',
+  'gantt.aria': '迭代 {name} 的甘特图',
+  'gantt.legend.plan': '计划',
+  'gantt.legend.critical': '关键路径',
+  'gantt.legend.actual': '实际',
+  'gantt.legend.overdue': '超期',
 
   // 状态
   'status.active': '进行中',
@@ -204,6 +205,9 @@ export default {
 
   // 看板（design/05 §7，只读展示；任务 API 就绪前用示例数据）
   'board.title': '看板',
+  'board.gantt.title': '项目排期',
+  'board.gantt.subtitle':
+    '本项目当前迭代的甘特。按项目汇聚，单人场景下比个人首页排期更稀疏是正常的。',
   'board.sample': '示例数据',
   'board.progress': '进度',
   'board.progressAria': '迭代加权进度 {pct}%',

@@ -12,10 +12,12 @@ import {
 } from '@/api/repos'
 import { listDocuments } from '@/api/documents'
 import { mockProjectBoard } from '@/api/mock/board'
+import { mockProjectGanttSchedule } from '@/api/mock/gantt'
 import { documentTitle } from '@/types/docs'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
 import { TaskBoard } from '@/components/board/TaskBoard'
+import { MiniGantt } from '@/components/gantt/MiniGantt'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -349,10 +351,23 @@ export function ProjectDetailPage() {
         </Alert>
       ) : null}
 
-      {/* 看板：任务 API 未就绪前用示例数据占位（design/05 §7） */}
-      <section className="flex flex-col gap-3">
-        <h2 className="font-serif text-[1.15rem] text-heading">{t('board.title')}</h2>
-        <TaskBoard board={mockProjectBoard(project.slug)} />
+      {/* 看板 + 项目甘特：任务/排期 API 未就绪前用示例数据占位（design/05 §7 / §9） */}
+      <section className="flex flex-col gap-5">
+        <div className="flex flex-col gap-3">
+          <h2 className="font-serif text-[1.15rem] text-heading">{t('board.title')}</h2>
+          <TaskBoard board={mockProjectBoard(project.slug)} />
+        </div>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-serif text-[1.15rem] text-heading">
+              {t('board.gantt.title')}
+            </h2>
+            <p className="text-[0.9rem] text-muted-foreground">
+              {t('board.gantt.subtitle')}
+            </p>
+          </div>
+          <MiniGantt schedule={mockProjectGanttSchedule(project.slug)} />
+        </div>
       </section>
 
       <section className="rounded-lg border border-border bg-card px-5 py-[18px]">

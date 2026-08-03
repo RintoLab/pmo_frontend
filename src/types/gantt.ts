@@ -2,7 +2,7 @@
  * 甘特图展示模型（design/05 §9）。
  *
  * 日期由 CPM 从迭代起点 + 依赖 + 估时推导，任务本身没有 planned_start/end。
- * schedule API 就绪前，首页橱窗用 mock 数据驱动同一套组件。
+ * schedule API 就绪前，首页（按人）与项目 Board（按项目）用 mock 驱动同一套组件。
  */
 
 export type GanttTaskStatus =

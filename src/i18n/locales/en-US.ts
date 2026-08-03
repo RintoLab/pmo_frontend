@@ -93,8 +93,7 @@ const dict: Record<MessageKey, string> = {
   'home.projects.go': 'Open projects',
   'home.gantt.title': 'Schedule',
   'home.gantt.subtitle':
-    'A glance at the current iteration. Read-only; CPM dates are projections, not commitments.',
-  'home.gantt.sample': 'Sample data',
+    'A glance at your personal cross-project schedule. Read-only; CPM dates are projections, not commitments.',
   'home.demo.ann.title': 'Annotations & topics',
   'home.demo.ann.desc':
     'A local sample: select text to annotate, multi-select notes to start a topic, chat with AI in the background. Nothing is persisted; refresh resets.',
@@ -106,16 +105,18 @@ const dict: Record<MessageKey, string> = {
   'demo.ann.bannerTitle': 'Temporary sample page',
   'demo.ann.bannerDesc':
     'Body, annotations, and topics live in browser memory. Select text → agree / comment / disagree; multi-select notes → start a topic; use the Topics tab for concurrent chats and AI questions. Refresh restores the starter sample.',
-  'home.gantt.task': 'Task',
-  'home.gantt.boundary': 'Iteration end',
-  'home.gantt.unconfirmed': 'Estimate unconfirmed',
-  'home.gantt.disclaimer':
-    'Plan bars are derived from estimates and dependencies; actual bars from start/finish times. Larger σ means less certainty. Real iteration data lands with the schedule API.',
-  'home.gantt.aria': 'Gantt chart for iteration {name}',
-  'home.gantt.legend.plan': 'Plan',
-  'home.gantt.legend.critical': 'Critical path',
-  'home.gantt.legend.actual': 'Actual',
-  'home.gantt.legend.overdue': 'Overdue',
+  // Shared gantt labels (home personal showcase / project board)
+  'gantt.sample': 'Sample data',
+  'gantt.task': 'Task',
+  'gantt.boundary': 'Iteration end',
+  'gantt.unconfirmed': 'Estimate unconfirmed',
+  'gantt.disclaimer':
+    'Plan bars are derived from estimates and dependencies; actual bars from start/finish times. Larger σ means less certainty. Real data lands with the schedule API.',
+  'gantt.aria': 'Gantt chart for iteration {name}',
+  'gantt.legend.plan': 'Plan',
+  'gantt.legend.critical': 'Critical path',
+  'gantt.legend.actual': 'Actual',
+  'gantt.legend.overdue': 'Overdue',
 
   // Status
   'status.active': 'Active',
@@ -214,6 +215,9 @@ const dict: Record<MessageKey, string> = {
 
   // Board (design/05 §7, read-only; sample data until task API is ready)
   'board.title': 'Board',
+  'board.gantt.title': 'Project schedule',
+  'board.gantt.subtitle':
+    "Gantt for this project's current iteration. Project-scoped; sparser than the personal home schedule is normal for a single-person setup.",
   'board.sample': 'Sample data',
   'board.progress': 'Progress',
   'board.progressAria': 'Weighted iteration progress {pct}%',

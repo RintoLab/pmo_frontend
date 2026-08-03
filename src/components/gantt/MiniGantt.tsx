@@ -24,7 +24,7 @@ function formatDayLabel(startsOn: string, day: number, locale: string): string {
 }
 
 /**
- * 首页橱窗用的紧凑只读甘特。
+ * 紧凑只读甘特（首页个人橱窗 / 项目 Board 共用）。
  * 计划条 + 实际条 + σ 尾、关键路径、迭代边界、超期段。
  */
 export function MiniGantt({
@@ -64,7 +64,7 @@ export function MiniGantt({
           </span>
           {schedule.sample ? (
             <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.72rem] font-semibold text-warning">
-              {t('home.gantt.sample')}
+              {t('gantt.sample')}
             </span>
           ) : null}
         </div>
@@ -76,7 +76,7 @@ export function MiniGantt({
           className="relative min-w-[560px]"
           style={{ height: chartH }}
           role="img"
-          aria-label={t('home.gantt.aria', { name: schedule.iterationName })}
+          aria-label={t('gantt.aria', { name: schedule.iterationName })}
         >
           {/* 左侧任务名 */}
           <div
@@ -87,7 +87,7 @@ export function MiniGantt({
               className="flex items-end px-3 pb-1 text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase"
               style={{ height: HEAD_H }}
             >
-              {t('home.gantt.task')}
+              {t('gantt.task')}
             </div>
             {bars.map((bar) => (
               <div
@@ -103,7 +103,7 @@ export function MiniGantt({
                 {bar.unconfirmed ? (
                   <span
                     className="shrink-0 rounded bg-warning-soft px-1 text-[0.65rem] font-bold text-warning"
-                    title={t('home.gantt.unconfirmed')}
+                    title={t('gantt.unconfirmed')}
                   >
                     ?
                   </span>
@@ -146,13 +146,13 @@ export function MiniGantt({
               <div
                 className="absolute top-0 bottom-0 z-[1] w-0 border-l-2 border-dashed border-destructive/70"
                 style={{ left: `${pct(boundaryDay, horizonDays)}%` }}
-                title={t('home.gantt.boundary')}
+                title={t('gantt.boundary')}
               />
               <div
                 className="pointer-events-none absolute top-1 z-[1] -translate-x-1/2 rounded bg-destructive-soft px-1.5 py-0.5 text-[0.65rem] font-semibold text-destructive"
                 style={{ left: `${pct(boundaryDay, horizonDays)}%` }}
               >
-                {t('home.gantt.boundary')}
+                {t('gantt.boundary')}
               </div>
             </div>
 
@@ -171,7 +171,7 @@ export function MiniGantt({
       </div>
 
       <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
-        {t('home.gantt.disclaimer')}
+        {t('gantt.disclaimer')}
       </p>
     </div>
   )
@@ -258,10 +258,10 @@ function GanttRow({
 function Legend() {
   const { t } = useI18n()
   const items: { label: string; className: string }[] = [
-    { label: t('home.gantt.legend.plan'), className: 'bg-muted-foreground/40' },
-    { label: t('home.gantt.legend.critical'), className: 'bg-primary/70' },
-    { label: t('home.gantt.legend.actual'), className: 'bg-info' },
-    { label: t('home.gantt.legend.overdue'), className: 'bg-destructive/70' },
+    { label: t('gantt.legend.plan'), className: 'bg-muted-foreground/40' },
+    { label: t('gantt.legend.critical'), className: 'bg-primary/70' },
+    { label: t('gantt.legend.actual'), className: 'bg-info' },
+    { label: t('gantt.legend.overdue'), className: 'bg-destructive/70' },
   ]
   return (
     <ul className="hidden flex-wrap items-center gap-x-3 gap-y-1 sm:flex">
