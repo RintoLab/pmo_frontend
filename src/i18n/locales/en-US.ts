@@ -266,6 +266,31 @@ const dict: Record<MessageKey, string> = {
   'board.detail.readonlyHint':
     'Read-only for now. Claim, edit estimates, split, and edit dependencies land with the task API.',
 
+  // WBS (design/05 §8, read-only structure view; sample data until task API is ready)
+  'wbs.title': 'WBS',
+  'wbs.pageSubtitle':
+    'Full project task tree. Includes containers and unscheduled work (backlog); Gantt cannot draw unscheduled tasks, and the board only shows current-iteration leaves.',
+  'wbs.heading': 'Work breakdown',
+  'wbs.subtitle':
+    'See how work is decomposed and what is still outside an iteration. Read-only; change tasks on the board.',
+  'wbs.sample': 'Sample data',
+  'wbs.section.scheduled': 'Scheduled',
+  'wbs.section.unscheduled': 'Unscheduled',
+  'wbs.section.unscheduledMeta': 'Backlog · not in an iteration yet',
+  'wbs.empty.scheduled': 'No tasks in the current iteration.',
+  'wbs.empty.unscheduled': 'No unscheduled tasks.',
+  'wbs.container': 'Container',
+  'wbs.estimateSum': 'Sum of child estimates',
+  'wbs.blocked': 'Blocked by upstream work',
+  'wbs.progressAria': 'Subtree weighted progress {pct}%',
+  'wbs.expandAll': 'Expand all',
+  'wbs.collapseAll': 'Collapse all',
+  'wbs.expandNode': 'Expand',
+  'wbs.collapseNode': 'Collapse',
+  'wbs.disclaimer':
+    'Read-only structure view: containers and unscheduled work included. Hierarchy and rolled-up progress only; schedule or change status on the board once the task API lands.',
+  'wbs.aria': 'Project WBS (current iteration {name})',
+
   // Document browse (T9.2, top-level)
   'docs.title': 'Documents',
   'docs.desc':

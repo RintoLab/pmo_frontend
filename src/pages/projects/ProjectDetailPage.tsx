@@ -13,11 +13,13 @@ import {
 import { listDocuments } from '@/api/documents'
 import { mockProjectBoard } from '@/api/mock/board'
 import { mockProjectGanttSchedule } from '@/api/mock/gantt'
+import { mockProjectWbs } from '@/api/mock/wbs'
 import { documentTitle } from '@/types/docs'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
 import { TaskBoard } from '@/components/board/TaskBoard'
 import { MiniGantt } from '@/components/gantt/MiniGantt'
+import { WbsTree } from '@/components/wbs/WbsTree'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -351,11 +353,18 @@ export function ProjectDetailPage() {
         </Alert>
       ) : null}
 
-      {/* 看板 + 项目甘特：任务/排期 API 未就绪前用示例数据占位（design/05 §7 / §9） */}
+      {/* 看板 + WBS + 甘特：任务 API 未就绪前用示例数据占位（design/05 §7 / §8 / §9） */}
       <section className="flex flex-col gap-5">
         <div className="flex flex-col gap-3">
           <h2 className="font-serif text-[1.15rem] text-heading">{t('board.title')}</h2>
           <TaskBoard board={mockProjectBoard(project.slug)} />
+        </div>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-serif text-[1.15rem] text-heading">{t('wbs.title')}</h2>
+            <p className="text-[0.9rem] text-muted-foreground">{t('wbs.pageSubtitle')}</p>
+          </div>
+          <WbsTree forest={mockProjectWbs(project.slug)} />
         </div>
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">

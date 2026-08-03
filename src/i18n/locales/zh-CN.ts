@@ -254,6 +254,30 @@ export default {
   'board.detail.notCompleted': '尚未完成',
   'board.detail.readonlyHint': '当前为只读详情。领取、改估时、裂解、改依赖等任务 API 就绪后在此操作。',
 
+  // WBS（design/05 §8，只读结构视图；任务 API 就绪前用示例数据）
+  'wbs.title': 'WBS',
+  'wbs.pageSubtitle':
+    '项目全部任务的结构树。含容器与未排期（backlog）；甘特画不出未排期，看板只看当前迭代叶子。',
+  'wbs.heading': '任务分解结构',
+  'wbs.subtitle': '通览怎么拆的、哪些还没排进迭代。只读；改任务去看板。',
+  'wbs.sample': '示例数据',
+  'wbs.section.scheduled': '已排期',
+  'wbs.section.unscheduled': '未排期',
+  'wbs.section.unscheduledMeta': 'Backlog · 尚未归属迭代',
+  'wbs.empty.scheduled': '当前迭代还没有任务。',
+  'wbs.empty.unscheduled': '没有未排期任务。',
+  'wbs.container': '容器',
+  'wbs.estimateSum': '子任务估时合计',
+  'wbs.blocked': '被上游阻塞',
+  'wbs.progressAria': '子树加权进度 {pct}%',
+  'wbs.expandAll': '全部展开',
+  'wbs.collapseAll': '全部折叠',
+  'wbs.expandNode': '展开',
+  'wbs.collapseNode': '折叠',
+  'wbs.disclaimer':
+    '只读结构视图：含容器与未排期。层级与进度上卷；要改状态或排进迭代，等任务 API 就绪后在看板操作。',
+  'wbs.aria': '项目任务 WBS（当前迭代 {name}）',
+
   // 文档浏览（T9.2，顶层入口）
   'docs.title': '文档',
   'docs.desc': '知识库的顶层入口。项目只是筛选器；未归属任何项目也是正常状态。',

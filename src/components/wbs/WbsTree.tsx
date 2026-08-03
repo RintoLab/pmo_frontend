@@ -1,0 +1,358 @@
+import { useMemo, useState } from 'react'
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Lock,
+} from 'lucide-react'
+import {
+  formatEstimate,
+  formatHours,
+  STATUS_LABEL_KEY,
+  statusBadgeVariant,
+} from '@/components/board/format'
+import { Badge } from '@/components/ui/badge'
+import { useI18n } from '@/i18n/context'
+import { cn } from '@/lib/utils'
+import type { WbsForest, WbsNode } from '@/types/wbs'
+
+/**
+ * 项目详情用的只读 WBS 树（design/05 §8）。
+ * 已排期 + 未排期（backlog）两组；可折叠；容器显示合计估时与子树进度。
+ */
+export function WbsTree({
+  forest,
+  className,
+}: {
+  forest: WbsForest
+  className?: string
+}) {
+  const { t } = useI18n()
+
+  const allIds = useMemo(
+    () => collectIds([...forest.scheduled, ...forest.unscheduled]),
+    [forest.scheduled, forest.unscheduled],
+  )
+  // 默认全部展开
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(allIds))
+
+  const allExpanded = allIds.every((id) => expanded.has(id))
+
+  function toggle(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleAll() {
+    setExpanded(allExpanded ? new Set() : new Set(allIds))
+  }
+
+  return (
+    <div
+      className={cn(
+        'overflow-hidden rounded-lg border border-border bg-card',
+        className,
+      )}
+      role="region"
+      aria-label={t('wbs.aria', { name: forest.iterationName })}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-serif text-[1.1rem] text-heading">
+              {t('wbs.heading')}
+            </span>
+            {forest.sample ? (
+              <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.72rem] font-semibold text-warning">
+                {t('wbs.sample')}
+              </span>
+            ) : null}
+          </div>
+          <p className="max-w-[64ch] text-[0.88rem] text-muted-foreground">
+            {t('wbs.subtitle')}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={toggleAll}
+          className={cn(
+            'inline-flex items-center gap-1.5 rounded-full border border-transparent px-2.5 py-1',
+            'text-[0.75rem] font-semibold text-muted-foreground transition-colors',
+            'outline-none hover:bg-muted hover:text-heading focus-visible:ring-3 focus-visible:ring-ring/25',
+          )}
+        >
+          {allExpanded ? (
+            <>
+              <ChevronsDownUp className="size-3.5" aria-hidden />
+              {t('wbs.collapseAll')}
+            </>
+          ) : (
+            <>
+              <ChevronsUpDown className="size-3.5" aria-hidden />
+              {t('wbs.expandAll')}
+            </>
+          )}
+        </button>
+      </div>
+
+      <div className="flex flex-col divide-y divide-border">
+        <WbsSection
+          title={t('wbs.section.scheduled')}
+          meta={`${forest.iterationName} · ${forest.startsOn} → ${forest.endsOn}`}
+          nodes={forest.scheduled}
+          expanded={expanded}
+          onToggle={toggle}
+          emptyLabel={t('wbs.empty.scheduled')}
+        />
+        <WbsSection
+          title={t('wbs.section.unscheduled')}
+          meta={t('wbs.section.unscheduledMeta')}
+          nodes={forest.unscheduled}
+          expanded={expanded}
+          onToggle={toggle}
+          emptyLabel={t('wbs.empty.unscheduled')}
+          emphasize
+        />
+      </div>
+
+      <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
+        {t('wbs.disclaimer')}
+      </p>
+    </div>
+  )
+}
+
+function WbsSection({
+  title,
+  meta,
+  nodes,
+  expanded,
+  onToggle,
+  emptyLabel,
+  emphasize = false,
+}: {
+  title: string
+  meta: string
+  nodes: WbsNode[]
+  expanded: Set<string>
+  onToggle: (id: string) => void
+  emptyLabel: string
+  emphasize?: boolean
+}) {
+  const count = countNodes(nodes)
+
+  return (
+    <section className={cn(emphasize && 'bg-muted/25')}>
+      <header className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-4 pt-3.5 pb-2">
+        <h3 className="text-[0.82rem] font-semibold tracking-wide text-heading uppercase">
+          {title}
+        </h3>
+        <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.72rem] font-semibold tabular-nums text-muted-foreground">
+          {count}
+        </span>
+        <span className="text-[0.78rem] text-muted-foreground">{meta}</span>
+      </header>
+
+      {nodes.length === 0 ? (
+        <p className="px-4 pb-3.5 text-[0.85rem] text-muted-foreground">
+          {emptyLabel}
+        </p>
+      ) : (
+        <ul className="flex flex-col px-2 pb-2.5" role="tree">
+          {nodes.map((node) => (
+            <WbsRow
+              key={node.id}
+              node={node}
+              depth={0}
+              expanded={expanded}
+              onToggle={onToggle}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+function WbsRow({
+  node,
+  depth,
+  expanded,
+  onToggle,
+}: {
+  node: WbsNode
+  depth: number
+  expanded: Set<string>
+  onToggle: (id: string) => void
+}) {
+  const { t } = useI18n()
+  const isOpen = expanded.has(node.id)
+  const hasKids = node.isContainer && node.children.length > 0
+  const progressPct = Math.round(
+    Math.min(1, Math.max(0, node.progress)) * 100,
+  )
+  const estimateLabel = node.isContainer
+    ? `Σ ${formatHours(node.estimateHours)}`
+    : formatEstimate(node.estimateHours, node.estimateConfirmed)
+  const isCancelled = node.status === 'cancelled'
+
+  return (
+    <li role="treeitem" aria-expanded={hasKids ? isOpen : undefined}>
+      <div
+        className={cn(
+          'group flex items-center gap-2 rounded-md py-1.5 pr-2',
+          'hover:bg-muted/60',
+          isCancelled && 'opacity-60',
+        )}
+        style={{ paddingLeft: 8 + depth * 16 }}
+      >
+        {hasKids ? (
+          <button
+            type="button"
+            onClick={() => onToggle(node.id)}
+            className={cn(
+              'inline-flex size-6 shrink-0 items-center justify-center rounded-md',
+              'text-muted-foreground outline-none transition-colors',
+              'hover:bg-muted hover:text-heading focus-visible:ring-3 focus-visible:ring-ring/25',
+            )}
+            aria-label={
+              isOpen ? t('wbs.collapseNode') : t('wbs.expandNode')
+            }
+          >
+            {isOpen ? (
+              <ChevronDown className="size-3.5" aria-hidden />
+            ) : (
+              <ChevronRight className="size-3.5" aria-hidden />
+            )}
+          </button>
+        ) : (
+          <span className="inline-flex size-6 shrink-0" aria-hidden />
+        )}
+
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <span
+            className={cn(
+              'truncate text-[0.92rem] font-medium text-heading',
+              isCancelled &&
+                'text-muted-foreground line-through decoration-muted-foreground/50',
+            )}
+            title={node.title}
+          >
+            {node.title}
+          </span>
+
+          {node.isContainer ? (
+            <Badge variant="muted">{t('wbs.container')}</Badge>
+          ) : null}
+
+          <Badge variant={statusBadgeVariant(node.status)}>
+            {t(STATUS_LABEL_KEY[node.status])}
+          </Badge>
+
+          {node.blocked ? (
+            <span
+              className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-warning"
+              title={t('wbs.blocked')}
+            >
+              <Lock className="size-3" aria-hidden />
+              <span className="sr-only">{t('wbs.blocked')}</span>
+            </span>
+          ) : null}
+        </div>
+
+        <div className="ml-auto flex shrink-0 items-center gap-2.5 sm:gap-3">
+          <span
+            className={cn(
+              'min-w-[3.2rem] text-right font-mono text-[0.75rem] tabular-nums text-muted-foreground',
+              !node.estimateConfirmed &&
+                !isCancelled &&
+                'text-warning',
+              node.isContainer && 'font-semibold',
+            )}
+            title={
+              node.isContainer
+                ? t('wbs.estimateSum')
+                : node.estimateConfirmed
+                  ? t('board.estimate')
+                  : t('board.estimateUnconfirmed')
+            }
+          >
+            {estimateLabel}
+          </span>
+
+          <div
+            className="hidden w-20 flex-col gap-0.5 sm:flex"
+            title={t('wbs.progressAria', { pct: progressPct })}
+          >
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-valuenow={progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={t('wbs.progressAria', { pct: progressPct })}
+            >
+              <div
+                className={cn(
+                  'h-full rounded-full transition-[width]',
+                  isCancelled ? 'bg-muted-foreground/40' : 'bg-primary',
+                )}
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+
+          <span className="w-9 text-right text-[0.75rem] tabular-nums text-muted-foreground">
+            {progressPct}%
+          </span>
+        </div>
+      </div>
+
+      {hasKids && isOpen ? (
+        <ul role="group">
+          {node.children.map((child) => (
+            <WbsRow
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              expanded={expanded}
+              onToggle={onToggle}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  )
+}
+
+function collectIds(nodes: WbsNode[]): string[] {
+  const ids: string[] = []
+  function walk(list: WbsNode[]) {
+    for (const n of list) {
+      if (n.isContainer) {
+        ids.push(n.id)
+        walk(n.children)
+      }
+    }
+  }
+  walk(nodes)
+  return ids
+}
+
+function countNodes(nodes: WbsNode[]): number {
+  let n = 0
+  function walk(list: WbsNode[]) {
+    for (const node of list) {
+      n += 1
+      walk(node.children)
+    }
+  }
+  walk(nodes)
+  return n
+}
