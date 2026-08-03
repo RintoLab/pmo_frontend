@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, Wrench } from 'lucide-react'
+import { useT } from '@/i18n/context'
+import { cn } from '@/lib/utils'
+import type { ChatItem } from '@/types/piSession'
+
+function ThinkingBlock({ text }: { text: string }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  if (!text.trim()) return null
+  return (
+    <div className="mt-1.5 rounded-md border border-border/70 bg-muted/40 text-[0.82rem]">
+      <button
+        type="button"
+        className="flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left text-muted-foreground hover:text-card-foreground"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        <span>{t('chat.thinking')}</span>
+      </button>
+      {open ? (
+        <pre className="max-h-48 overflow-auto border-t border-border/70 px-2.5 py-2 whitespace-pre-wrap text-muted-foreground">
+          {text}
+        </pre>
+      ) : null}
+    </div>
+  )
+}
+
+function ToolCallsBlock({
+  toolCalls,
+}: {
+  toolCalls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>
+}) {
+  const t = useT()
+  if (toolCalls.length === 0) return null
+  return (
+    <div className="mt-1.5 flex flex-col gap-1">
+      {toolCalls.map((call) => (
+        <details
+          key={call.id}
+          className="rounded-md border border-border/70 bg-muted/30 text-[0.82rem]"
+        >
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1.5 text-muted-foreground marker:content-none [&::-webkit-details-marker]:hidden">
+            <Wrench className="size-3.5 shrink-0" />
+            <span className="font-medium text-card-foreground">{call.name}</span>
+            <span className="text-muted-foreground">{t('chat.toolCall')}</span>
+          </summary>
+          <pre className="max-h-40 overflow-auto border-t border-border/70 px-2.5 py-2 whitespace-pre-wrap text-muted-foreground">
+            {JSON.stringify(call.arguments, null, 2)}
+          </pre>
+        </details>
+      ))}
+    </div>
+  )
+}
+
+function SystemText({ text, level }: { text: string; level?: 'info' | 'warning' | 'error' }) {
+  const t = useT()
+  let label = text
+  if (text === 'session_exited') label = t('chat.system.exited')
+  else if (text === 'session_expired') label = t('chat.system.expired')
+  else if (text.startsWith('prompt_failed:')) {
+    label = t('chat.system.promptFailed', { reason: text.slice('prompt_failed:'.length) })
+  } else if (text.startsWith('answer_failed:')) {
+    label = t('chat.system.answerFailed', { reason: text.slice('answer_failed:'.length) })
+  }
+
+  return (
+    <div
+      className={cn(
+        'mx-auto max-w-[90%] rounded-full px-3 py-1 text-center text-[0.78rem]',
+        level === 'error' && 'bg-destructive-soft text-destructive',
+        level === 'warning' && 'bg-warning-soft text-warning',
+        (!level || level === 'info') && 'bg-muted text-muted-foreground',
+      )}
+    >
+      {label}
+    </div>
+  )
+}
+
+function MessageBubble({ item }: { item: ChatItem }) {
+  const t = useT()
+
+  if (item.kind === 'system') {
+    return <SystemText text={item.text} level={item.level} />
+  }
+
+  if (item.kind === 'user') {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-[0.92rem] leading-relaxed whitespace-pre-wrap text-primary-foreground">
+          {item.text}
+        </div>
+      </div>
+    )
+  }
+
+  if (item.kind === 'tool') {
+    return (
+      <div className="flex justify-start">
+        <details
+          className={cn(
+            'max-w-[90%] rounded-xl border text-[0.82rem]',
+            item.isError
+              ? 'border-destructive/30 bg-destructive-soft/40'
+              : 'border-border bg-muted/40',
+          )}
+        >
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 marker:content-none [&::-webkit-details-marker]:hidden">
+            <Wrench className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="font-medium">
+              {t('chat.toolResult', { name: item.toolName })}
+            </span>
+            {item.isError ? (
+              <span className="text-destructive">{t('chat.toolError')}</span>
+            ) : null}
+          </summary>
+          <pre className="max-h-48 overflow-auto border-t border-border/70 px-2.5 py-2 whitespace-pre-wrap text-muted-foreground">
+            {item.text || t('chat.emptyToolResult')}
+          </pre>
+        </details>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex justify-start">
+      <div className="max-w-[90%] rounded-2xl rounded-bl-md border border-border bg-card px-3.5 py-2 text-[0.92rem] leading-relaxed shadow-sm">
+        {item.thinking ? <ThinkingBlock text={item.thinking} /> : null}
+        {item.text ? (
+          <div className="whitespace-pre-wrap text-card-foreground">
+            {item.text}
+            {item.streaming ? (
+              <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-primary/70 align-middle" />
+            ) : null}
+          </div>
+        ) : item.streaming ? (
+          <div className="text-muted-foreground">{t('chat.generating')}</div>
+        ) : (
+          <div className="text-muted-foreground">{t('chat.emptyAssistant')}</div>
+        )}
+        <ToolCallsBlock toolCalls={item.toolCalls} />
+        {item.error ? (
+          <div className="mt-1.5 text-[0.82rem] text-destructive">{item.error}</div>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+export function ChatMessages({ items }: { items: ChatItem[] }) {
+  const t = useT()
+  const bottomRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [items])
+
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+        <p className="font-serif text-lg text-heading">{t('chat.emptyTitle')}</p>
+        <p className="max-w-[32ch] text-[0.9rem] leading-relaxed text-muted-foreground">
+          {t('chat.emptyDesc')}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-3">
+      {items.map((item) => (
+        <MessageBubble key={item.id} item={item} />
+      ))}
+      <div ref={bottomRef} />
+    </div>
+  )
+}

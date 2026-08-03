@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
+import { AnnotationDemoPage } from '@/pages/demo/AnnotationDemoPage'
 import { DocumentListPage } from '@/pages/documents/DocumentListPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { HomePage } from '@/pages/HomePage'
@@ -8,16 +9,20 @@ import { ProjectListPage } from '@/pages/projects/ProjectListPage'
 import { ActorsPage } from '@/pages/settings/ActorsPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
+import { SessionsPage } from '@/pages/sessions/SessionsPage'
 
 export default function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
+        {/* 临时：批注能力体验页（本地 mock，不持久化） */}
+        <Route path="demo/annotations" element={<AnnotationDemoPage />} />
         <Route path="documents" element={<DocumentListPage />} />
         <Route path="documents/:docId" element={<DocumentPage />} />
         <Route path="projects" element={<ProjectListPage />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />
+        <Route path="sessions" element={<SessionsPage />} />
         {/* 旧路径兼容：项目下的文档阅读 → 顶层文档 */}
         <Route path="projects/:slug/documents/:docId" element={<LegacyDocumentRedirect />} />
         <Route path="settings" element={<SettingsLayout />}>

@@ -584,6 +584,121 @@ mark.doc-ann-mark {
   text-decoration: none;
   background: transparent;
 }
+/*
+ * 协作态色点
+ * 灰常亮=待决 · 绿闪=正在聊 · 绿常亮=阶段聊完 · 黄闪=等你处理
+ * 正文：段旁 gutter 聚合；侧栏：卡片角点
+ */
+@keyframes doc-ann-dot-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.doc-ann-collab__dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--bg-elevated) 85%, transparent);
+}
+
+/* 侧栏卡片右上角小点 */
+.ann-collab-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+}
+
+/*
+ * 右侧 gutter 轨：夹在文档卡片与批注侧栏之间，不入侵正文。
+ * 布局：[ 文档 | gutter 1.75rem | 侧栏 ]
+ */
+.doc-ann-gutter-rail {
+  pointer-events: none;
+}
+.doc-ann-gutter-rail__item {
+  pointer-events: auto;
+}
+.doc-ann-gutter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.2rem;
+  border: none;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--bg-elevated) 88%, transparent);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px color-mix(in oklab, var(--text-h) 8%, transparent);
+  cursor: pointer;
+  line-height: 0;
+  transition: filter 0.12s ease, box-shadow 0.12s ease;
+}
+.doc-ann-gutter-btn:hover {
+  filter: brightness(1.05);
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    0 1px 3px color-mix(in oklab, var(--text-h) 12%, transparent);
+}
+.doc-ann-gutter-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.doc-ann-gutter-btn__n {
+  font-size: 0.58rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 四态颜色（gutter 按钮 / 侧栏 glyph 共用 --* 类） —— */
+.doc-ann-collab--open,
+.ann-collab-glyph--open {
+  color: #9ca3af;
+}
+.doc-ann-collab--discussing,
+.ann-collab-glyph--discussing {
+  color: #22c55e;
+}
+.doc-ann-collab--discussing .doc-ann-collab__dot,
+.ann-collab-glyph--discussing .doc-ann-collab__dot {
+  animation: doc-ann-dot-blink 1.2s ease-in-out infinite;
+}
+.doc-ann-collab--stage_done,
+.ann-collab-glyph--stage_done {
+  color: #16a34a;
+}
+.doc-ann-collab--conclusion,
+.ann-collab-glyph--conclusion {
+  color: #eab308;
+}
+.doc-ann-collab--conclusion .doc-ann-collab__dot,
+.ann-collab-glyph--conclusion .doc-ann-collab__dot {
+  animation: doc-ann-dot-blink 1.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-ann-collab--discussing .doc-ann-collab__dot,
+  .ann-collab-glyph--discussing .doc-ann-collab__dot,
+  .doc-ann-collab--conclusion .doc-ann-collab__dot,
+  .ann-collab-glyph--conclusion .doc-ann-collab__dot {
+    animation: none !important;
+    opacity: 1;
+  }
+}
 
 /* —— 赞同：绿色 —— */
 mark.doc-ann-mark--agree {

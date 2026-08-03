@@ -17,6 +17,12 @@ export default defineConfig({
         target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:4000',
         changeOrigin: true,
       },
+      // Pi Session Channel（Phoenix websocket）
+      '/socket': {
+        target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:4000',
+        changeOrigin: true,
+        ws: true,
+      },
     },
   },
 })

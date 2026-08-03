@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Bot,
   Check,
@@ -51,6 +51,11 @@ export function AnnotationCard({
   annotation,
   active,
   defaultCollapsed = false,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
+  collabGlyph,
+  linkedSlot,
   onFocus,
   onHover,
   onResolve,
@@ -63,6 +68,13 @@ export function AnnotationCard({
   annotation: Annotation
   active?: boolean
   defaultCollapsed?: boolean
+  selectable?: boolean
+  selected?: boolean
+  onToggleSelect?: () => void
+  /** 协作态锚点（未决/讨论中/待处理），放在卡片右上角 */
+  collabGlyph?: ReactNode
+  /** 相关话题列表等扩展区 */
+  linkedSlot?: ReactNode
   onFocus?: (ann: Annotation) => void
   onHover?: (ann: Annotation | null) => void
   onResolve?: (ann: Annotation) => void
@@ -98,31 +110,63 @@ export function AnnotationCard({
     <article
       id={`annotation-${annotation.id}`}
       className={cn(
-        'rounded-lg border bg-card px-3 py-2.5 transition-colors',
+        'relative rounded-lg border bg-card px-3 py-2.5 transition-colors',
         active
           ? 'border-primary bg-primary-soft/25 ring-2 ring-primary/25'
           : 'border-border hover:border-input',
+        selected && !active && 'border-primary/40 bg-primary-soft/10',
+        collabGlyph && 'pr-10',
       )}
       onMouseEnter={() => onHover?.(annotation)}
       onMouseLeave={() => onHover?.(null)}
     >
+      {collabGlyph ? (
+        <div className="absolute top-2.5 right-2.5 z-10">{collabGlyph}</div>
+      ) : null}
+
       <header className="flex items-start gap-2">
-        <button
-          type="button"
-          className="mt-0.5 shrink-0 cursor-pointer text-muted-foreground hover:text-heading"
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? t('ann.expand') : t('ann.collapse')}
-          onClick={() => setCollapsed((v) => !v)}
-        >
-          {collapsed ? (
-            <ChevronRight className="size-4" />
-          ) : (
-            <ChevronDown className="size-4" />
-          )}
-        </button>
+        {selectable ? (
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => onToggleSelect?.()}
+            className="mt-1 size-3.5 shrink-0 cursor-pointer accent-[var(--accent)]"
+            aria-label={t('conv.selectAnn')}
+            onClick={(e) => e.stopPropagation()}
+          />
+        ) : (
+          <button
+            type="button"
+            className="mt-0.5 shrink-0 cursor-pointer text-muted-foreground hover:text-heading"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? t('ann.expand') : t('ann.collapse')}
+            onClick={() => setCollapsed((v) => !v)}
+          >
+            {collapsed ? (
+              <ChevronRight className="size-4" />
+            ) : (
+              <ChevronDown className="size-4" />
+            )}
+          </button>
+        )}
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
+            {selectable ? (
+              <button
+                type="button"
+                className="shrink-0 cursor-pointer text-muted-foreground hover:text-heading"
+                aria-expanded={!collapsed}
+                aria-label={collapsed ? t('ann.expand') : t('ann.collapse')}
+                onClick={() => setCollapsed((v) => !v)}
+              >
+                {collapsed ? (
+                  <ChevronRight className="size-3.5" />
+                ) : (
+                  <ChevronDown className="size-3.5" />
+                )}
+              </button>
+            ) : null}
             {(() => {
               const { Icon, className } = KIND_ICON[annotation.kind]
               return (
@@ -148,7 +192,7 @@ export function AnnotationCard({
             {partialStale ? (
               <Badge variant="warning">{t('ann.anchor.partialStale')}</Badge>
             ) : null}
-            <span className="ml-auto flex items-center gap-1 text-[0.75rem] text-muted-foreground">
+            <span className="ml-auto flex items-center gap-1 pr-1 text-[0.75rem] text-muted-foreground">
               {annotation.actor_kind === 'ai' ? (
                 <Bot className="size-3.5" />
               ) : (
@@ -237,6 +281,8 @@ export function AnnotationCard({
                   ))}
                 </ul>
               ) : null}
+
+              {linkedSlot}
 
               <footer className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 <span className="mr-auto text-[0.72rem] text-muted-foreground">

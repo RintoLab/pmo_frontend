@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, FileText, FolderKanban, GanttChart } from 'lucide-react'
+import { ArrowRight, FileText, FolderKanban, GanttChart, Highlighter } from 'lucide-react'
 import { listDocuments } from '@/api/documents'
 import { mockHomeGanttSchedule } from '@/api/mock/gantt'
 import { listProjects } from '@/api/projects'
+import { ChatPanel } from '@/components/chat'
 import { MiniGantt } from '@/components/gantt/MiniGantt'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -39,7 +40,10 @@ export function HomePage() {
   const docsTotal = docsQuery.data?.length ?? 0
 
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex min-h-0 w-full flex-1">
+      {/* 左：橱窗内容 */}
+      <div className="min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-[min(720px,calc(100%-40px))] flex-col gap-10 pt-7 pb-16">
       <header className="max-w-[52ch]">
         <p className="mb-2 text-[0.82rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
           Rinto PMO
@@ -51,6 +55,31 @@ export function HomePage() {
           {t('home.desc')}
         </p>
       </header>
+
+      {/* 临时：批注能力体验入口 */}
+      <Link
+        to="/demo/annotations"
+        className="group flex items-start gap-4 rounded-lg border border-primary/25 bg-primary-soft/40 p-4 text-inherit no-underline shadow-card transition hover:-translate-y-0.5 hover:border-primary hover:no-underline"
+      >
+        <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <Highlighter className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-serif text-[1.2rem] text-heading">
+              {t('home.demo.ann.title')}
+            </h2>
+            <Badge variant="accent">{t('demo.ann.badge')}</Badge>
+          </div>
+          <p className="mt-1 text-[0.92rem] leading-relaxed text-muted-foreground">
+            {t('home.demo.ann.desc')}
+          </p>
+          <span className="mt-2 inline-flex items-center gap-1.5 text-[0.9rem] font-semibold text-primary">
+            {t('home.demo.ann.go')}
+            <ArrowRight className="size-3.5 transition group-hover:translate-x-0.5" />
+          </span>
+        </div>
+      </Link>
 
       {/* 甘特橱窗：schedule API 未就绪前用示例数据占位 */}
       <ShowcaseSection
@@ -213,6 +242,13 @@ export function HomePage() {
           </div>
         )}
       </ShowcaseSection>
+        </div>
+      </div>
+
+      {/* 右：主交互聊天（仅首页试验分栏） */}
+      <aside className="flex w-1/2 min-w-[320px] max-w-[720px] shrink-0 flex-col border-l border-border bg-card">
+        <ChatPanel />
+      </aside>
     </div>
   )
 }

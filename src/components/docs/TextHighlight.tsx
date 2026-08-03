@@ -23,7 +23,9 @@ export function TextHighlight({
 
   // 序列化依赖，避免 marks 数组引用抖动
   const marksKey = marks
-    .map((m) => `${m.annotationId ?? ''}\0${m.className}\0${m.needle}`)
+    .map((m) =>
+      [m.annotationId ?? '', m.className, m.needle].join('\u0000'),
+    )
     .join('\n')
 
   useLayoutEffect(() => {

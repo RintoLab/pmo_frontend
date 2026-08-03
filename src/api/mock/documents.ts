@@ -12,9 +12,11 @@ import type {
   DocBlock,
   DocDetail,
   DocDiff,
+  DocRevisionSummary,
   DocSummary,
   DocVersion,
   DocVersionDetail,
+  DocumentDetail,
 } from '@/types/docs'
 
 // ---- block id（ULID 形态，仅示例） ----------------------------------------
@@ -183,9 +185,15 @@ const v5: DocBlock[] = [
 
 // ---- 文档与版本元信息 -------------------------------------------------------
 
-const DOC_ID = '01JYB0DOC0000000000000D1'
+/** 批注体验示例文档 id（与 annotations mock 对齐；不落库） */
+export const DEMO_ANNOTATION_DOC_ID = '01JYB0DOC0000000000000D1'
+const DOC_ID = DEMO_ANNOTATION_DOC_ID
 const EMPTY_DOC_ID = '01JYB0DOC0000000000000D2'
 const PROJECT_ID = '019fb3a5-cbeb-7996-8ac1-ba690e10d6ab' // pro 项目
+
+export function isDemoAnnotationDoc(docId: string): boolean {
+  return docId === DEMO_ANNOTATION_DOC_ID || docId === EMPTY_DOC_ID
+}
 
 const versionsByNumber: Record<number, DocBlock[]> = { 1: v1, 2: v2, 3: v3, 4: v4, 5: v5 }
 
@@ -328,4 +336,58 @@ export async function mockGetDiff(
   const toBlocks = versionsByNumber[to]
   if (!fromBlocks || !toBlocks) throw new Error(`mock: 版本不存在 v${from} / v${to}`)
   return { from, to, changes: computeDocDiff(fromBlocks, toBlocks) }
+}
+
+// ---- 供阅读器 / 批注体验页使用的「现行」文档形态（DocumentDetail） ------------
+
+function revisionIdFor(number: number): string {
+  return versionMeta.find((v) => v.number === number)?.id ?? `01JYB0VER00000000000000V${number}`
+}
+
+/** 把旧版 mock 快照转成现行 DocumentDetail，供临时批注体验页使用 */
+export async function mockGetDocumentDetail(docId: string): Promise<DocumentDetail> {
+  const doc = findDoc(docId)
+  const current = doc.current_version
+  const meta = current === null ? null : versionMeta.find((v) => v.number === current)
+  const parentNumber = current !== null && current > 1 ? current - 1 : null
+
+  return clone({
+    id: doc.id,
+    // 示例页不挂真实项目，避免依赖后端项目列表
+    project_id: null,
+    archived_at: doc.archived_at,
+    inserted_at: doc.inserted_at,
+    updated_at: doc.updated_at,
+    latest_revision: {
+      id: meta?.id ?? `${doc.id}-rev-empty`,
+      document_id: doc.id,
+      title: doc.title,
+      change_summary: meta?.summary ?? null,
+      parent_id: parentNumber === null ? null : revisionIdFor(parentNumber),
+      inserted_at: meta?.inserted_at ?? doc.updated_at ?? doc.inserted_at ?? new Date().toISOString(),
+      blocks: current === null ? [] : versionsByNumber[current],
+    },
+  })
+}
+
+/** 修订列表（最新在前），对齐真实 listRevisions 的常见展示顺序 */
+export async function mockListDocumentRevisions(
+  docId: string,
+): Promise<DocRevisionSummary[]> {
+  const doc = findDoc(docId)
+  if (doc.id !== DOC_ID) return []
+
+  const rows: DocRevisionSummary[] = versionMeta.map((meta, index, arr) => {
+    const parent = index > 0 ? arr[index - 1] : null
+    return {
+      id: meta.id,
+      document_id: DOC_ID,
+      title: doc.title,
+      change_summary: meta.summary,
+      parent_id: parent?.id ?? null,
+      inserted_at: meta.inserted_at,
+    }
+  })
+
+  return clone(rows.reverse())
 }

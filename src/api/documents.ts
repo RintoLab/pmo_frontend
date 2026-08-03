@@ -12,6 +12,11 @@
  * 批注仍走 annotations.ts（mock）。
  */
 import { api } from '@/api/client'
+import {
+  isDemoAnnotationDoc,
+  mockGetDocumentDetail,
+  mockListDocumentRevisions,
+} from '@/api/mock/documents'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type {
   Document,
@@ -43,6 +48,11 @@ export async function getDocument(
   docId: string,
   signal?: AbortSignal,
 ): Promise<DataResponse<DocumentDetail>> {
+  // 临时批注体验页：本地 mock，不打后端
+  if (isDemoAnnotationDoc(docId)) {
+    void signal
+    return { data: await mockGetDocumentDetail(docId) }
+  }
   return api.get<DataResponse<DocumentDetail>>(
     `/documents/${encodeURIComponent(docId)}`,
     signal,
@@ -74,6 +84,10 @@ export async function listRevisions(
   docId: string,
   signal?: AbortSignal,
 ): Promise<ListResponse<DocRevisionSummary>> {
+  if (isDemoAnnotationDoc(docId)) {
+    void signal
+    return { data: await mockListDocumentRevisions(docId) }
+  }
   return api.get<ListResponse<DocRevisionSummary>>(
     `/documents/${encodeURIComponent(docId)}/revisions`,
     signal,
