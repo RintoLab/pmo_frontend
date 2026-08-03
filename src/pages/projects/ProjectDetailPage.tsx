@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   archiveProject,
   getProject,
@@ -20,7 +20,6 @@ import { ApiError } from '@/api/errors'
 import { TaskBoard } from '@/components/board/TaskBoard'
 import { MiniGantt } from '@/components/gantt/MiniGantt'
 import { WbsTree } from '@/components/wbs/WbsTree'
-import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -45,7 +44,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Archive, Ellipsis, FolderGit2, Info, Pencil } from 'lucide-react'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Archive,
+  Ellipsis,
+  FileText,
+  FolderGit2,
+  GanttChart,
+  Info,
+  LayoutGrid,
+  ListTree,
+  Pencil,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
@@ -71,10 +81,22 @@ const emptyRepoForm: RepoForm = {
   credential_id: '',
 }
 
+const PROJECT_TABS = ['board', 'wbs', 'gantt', 'docs'] as const
+type ProjectTab = (typeof PROJECT_TABS)[number]
+
+function parseProjectTab(value: string | null): ProjectTab {
+  if (value && (PROJECT_TABS as readonly string[]).includes(value)) {
+    return value as ProjectTab
+  }
+  return 'board'
+}
+
 export function ProjectDetailPage() {
   const { slug = '' } = useParams()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { t, locale } = useI18n()
+  const activeTab = parseProjectTab(searchParams.get('tab'))
 
   const projectQuery = useAsync(
     async (signal) => (await getProject(slug, signal)).data,
@@ -279,38 +301,34 @@ export function ProjectDetailPage() {
   const project = projectQuery.data
   if (!project) return null
 
+  const description = project.description?.trim() ?? ''
+
   return (
-    <div className="flex flex-col gap-5">
-      <PageHeader
-        crumbs={
-          <>
-            <Link to="/projects">{t('projects.title')}</Link>
-            <span>/</span>
-            <span>{project.name}</span>
-          </>
-        }
-        title={project.name}
-        description={
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              <code className="rounded bg-muted px-1.5 py-0.5 text-[0.86em] uppercase">
-                {project.slug}
-              </code>
-              <Badge variant={project.status === 'active' ? 'success' : 'muted'}>
-                {project.status === 'active' ? t('status.active') : t('status.archived')}
-              </Badge>
+    <div className="flex flex-col gap-3">
+      {/* 紧凑顶栏：一行标题元信息 + 可选单行描述，避免大标题重复占高 */}
+      <header className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <div className="flex min-w-0 items-center gap-1.5 text-[0.88rem] text-muted-foreground [&_a]:text-muted-foreground [&_a:hover]:text-primary">
+              <Link to="/projects" className="shrink-0">
+                {t('projects.title')}
+              </Link>
+              <span className="shrink-0">/</span>
+              <h1 className="truncate text-[1.15rem] leading-none">{project.name}</h1>
             </div>
-            <p className="leading-relaxed whitespace-pre-wrap">
-              {project.description || t('common.noDescription')}
-            </p>
+            <code className="rounded bg-muted px-1.5 py-0.5 text-[0.75rem] uppercase text-muted-foreground">
+              {project.slug}
+            </code>
+            <Badge variant={project.status === 'active' ? 'success' : 'muted'}>
+              {project.status === 'active' ? t('status.active') : t('status.archived')}
+            </Badge>
           </div>
-        }
-        actions={
+
           <DropdownMenu>
             <DropdownMenuTrigger
               className={cn(
                 buttonVariants({ variant: 'secondary', size: 'icon' }),
-                'data-[state=open]:bg-muted-hover',
+                'size-8 shrink-0 data-[state=open]:bg-muted-hover',
               )}
               aria-label={t('common.actions')}
             >
@@ -339,8 +357,16 @@ export function ProjectDetailPage() {
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-        }
-      />
+        </div>
+        {description ? (
+          <p
+            className="line-clamp-1 max-w-[72ch] text-[0.86rem] leading-snug text-muted-foreground"
+            title={description}
+          >
+            {description}
+          </p>
+        ) : null}
+      </header>
 
       {banner ? (
         <Alert variant="success" onClose={() => setBanner(null)}>
@@ -353,79 +379,111 @@ export function ProjectDetailPage() {
         </Alert>
       ) : null}
 
-      {/* 看板 + WBS + 甘特：任务 API 未就绪前用示例数据占位（design/05 §7 / §8 / §9） */}
-      <section className="flex flex-col gap-5">
-        <div className="flex flex-col gap-3">
-          <h2 className="font-serif text-[1.15rem] text-heading">{t('board.title')}</h2>
-          <TaskBoard board={mockProjectBoard(project.slug)} />
-        </div>
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-serif text-[1.15rem] text-heading">{t('wbs.title')}</h2>
-            <p className="text-[0.9rem] text-muted-foreground">{t('wbs.pageSubtitle')}</p>
-          </div>
-          <WbsTree forest={mockProjectWbs(project.slug)} />
-        </div>
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-serif text-[1.15rem] text-heading">
-              {t('board.gantt.title')}
-            </h2>
-            <p className="text-[0.9rem] text-muted-foreground">
-              {t('board.gantt.subtitle')}
-            </p>
-          </div>
-          <MiniGantt schedule={mockProjectGanttSchedule(project.slug)} />
-        </div>
-      </section>
+      {/* 多视图：看板 / WBS / 甘特 / 文档。任务相关 API 未就绪前用示例数据占位 */}
+      <Tabs
+        className="gap-3"
+        value={activeTab}
+        onValueChange={(value) => {
+          const tab = parseProjectTab(value)
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev)
+              if (tab === 'board') next.delete('tab')
+              else next.set('tab', tab)
+              return next
+            },
+            { replace: true },
+          )
+        }}
+      >
+        <TabsList aria-label={t('project.tabsAria')} variant="line">
+          <TabsTrigger value="board" variant="line">
+            <LayoutGrid />
+            {t('project.tab.board')}
+          </TabsTrigger>
+          <TabsTrigger value="wbs" variant="line">
+            <ListTree />
+            {t('project.tab.wbs')}
+          </TabsTrigger>
+          <TabsTrigger value="gantt" variant="line">
+            <GanttChart />
+            {t('project.tab.gantt')}
+          </TabsTrigger>
+          <TabsTrigger value="docs" variant="line">
+            <FileText />
+            {t('project.tab.docs')}
+          </TabsTrigger>
+        </TabsList>
 
-      <section className="rounded-lg border border-border bg-card px-5 py-[18px]">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2>{t('docs.title')}</h2>
-          <Link
-            to={`/documents?project=${encodeURIComponent(project.slug)}`}
-            className="text-[0.88rem] text-primary no-underline hover:underline"
-          >
-            {t('project.docsLink')}
-          </Link>
-        </div>
-        {docsQuery.status === 'loading' && !docsQuery.data ? (
-          <Spinner />
-        ) : docsQuery.error ? (
-          <Alert variant="error">{docsQuery.error.summary}</Alert>
-        ) : (docsQuery.data ?? []).length === 0 ? (
-          <EmptyState
-            title={t('docs.emptyTitle')}
-            description={t('project.docsEmptyDesc')}
-            action={
+        <TabsContent value="board" className="flex flex-col gap-3">
+          <TaskBoard board={mockProjectBoard(project.slug)} />
+        </TabsContent>
+
+        <TabsContent value="wbs" className="flex flex-col gap-3">
+          <p className="text-[0.9rem] text-muted-foreground">{t('wbs.pageSubtitle')}</p>
+          <WbsTree forest={mockProjectWbs(project.slug)} />
+        </TabsContent>
+
+        <TabsContent value="gantt" className="flex flex-col gap-3">
+          <p className="text-[0.9rem] text-muted-foreground">
+            {t('board.gantt.subtitle')}
+          </p>
+          <MiniGantt schedule={mockProjectGanttSchedule(project.slug)} />
+        </TabsContent>
+
+        <TabsContent value="docs">
+          <section className="rounded-lg border border-border bg-card px-5 py-[18px]">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="font-serif text-[1.05rem] text-heading">{t('docs.title')}</h2>
               <Link
                 to={`/documents?project=${encodeURIComponent(project.slug)}`}
-                className={cn(buttonVariants({ variant: 'primary', size: 'sm' }), 'no-underline')}
+                className="text-[0.88rem] text-primary no-underline hover:underline"
               >
-                {t('docs.new')}
+                {t('project.docsLink')}
               </Link>
-            }
-          />
-        ) : (
-          <ul className="flex flex-col divide-y divide-border">
-            {(docsQuery.data ?? []).map((doc) => (
-              <li key={doc.id}>
-                <Link
-                  to={`/documents/${doc.id}`}
-                  className="flex items-center gap-3 py-2.5 text-inherit no-underline hover:no-underline"
-                >
-                  <span className="font-medium text-heading">{documentTitle(doc)}</span>
-                  <span className="ml-auto text-[0.85rem] text-muted-foreground">
-                    {doc.latest_revision.inserted_at
-                      ? formatDateTime(doc.latest_revision.inserted_at, locale)
-                      : null}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+            </div>
+            {docsQuery.status === 'loading' && !docsQuery.data ? (
+              <Spinner />
+            ) : docsQuery.error ? (
+              <Alert variant="error">{docsQuery.error.summary}</Alert>
+            ) : (docsQuery.data ?? []).length === 0 ? (
+              <EmptyState
+                title={t('docs.emptyTitle')}
+                description={t('project.docsEmptyDesc')}
+                action={
+                  <Link
+                    to={`/documents?project=${encodeURIComponent(project.slug)}`}
+                    className={cn(
+                      buttonVariants({ variant: 'primary', size: 'sm' }),
+                      'no-underline',
+                    )}
+                  >
+                    {t('docs.new')}
+                  </Link>
+                }
+              />
+            ) : (
+              <ul className="flex flex-col divide-y divide-border">
+                {(docsQuery.data ?? []).map((doc) => (
+                  <li key={doc.id}>
+                    <Link
+                      to={`/documents/${doc.id}`}
+                      className="flex items-center gap-3 py-2.5 text-inherit no-underline hover:no-underline"
+                    >
+                      <span className="font-medium text-heading">{documentTitle(doc)}</span>
+                      <span className="ml-auto text-[0.85rem] text-muted-foreground">
+                        {doc.latest_revision.inserted_at
+                          ? formatDateTime(doc.latest_revision.inserted_at, locale)
+                          : null}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </TabsContent>
+      </Tabs>
 
       <Modal
         open={reposOpen}

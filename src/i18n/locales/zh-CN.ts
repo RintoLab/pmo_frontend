@@ -202,6 +202,11 @@ export default {
     'AI 会话、批注评审等 API 尚未就绪。文档请到顶层「文档」入口浏览；看板下方为示例数据。',
   'project.docsLink': '在文档库中查看',
   'project.docsEmptyDesc': '这个项目下还没有文档。可以在文档库里新建并归属到此项目。',
+  'project.tabsAria': '项目视图',
+  'project.tab.board': '看板',
+  'project.tab.wbs': 'WBS',
+  'project.tab.gantt': '排期',
+  'project.tab.docs': '文档',
 
   // 看板（design/05 §7，只读展示；任务 API 就绪前用示例数据）
   'board.title': '看板',

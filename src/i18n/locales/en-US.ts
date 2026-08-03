@@ -212,6 +212,11 @@ const dict: Record<MessageKey, string> = {
   'project.docsLink': 'Open in document library',
   'project.docsEmptyDesc':
     'No documents in this project yet. Create one in the document library and assign it here.',
+  'project.tabsAria': 'Project views',
+  'project.tab.board': 'Board',
+  'project.tab.wbs': 'WBS',
+  'project.tab.gantt': 'Schedule',
+  'project.tab.docs': 'Documents',
 
   // Board (design/05 §7, read-only; sample data until task API is ready)
   'board.title': 'Board',
