@@ -11,9 +11,11 @@ import {
   updateProjectRepo,
 } from '@/api/repos'
 import { listDocuments } from '@/api/documents'
+import { mockProjectBoard } from '@/api/mock/board'
 import { documentTitle } from '@/types/docs'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
+import { TaskBoard } from '@/components/board/TaskBoard'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -346,6 +348,12 @@ export function ProjectDetailPage() {
           {actionError.summary}
         </Alert>
       ) : null}
+
+      {/* 看板：任务 API 未就绪前用示例数据占位（design/05 §7） */}
+      <section className="flex flex-col gap-3">
+        <h2 className="font-serif text-[1.15rem] text-heading">{t('board.title')}</h2>
+        <TaskBoard board={mockProjectBoard(project.slug)} />
+      </section>
 
       <section className="rounded-lg border border-border bg-card px-5 py-[18px]">
         <div className="mb-3 flex items-center justify-between gap-2">
