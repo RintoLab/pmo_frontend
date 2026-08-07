@@ -16,14 +16,12 @@ import { useI18n } from '@/i18n/context'
 import type {
   Actor,
   ActorCreateInput,
-  ActorKind,
   AiModelInfo,
   AiProviderModels,
   ThinkingLevel,
 } from '@/types/api'
 
-type FormState = {
-  kind: ActorKind
+type AiFormState = {
   name: string
   description: string
   enabled: boolean
@@ -74,7 +72,7 @@ function findModel(
 }
 
 function defaultAiFields(catalog: AiProviderModels[]): Pick<
-  FormState,
+  AiFormState,
   'provider' | 'model' | 'thinking_level'
 > {
   const provider = catalog[0]?.provider ?? ''
@@ -84,17 +82,11 @@ function defaultAiFields(catalog: AiProviderModels[]): Pick<
   return { provider, model, thinking_level }
 }
 
-const emptyForm = (
-  kind: ActorKind = 'ai',
-  catalog: AiProviderModels[] = [],
-): FormState => ({
-  kind,
+const emptyAiForm = (catalog: AiProviderModels[] = []): AiFormState => ({
   name: '',
   description: '',
   enabled: true,
-  ...(kind === 'ai'
-    ? defaultAiFields(catalog)
-    : { provider: '', model: '', thinking_level: 'off' as ThinkingLevel }),
+  ...defaultAiFields(catalog),
   system_prompt: '',
 })
 
@@ -115,14 +107,12 @@ export function ActorsPage() {
 
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Actor | null>(null)
-  const [form, setForm] = useState<FormState>(emptyForm())
+  const [form, setForm] = useState<AiFormState>(emptyAiForm())
   const [formError, setFormError] = useState<ApiError | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [banner, setBanner] = useState<Banner | null>(null)
 
-  const actors = data ?? []
-  const humans = actors.filter((a) => a.kind === 'human')
-  const ais = actors.filter((a) => a.kind === 'ai')
+  const ais = (data ?? []).filter((a) => a.kind === 'ai')
   const catalog = modelsCatalog ?? EMPTY_CATALOG
 
   const providerModels = useMemo(
@@ -177,9 +167,9 @@ export function ActorsPage() {
     return options
   }, [thinkingLevels, form.thinking_level])
 
-  function openCreate(kind: ActorKind) {
+  function openCreate() {
     setEditing(null)
-    setForm(emptyForm(kind, catalog))
+    setForm(emptyAiForm(catalog))
     setFormError(null)
     setOpen(true)
   }
@@ -195,7 +185,6 @@ export function ActorsPage() {
 
     setEditing(actor)
     setForm({
-      kind: actor.kind,
       name: actor.name,
       description: actor.description ?? '',
       enabled: actor.enabled,
@@ -233,10 +222,10 @@ export function ActorsPage() {
 
   // 弹窗打开后模型目录才就绪时，给新建 AI 表单补默认值
   useEffect(() => {
-    if (!open || editing || form.kind !== 'ai') return
+    if (!open || editing) return
     if (form.provider || catalog.length === 0) return
     setForm((p) => ({ ...p, ...defaultAiFields(catalog) }))
-  }, [open, editing, form.kind, form.provider, catalog])
+  }, [open, editing, form.provider, catalog])
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -246,39 +235,27 @@ export function ActorsPage() {
     try {
       if (editing) {
         await updateActor(editing.id, {
-          kind: editing.kind,
+          kind: 'ai',
           name: form.name.trim(),
           description: form.description.trim() || null,
           enabled: form.enabled,
-          ...(editing.kind === 'ai'
-            ? {
-                provider: form.provider.trim(),
-                model: form.model.trim(),
-                thinking_level: form.thinking_level,
-                system_prompt: form.system_prompt.trim() || null,
-              }
-            : {}),
+          provider: form.provider.trim(),
+          model: form.model.trim(),
+          thinking_level: form.thinking_level,
+          system_prompt: form.system_prompt.trim() || null,
         })
         setBanner({ variant: 'success', text: t('actors.updated') })
       } else {
-        const payload: ActorCreateInput =
-          form.kind === 'human'
-            ? {
-                kind: 'human',
-                name: form.name.trim(),
-                description: form.description.trim() || null,
-                enabled: form.enabled,
-              }
-            : {
-                kind: 'ai',
-                name: form.name.trim(),
-                description: form.description.trim() || null,
-                enabled: form.enabled,
-                provider: form.provider.trim(),
-                model: form.model.trim(),
-                thinking_level: form.thinking_level,
-                system_prompt: form.system_prompt.trim() || null,
-              }
+        const payload: ActorCreateInput = {
+          kind: 'ai',
+          name: form.name.trim(),
+          description: form.description.trim() || null,
+          enabled: form.enabled,
+          provider: form.provider.trim(),
+          model: form.model.trim(),
+          thinking_level: form.thinking_level,
+          system_prompt: form.system_prompt.trim() || null,
+        }
         await createActor(payload)
         setBanner({ variant: 'success', text: t('actors.created') })
       }
@@ -313,12 +290,9 @@ export function ActorsPage() {
         title={t('actors.title')}
         description={t('actors.desc')}
         actions={
-          <>
-            <Button onClick={() => openCreate('human')}>{t('actors.addHuman')}</Button>
-            <Button variant="primary" onClick={() => openCreate('ai')}>
-              {t('actors.addAi')}
-            </Button>
-          </>
+          <Button variant="primary" onClick={openCreate}>
+            {t('actors.addAi')}
+          </Button>
         }
       />
 
@@ -341,34 +315,6 @@ export function ActorsPage() {
 
       {status === 'loading' && !data ? <Spinner /> : null}
 
-      {data && data.length === 0 ? (
-        <EmptyState
-          title={t('actors.emptyTitle')}
-          description={t('actors.emptyDesc')}
-          action={
-            <Button variant="primary" onClick={() => openCreate('ai')}>
-              {t('actors.addAi')}
-            </Button>
-          }
-        />
-      ) : null}
-
-      {humans.length > 0 ? (
-        <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-          <h2 className="mb-2">{t('actors.humans')}</h2>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
-            {humans.map((actor) => (
-              <ActorCard
-                key={actor.id}
-                actor={actor}
-                onEdit={() => openEdit(actor)}
-                onToggle={() => void toggleEnabled(actor)}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
       {ais.length > 0 ? (
         <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
           <h2 className="mb-2">{t('actors.aiPersonas')}</h2>
@@ -383,6 +329,16 @@ export function ActorsPage() {
             ))}
           </div>
         </section>
+      ) : data ? (
+        <EmptyState
+          title={t('actors.emptyAiTitle')}
+          description={t('actors.emptyAiDesc')}
+          action={
+            <Button variant="primary" onClick={openCreate}>
+              {t('actors.addAi')}
+            </Button>
+          }
+        />
       ) : null}
 
       <section className="rounded-lg border border-border bg-muted px-5 py-4">
@@ -391,9 +347,9 @@ export function ActorsPage() {
 
       <Modal
         open={open}
-        title={editing ? t('actors.editTitle') : form.kind === 'ai' ? t('actors.addAi') : t('actors.addHuman')}
+        title={editing ? t('actors.editAiTitle') : t('actors.addAi')}
         onClose={() => !submitting && setOpen(false)}
-        wide={form.kind === 'ai'}
+        wide
         footer={
           <>
             <Button onClick={() => setOpen(false)} disabled={submitting}>
@@ -414,32 +370,11 @@ export function ActorsPage() {
         <form id="actor-form" className="flex flex-col gap-3.5" onSubmit={onSubmit}>
           {formError ? <Alert variant="error">{formError.summary}</Alert> : null}
 
-          {!editing ? (
-            <Field label={t('actors.kind')}>
-              <Select
-                value={form.kind}
-                onValueChange={(kind) =>
-                  setForm((p) => ({ ...p, kind: kind as ActorKind }))
-                }
-                options={[
-                  { value: 'human', label: t('actors.kindHuman') },
-                  { value: 'ai', label: t('actors.kindAi') },
-                ]}
-              />
-            </Field>
-          ) : (
-            <p className="text-[0.9rem] text-muted-foreground">
-              {t('actors.kindImmutable', {
-                kind: form.kind === 'ai' ? t('actors.kindAi') : t('actors.kindHuman'),
-              })}
-            </p>
-          )}
-
           <Field label={t('actors.name')} error={formError?.fieldErrors.name}>
             <TextInput
               value={form.name}
               onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-              placeholder={form.kind === 'ai' ? t('actors.namePlaceholderAi') : t('actors.namePlaceholderHuman')}
+              placeholder={t('actors.namePlaceholderAi')}
               required
               autoFocus
             />
@@ -468,81 +403,75 @@ export function ActorsPage() {
             <span>{t('actors.enabled')}</span>
           </label>
 
-          {form.kind === 'ai' ? (
-            <>
-              {modelsError ? (
-                <Alert variant="error" title={t('actors.modelsLoadFailed')}>
-                  {modelsError.summary}
-                  <div className="mt-2">
-                    <Button size="sm" onClick={() => void reloadModels()}>
-                      {t('common.retry')}
-                    </Button>
-                  </div>
-                </Alert>
-              ) : null}
-
-              {modelsStatus === 'loading' && !modelsCatalog ? (
-                <Spinner />
-              ) : null}
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label={t('actors.provider')} error={formError?.fieldErrors.provider}>
-                  <Select
-                    value={form.provider}
-                    onValueChange={onProviderChange}
-                    options={providerOptions}
-                    placeholder={t('actors.providerPlaceholder')}
-                    disabled={providerOptions.length === 0}
-                  />
-                </Field>
-                <Field label={t('actors.model')} error={formError?.fieldErrors.model}>
-                  <Select
-                    value={form.model}
-                    onValueChange={onModelChange}
-                    options={modelOptions}
-                    placeholder={t('actors.modelPlaceholder')}
-                    disabled={!form.provider || modelOptions.length === 0}
-                  />
-                </Field>
+          {modelsError ? (
+            <Alert variant="error" title={t('actors.modelsLoadFailed')}>
+              {modelsError.summary}
+              <div className="mt-2">
+                <Button size="sm" onClick={() => void reloadModels()}>
+                  {t('common.retry')}
+                </Button>
               </div>
-              <Field
-                label={t('actors.thinkingLevel')}
-                hint={
-                  form.model && thinkingLevels.length === 0
-                    ? t('actors.noThinkingLevels')
-                    : undefined
-                }
-                error={formError?.fieldErrors.thinking_level}
-              >
-                <Select
-                  value={form.thinking_level}
-                  onValueChange={(thinking_level) =>
-                    setForm((p) => ({
-                      ...p,
-                      thinking_level: thinking_level as ThinkingLevel,
-                    }))
-                  }
-                  options={thinkingLevelOptions}
-                  placeholder={t('actors.thinkingLevelPlaceholder')}
-                  disabled={!form.model || thinkingLevelOptions.length === 0}
-                />
-              </Field>
-              <Field
-                label={t('actors.systemPrompt')}
-                hint={t('actors.systemPromptHint')}
-                error={formError?.fieldErrors.system_prompt}
-              >
-                <TextArea
-                  value={form.system_prompt}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, system_prompt: e.target.value }))
-                  }
-                  rows={5}
-                  placeholder={t('actors.systemPromptPlaceholder')}
-                />
-              </Field>
-            </>
+            </Alert>
           ) : null}
+
+          {modelsStatus === 'loading' && !modelsCatalog ? <Spinner /> : null}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label={t('actors.provider')} error={formError?.fieldErrors.provider}>
+              <Select
+                value={form.provider}
+                onValueChange={onProviderChange}
+                options={providerOptions}
+                placeholder={t('actors.providerPlaceholder')}
+                disabled={providerOptions.length === 0}
+              />
+            </Field>
+            <Field label={t('actors.model')} error={formError?.fieldErrors.model}>
+              <Select
+                value={form.model}
+                onValueChange={onModelChange}
+                options={modelOptions}
+                placeholder={t('actors.modelPlaceholder')}
+                disabled={!form.provider || modelOptions.length === 0}
+              />
+            </Field>
+          </div>
+          <Field
+            label={t('actors.thinkingLevel')}
+            hint={
+              form.model && thinkingLevels.length === 0
+                ? t('actors.noThinkingLevels')
+                : undefined
+            }
+            error={formError?.fieldErrors.thinking_level}
+          >
+            <Select
+              value={form.thinking_level}
+              onValueChange={(thinking_level) =>
+                setForm((p) => ({
+                  ...p,
+                  thinking_level: thinking_level as ThinkingLevel,
+                }))
+              }
+              options={thinkingLevelOptions}
+              placeholder={t('actors.thinkingLevelPlaceholder')}
+              disabled={!form.model || thinkingLevelOptions.length === 0}
+            />
+          </Field>
+          <Field
+            label={t('actors.systemPrompt')}
+            hint={t('actors.systemPromptHint')}
+            error={formError?.fieldErrors.system_prompt}
+          >
+            <TextArea
+              value={form.system_prompt}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, system_prompt: e.target.value }))
+              }
+              rows={5}
+              placeholder={t('actors.systemPromptPlaceholder')}
+            />
+          </Field>
         </form>
       </Modal>
     </div>
@@ -569,9 +498,7 @@ function ActorCard({
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3>{actor.name}</h3>
-          <Badge variant={actor.kind === 'ai' ? 'accent' : 'success'}>
-            {actor.kind === 'ai' ? t('actors.kindAi') : t('actors.kindHuman')}
-          </Badge>
+          <Badge variant="accent">{t('actors.kindAi')}</Badge>
           {!actor.enabled ? <Badge>{t('actors.disabled')}</Badge> : null}
         </div>
         <div className="flex justify-end gap-0.5 whitespace-nowrap">
@@ -586,22 +513,20 @@ function ActorCard({
       {actor.description ? (
         <p className="text-[0.9rem] text-muted-foreground">{actor.description}</p>
       ) : null}
-      {actor.kind === 'ai' ? (
-        <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-4 gap-y-3">
-          <div>
-            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.provider')}</dt>
-            <dd className="text-heading">{actor.provider ?? '—'}</dd>
-          </div>
-          <div>
-            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.model')}</dt>
-            <dd className="font-mono text-[0.86em] text-heading">{actor.model ?? '—'}</dd>
-          </div>
-          <div>
-            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.thinkingLevel')}</dt>
-            <dd className="text-heading">{actor.thinking_level ?? '—'}</dd>
-          </div>
-        </dl>
-      ) : null}
+      <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-4 gap-y-3">
+        <div>
+          <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.provider')}</dt>
+          <dd className="text-heading">{actor.provider ?? '—'}</dd>
+        </div>
+        <div>
+          <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.model')}</dt>
+          <dd className="font-mono text-[0.86em] text-heading">{actor.model ?? '—'}</dd>
+        </div>
+        <div>
+          <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.thinkingLevel')}</dt>
+          <dd className="text-heading">{actor.thinking_level ?? '—'}</dd>
+        </div>
+      </dl>
     </article>
   )
 }

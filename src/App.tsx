@@ -8,6 +8,7 @@ import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
 import { ProjectListPage } from '@/pages/projects/ProjectListPage'
 import { ActorsPage } from '@/pages/settings/ActorsPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
+import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
 import { SessionsPage } from '@/pages/sessions/SessionsPage'
 
@@ -26,7 +27,8 @@ export default function App() {
         {/* 旧路径兼容：项目下的文档阅读 → 顶层文档 */}
         <Route path="projects/:slug/documents/:docId" element={<LegacyDocumentRedirect />} />
         <Route path="settings" element={<SettingsLayout />}>
-          <Route index element={<Navigate to="/settings/actors" replace />} />
+          <Route index element={<Navigate to="/settings/profile" replace />} />
+          <Route path="profile" element={<ProfilePage />} />
           <Route path="actors" element={<ActorsPage />} />
           <Route path="credentials" element={<CredentialsPage />} />
         </Route>

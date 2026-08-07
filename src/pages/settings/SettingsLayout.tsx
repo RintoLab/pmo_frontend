@@ -1,4 +1,4 @@
-import { KeyRound, Users } from 'lucide-react'
+import { KeyRound, UserRound, Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { cn } from '@/lib/utils'
@@ -6,6 +6,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
 const items: { to: string; labelKey: MessageKey; icon: ReactNode }[] = [
+  { to: '/settings/profile', labelKey: 'nav.profile', icon: <UserRound /> },
   { to: '/settings/actors', labelKey: 'nav.actors', icon: <Users /> },
   { to: '/settings/credentials', labelKey: 'nav.credentials', icon: <KeyRound /> },
 ]
