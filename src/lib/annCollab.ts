@@ -5,8 +5,10 @@
  * - 绿闪 discussing：正在聊
  * - 绿常亮 stage_done：聊完了一个阶段
  * - 黄闪 conclusion：等待用户干预
+ *
+ * refs 后补前 annotation_ids 恒为空，协作态主要看批注自身 status。
  */
-import type { Conversation } from '@/types/conversations'
+import type { ConversationListItem } from '@/types/conversations'
 import type { Annotation } from '@/types/docs'
 
 export type AnnCollabVisual =
@@ -26,34 +28,29 @@ const COLLAB_RANK: Record<AnnCollabVisual, number> = {
 
 export function annCollabVisual(
   ann: Annotation,
-  conversations: Conversation[],
+  conversations: ConversationListItem[],
 ): AnnCollabVisual {
-  if (
-    ann.status === 'resolved' ||
-    ann.status === 'obsolete' ||
-    ann.status === 'swept'
-  ) {
+  if (ann.status === 'resolved' || ann.status === 'dismissed') {
     return 'done'
   }
 
-  // 有结论 / 已 addressed → 等你拍板（黄闪）
-  if (ann.status === 'addressed') return 'conclusion'
+  // open 且已有来自对话的追评 → 等你拍板（黄闪）
+  if (
+    ann.status === 'open' &&
+    ann.replies.some((r) => r.source_message_id != null)
+  ) {
+    return 'conclusion'
+  }
 
   const linked = conversations.filter((c) => c.annotation_ids.includes(ann.id))
   if (linked.length === 0) return 'open'
 
-  // 话题在等你回答 → 也算用户干预（黄闪）
   if (linked.some((c) => c.status === 'waiting')) return 'conclusion'
-
-  // AI 正在回 → 绿闪
   if (linked.some((c) => c.status === 'running')) return 'discussing'
-
-  // 有未读或闲置话题（非冷）→ 绿常亮：阶段聊完
   if (linked.some((c) => c.status === 'unread' || c.status === 'idle')) {
     return 'stage_done'
   }
 
-  // 只剩冷话题 → 当作待决灰点（历史聊过但已冷）
   return 'open'
 }
 
@@ -85,7 +82,7 @@ export type BlockCollabCluster = {
  */
 export function clusterCollabByBlock(
   annotations: readonly Annotation[],
-  conversations: Conversation[],
+  conversations: ConversationListItem[],
 ): Map<string, BlockCollabCluster> {
   const byBlock = new Map<string, BlockCollabItem[]>()
 
@@ -96,7 +93,6 @@ export function clusterCollabByBlock(
     for (const a of ann.anchors) {
       if (!a.stale) blockIds.add(a.block_id)
     }
-    // 文档级批注（无锚点）不进正文 gutter
     for (const bid of blockIds) {
       const list = byBlock.get(bid) ?? []
       list.push({ annotation: ann, visual })
@@ -106,13 +102,11 @@ export function clusterCollabByBlock(
 
   const out = new Map<string, BlockCollabCluster>()
   for (const [bid, items] of byBlock) {
-    // 同一批注可能多锚点，按 id 去重
     const uniq = new Map<string, BlockCollabItem>()
     for (const it of items) uniq.set(it.annotation.id, it)
     const list = [...uniq.values()]
     const visual = pickCollabVisual(list.map((i) => i.visual))
     if (!visual) continue
-    // 列表按优先级再按时间
     list.sort((a, b) => {
       const d = COLLAB_RANK[b.visual] - COLLAB_RANK[a.visual]
       if (d !== 0) return d

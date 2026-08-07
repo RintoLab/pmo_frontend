@@ -59,18 +59,34 @@ export type PiToolResultMessage = {
 
 export type PiAgentMessage = PiUserMessage | PiAssistantMessage | PiToolResultMessage
 
+/** 流式 assistantMessageEvent（wire 上可能是 camel 或 snake） */
+export type PiAssistantMessageEvent = {
+  type: string
+  delta?: string
+  content?: string
+  contentIndex?: number
+  [key: string]: unknown
+}
+
 /** 服务端推送的对话帧（event 事件） */
 export type PiEventFrame = {
   type: string
   message?: PiAgentMessage
   toolResults?: PiToolResultMessage[]
-  assistantMessageEvent?: {
-    type: string
-    delta?: string
-    contentIndex?: number
-    [key: string]: unknown
-  }
+  assistantMessageEvent?: PiAssistantMessageEvent
+  /** 部分通道会把键转成 snake_case */
+  assistant_message_event?: PiAssistantMessageEvent
+  tool_results?: PiToolResultMessage[]
   [key: string]: unknown
+}
+
+/** 兼容 camelCase / snake_case 的流式增量字段 */
+export function getAssistantMessageEvent(
+  frame: PiEventFrame,
+): PiAssistantMessageEvent | undefined {
+  const raw = frame.assistantMessageEvent ?? frame.assistant_message_event
+  if (!raw || typeof raw !== 'object') return undefined
+  return raw
 }
 
 /** 阻塞型 UI 请求（仅 dialog 四类会到前端） */
@@ -148,20 +164,88 @@ export function extractTextContent(
 ): string {
   if (!content) return ''
   if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
   return content
-    .filter((block) => block.type === 'text' && typeof block.text === 'string')
+    .filter((block) => block?.type === 'text' && typeof block.text === 'string')
     .map((block) => block.text ?? '')
     .join('')
 }
 
 export function extractThinkingContent(
-  content: Array<{ type: string; thinking?: string }> | undefined,
+  content:
+    | string
+    | Array<{ type: string; thinking?: string; text?: string }>
+    | undefined,
 ): string {
-  if (!content) return ''
+  if (!content || typeof content === 'string' || !Array.isArray(content)) return ''
   return content
-    .filter((block) => block.type === 'thinking' && typeof block.thinking === 'string')
-    .map((block) => block.thinking ?? '')
+    .filter((block) => block?.type === 'thinking')
+    .map((block) => {
+      if (typeof block.thinking === 'string') return block.thinking
+      // 少数路径会把正文放在 text 上
+      if (typeof block.text === 'string') return block.text
+      return ''
+    })
+    .filter(Boolean)
     .join('\n')
+}
+
+/** 新值为空时保留旧值：避免 message_end / 无 thinking 快照把热态冲掉 */
+export function preferNonEmpty(next: string | undefined, prev: string | undefined): string {
+  const n = next?.trim() ? next : ''
+  if (n) return n
+  return prev?.trim() ? prev : ''
+}
+
+/** 流式 assistant 气泡的可累加字段（RPC wire 上 message_update 常只有 delta） */
+export type AssistantStreamParts = {
+  text: string
+  thinking: string
+}
+
+function eventDelta(event: PiAssistantMessageEvent): string {
+  if (typeof event.delta === 'string') return event.delta
+  // 防御：个别网关可能用 text 传增量
+  if (typeof event.text === 'string') return event.text
+  return ''
+}
+
+function eventContent(event: PiAssistantMessageEvent): string {
+  if (typeof event.content === 'string') return event.content
+  if (typeof event.thinking === 'string') return event.thinking
+  if (typeof event.text === 'string') return event.text
+  return ''
+}
+
+/**
+ * 应用 pi RPC 的 assistantMessageEvent 增量。
+ * wire 协议会去掉 cumulative `message` / `partial`，前端需自己拼 delta。
+ */
+export function applyAssistantMessageEvent(
+  parts: AssistantStreamParts,
+  event: PiAssistantMessageEvent | undefined,
+): AssistantStreamParts {
+  if (!event || typeof event.type !== 'string') return parts
+  const delta = eventDelta(event)
+  switch (event.type) {
+    case 'text_delta':
+      return delta ? { ...parts, text: parts.text + delta } : parts
+    case 'thinking_delta':
+      return delta ? { ...parts, thinking: parts.thinking + delta } : parts
+    case 'text_end': {
+      // end 带该 block 全文；若此前没收到 delta，用它兜底
+      const content = eventContent(event)
+      if (!content || parts.text.includes(content)) return parts
+      return { ...parts, text: parts.text ? parts.text : content }
+    }
+    case 'thinking_end': {
+      const content = eventContent(event)
+      if (!content || parts.thinking.includes(content)) return parts
+      return { ...parts, thinking: parts.thinking ? parts.thinking : content }
+    }
+    default:
+      return parts
+  }
 }
 
 export function extractToolCalls(

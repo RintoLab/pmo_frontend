@@ -1,12 +1,11 @@
 /**
  * 文档域类型。
  *
- * 列表 / 详情 / 修订与当前后端实现对齐：
+ * 与后端 OpenAPI 对齐：
  * - 文档是顶层资源（project_id 可空）
  * - 标题与正文在 latest_revision 上
+ * - block = 写入侧切好的 markdown 片段（无 kind）；粒度由 CLI/调用方决定
  * - revision.parent_id 是修订链（上一版），不是文档树父节点
- *
- * 批注 / diff 类型仍按 design 预留；对应 API 未就绪前由 mock 或前端计算驱动。
  */
 
 export type BlockKind =
@@ -19,22 +18,29 @@ export type BlockKind =
   | 'image'
 
 /**
- * block 内容约定（content 即该 block 的 Markdown 源）：
- * - heading：纯文本，层级在 heading_level
- * - paragraph：行内 Markdown
- * - list：每行一个列表项（`- ` / `1. `）
- * - code：带语言标记的围栏块（```lang … ```）
- * - table：Markdown 管道表格
- * - quote：每行以 `> ` 开头
- * - image：JSON 字符串 `{attachment_id, alt}`（alt 必填）
+ * 存储 / API 层的 block。
+ * content 是完整 markdown 片段（可含标题、列表、表、代码围栏）。
+ * kind / heading_level 仅旧 mock 阅读器用；真实 API 不提供。
  */
 export interface DocBlock {
+  /** 稳定身份 = API 的 block_id */
   id: string
-  kind: BlockKind
   content: string
-  heading_level: number | null
-  /** fractional index 序键；不得拿 id 当排序依据 */
-  position: string
+  /** API 为单调整数；旧 mock 可能是 fractional string */
+  position: number | string
+  actor_id?: string | null
+  /** @deprecated 仅 mock / 渲染拆段用 */
+  kind?: BlockKind | null
+  /** @deprecated 仅 mock / 渲染拆段用 */
+  heading_level?: number | null
+}
+
+/** API 原始 block 形状（GET document / revision） */
+export type ApiDocumentBlock = {
+  block_id: string
+  actor_id: string
+  content: string
+  position: number
 }
 
 /** 修订摘要（列表项；不含 blocks） */
@@ -130,12 +136,13 @@ export type BlockChangeKind =
 export interface BlockChange {
   block_id: string
   change: BlockChangeKind
-  kind: BlockKind
-  heading_level: number | null
   before: string | null
   after: string | null
   from_index: number | null
   to_index: number | null
+  /** 可选：旧 mock typed block 残留 */
+  kind?: BlockKind | null
+  heading_level?: number | null
 }
 
 export interface DocDiff {
@@ -144,19 +151,16 @@ export interface DocDiff {
   changes: BlockChange[]
 }
 
-// ---- 批注（design/02 §5、04 §2；T9.4，API 未就绪前 mock） -------------------
+// ---- 批注（对齐 OpenAPI：单 block 锚点 + open/resolved/dismissed） -------------
 
-export type AnnotationStatus =
-  | 'open'
-  | 'addressed'
-  | 'resolved'
-  | 'obsolete'
-  | 'swept'
+export type AnnotationStatus = 'open' | 'resolved' | 'dismissed'
 
+/** UI 快捷创建意图；后端不存 kind，一律落成 content */
 export type AnnotationKind = 'agree' | 'comment' | 'disagree' | 'remove'
 
 export interface AnnotationAnchor {
   block_id: string
+  /** 创建时 block 正文快照（API: block_text） */
   anchor_quote: string
   selected_text: string | null
   position: number
@@ -165,46 +169,95 @@ export interface AnnotationAnchor {
 
 export interface AnnotationReply {
   id: string
+  annotation_id: string
   actor_id: string
   actor_kind: 'ai' | 'human'
   actor_name: string
+  /** API 字段 content */
+  content: string
+  /** 兼容旧 UI 的别名 = content */
   body: string
+  position: number
+  source_message_id: string | null
   inserted_at: string
+  updated_at?: string
 }
 
 export interface Annotation {
   id: string
   document_id: string
-  review_round_id: string | null
   actor_id: string
   actor_kind: 'ai' | 'human'
   actor_name: string
-  anchor_version: number
-  kind: AnnotationKind
+  block_id: string | null
+  block_text: string | null
+  selected_text: string | null
+  /** API 字段 */
+  content: string
+  /** 兼容旧 UI = content */
   body: string
   status: AnnotationStatus
-  addressed_note: string | null
-  addressed_in_version: number | null
-  resolved_at: string | null
+  resolved_by_revision_id: string | null
+  /** 由 block_id/selected_text 派生，供高亮与卡片使用 */
   anchors: AnnotationAnchor[]
   replies: AnnotationReply[]
   inserted_at: string
+  updated_at: string
+  /** UI only：后端无此字段，默认 comment */
+  kind: AnnotationKind
+  /** 旧 mock 残留，真实 API 恒 null */
+  review_round_id: string | null
+  addressed_note: string | null
+  addressed_in_version: number | null
+  resolved_at: string | null
 }
 
 export type AnnotationAnchorInput = {
   block_id: string
   selected_text?: string | null
+  /** 可选：创建时写入 block_text 快照 */
+  block_text?: string | null
 }
 
+/** 前端创建入参（API 层会转成 actor_id + content + 单锚点） */
 export type AnnotationCreateInput = {
   body: string
   kind?: AnnotationKind
   anchors: AnnotationAnchorInput[]
-  review_round_id?: string | null
+  actor_id?: string
 }
 
 export type AnnotationReplyInput = {
   body: string
+  actor_id?: string
+  source_message_id?: string | null
+}
+
+/** API 原始 summary / detail（归一前） */
+export type ApiAnnotation = {
+  id: string
+  document_id: string
+  actor_id: string
+  block_id: string | null
+  block_text: string | null
+  selected_text: string | null
+  content: string
+  status: AnnotationStatus
+  resolved_by_revision_id: string | null
+  inserted_at: string
+  updated_at: string
+  replies?: ApiAnnotationReply[]
+}
+
+export type ApiAnnotationReply = {
+  id: string
+  annotation_id: string
+  actor_id: string
+  content: string
+  position: number
+  source_message_id: string | null
+  inserted_at: string
+  updated_at: string
 }
 
 // ---- 展示辅助 ----------------------------------------------------------------
@@ -213,8 +266,46 @@ export function documentTitle(doc: Document): string {
   return doc.latest_revision?.title?.trim() || doc.id
 }
 
+/** 把 API / mock 的 block 归一成 DocBlock（id 稳定、按 position 排序）。 */
+export function normalizeDocBlock(raw: DocBlock | ApiDocumentBlock | Record<string, unknown>): DocBlock {
+  const rec = raw as Record<string, unknown>
+  const id =
+    (typeof rec.block_id === 'string' && rec.block_id) ||
+    (typeof rec.id === 'string' && rec.id) ||
+    ''
+  const content = typeof rec.content === 'string' ? rec.content : ''
+  const position =
+    typeof rec.position === 'number' || typeof rec.position === 'string'
+      ? rec.position
+      : 0
+  const actor_id =
+    typeof rec.actor_id === 'string' || rec.actor_id === null
+      ? (rec.actor_id as string | null)
+      : undefined
+  const kind =
+    typeof rec.kind === 'string' ? (rec.kind as DocBlock['kind']) : undefined
+  const heading_level =
+    typeof rec.heading_level === 'number' || rec.heading_level === null
+      ? (rec.heading_level as number | null)
+      : undefined
+  return { id, content, position, actor_id, kind, heading_level }
+}
+
 export function documentBlocks(doc: DocumentDetail): DocBlock[] {
-  return doc.latest_revision?.blocks ?? []
+  const raw = doc.latest_revision?.blocks ?? []
+  return [...raw]
+    .map((b) => normalizeDocBlock(b as DocBlock | ApiDocumentBlock))
+    .filter((b) => b.id.length > 0)
+    .sort((a, b) => {
+      if (typeof a.position === 'number' && typeof b.position === 'number') {
+        return a.position - b.position
+      }
+      const cmp = String(a.position).localeCompare(String(b.position), undefined, {
+        numeric: true,
+      })
+      if (cmp !== 0) return cmp
+      return a.id.localeCompare(b.id)
+    })
 }
 
 export function isDocumentArchived(doc: Document): boolean {

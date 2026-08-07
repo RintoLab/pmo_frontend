@@ -1,5 +1,12 @@
-import { Channel, Socket } from 'phoenix'
-import { config } from '@/config'
+import { Channel } from 'phoenix'
+import {
+  acquireSocket,
+  asRecord,
+  extractReason,
+  releaseSocket,
+  waitForSocketOpen,
+  type PushReply,
+} from '@/api/phoenixSocket'
 import type {
   PiAnswerPayload,
   PiEventFrame,
@@ -19,33 +26,12 @@ export type PiSessionListeners = {
   onClosed?: () => void
 }
 
-export type JoinResult =
-  | { ok: true }
-  | { ok: false; reason: string }
-
-type PushReply = {
-  receive(status: 'ok', callback: (response: unknown) => void): PushReply
-  receive(status: 'error', callback: (response: unknown) => void): PushReply
-  receive(status: 'timeout', callback: () => void): PushReply
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
-}
-
-function extractReason(response: unknown, fallback: string): string {
-  const rec = asRecord(response)
-  if (!rec) return fallback
-  if (typeof rec.reason === 'string') return rec.reason
-  if (typeof rec.error === 'string') return rec.error
-  return fallback
-}
+export type JoinResult = { ok: true } | { ok: false; reason: string }
 
 function normalizeUiRequest(raw: unknown): PiUiRequest | null {
   if (isPiUiRequest(raw)) return raw
   const rec = asRecord(raw)
   if (!rec) return null
-  // 兼容服务端可能包一层 request / 用 ui_id 命名
   const id =
     (typeof rec.id === 'string' && rec.id) ||
     (typeof rec.ui_id === 'string' && rec.ui_id) ||
@@ -60,58 +46,6 @@ function normalizeUiRequest(raw: unknown): PiUiRequest | null {
  * 单例 Socket：多个会话 channel 共用一条 websocket。
  * 会话本身在服务端独立存活，与连接解耦。
  */
-let sharedSocket: Socket | null = null
-let socketRefCount = 0
-
-function acquireSocket(): Socket {
-  if (!sharedSocket) {
-    sharedSocket = new Socket(config.socketUrl, {
-      params: config.apiToken ? { token: config.apiToken } : {},
-      // 后端异常时避免 tight-loop 重连
-      reconnectAfterMs: (tries: number) => {
-        const schedule = [500, 1000, 2000, 5000, 10000]
-        return schedule[Math.min(tries - 1, schedule.length - 1)] ?? 10000
-      },
-    })
-    sharedSocket.connect()
-  }
-  socketRefCount += 1
-  return sharedSocket
-}
-
-function releaseSocket(): void {
-  socketRefCount = Math.max(0, socketRefCount - 1)
-  if (socketRefCount === 0 && sharedSocket) {
-    sharedSocket.disconnect(() => undefined)
-    sharedSocket = null
-  }
-}
-
-function waitForSocketOpen(socket: Socket, timeoutMs = 8000): Promise<boolean> {
-  if (socket.isConnected()) return Promise.resolve(true)
-
-  return new Promise((resolve) => {
-    let settled = false
-    const finish = (ok: boolean) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      resolve(ok)
-    }
-
-    const timer = setTimeout(() => finish(false), timeoutMs)
-
-    // phoenix 的 onOpen/onError 可叠加；短连接场景直接等一次即可
-    socket.onOpen(() => finish(true))
-    socket.onError(() => {
-      // 交给重连；这里不立刻 fail，等 timeout
-    })
-
-    // 可能刚好在订阅前连上
-    if (socket.isConnected()) finish(true)
-  })
-}
-
 export class PiSessionClient {
   readonly sessionId: string
   private channel: Channel | null = null
@@ -280,7 +214,6 @@ export class PiSessionClient {
 
     return new Promise((resolve) => {
       const push = channel.push(event, payload) as unknown as PushReply
-      // prompt/command 可能因 agent 提问而挂起很久，不设短 timeout
       push
         .receive('ok', (response) => resolve({ ok: true, response }))
         .receive('error', (response) =>

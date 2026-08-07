@@ -19,19 +19,17 @@ import {
   replyAnnotation,
   resolveAnnotation,
 } from '@/api/annotations'
+import { listActors } from '@/api/actors'
+import { ConversationChannelClient } from '@/api/conversationChannel'
 import {
-  answerConversationQuestion,
   createConversation,
-  deleteConversation,
-  invalidateConversationRefDemo,
+  getConversation,
   listConversations,
-  markConversationRead,
-  refreshConversation,
-  removeConversationRef,
-  restoreConversation,
-  sendConversationMessage,
+  listMessages,
+  updateConversation,
 } from '@/api/conversations'
 import { getDocument, listRevisions } from '@/api/documents'
+import { ApiError } from '@/api/errors'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { listProjects } from '@/api/projects'
 import {
@@ -67,11 +65,32 @@ import {
   type SelectionAnchorDraft,
   type TextMarkSpec,
 } from '@/lib/annotations'
+import {
+  finalizeStreamingTurns,
+  mergeTurnsPreservingThinking,
+  messagesToTurns,
+  resolveActors,
+  saveActorPrefs,
+  toListItem,
+} from '@/lib/conversations'
 import { getFontOption } from '@/lib/docFonts'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { Conversation } from '@/types/conversations'
+import type {
+  Conversation,
+  ConversationListItem,
+  ConversationTurn,
+} from '@/types/conversations'
 import type { Annotation, AnnotationKind } from '@/types/docs'
+import type { PiAnswerPayload, PiEventFrame, PiUiRequest } from '@/types/piSession'
+import {
+  applyAssistantMessageEvent,
+  extractTextContent,
+  extractThinkingContent,
+  getAssistantMessageEvent,
+  preferNonEmpty,
+  type PiAgentMessage,
+} from '@/types/piSession'
 import {
   documentBlocks,
   documentTitle,
@@ -112,8 +131,13 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     [docId],
   )
   const conversationsQuery = useAsync(
-    async (signal) => (await listConversations(docId, signal)).data,
-    [docId],
+    async (signal) => (await listConversations(undefined, signal)).data,
+    [],
+  )
+  const reloadConversations = conversationsQuery.reload
+  const actorsQuery = useAsync(
+    async (signal) => (await listActors(signal)).data,
+    [],
   )
 
   const { settings, updateSettings } = useDocReaderSettings()
@@ -126,11 +150,18 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [selectedAnnIds, setSelectedAnnIds] = useState<Set<string>>(() => new Set())
   const [sidebarView, setSidebarView] = useState<SidebarView>('annotations')
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
-  const [restoringConv, setRestoringConv] = useState(false)
-  const [sendError, setSendError] = useState<{
-    refId: string
-    label: string
-  } | null>(null)
+  const [activeConvMeta, setActiveConvMeta] = useState<Conversation | null>(null)
+  const [activeTurns, setActiveTurns] = useState<ConversationTurn[]>([])
+  const [pendingUi, setPendingUi] = useState<PiUiRequest[]>([])
+  const [connectingConv, setConnectingConv] = useState(false)
+  const [streamingConv, setStreamingConv] = useState(false)
+  const [channelError, setChannelError] = useState<string | null>(null)
+  const channelRef = useRef<ConversationChannelClient | null>(null)
+  const streamingTurnIdRef = useRef<string | null>(null)
+  /** 当前打开话题里，最近一次非空 thinking（不按 id，避免 REST 换 id / 轮次错位） */
+  const lastHotThinkingRef = useRef<string>('')
+  const activeConvIdRef = useRef<string | null>(null)
+  activeConvIdRef.current = activeConvId
   const [selectionRect, setSelectionRect] = useState<DOMRect | null>(null)
   const [actionMenuOpen, setActionMenuOpen] = useState(false)
   const [composerOpen, setComposerOpen] = useState(false)
@@ -165,10 +196,50 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     () => closedRoundsQuery.data ?? new Set<string>(),
     [closedRoundsQuery.data],
   )
-  const conversations = useMemo(
-    () => conversationsQuery.data ?? [],
-    [conversationsQuery.data],
+  const defaultActors = useMemo(
+    () => resolveActors(actorsQuery.data ?? []),
+    [actorsQuery.data],
   )
+  const aiActors = useMemo(
+    () => (actorsQuery.data ?? []).filter((a) => a.kind === 'ai'),
+    [actorsQuery.data],
+  )
+  const assistantOptions = useMemo(
+    () =>
+      aiActors.map((a) => ({
+        id: a.id,
+        name: a.name,
+        detail:
+          a.provider || a.model
+            ? [a.provider, a.model].filter(Boolean).join(' · ')
+            : null,
+        disabled: !a.enabled,
+      })),
+    [aiActors],
+  )
+  /** 当前话题绑定的 AI；无话题时用默认 prefs */
+  const activeAssistantId =
+    activeConvMeta?.assistant_actor_id ?? defaultActors.assistant?.id ?? null
+
+  const conversations = useMemo((): ConversationListItem[] => {
+    const list = conversationsQuery.data ?? []
+    return list.map((c) => {
+      if (c.id === activeConvId) {
+        return toListItem(activeConvMeta ?? c, {
+          pendingUi: pendingUi.length > 0,
+          streaming: streamingConv,
+        })
+      }
+      return toListItem(c)
+    })
+  }, [
+    conversationsQuery.data,
+    activeConvId,
+    activeConvMeta,
+    pendingUi.length,
+    streamingConv,
+  ])
+
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConvId) ?? null,
     [conversations, activeConvId],
@@ -426,7 +497,17 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     return drafts.map((d) => ({
       block_id: d.block_id,
       selected_text: d.selected_text || null,
+      block_text: blocks.find((b) => b.id === d.block_id)?.content ?? null,
     }))
+  }
+
+  async function requireHumanActorId(): Promise<string | null> {
+    const human = defaultActors.human
+    if (!human) {
+      setActionError(t('conv.needActors'))
+      return null
+    }
+    return human.id
   }
 
   function draftsFromAnnotation(ann: Annotation): SelectionAnchorDraft[] {
@@ -505,10 +586,13 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     window.getSelection()?.removeAllRanges()
 
     try {
+      const actorId = await requireHumanActorId()
+      if (!actorId) return
       const created = await createAnnotation(docId, {
         kind,
-        body: t(`ann.kind.${kind}.defaultBody`),
+        body: t(`ann.kind.${kind}.defaultBody`) || t(`ann.kind.${kind}`),
         anchors: draftsAsAnchors(drafts),
+        actor_id: actorId,
       })
       setComposeDrafts([])
       composeDraftsRef.current = []
@@ -530,7 +614,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         setSelectionRect(rect)
         setActionMenuOpen(true)
       }
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
+      )
     } finally {
       setMenuBusy(false)
       selectionActionLockRef.current = false
@@ -541,16 +627,21 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     const drafts = composeDraftsRef.current.slice()
     setActionError(null)
     try {
+      const actorId = await requireHumanActorId()
+      if (!actorId) throw new Error(t('conv.needActors'))
       const created = await createAnnotation(docId, {
         kind: 'comment',
         body,
         anchors: draftsAsAnchors(drafts),
+        actor_id: actorId,
       })
       clearComposeSelection()
       await annotationsQuery.reload()
       setFocusedAnnotationId(created.data.id)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
+      )
       throw err
     }
   }
@@ -558,15 +649,20 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   async function handleDocLevelCreate(body: string) {
     setActionError(null)
     try {
+      const actorId = await requireHumanActorId()
+      if (!actorId) throw new Error(t('conv.needActors'))
       const created = await createAnnotation(docId, {
         kind: 'comment',
         body,
         anchors: [],
+        actor_id: actorId,
       })
       await annotationsQuery.reload()
       setFocusedAnnotationId(created.data.id)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
+      )
       throw err
     }
   }
@@ -575,10 +671,12 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setBusyId(ann.id)
     setActionError(null)
     try {
-      await resolveAnnotation(ann.id)
+      await resolveAnnotation(docId, ann.id)
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
+      )
     } finally {
       setBusyId(null)
     }
@@ -588,14 +686,16 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setBusyId(ann.id)
     setActionError(null)
     try {
-      await deleteAnnotation(ann.id)
+      await deleteAnnotation(docId, ann.id)
       if (focusedAnnotationId === ann.id) {
         setFocusedAnnotationId(null)
         setFocusToolbarRect(null)
       }
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.deleteFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.deleteFailed'),
+      )
     } finally {
       setBusyId(null)
     }
@@ -605,10 +705,12 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setBusyId(ann.id)
     setActionError(null)
     try {
-      await rejectAnnotation(ann.id)
+      await rejectAnnotation(docId, ann.id)
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
+      )
     } finally {
       setBusyId(null)
     }
@@ -618,10 +720,14 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setBusyId(ann.id)
     setActionError(null)
     try {
-      await replyAnnotation(ann.id, { body })
+      const actorId = await requireHumanActorId()
+      if (!actorId) throw new Error(t('conv.needActors'))
+      await replyAnnotation(docId, ann.id, { body, actor_id: actorId })
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
+      )
       throw err
     } finally {
       setBusyId(null)
@@ -632,10 +738,12 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setBusyId(ann.id)
     setActionError(null)
     try {
-      await deleteAnnotationReply(ann.id, replyId)
+      await deleteAnnotationReply(docId, ann.id, replyId)
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.deleteFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.deleteFailed'),
+      )
     } finally {
       setBusyId(null)
     }
@@ -650,174 +758,457 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     })
   }
 
+  const detachChannel = useCallback(() => {
+    const client = channelRef.current
+    if (client) {
+      client.detach()
+      channelRef.current = null
+    }
+    streamingTurnIdRef.current = null
+    lastHotThinkingRef.current = ''
+    setStreamingConv(false)
+    setPendingUi([])
+    setChannelError(null)
+    setConnectingConv(false)
+  }, [])
+
+  useEffect(() => () => detachChannel(), [detachChannel])
+
+  const rememberThinking = useCallback((thinking: string) => {
+    const trimmed = thinking.trim()
+    if (!trimmed) return
+    lastHotThinkingRef.current = thinking
+  }, [])
+
+  const applyAgentMessage = useCallback(
+    (message: PiAgentMessage, phase: 'start' | 'update' | 'end') => {
+      // user 帧可能带展开后的 prelude（`<document>` / `<conversation>` 等），
+      // 不要渲染；界面上的用户气泡用本地乐观写入 / REST 落库的原始 content。
+      if (message.role === 'user' || message.role === 'toolResult') return
+      if (message.role !== 'assistant') return
+
+      const bodyFromMsg = extractTextContent(message.content)
+      const thinkingFromMsg = extractThinkingContent(message.content)
+      if (thinkingFromMsg) rememberThinking(thinkingFromMsg)
+      const insertedAt = new Date(message.timestamp ?? Date.now()).toISOString()
+
+      if (phase === 'start') {
+        const id = `ws-ai-${message.timestamp ?? Date.now()}`
+        streamingTurnIdRef.current = id
+        setStreamingConv(true)
+        // 同一 turn 内可能有多条 assistant（先 thinking/工具，再正文）。
+        // 新气泡只用本条自带的 thinking，但不要清空 lastHotThinkingRef。
+        if (thinkingFromMsg) rememberThinking(thinkingFromMsg)
+        setActiveTurns((prev) => [
+          ...prev,
+          {
+            id,
+            role: 'ai',
+            body: bodyFromMsg,
+            thinking: thinkingFromMsg || undefined,
+            inserted_at: insertedAt,
+            streaming: true,
+          },
+        ])
+        return
+      }
+
+      const streamingId = streamingTurnIdRef.current
+      setActiveTurns((prev) => {
+        if (streamingId) {
+          return prev.map((t) => {
+            if (t.id !== streamingId) return t
+            const thinking = preferNonEmpty(
+              thinkingFromMsg,
+              t.thinking ?? lastHotThinkingRef.current,
+            )
+            if (thinking) rememberThinking(thinking)
+            const body = preferNonEmpty(bodyFromMsg, t.body)
+            return {
+              ...t,
+              body,
+              thinking: thinking || undefined,
+              streaming: phase !== 'end',
+              incomplete: Boolean(message.errorMessage),
+            }
+          })
+        }
+        const id = `ws-ai-${message.timestamp ?? Date.now()}`
+        if (phase !== 'end') streamingTurnIdRef.current = id
+        const thinking = preferNonEmpty(thinkingFromMsg, lastHotThinkingRef.current)
+        if (thinking) rememberThinking(thinking)
+        return [
+          ...prev,
+          {
+            id,
+            role: 'ai',
+            body: bodyFromMsg,
+            thinking: thinking || undefined,
+            inserted_at: insertedAt,
+            streaming: phase !== 'end',
+            incomplete: Boolean(message.errorMessage),
+          },
+        ]
+      })
+
+      if (phase === 'end') {
+        streamingTurnIdRef.current = null
+        setStreamingConv(false)
+      }
+    },
+    [rememberThinking],
+  )
+
+  /** RPC wire 的 message_update 常只有 assistantMessageEvent delta，没有完整 message */
+  const applyAssistantDelta = useCallback(
+    (frame: PiEventFrame) => {
+      const event = getAssistantMessageEvent(frame)
+      if (!event) return
+
+      const streamingId = streamingTurnIdRef.current
+      if (!streamingId) {
+        // 尚未 start：开一个空气泡再累加
+        const id = `ws-ai-${Date.now()}`
+        streamingTurnIdRef.current = id
+        setStreamingConv(true)
+        const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
+        if (parts.thinking) rememberThinking(parts.thinking)
+        setActiveTurns((prev) => [
+          ...prev,
+          {
+            id,
+            role: 'ai',
+            body: parts.text,
+            thinking: parts.thinking || undefined,
+            inserted_at: new Date().toISOString(),
+            streaming: true,
+          },
+        ])
+        return
+      }
+
+      setActiveTurns((prev) =>
+        prev.map((t) => {
+          if (t.id !== streamingId) return t
+          const parts = applyAssistantMessageEvent(
+            {
+              text: t.body,
+              thinking: t.thinking || lastHotThinkingRef.current || '',
+            },
+            event,
+          )
+          if (parts.thinking) rememberThinking(parts.thinking)
+          return {
+            ...t,
+            body: parts.text,
+            thinking: parts.thinking || undefined,
+            streaming: true,
+          }
+        }),
+      )
+      setStreamingConv(true)
+    },
+    [rememberThinking],
+  )
+
+  const handleChannelEvent = useCallback(
+    (frame: PiEventFrame) => {
+      switch (frame.type) {
+        case 'message_start':
+          if (frame.message) applyAgentMessage(frame.message, 'start')
+          break
+        case 'message_update':
+          // 有完整 message 快照用快照（空 thinking 不会冲掉热态）；否则拼 delta
+          if (frame.message) applyAgentMessage(frame.message, 'update')
+          else applyAssistantDelta(frame)
+          break
+        case 'message_end':
+          if (frame.message) applyAgentMessage(frame.message, 'end')
+          break
+        case 'turn_start':
+          // 新的一轮才清空热态 thinking；同轮多条 assistant 要续着
+          lastHotThinkingRef.current = ''
+          setStreamingConv(true)
+          break
+        case 'turn_end': {
+          if (frame.message && streamingTurnIdRef.current) {
+            applyAgentMessage(frame.message, 'end')
+          } else {
+            // 即使没有 message，也先本地收尾，避免只靠 REST 重画
+            streamingTurnIdRef.current = null
+            setStreamingConv(false)
+            setActiveTurns((prev) => finalizeStreamingTurns(prev))
+          }
+
+          // REST 只负责换成稳定 id / 最终正文；thinking 用热态兜底，绝不因空快照清空。
+          if (activeConvIdRef.current) {
+            const id = activeConvIdRef.current
+            const thinkingSnapshot = lastHotThinkingRef.current
+            void listMessages(id)
+              .then((res) => {
+                if (activeConvIdRef.current !== id) return
+                setActiveTurns((prev) =>
+                  mergeTurnsPreservingThinking(
+                    finalizeStreamingTurns(prev),
+                    messagesToTurns(res.data),
+                    thinkingSnapshot || lastHotThinkingRef.current,
+                  ),
+                )
+              })
+              .catch(() => undefined)
+            void getConversation(id)
+              .then((res) => {
+                if (activeConvIdRef.current === res.data.id) {
+                  setActiveConvMeta(res.data)
+                }
+              })
+              .catch(() => undefined)
+            void reloadConversations()
+          }
+          break
+        }
+        default:
+          break
+      }
+    },
+    [applyAgentMessage, applyAssistantDelta, reloadConversations],
+  )
+
+  const connectConversation = useCallback(
+    async (id: string) => {
+      detachChannel()
+      setConnectingConv(true)
+      setChannelError(null)
+      setPendingUi([])
+      streamingTurnIdRef.current = null
+      setStreamingConv(false)
+
+      const client = new ConversationChannelClient(id, {
+        onPendingUi: (reqs) => {
+          if (activeConvIdRef.current === id) setPendingUi(reqs)
+        },
+        onUiRequest: (req) => {
+          if (activeConvIdRef.current !== id) return
+          setPendingUi((prev) => (prev.some((p) => p.id === req.id) ? prev : [...prev, req]))
+        },
+        onUiResolved: (uiId) => {
+          if (activeConvIdRef.current !== id) return
+          setPendingUi((prev) => prev.filter((p) => p.id !== uiId))
+        },
+        onEvent: (frame) => {
+          if (activeConvIdRef.current === id) handleChannelEvent(frame)
+        },
+        onExit: () => {
+          if (activeConvIdRef.current !== id) return
+          setStreamingConv(false)
+          streamingTurnIdRef.current = null
+          // 进程没了但频道还在；刷新 meta 以反映 cold
+          void getConversation(id)
+            .then((res) => {
+              if (activeConvIdRef.current === id) setActiveConvMeta(res.data)
+            })
+            .catch(() => undefined)
+          void reloadConversations()
+        },
+        onError: (reason) => {
+          if (activeConvIdRef.current === id) {
+            setChannelError(t('conv.channelError', { reason }))
+          }
+        },
+      })
+      channelRef.current = client
+
+      const joined = await client.join()
+      if (activeConvIdRef.current !== id) {
+        client.detach()
+        return
+      }
+      setConnectingConv(false)
+      if (!joined.ok) {
+        setChannelError(t('conv.channelError', { reason: joined.reason }))
+        return
+      }
+
+      // join 后 pending_ui 会推一次；再主动拉一次兜底
+      const pending = await client.fetchPendingUi()
+      if (activeConvIdRef.current === id) setPendingUi(pending)
+    },
+    [detachChannel, handleChannelEvent, reloadConversations, t],
+  )
+
   async function openConversation(id: string, seed?: Conversation) {
-    const conv = seed ?? conversations.find((c) => c.id === id)
-    if (!conv) return
+    activeConvIdRef.current = id
     setActiveConvId(id)
     setSidebarView('detail')
-    setContextAnnotationIds(conv.annotation_ids)
-    setSendError(null)
+    setContextAnnotationIds([])
     setShowAnnMarks(true)
+    setChannelError(null)
+    setActiveTurns([])
+    setPendingUi([])
 
-    if (conv.status === 'cold') {
-      setRestoringConv(true)
-      try {
-        await new Promise((r) => window.setTimeout(r, 1200))
-        await restoreConversation(id)
-        await conversationsQuery.reload()
-      } catch (err) {
-        setActionError(err instanceof Error ? err.message : t('common.loadFailed'))
-      } finally {
-        setRestoringConv(false)
-      }
-    } else if (conv.status === 'unread') {
-      try {
-        await markConversationRead(id)
-        await conversationsQuery.reload()
-      } catch {
-        /* ignore */
-      }
+    try {
+      const meta = seed ?? (await getConversation(id)).data
+      if (activeConvIdRef.current !== id) return
+      setActiveConvMeta(meta)
+
+      const msgs = await listMessages(id)
+      setActiveTurns(messagesToTurns(msgs.data))
+
+      await connectConversation(id)
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.loadFailed'),
+      )
+      setConnectingConv(false)
     }
+  }
 
-    // 滚动到第一条关联批注
-    const firstAnn = conv.annotation_ids
-      .map((aid) => annotationById.get(aid))
-      .find(Boolean)
-    if (firstAnn) {
-      const live = firstAnn.anchors.find((a) => !a.stale)
-      if (live) {
-        articleRef.current
-          ?.querySelector(`[data-block-id="${live.block_id}"]`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }
+  async function requireActors(): Promise<{ humanId: string; assistantId: string } | null> {
+    const human = defaultActors.human
+    const assistantId =
+      activeAssistantId ??
+      defaultActors.assistant?.id ??
+      aiActors.find((a) => a.enabled)?.id ??
+      aiActors[0]?.id ??
+      null
+    if (!human || !assistantId) {
+      setActionError(t('conv.needActors'))
+      return null
+    }
+    return { humanId: human.id, assistantId }
+  }
+
+  async function handleAssistantChange(assistantId: string) {
+    if (!activeConvId) return
+    const prev = activeConvMeta?.assistant_actor_id ?? null
+    if (prev === assistantId) return
+    setActiveConvMeta((meta) =>
+      meta ? { ...meta, assistant_actor_id: assistantId } : meta,
+    )
+    saveActorPrefs({ assistantId })
+    try {
+      const res = await updateConversation(activeConvId, {
+        assistant_actor_id: assistantId,
+      })
+      setActiveConvMeta(res.data)
+      await reloadConversations()
+    } catch (err) {
+      setActiveConvMeta((meta) =>
+        meta ? { ...meta, assistant_actor_id: prev } : meta,
+      )
+      setActionError(
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('common.saveFailed'),
+      )
     }
   }
 
   async function startTopicFromSelection() {
-    const ids = [...selectedAnnIds]
-    try {
-      const labels: Record<string, string> = {}
-      for (const id of ids) {
-        const ann = annotationById.get(id)
-        if (ann) labels[id] = ann.body
-      }
-      const created = await createConversation({
-        document_id: docId,
-        annotation_ids: ids,
-        annotation_labels: labels,
-      })
-      setSelectedAnnIds(new Set())
-      await conversationsQuery.reload()
-      await openConversation(created.data.id, created.data)
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
-    }
+    // refs 后补：现在只建空话题，选中批注暂不挂上
+    void selectedAnnIds
+    await handleNewConversation()
+    setSelectedAnnIds(new Set())
   }
 
   async function handleNewConversation() {
     try {
-      const created = await createConversation({ document_id: docId, annotation_ids: [] })
-      await conversationsQuery.reload()
+      const actors = await requireActors()
+      if (!actors) return
+      const created = await createConversation({
+        actor_id: actors.humanId,
+        assistant_actor_id: actors.assistantId,
+      })
+      await reloadConversations()
       await openConversation(created.data.id, created.data)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+      setActionError(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
+      )
     }
   }
 
   async function handleSendMessage(body: string) {
     if (!activeConvId) return
-    try {
-      setSendError(null)
-      await sendConversationMessage(activeConvId, { body })
-      await conversationsQuery.reload()
-      // 轮询 running → unread
-      const convId = activeConvId
-      const tick = window.setInterval(() => {
-        void refreshConversation(convId).then(async (res) => {
-          if (!res) return
-          if (res.data.status !== 'running') {
-            window.clearInterval(tick)
-            await conversationsQuery.reload()
-          }
-        })
-      }, 600)
-      window.setTimeout(() => window.clearInterval(tick), 5000)
-    } catch (err) {
-      const e = err as Error & { code?: string; refId?: string; refLabel?: string }
-      if (e.code === 'REF_INVALID' && e.refId) {
-        setSendError({ refId: e.refId, label: e.refLabel ?? e.message })
-        throw err
+    const actors = await requireActors()
+    if (!actors) throw new Error(t('conv.needActors'))
+
+    const client = channelRef.current
+    if (!client?.isJoined) {
+      setChannelError(t('conv.notConnected'))
+      throw new Error(t('conv.notConnected'))
+    }
+
+    const localId = `local-${Date.now()}`
+    setActiveTurns((prev) => [
+      ...prev,
+      {
+        id: localId,
+        role: 'user',
+        body,
+        inserted_at: new Date().toISOString(),
+      },
+    ])
+    setStreamingConv(true)
+    setChannelError(null)
+
+    const result = await client.prompt({
+      message: body,
+      actor_id: actors.humanId,
+    })
+
+    if (!result.ok) {
+      setActiveTurns((prev) => prev.filter((t) => t.id !== localId))
+      setStreamingConv(false)
+      const reason = result.reason
+      if (reason === 'assistant_actor_required') {
+        setChannelError(t('conv.err.assistantRequired'))
+      } else if (reason === 'session_limit_reached') {
+        setChannelError(t('conv.err.sessionLimit'))
+      } else if (reason === 'agent_unavailable') {
+        setChannelError(t('conv.err.agentUnavailable'))
+      } else if (reason === 'ref_not_found' || reason === 'invalid_ref') {
+        // refs 后补；先展示原因
+        setChannelError(t('conv.channelError', { reason }))
+      } else {
+        setChannelError(t('conv.channelError', { reason }))
       }
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
-      throw err
+      throw new Error(reason)
+    }
+
+    // prompt 成功后刷新 meta（可能已开热）
+    try {
+      const res = await getConversation(activeConvId)
+      setActiveConvMeta(res.data)
+      await reloadConversations()
+    } catch {
+      /* ignore */
     }
   }
 
-  async function handleAnswerQuestion(messageId: string, answer: string) {
-    if (!activeConvId) return
-    try {
-      await answerConversationQuestion(activeConvId, {
-        message_id: messageId,
-        answer,
-      })
-      await conversationsQuery.reload()
-      const convId = activeConvId
-      const tick = window.setInterval(() => {
-        void refreshConversation(convId).then(async (res) => {
-          if (!res) return
-          if (res.data.status !== 'running') {
-            window.clearInterval(tick)
-            await conversationsQuery.reload()
-          }
-        })
-      }, 600)
-      window.setTimeout(() => window.clearInterval(tick), 5000)
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+  async function handleAnswerUi(payload: PiAnswerPayload) {
+    const client = channelRef.current
+    if (!client?.isJoined) {
+      setChannelError(t('conv.notConnected'))
+      return
     }
-  }
-
-  async function handleDeleteEmptyConversation() {
-    if (!activeConvId) return
-    try {
-      await deleteConversation(activeConvId)
-      setActiveConvId(null)
-      setContextAnnotationIds([])
-      setSidebarView('conversations')
-      await conversationsQuery.reload()
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.deleteFailed'))
-    }
-  }
-
-  async function handleRemoveRef(refId: string) {
-    if (!activeConvId) return
-    try {
-      await removeConversationRef(activeConvId, refId)
-      setSendError(null)
-      await conversationsQuery.reload()
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
-    }
-  }
-
-  async function handleSimulateInvalidRef() {
-    if (!activeConvId) return
-    try {
-      await invalidateConversationRefDemo(activeConvId)
-      await conversationsQuery.reload()
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : t('common.saveFailed'))
+    const result = await client.answer(payload)
+    if (!result.ok) {
+      setChannelError(t('conv.channelError', { reason: result.reason }))
     }
   }
 
   function handleSidebarViewChange(next: SidebarView) {
     setSidebarView(next)
     if (next !== 'detail') {
+      detachChannel()
+      activeConvIdRef.current = null
       setActiveConvId(null)
+      setActiveConvMeta(null)
+      setActiveTurns([])
       setContextAnnotationIds([])
-      setSendError(null)
-      setRestoringConv(false)
     }
   }
 
@@ -1165,23 +1556,22 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     busyId={busyId}
                     view={sidebarView}
                     onViewChange={handleSidebarViewChange}
-                    activeConversationId={activeConvId}
                     activeConversation={activeConversation}
-                    restoringConversation={restoringConv}
+                    activeTurns={activeTurns}
+                    pendingUi={pendingUi}
+                    connectingConversation={connectingConv}
+                    streamingConversation={streamingConv}
+                    channelError={channelError}
                     onOpenConversation={(id) => void openConversation(id)}
                     onNewConversation={() => void handleNewConversation()}
                     onStartTopicFromSelection={() =>
                       void startTopicFromSelection()
                     }
                     onSendMessage={handleSendMessage}
-                    onAnswerQuestion={handleAnswerQuestion}
-                    onDeleteEmptyConversation={() =>
-                      void handleDeleteEmptyConversation()
-                    }
-                    onRemoveRef={handleRemoveRef}
-                    onSimulateInvalidRef={() => void handleSimulateInvalidRef()}
-                    sendError={sendError}
-                    onClearSendError={() => setSendError(null)}
+                    onAnswerUi={(payload) => void handleAnswerUi(payload)}
+                    assistantOptions={assistantOptions}
+                    assistantId={activeAssistantId}
+                    onAssistantChange={(id) => void handleAssistantChange(id)}
                     className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-6rem)]"
                   />
                 ) : null}

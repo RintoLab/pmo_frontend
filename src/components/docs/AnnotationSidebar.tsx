@@ -10,6 +10,7 @@ import {
   LinkedConversations,
   StartTopicBar,
   TabBadge,
+  type AssistantOption,
 } from '@/components/docs/ConversationPanel'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -18,8 +19,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n/context'
 import { partitionAnnotations } from '@/lib/annotations'
 import { cn } from '@/lib/utils'
-import type { Conversation } from '@/types/conversations'
+import type { ConversationListItem, ConversationTurn } from '@/types/conversations'
 import type { Annotation } from '@/types/docs'
+import type { PiAnswerPayload, PiUiRequest } from '@/types/piSession'
 
 export type SidebarView = 'annotations' | 'conversations' | 'detail'
 
@@ -45,24 +47,25 @@ export function AnnotationSidebar({
   // conversations
   view,
   onViewChange,
-  activeConversationId: _activeConversationId,
   activeConversation,
-  restoringConversation,
+  activeTurns = [],
+  pendingUi = [],
+  connectingConversation,
+  streamingConversation,
+  channelError,
   onOpenConversation,
   onNewConversation,
   onStartTopicFromSelection,
   onSendMessage,
-  onAnswerQuestion,
-  onDeleteEmptyConversation,
-  onRemoveRef,
-  onSimulateInvalidRef,
-  sendError,
-  onClearSendError,
+  onAnswerUi,
+  assistantOptions,
+  assistantId,
+  onAssistantChange,
   className,
 }: {
   annotations: Annotation[]
   closedRoundIds: ReadonlySet<string>
-  conversations?: Conversation[]
+  conversations?: ConversationListItem[]
   loading?: boolean
   activeId?: string | null
   /** 话题详情打开时高亮的批注 id 集合 */
@@ -81,19 +84,20 @@ export function AnnotationSidebar({
   busyId?: string | null
   view?: SidebarView
   onViewChange?: (view: SidebarView) => void
-  activeConversationId?: string | null
-  activeConversation?: Conversation | null
-  restoringConversation?: boolean
+  activeConversation?: ConversationListItem | null
+  activeTurns?: ConversationTurn[]
+  pendingUi?: PiUiRequest[]
+  connectingConversation?: boolean
+  streamingConversation?: boolean
+  channelError?: string | null
   onOpenConversation?: (id: string) => void
   onNewConversation?: () => void
   onStartTopicFromSelection?: () => void
   onSendMessage?: (body: string) => Promise<void>
-  onAnswerQuestion?: (messageId: string, answer: string) => Promise<void>
-  onDeleteEmptyConversation?: () => void
-  onRemoveRef?: (refId: string) => Promise<void>
-  onSimulateInvalidRef?: () => void
-  sendError?: { refId: string; label: string } | null
-  onClearSendError?: () => void
+  onAnswerUi?: (payload: PiAnswerPayload) => Promise<void> | void
+  assistantOptions?: AssistantOption[]
+  assistantId?: string | null
+  onAssistantChange?: (assistantId: string) => void | Promise<void>
   className?: string
 }) {
   const { t } = useI18n()
@@ -112,7 +116,12 @@ export function AnnotationSidebar({
   )
 
   const conclusionCount = useMemo(
-    () => annotations.filter((a) => a.status === 'addressed').length,
+    () =>
+      annotations.filter(
+        (a) =>
+          a.status === 'open' &&
+          a.replies.some((r) => r.source_message_id != null),
+      ).length,
     [annotations],
   )
   const waitingCount = useMemo(
@@ -121,7 +130,7 @@ export function AnnotationSidebar({
   )
 
   const convsByAnnId = useMemo(() => {
-    const map = new Map<string, Conversation[]>()
+    const map = new Map<string, ConversationListItem[]>()
     for (const c of conversations) {
       for (const aid of c.annotation_ids) {
         const list = map.get(aid) ?? []
@@ -197,23 +206,20 @@ export function AnnotationSidebar({
         </header>
       ) : null}
 
-      {sideView === 'detail' && activeConversation && onSendMessage && onAnswerQuestion && onRemoveRef ? (
+      {sideView === 'detail' && activeConversation && onSendMessage && onAnswerUi ? (
         <ConversationDetail
           conversation={activeConversation}
-          annotations={annotations}
-          restoring={restoringConversation}
+          turns={activeTurns}
+          pendingUi={pendingUi}
+          connecting={connectingConversation}
+          streaming={streamingConversation}
+          channelError={channelError}
           onBack={() => onViewChange?.('conversations')}
-          onFocusAnnotation={(id) => {
-            const ann = annotations.find((a) => a.id === id)
-            if (ann) onSelectAnnotation?.(ann)
-          }}
           onSend={onSendMessage}
-          onAnswer={onAnswerQuestion}
-          onDeleteEmpty={onDeleteEmptyConversation}
-          onRemoveRef={onRemoveRef}
-          onSimulateInvalidRef={onSimulateInvalidRef}
-          sendError={sendError ?? null}
-          onClearSendError={() => onClearSendError?.()}
+          onAnswerUi={onAnswerUi}
+          assistantOptions={assistantOptions}
+          assistantId={assistantId}
+          onAssistantChange={onAssistantChange}
         />
       ) : null}
 
@@ -229,7 +235,6 @@ export function AnnotationSidebar({
 
       {sideView === 'annotations' ? (
         <>
-          {/* 有 tabs 时，文档级新建按钮放第二行工具条 */}
           {showTabs ? (
             <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
               <span className="text-[0.78rem] text-muted-foreground">

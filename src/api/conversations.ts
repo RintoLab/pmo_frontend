@@ -1,141 +1,103 @@
 /**
- * 话题域 API（mock 先行）。
+ * 话题域 REST API。
+ * 实时对话走 WebSocket `conversation:{id}`，见 conversationChannel.ts。
  */
-import {
-  mockAnswerQuestion,
-  mockCreateConversation,
-  mockDeleteConversation,
-  mockInvalidateFirstRef,
-  mockListConversations,
-  mockMarkConversationRead,
-  mockRefreshConversation,
-  mockRemoveRef,
-  mockRestoreConversation,
-  mockSendMessage,
-} from '@/api/mock/conversations'
+import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type {
   Conversation,
-  ConversationAnswerInput,
   ConversationCreateInput,
-  ConversationSendInput,
+  ConversationMessage,
+  ConversationUpdateInput,
+  ListMessagesParams,
+  MessageCreateInput,
 } from '@/types/conversations'
 
-const USE_MOCK = true
-
-export async function listConversations(
-  docId: string,
-  signal?: AbortSignal,
-): Promise<ListResponse<Conversation>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockListConversations(docId) }
-  }
-  throw new Error('conversations API not implemented')
+export function listConversations(params?: { actor_id?: string }, signal?: AbortSignal) {
+  const qs = new URLSearchParams()
+  if (params?.actor_id) qs.set('actor_id', params.actor_id)
+  const suffix = qs.size > 0 ? `?${qs}` : ''
+  return api.get<ListResponse<Conversation>>(`/conversations${suffix}`, signal)
 }
 
-export async function createConversation(
-  input: ConversationCreateInput & {
-    annotation_labels?: Record<string, string>
-  },
-  signal?: AbortSignal,
-): Promise<DataResponse<Conversation>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockCreateConversation(input) }
-  }
-  throw new Error('conversations API not implemented')
+export function getConversation(id: string, signal?: AbortSignal) {
+  return api.get<DataResponse<Conversation>>(
+    `/conversations/${encodeURIComponent(id)}`,
+    signal,
+  )
 }
 
-export async function sendConversationMessage(
+export function createConversation(input: ConversationCreateInput, signal?: AbortSignal) {
+  return api.post<DataResponse<Conversation>>('/conversations', input, signal)
+}
+
+export function updateConversation(
+  id: string,
+  input: ConversationUpdateInput,
+  signal?: AbortSignal,
+) {
+  return api.patch<DataResponse<Conversation>>(
+    `/conversations/${encodeURIComponent(id)}`,
+    input,
+    signal,
+  )
+}
+
+/** 转冷：关 pi 进程，消息保留。话题没有删除接口。 */
+export function closeConversation(id: string, signal?: AbortSignal) {
+  return api.post<DataResponse<Conversation>>(
+    `/conversations/${encodeURIComponent(id)}/close`,
+    undefined,
+    signal,
+  )
+}
+
+export function listMessages(
   conversationId: string,
-  input: ConversationSendInput,
+  params?: ListMessagesParams,
   signal?: AbortSignal,
-): Promise<DataResponse<Conversation>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockSendMessage(conversationId, input) }
-  }
-  throw new Error('conversations API not implemented')
+) {
+  const qs = new URLSearchParams()
+  if (params?.after_position != null) qs.set('after_position', String(params.after_position))
+  if (params?.limit != null) qs.set('limit', String(params.limit))
+  const suffix = qs.size > 0 ? `?${qs}` : ''
+  return api.get<ListResponse<ConversationMessage>>(
+    `/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`,
+    signal,
+  )
 }
 
-export async function answerConversationQuestion(
-  conversationId: string,
-  input: ConversationAnswerInput,
-  signal?: AbortSignal,
-): Promise<DataResponse<Conversation>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockAnswerQuestion(conversationId, input) }
-  }
-  throw new Error('conversations API not implemented')
+export function getMessage(conversationId: string, id: string, signal?: AbortSignal) {
+  return api.get<DataResponse<ConversationMessage>>(
+    `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(id)}`,
+    signal,
+  )
 }
 
-export async function markConversationRead(
+/**
+ * 追加一轮（REST 落库）。正常聊天应走 channel `prompt`（自动落库 + 开热 + AI 回复）。
+ * 此接口留给需要直接写历史的场景。
+ */
+export function createMessage(
   conversationId: string,
+  input: MessageCreateInput,
   signal?: AbortSignal,
-): Promise<DataResponse<Conversation>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockMarkConversationRead(conversationId) }
-  }
-  throw new Error('conversations API not implemented')
+) {
+  return api.post<DataResponse<ConversationMessage>>(
+    `/conversations/${encodeURIComponent(conversationId)}/messages`,
+    input,
+    signal,
+  )
 }
 
-export async function restoreConversation(
-  conversationId: string,
+/** 从批注反查讨论过它的话题（依赖 message refs；refs 后补前可能为空） */
+export function listAnnotationConversations(
+  documentId: string,
+  annotationId: string,
   signal?: AbortSignal,
-): Promise<DataResponse<Conversation>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockRestoreConversation(conversationId) }
-  }
-  throw new Error('conversations API not implemented')
-}
-
-export async function deleteConversation(
-  conversationId: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  if (USE_MOCK) {
-    void signal
-    await mockDeleteConversation(conversationId)
-    return
-  }
-  throw new Error('conversations API not implemented')
-}
-
-export async function removeConversationRef(
-  conversationId: string,
-  refId: string,
-  signal?: AbortSignal,
-): Promise<DataResponse<Conversation>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockRemoveRef(conversationId, refId) }
-  }
-  throw new Error('conversations API not implemented')
-}
-
-export async function invalidateConversationRefDemo(
-  conversationId: string,
-  signal?: AbortSignal,
-): Promise<DataResponse<Conversation>> {
-  if (USE_MOCK) {
-    void signal
-    return { data: await mockInvalidateFirstRef(conversationId) }
-  }
-  throw new Error('conversations API not implemented')
-}
-
-export async function refreshConversation(
-  conversationId: string,
-  signal?: AbortSignal,
-): Promise<DataResponse<Conversation> | null> {
-  if (USE_MOCK) {
-    void signal
-    const data = await mockRefreshConversation(conversationId)
-    return data ? { data } : null
-  }
-  throw new Error('conversations API not implemented')
+) {
+  return api.get<ListResponse<Conversation>>(
+    `/documents/${encodeURIComponent(documentId)}/annotations/${encodeURIComponent(annotationId)}/conversations`,
+    signal,
+  )
 }

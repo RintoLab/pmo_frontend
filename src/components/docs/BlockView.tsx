@@ -9,15 +9,17 @@ import {
   type HighlightedLine,
 } from '@/lib/codeHighlight'
 import { resolveShikiTheme } from '@/lib/codeThemes'
+import { parseMarkdownSegments } from '@/lib/markdownSegments'
 import { cn } from '@/lib/utils'
 import { useTheme } from '@/theme/context'
 import type { BlockKind } from '@/types/docs'
 
 /** 渲染所需的最小 block 形状（diff 视图渲染 before/after 内容时复用） */
 export interface RenderableBlock {
-  kind: BlockKind
   content: string
-  heading_level: number | null
+  /** 有 kind = 旧 mock typed 块；无 kind = 整段 markdown，块内再拆段渲染 */
+  kind?: BlockKind | null
+  heading_level?: number | null
 }
 
 // 标题字号由 .doc-reader hN 的 CSS 控制（跟随 --doc-heading-size）；这里只负责间距
@@ -242,7 +244,7 @@ function ImageBlock({ content }: { content: string }) {
   )
 }
 
-export function BlockView({ block }: { block: RenderableBlock }) {
+function TypedBlock({ block }: { block: RenderableBlock & { kind: BlockKind } }) {
   switch (block.kind) {
     case 'heading':
       return <HeadingBlock content={block.content} level={block.heading_level ?? 2} />
@@ -264,4 +266,28 @@ export function BlockView({ block }: { block: RenderableBlock }) {
         </p>
       )
   }
+}
+
+/**
+ * 渲染一个存储层 block。
+ * - 真实 API：content 为 markdown 片段，无 kind → 块内拆段渲染
+ * - 旧 mock：带 kind 的原子块 → 直接按 kind 渲染
+ */
+export function BlockView({ block }: { block: RenderableBlock }) {
+  if (block.kind) {
+    return <TypedBlock block={{ ...block, kind: block.kind }} />
+  }
+
+  const segments = parseMarkdownSegments(block.content)
+  if (segments.length === 0) return null
+  if (segments.length === 1) {
+    return <TypedBlock block={segments[0]} />
+  }
+  return (
+    <div className="doc-md-block flex flex-col">
+      {segments.map((seg, i) => (
+        <TypedBlock key={i} block={seg} />
+      ))}
+    </div>
+  )
 }

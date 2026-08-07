@@ -25,27 +25,30 @@ function ann(partial: Partial<Annotation> & Pick<Annotation, 'id' | 'status'>): 
     actor_id: 'h1',
     actor_kind: 'human',
     actor_name: '我',
-    anchor_version: 1,
     kind: 'comment',
     body: 'body',
+    content: 'body',
+    block_id: null,
+    block_text: null,
+    selected_text: null,
+    resolved_by_revision_id: null,
     addressed_note: null,
     addressed_in_version: null,
     resolved_at: null,
     anchors: [],
     replies: [],
     inserted_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
     ...partial,
   }
 }
 
 describe('annotationBucket / partitionAnnotations', () => {
-  it('open → active；addressed → collapsed；resolved/obsolete/swept → hidden', () => {
+  it('open → active；resolved/dismissed → hidden', () => {
     const closed = new Set<string>()
     expect(annotationBucket(ann({ id: '1', status: 'open' }), closed)).toBe('active')
-    expect(annotationBucket(ann({ id: '2', status: 'addressed' }), closed)).toBe('collapsed')
     expect(annotationBucket(ann({ id: '3', status: 'resolved' }), closed)).toBe('hidden')
-    expect(annotationBucket(ann({ id: '4', status: 'obsolete' }), closed)).toBe('hidden')
-    expect(annotationBucket(ann({ id: '5', status: 'swept' }), closed)).toBe('hidden')
+    expect(annotationBucket(ann({ id: '4', status: 'dismissed' }), closed)).toBe('hidden')
   })
 
   it('已关闭轮次的 open 批注默认折叠', () => {
@@ -67,14 +70,14 @@ describe('annotationBucket / partitionAnnotations', () => {
   it('partition 三类互斥且保序', () => {
     const list = [
       ann({ id: 'a', status: 'open' }),
-      ann({ id: 'b', status: 'addressed' }),
       ann({ id: 'c', status: 'resolved' }),
       ann({ id: 'd', status: 'open' }),
+      ann({ id: 'e', status: 'dismissed' }),
     ]
     const p = partitionAnnotations(list, new Set())
     expect(p.active.map((x) => x.id)).toEqual(['a', 'd'])
-    expect(p.collapsed.map((x) => x.id)).toEqual(['b'])
-    expect(p.hidden.map((x) => x.id)).toEqual(['c'])
+    expect(p.collapsed.map((x) => x.id)).toEqual([])
+    expect(p.hidden.map((x) => x.id)).toEqual(['c', 'e'])
   })
 })
 
@@ -85,7 +88,7 @@ describe('hasPartialStaleAnchors', () => {
       hasPartialStaleAnchors(
         ann({
           id: '2',
-          status: 'obsolete',
+          status: 'dismissed',
           anchors: [
             {
               block_id: 'b1',
@@ -258,19 +261,17 @@ describe('blockIdsFromSelection / anchorsFromSelection', () => {
 })
 
 describe('annotationMarkClass', () => {
-  it('kind + tone 组合 class',
-    () => {
-      expect(annotationMarkClass('agree', 'focus')).toBe(
-        'doc-ann-mark doc-ann-mark--agree',
-      )
-      expect(annotationMarkClass('remove', 'idle')).toBe(
-        'doc-ann-mark doc-ann-mark--remove doc-ann-mark--idle',
-      )
-      expect(annotationMarkClass('disagree', 'preview')).toContain(
-        'doc-ann-mark--disagree',
-      )
-    },
-  )
+  it('kind + tone 组合 class', () => {
+    expect(annotationMarkClass('agree', 'focus')).toBe(
+      'doc-ann-mark doc-ann-mark--agree',
+    )
+    expect(annotationMarkClass('remove', 'idle')).toBe(
+      'doc-ann-mark doc-ann-mark--remove doc-ann-mark--idle',
+    )
+    expect(annotationMarkClass('disagree', 'preview')).toContain(
+      'doc-ann-mark--disagree',
+    )
+  })
 })
 
 describe('pickMarkKind / annotationIdsFromMark', () => {

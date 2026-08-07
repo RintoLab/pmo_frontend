@@ -31,10 +31,8 @@ const STATUS_VARIANT: Record<
   'muted' | 'accent' | 'success' | 'warning' | 'danger'
 > = {
   open: 'accent',
-  addressed: 'warning',
   resolved: 'success',
-  obsolete: 'muted',
-  swept: 'muted',
+  dismissed: 'muted',
 }
 
 const KIND_ICON: Record<
@@ -287,9 +285,6 @@ export function AnnotationCard({
               <footer className="mt-2.5 flex flex-wrap items-center gap-1.5">
                 <span className="mr-auto text-[0.72rem] text-muted-foreground">
                   {formatDateTime(annotation.inserted_at, locale)}
-                  {annotation.anchor_version
-                    ? ` · v${annotation.anchor_version}`
-                    : null}
                 </span>
 
                 {onReply ? (
@@ -306,7 +301,7 @@ export function AnnotationCard({
                   </Button>
                 ) : null}
 
-                {annotation.status === 'addressed' && onResolve ? (
+                {annotation.status === 'open' && onResolve ? (
                   <Button
                     size="sm"
                     variant="primary"
@@ -319,15 +314,15 @@ export function AnnotationCard({
                   </Button>
                 ) : null}
 
-                {annotation.status === 'addressed' && onReject ? (
+                {annotation.status === 'open' && onReject ? (
                   <Button
                     size="sm"
-                    variant="danger"
+                    variant="secondary"
                     onClick={() => onReject(annotation)}
                     disabled={busy}
                   >
                     <RotateCcw className="size-3.5" />
-                    {t('ann.reject')}
+                    {t('ann.dismiss')}
                   </Button>
                 ) : null}
 

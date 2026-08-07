@@ -36,9 +36,12 @@ import type {
   PiUiRequest,
 } from '@/types/piSession'
 import {
+  applyAssistantMessageEvent,
   extractTextContent,
   extractThinkingContent,
   extractToolCalls,
+  getAssistantMessageEvent,
+  preferNonEmpty,
 } from '@/types/piSession'
 
 function now(): number {
@@ -225,11 +228,15 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
           if (streamingId) {
             return prev.map((item) => {
               if (item.id !== streamingId || item.kind !== 'assistant') return item
+              const toolCalls = extractToolCalls(message.content)
               return {
                 ...item,
-                text: extractTextContent(message.content),
-                thinking: extractThinkingContent(message.content),
-                toolCalls: extractToolCalls(message.content),
+                text: preferNonEmpty(extractTextContent(message.content), item.text),
+                thinking: preferNonEmpty(
+                  extractThinkingContent(message.content),
+                  item.thinking,
+                ),
+                toolCalls: toolCalls.length > 0 ? toolCalls : item.toolCalls,
                 streaming: phase !== 'end',
                 error: message.errorMessage,
               }
@@ -246,6 +253,50 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
     [syncItems],
   )
 
+  const applyAssistantDelta = useCallback(
+    (sessionId: string, frame: PiEventFrame) => {
+      const event = getAssistantMessageEvent(frame)
+      if (!event) return
+
+      const streamingId = streamingIdRef.current
+      if (!streamingId) {
+        const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
+        const id = newItemId()
+        streamingIdRef.current = id
+        syncItems(sessionId, (prev) => [
+          ...prev,
+          {
+            id,
+            kind: 'assistant',
+            text: parts.text,
+            thinking: parts.thinking,
+            toolCalls: [],
+            streaming: true,
+            at: now(),
+          },
+        ])
+        return
+      }
+
+      syncItems(sessionId, (prev) =>
+        prev.map((item) => {
+          if (item.id !== streamingId || item.kind !== 'assistant') return item
+          const parts = applyAssistantMessageEvent(
+            { text: item.text, thinking: item.thinking },
+            event,
+          )
+          return {
+            ...item,
+            text: parts.text,
+            thinking: parts.thinking,
+            streaming: true,
+          }
+        }),
+      )
+    },
+    [syncItems],
+  )
+
   const handleEvent = useCallback(
     (sessionId: string, frame: PiEventFrame) => {
       switch (frame.type) {
@@ -254,6 +305,7 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
           break
         case 'message_update':
           if (frame.message) applyAgentMessage(sessionId, frame.message, 'update')
+          else applyAssistantDelta(sessionId, frame)
           break
         case 'message_end':
           if (frame.message) applyAgentMessage(sessionId, frame.message, 'end')
@@ -271,7 +323,7 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
           break
       }
     },
-    [applyAgentMessage],
+    [applyAgentMessage, applyAssistantDelta],
   )
 
   const detachCurrent = useCallback(() => {

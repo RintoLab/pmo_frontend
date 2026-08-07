@@ -1,9 +1,9 @@
 /**
  * 批注展示与选区辅助。
  *
- * 折叠策略（design/04 §1、T9.4）：
- * - 默认折叠 `:addressed` 与已关闭轮次的
- * - `:obsolete` / `:swept` / `:resolved` 默认隐藏，可展开回看
+ * 折叠策略（对齐 API 三态）：
+ * - `:resolved` / `:dismissed` 默认隐藏，可展开回看
+ * - 讨论中的结论待处理由 pending_conclusion / 追评体现，不另开 status
  *
  * 选区语义：
  * - block = 上下文容器（整段进批注，喂 AI）
@@ -13,13 +13,12 @@ import type { Annotation, AnnotationKind, AnnotationStatus } from '@/types/docs'
 
 /** 默认隐藏的终态 */
 export const HIDDEN_BY_DEFAULT: ReadonlySet<AnnotationStatus> = new Set([
-  'obsolete',
-  'swept',
   'resolved',
+  'dismissed',
 ])
 
-/** 默认折叠（仍列出，正文收起） */
-export const COLLAPSED_BY_DEFAULT: ReadonlySet<AnnotationStatus> = new Set(['addressed'])
+/** 默认折叠（仍列出，正文收起）——真实 API 暂无中间态 */
+export const COLLAPSED_BY_DEFAULT: ReadonlySet<AnnotationStatus> = new Set()
 
 export type AnnotationBucket = 'active' | 'collapsed' | 'hidden'
 

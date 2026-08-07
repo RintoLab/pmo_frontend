@@ -1,13 +1,12 @@
 /**
- * 话题 mock（文档工作台 UI 示意用）。
- * 批注 id 与 src/api/mock/annotations.ts 对齐。
+ * @deprecated 话题已接真实 API（src/api/conversations.ts）。
+ * 本文件仅作历史示意，不再参与类型检查与运行时。
  */
+// @ts-nocheck
 import type {
   Conversation,
-  ConversationAnswerInput,
   ConversationCreateInput,
   ConversationMessage,
-  ConversationSendInput,
 } from '@/types/conversations'
 import { DEMO_ANNOTATION_DOC_ID } from '@/api/mock/documents'
 

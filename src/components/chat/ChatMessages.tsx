@@ -4,12 +4,24 @@ import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { ChatItem } from '@/types/piSession'
 
-function ThinkingBlock({ text }: { text: string }) {
+export function ThinkingBlock({
+  text,
+  /** 流式中自动展开，结束后自动折叠；仍可手动点开/收起 */
+  streaming = false,
+}: {
+  text: string
+  streaming?: boolean
+}) {
   const t = useT()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(streaming)
+
+  useEffect(() => {
+    setOpen(streaming)
+  }, [streaming])
+
   if (!text.trim()) return null
   return (
-    <div className="mt-1.5 rounded-md border border-border/70 bg-muted/40 text-[0.82rem]">
+    <div className="mb-1.5 rounded-md border border-border/70 bg-muted/40 text-[0.82rem]">
       <button
         type="button"
         className="flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left text-muted-foreground hover:text-card-foreground"
@@ -128,7 +140,9 @@ function MessageBubble({ item }: { item: ChatItem }) {
   return (
     <div className="flex justify-start">
       <div className="max-w-[90%] rounded-2xl rounded-bl-md border border-border bg-card px-3.5 py-2 text-[0.92rem] leading-relaxed shadow-sm">
-        {item.thinking ? <ThinkingBlock text={item.thinking} /> : null}
+        {item.thinking ? (
+          <ThinkingBlock text={item.thinking} streaming={item.streaming} />
+        ) : null}
         {item.text ? (
           <div className="whitespace-pre-wrap text-card-foreground">
             {item.text}

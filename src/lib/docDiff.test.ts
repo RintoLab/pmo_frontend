@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { computeDocDiff, diffStats } from './docDiff'
 import type { DocBlock } from '@/types/docs'
 
-function block(id: string, content: string, position: string): DocBlock {
-  return { id, kind: 'paragraph', content, position, heading_level: null }
+function block(id: string, content: string, position: string | number): DocBlock {
+  return { id, content, position, kind: 'paragraph', heading_level: null }
 }
 
 describe('computeDocDiff（design/03 §5）', () => {

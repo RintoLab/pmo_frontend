@@ -1,3 +1,5 @@
+/** @deprecated 批注已接真实 API。 */
+// @ts-nocheck
 /**
  * 批注域 mock 数据层（T9.4）。
  *

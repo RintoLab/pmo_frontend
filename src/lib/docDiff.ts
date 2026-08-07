@@ -8,10 +8,11 @@
 import type { BlockChange, DocBlock } from '@/types/docs'
 
 function sameContent(a: DocBlock, b: DocBlock): boolean {
+  // 真实模型只比 content；mock 若仍带 kind/heading_level 一并比较
   return (
-    a.kind === b.kind &&
     a.content === b.content &&
-    a.heading_level === b.heading_level
+    (a.kind ?? null) === (b.kind ?? null) &&
+    (a.heading_level ?? null) === (b.heading_level ?? null)
   )
 }
 
@@ -27,7 +28,7 @@ function toChange(
   return {
     block_id: ref.id,
     change,
-    kind: ref.kind,
+    kind: ref.kind ?? null,
     heading_level: (to ?? from)?.heading_level ?? null,
     before: from?.content ?? null,
     after: to?.content ?? null,

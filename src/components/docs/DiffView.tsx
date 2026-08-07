@@ -138,8 +138,16 @@ function ChangeShell({
 
 function ChangeRow({ change }: { change: BlockChange }) {
   const t = useT()
-  const after = { kind: change.kind, content: change.after ?? '', heading_level: change.heading_level }
-  const before = { kind: change.kind, content: change.before ?? '', heading_level: change.heading_level }
+  const after = {
+    kind: change.kind ?? null,
+    content: change.after ?? '',
+    heading_level: change.heading_level ?? null,
+  }
+  const before = {
+    kind: change.kind ?? null,
+    content: change.before ?? '',
+    heading_level: change.heading_level ?? null,
+  }
 
   switch (change.change) {
     case 'added':
