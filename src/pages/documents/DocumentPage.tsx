@@ -44,6 +44,7 @@ import { TextHighlight } from '@/components/docs/TextHighlight'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { useFlash } from '@/components/ui/flash'
 import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useAsync } from '@/hooks/useAsync'
@@ -109,6 +110,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const docId = forcedDocId || routeDocId
   const isDemo = isDemoAnnotationDoc(docId)
   const { t, locale } = useI18n()
+  const flash = useFlash()
 
   const docQuery = useAsync(
     async (signal) => (await getDocument(docId, signal)).data,
@@ -168,7 +170,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const overlayOpenRef = useRef(false)
   overlayOpenRef.current = actionMenuOpen || composerOpen
   const [showAnnMarks, setShowAnnMarks] = useState(true)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [menuBusy, setMenuBusy] = useState(false)
   const [focusToolbarRect, setFocusToolbarRect] = useState<DOMRect | null>(null)
@@ -504,7 +505,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   async function requireHumanActorId(): Promise<string | null> {
     const human = defaultActors.human
     if (!human) {
-      setActionError(t('conv.needActors'))
+      flash.error(t('conv.needActors'))
       return null
     }
     return human.id
@@ -579,7 +580,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
     selectionActionLockRef.current = true
     setMenuBusy(true)
-    setActionError(null)
     setActionMenuOpen(false)
     if (fromFocusedId) clearFocusedAnnotation()
     setSelectionRect(null)
@@ -614,7 +614,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         setSelectionRect(rect)
         setActionMenuOpen(true)
       }
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
     } finally {
@@ -625,7 +625,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   async function handleInlineCreate(body: string) {
     const drafts = composeDraftsRef.current.slice()
-    setActionError(null)
     try {
       const actorId = await requireHumanActorId()
       if (!actorId) throw new Error(t('conv.needActors'))
@@ -639,7 +638,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       await annotationsQuery.reload()
       setFocusedAnnotationId(created.data.id)
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
       throw err
@@ -647,7 +646,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }
 
   async function handleDocLevelCreate(body: string) {
-    setActionError(null)
     try {
       const actorId = await requireHumanActorId()
       if (!actorId) throw new Error(t('conv.needActors'))
@@ -660,7 +658,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       await annotationsQuery.reload()
       setFocusedAnnotationId(created.data.id)
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
       throw err
@@ -669,12 +667,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   async function handleResolve(ann: Annotation) {
     setBusyId(ann.id)
-    setActionError(null)
     try {
       await resolveAnnotation(docId, ann.id)
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
     } finally {
@@ -684,7 +681,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   async function handleDelete(ann: Annotation) {
     setBusyId(ann.id)
-    setActionError(null)
     try {
       await deleteAnnotation(docId, ann.id)
       if (focusedAnnotationId === ann.id) {
@@ -693,7 +689,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       }
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.deleteFailed'),
       )
     } finally {
@@ -703,12 +699,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   async function handleReject(ann: Annotation) {
     setBusyId(ann.id)
-    setActionError(null)
     try {
       await rejectAnnotation(docId, ann.id)
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
     } finally {
@@ -718,14 +713,13 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   async function handleReply(ann: Annotation, body: string) {
     setBusyId(ann.id)
-    setActionError(null)
     try {
       const actorId = await requireHumanActorId()
       if (!actorId) throw new Error(t('conv.needActors'))
       await replyAnnotation(docId, ann.id, { body, actor_id: actorId })
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
       throw err
@@ -736,12 +730,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   async function handleDeleteReply(ann: Annotation, replyId: string) {
     setBusyId(ann.id)
-    setActionError(null)
     try {
       await deleteAnnotationReply(docId, ann.id, replyId)
       await annotationsQuery.reload()
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.deleteFailed'),
       )
     } finally {
@@ -1056,7 +1049,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
       await connectConversation(id)
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.loadFailed'),
       )
       setConnectingConv(false)
@@ -1072,7 +1065,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       aiActors[0]?.id ??
       null
     if (!human || !assistantId) {
-      setActionError(t('conv.needActors'))
+      flash.error(t('conv.needActors'))
       return null
     }
     return { humanId: human.id, assistantId }
@@ -1096,7 +1089,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       setActiveConvMeta((meta) =>
         meta ? { ...meta, assistant_actor_id: prev } : meta,
       )
-      setActionError(
+      flash.error(
         err instanceof ApiError
           ? err.summary
           : err instanceof Error
@@ -1124,7 +1117,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       await reloadConversations()
       await openConversation(created.data.id, created.data)
     } catch (err) {
-      setActionError(
+      flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
     }
@@ -1353,12 +1346,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       {isDemo ? (
         <Alert variant="info" title={t('demo.ann.bannerTitle')}>
           {t('demo.ann.bannerDesc')}
-        </Alert>
-      ) : null}
-
-      {actionError ? (
-        <Alert variant="error" title={t('common.saveFailed')}>
-          {actionError}
         </Alert>
       ) : null}
 

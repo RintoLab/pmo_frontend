@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field, Select, TextInput } from '@/components/ui/field'
+import { useFlash } from '@/components/ui/flash'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
@@ -42,6 +43,7 @@ function filterFromScope(
 
 export function DocumentListPage() {
   const { t, locale } = useI18n()
+  const flash = useFlash()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const scope = scopeFromSearch(searchParams.get('project'))
@@ -91,8 +93,6 @@ export function DocumentListPage() {
 
   const [archiving, setArchiving] = useState<Document | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
-  const [banner, setBanner] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<ApiError | null>(null)
 
   function setScope(next: Scope) {
     if (next === 'all') {
@@ -148,22 +148,17 @@ export function DocumentListPage() {
   async function confirmArchive() {
     if (!archiving) return
     setArchiveBusy(true)
-    setActionError(null)
     try {
       await archiveDocument(archiving.id)
-      setBanner(t('docs.archived', { title: documentTitle(archiving) }))
+      flash.success(t('docs.archived', { title: documentTitle(archiving) }))
       setArchiving(null)
       await docsQuery.reload()
     } catch (err) {
       setArchiving(null)
-      setActionError(
+      flash.error(
         err instanceof ApiError
-          ? err
-          : new ApiError({
-              status: 0,
-              code: 'unknown',
-              message: t('docs.archiveFailed'),
-            }),
+          ? err.summary
+          : t('docs.archiveFailed'),
       )
     } finally {
       setArchiveBusy(false)
@@ -237,17 +232,6 @@ export function DocumentListPage() {
           ))}
         </div>
       </div>
-
-      {banner ? (
-        <Alert variant="success" onClose={() => setBanner(null)}>
-          {banner}
-        </Alert>
-      ) : null}
-      {actionError ? (
-        <Alert variant="error" onClose={() => setActionError(null)}>
-          {actionError.summary}
-        </Alert>
-      ) : null}
 
       {unknownProjectSlug ? (
         <Alert variant="warning" title={t('docs.filter.unknownProject')}>
@@ -338,10 +322,7 @@ export function DocumentListPage() {
                     className="text-muted-foreground hover:text-destructive"
                     title={t('docs.archive')}
                     aria-label={t('docs.archive')}
-                    onClick={() => {
-                      setActionError(null)
-                      setArchiving(doc)
-                    }}
+                    onClick={() => setArchiving(doc)}
                   >
                     <Archive className="size-4" />
                   </Button>

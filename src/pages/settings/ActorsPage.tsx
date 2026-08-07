@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
+import { useFlash } from '@/components/ui/flash'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
@@ -90,10 +91,9 @@ const emptyAiForm = (catalog: AiProviderModels[] = []): AiFormState => ({
   system_prompt: '',
 })
 
-type Banner = { variant: 'success' | 'error'; text: string }
-
 export function ActorsPage() {
   const { t } = useI18n()
+  const flash = useFlash()
   const { status, data, error, reload } = useAsync(
     async (signal) => (await listActors(signal)).data,
     [],
@@ -110,7 +110,6 @@ export function ActorsPage() {
   const [form, setForm] = useState<AiFormState>(emptyAiForm())
   const [formError, setFormError] = useState<ApiError | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [banner, setBanner] = useState<Banner | null>(null)
 
   const ais = (data ?? []).filter((a) => a.kind === 'ai')
   const catalog = modelsCatalog ?? EMPTY_CATALOG
@@ -244,7 +243,7 @@ export function ActorsPage() {
           thinking_level: form.thinking_level,
           system_prompt: form.system_prompt.trim() || null,
         })
-        setBanner({ variant: 'success', text: t('actors.updated') })
+        flash.success(t('actors.updated'))
       } else {
         const payload: ActorCreateInput = {
           kind: 'ai',
@@ -257,7 +256,7 @@ export function ActorsPage() {
           system_prompt: form.system_prompt.trim() || null,
         }
         await createActor(payload)
-        setBanner({ variant: 'success', text: t('actors.created') })
+        flash.success(t('actors.created'))
       }
       setOpen(false)
       await reload()
@@ -277,10 +276,7 @@ export function ActorsPage() {
       await updateActor(actor.id, { kind: actor.kind, enabled: !actor.enabled })
       await reload()
     } catch (err) {
-      setBanner({
-        variant: 'error',
-        text: err instanceof ApiError ? err.summary : t('actors.toggleFailed'),
-      })
+      flash.error(err instanceof ApiError ? err.summary : t('actors.toggleFailed'))
     }
   }
 
@@ -295,12 +291,6 @@ export function ActorsPage() {
           </Button>
         }
       />
-
-      {banner ? (
-        <Alert variant={banner.variant} onClose={() => setBanner(null)}>
-          {banner.text}
-        </Alert>
-      ) : null}
 
       {error ? (
         <Alert variant="error" title={t('common.loadFailed')}>

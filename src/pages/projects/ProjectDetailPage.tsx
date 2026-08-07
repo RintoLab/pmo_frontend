@@ -23,6 +23,7 @@ import { WbsTree } from '@/components/wbs/WbsTree'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { useFlash } from '@/components/ui/flash'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -96,6 +97,7 @@ export function ProjectDetailPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { t, locale } = useI18n()
+  const flash = useFlash()
   const activeTab = parseProjectTab(searchParams.get('tab'))
 
   const projectQuery = useAsync(
@@ -128,9 +130,6 @@ export function ProjectDetailPage() {
   const [repoForm, setRepoForm] = useState<RepoForm>(emptyRepoForm)
   const [repoError, setRepoError] = useState<ApiError | null>(null)
   const [repoSubmitting, setRepoSubmitting] = useState(false)
-
-  const [banner, setBanner] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<ApiError | null>(null)
 
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [archiving, setArchiving] = useState(false)
@@ -170,7 +169,7 @@ export function ProjectDetailPage() {
       } else {
         await projectQuery.reload()
       }
-      setBanner(t('project.updated'))
+      flash.success(t('project.updated'))
     } catch (err) {
       setEditError(asApiError(err, t('project.updateFailed')))
     } finally {
@@ -180,21 +179,19 @@ export function ProjectDetailPage() {
 
   function onArchive() {
     if (!projectQuery.data) return
-    setActionError(null)
     setArchiveOpen(true)
   }
 
   async function confirmArchive() {
     if (!projectQuery.data) return
     setArchiving(true)
-    setActionError(null)
     try {
       await archiveProject(projectQuery.data.slug)
-      setBanner(t('project.archived'))
+      flash.success(t('project.archived'))
       navigate('/projects')
     } catch (err) {
       setArchiveOpen(false)
-      setActionError(asApiError(err, t('project.archiveFailed')))
+      flash.error(asApiError(err, t('project.archiveFailed')).summary)
     } finally {
       setArchiving(false)
     }
@@ -235,10 +232,10 @@ export function ProjectDetailPage() {
     try {
       if (editingRepo) {
         await updateProjectRepo(projectQuery.data.slug, editingRepo.id, payload)
-        setBanner(t('project.repoUpdated'))
+        flash.success(t('project.repoUpdated'))
       } else {
         await createProjectRepo(projectQuery.data.slug, payload)
-        setBanner(t('project.repoAdded'))
+        flash.success(t('project.repoAdded'))
       }
       setRepoOpen(false)
       await projectQuery.reload()
@@ -251,22 +248,20 @@ export function ProjectDetailPage() {
 
   function onDeleteRepo(repo: ProjectRepo) {
     if (!projectQuery.data) return
-    setActionError(null)
     setDeletingRepo(repo)
   }
 
   async function confirmDeleteRepo() {
     if (!projectQuery.data || !deletingRepo) return
     setRepoDeleting(true)
-    setActionError(null)
     try {
       await deleteProjectRepo(projectQuery.data.slug, deletingRepo.id)
       setDeletingRepo(null)
-      setBanner(t('project.repoDeleted'))
+      flash.success(t('project.repoDeleted'))
       await projectQuery.reload()
     } catch (err) {
       setDeletingRepo(null)
-      setActionError(asApiError(err, t('common.deleteFailed')))
+      flash.error(asApiError(err, t('common.deleteFailed')).summary)
     } finally {
       setRepoDeleting(false)
     }
@@ -367,17 +362,6 @@ export function ProjectDetailPage() {
           </p>
         ) : null}
       </header>
-
-      {banner ? (
-        <Alert variant="success" onClose={() => setBanner(null)}>
-          {banner}
-        </Alert>
-      ) : null}
-      {actionError ? (
-        <Alert variant="error" onClose={() => setActionError(null)}>
-          {actionError.summary}
-        </Alert>
-      ) : null}
 
       {/* 多视图：看板 / WBS / 甘特 / 文档。任务相关 API 未就绪前用示例数据占位 */}
       <Tabs

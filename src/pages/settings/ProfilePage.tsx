@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, TextArea, TextInput } from '@/components/ui/field'
+import { useFlash } from '@/components/ui/flash'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { pickDefaultActors } from '@/lib/conversations'
@@ -20,10 +21,9 @@ const emptyProfile = (): ProfileForm => ({
   description: '',
 })
 
-type Banner = { variant: 'success' | 'error'; text: string }
-
 export function ProfilePage() {
   const { t } = useI18n()
+  const flash = useFlash()
   const { status, data, error, reload } = useAsync(
     async (signal) => (await listActors(signal)).data,
     [],
@@ -33,7 +33,6 @@ export function ProfilePage() {
   const [formError, setFormError] = useState<ApiError | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const [banner, setBanner] = useState<Banner | null>(null)
 
   const me = useMemo(() => pickDefaultActors(data ?? []).human, [data])
 
@@ -80,7 +79,7 @@ export function ProfilePage() {
         })
       }
       setDirty(false)
-      setBanner({ variant: 'success', text: t('profile.updated') })
+      flash.success(t('profile.updated'))
       await reload()
     } catch (err) {
       setFormError(
@@ -96,12 +95,6 @@ export function ProfilePage() {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader title={t('profile.title')} description={t('profile.desc')} />
-
-      {banner ? (
-        <Alert variant={banner.variant} onClose={() => setBanner(null)}>
-          {banner.text}
-        </Alert>
-      ) : null}
 
       {error ? (
         <Alert variant="error" title={t('common.loadFailed')}>

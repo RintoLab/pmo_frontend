@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field, TextInput } from '@/components/ui/field'
+import { useFlash } from '@/components/ui/flash'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -35,10 +36,9 @@ type FormState = {
 
 const emptyForm: FormState = { name: '', username: '', token: '' }
 
-type Banner = { variant: 'success' | 'error'; text: string }
-
 export function CredentialsPage() {
   const { t, locale } = useI18n()
+  const flash = useFlash()
   const { status, data, error, reload } = useAsync(
     async (signal) => (await listRepoCredentials(signal)).data,
     [],
@@ -49,7 +49,6 @@ export function CredentialsPage() {
   const [form, setForm] = useState<FormState>(emptyForm)
   const [formError, setFormError] = useState<ApiError | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [banner, setBanner] = useState<Banner | null>(null)
   const [deletingCred, setDeletingCred] = useState<RepoCredential | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -81,14 +80,14 @@ export function CredentialsPage() {
           payload.token = form.token.trim()
         }
         await updateRepoCredential(editing.id, payload)
-        setBanner({ variant: 'success', text: t('credentials.updated') })
+        flash.success(t('credentials.updated'))
       } else {
         await createRepoCredential({
           name: form.name.trim(),
           username: form.username.trim(),
           token: form.token.trim(),
         })
-        setBanner({ variant: 'success', text: t('credentials.created') })
+        flash.success(t('credentials.created'))
       }
       setOpen(false)
       await reload()
@@ -113,14 +112,11 @@ export function CredentialsPage() {
     try {
       await deleteRepoCredential(deletingCred.id)
       setDeletingCred(null)
-      setBanner({ variant: 'success', text: t('credentials.deleted') })
+      flash.success(t('credentials.deleted'))
       await reload()
     } catch (err) {
       setDeletingCred(null)
-      setBanner({
-        variant: 'error',
-        text: err instanceof ApiError ? err.summary : t('common.deleteFailed'),
-      })
+      flash.error(err instanceof ApiError ? err.summary : t('common.deleteFailed'))
     } finally {
       setDeleting(false)
     }
@@ -137,12 +133,6 @@ export function CredentialsPage() {
           </Button>
         }
       />
-
-      {banner ? (
-        <Alert variant={banner.variant} onClose={() => setBanner(null)}>
-          {banner.text}
-        </Alert>
-      ) : null}
 
       {error ? (
         <Alert variant="error" title={t('common.loadFailed')}>
