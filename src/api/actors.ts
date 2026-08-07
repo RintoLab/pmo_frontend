@@ -16,9 +16,9 @@ export function getActor(id: string, signal?: AbortSignal) {
 }
 
 export function createActor(actor: ActorCreateInput, signal?: AbortSignal) {
-  return api.post<DataResponse<Actor>>('/actors', { actor }, signal)
+  return api.post<DataResponse<Actor>>('/actors', actor, signal)
 }
 
 export function updateActor(id: string, actor: ActorUpdateInput, signal?: AbortSignal) {
-  return api.patch<DataResponse<Actor>>(`/actors/${id}`, { actor }, signal)
+  return api.patch<DataResponse<Actor>>(`/actors/${id}`, actor, signal)
 }

@@ -17,7 +17,7 @@ export function getProject(slug: string, signal?: AbortSignal) {
 }
 
 export function createProject(project: ProjectCreateInput, signal?: AbortSignal) {
-  return api.post<DataResponse<Project>>('/projects', { project }, signal)
+  return api.post<DataResponse<Project>>('/projects', project, signal)
 }
 
 export function updateProject(
@@ -27,7 +27,7 @@ export function updateProject(
 ) {
   return api.patch<DataResponse<Project>>(
     `/projects/${encodeURIComponent(slug)}`,
-    { project },
+    project,
     signal,
   )
 }

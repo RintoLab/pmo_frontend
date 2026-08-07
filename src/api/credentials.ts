@@ -21,7 +21,7 @@ export function createRepoCredential(
 ) {
   return api.post<DataResponse<RepoCredential>>(
     '/repo_credentials',
-    { repo_credential },
+    repo_credential,
     signal,
   )
 }
@@ -33,7 +33,7 @@ export function updateRepoCredential(
 ) {
   return api.patch<DataResponse<RepoCredential>>(
     `/repo_credentials/${id}`,
-    { repo_credential },
+    repo_credential,
     signal,
   )
 }

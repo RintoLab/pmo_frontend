@@ -24,7 +24,7 @@ export function createProjectRepo(
   repo: ProjectRepoCreateInput,
   signal?: AbortSignal,
 ) {
-  return api.post<DataResponse<ProjectRepo>>(base(slug), { repo }, signal)
+  return api.post<DataResponse<ProjectRepo>>(base(slug), repo, signal)
 }
 
 export function updateProjectRepo(
@@ -33,7 +33,7 @@ export function updateProjectRepo(
   repo: ProjectRepoUpdateInput,
   signal?: AbortSignal,
 ) {
-  return api.patch<DataResponse<ProjectRepo>>(`${base(slug)}/${id}`, { repo }, signal)
+  return api.patch<DataResponse<ProjectRepo>>(`${base(slug)}/${id}`, repo, signal)
 }
 
 export function deleteProjectRepo(slug: string, id: string, signal?: AbortSignal) {
