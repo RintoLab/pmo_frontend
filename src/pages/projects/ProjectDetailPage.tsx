@@ -17,7 +17,7 @@ import { mockProjectWbs } from '@/api/mock/wbs'
 import { documentTitle } from '@/types/docs'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
-import { TaskBoard } from '@/components/board/TaskBoard'
+import { BOARD_TASK_PARAM, TaskBoard } from '@/components/board/TaskBoard'
 import { MiniGantt } from '@/components/gantt/MiniGantt'
 import { WbsTree } from '@/components/wbs/WbsTree'
 import { Alert } from '@/components/ui/alert'
@@ -385,15 +385,14 @@ export function ProjectDetailPage() {
         value={activeTab}
         onValueChange={(value) => {
           const tab = parseProjectTab(value)
-          setSearchParams(
-            (prev) => {
-              const next = new URLSearchParams(prev)
-              if (tab === 'board') next.delete('tab')
-              else next.set('tab', tab)
-              return next
-            },
-            { replace: true },
-          )
+          // push 历史，便于鼠标前进后退切视图；离开看板时清掉任务详情 param
+          setSearchParams((prev) => {
+            const next = new URLSearchParams(prev)
+            if (tab === 'board') next.delete('tab')
+            else next.set('tab', tab)
+            if (tab !== 'board') next.delete(BOARD_TASK_PARAM)
+            return next
+          })
         }}
       >
         <TabsList aria-label={t('project.tabsAria')} variant="line">

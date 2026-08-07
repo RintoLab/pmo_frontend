@@ -5,6 +5,7 @@ import {
   formatEstimate,
   STATUS_LABEL_KEY,
 } from '@/components/board/format'
+import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import {
@@ -14,9 +15,12 @@ import {
   type TaskBoard as TaskBoardData,
 } from '@/types/board'
 
+/** 看板任务详情在 URL 中的 key：?task=<cardId>，支持前进后退开合 */
+export const BOARD_TASK_PARAM = 'task'
+
 /**
  * 项目详情用的只读 Trello 式状态泳道。
- * 默认四列；cancelled 默认隐藏；点击卡片打开只读详情。
+ * 默认四列；cancelled 默认隐藏；点击卡片打开只读详情（写入 URL，可后退关闭）。
  */
 export function TaskBoard({
   board,
@@ -27,7 +31,11 @@ export function TaskBoard({
 }) {
   const { t } = useI18n()
   const [showCancelled, setShowCancelled] = useState(false)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const {
+    value: selectedId,
+    open: openCard,
+    close: closeCard,
+  } = useSearchParamOverlay(BOARD_TASK_PARAM)
 
   const cardsById = useMemo(() => {
     const map = new Map<string, BoardCard>()
@@ -157,7 +165,7 @@ export function TaskBoard({
               status={col.status}
               title={t(STATUS_LABEL_KEY[col.status])}
               cards={col.cards}
-              onOpenCard={setSelectedId}
+              onOpenCard={openCard}
             />
           ))}
         </div>
@@ -170,8 +178,8 @@ export function TaskBoard({
       <TaskCardDetail
         card={selectedCard}
         cardsById={cardsById}
-        onClose={() => setSelectedId(null)}
-        onOpenCard={setSelectedId}
+        onClose={closeCard}
+        onOpenCard={openCard}
       />
     </div>
   )
