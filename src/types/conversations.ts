@@ -2,7 +2,7 @@
  * 话题（conversation）——过程层。
  * 字段对齐后端 / OpenAPI；UI 派生状态见 ConversationUiStatus。
  *
- * 话题不挂 document_id / annotation_id；与批注的关系由 message refs 派生（refs 后补）。
+ * 话题不挂 document_id / annotation_id；与批注的关系由 message refs 派生。
  */
 
 export type Conversation = {
@@ -36,13 +36,64 @@ export type ConversationUiStatus =
 
 export type MessageRole = 'user' | 'assistant'
 
-/** message_refs（refs 后补；类型先占位） */
+/**
+ * 客户端发送的 ref（prompt / createMessage）。
+ * 与落库后的 MessageRef 不同：这里是 payload 形态。
+ */
+export type MessageRefType =
+  | 'document'
+  | 'annotation'
+  | 'proposal'
+  | 'project'
+  | 'attachment'
+  | (string & {})
+
+export type DocumentRefInput = {
+  type: 'document'
+  id: string
+}
+
+export type AnnotationRefInput = {
+  type: 'annotation'
+  id: string
+  document_id: string
+}
+
+export type ProposalRefInput = {
+  type: 'proposal'
+  id: string
+  document_id: string
+}
+
+export type ProjectRefInput = {
+  type: 'project'
+  slug: string
+}
+
+export type AttachmentRefInput = {
+  type: 'attachment'
+  id: string
+}
+
+export type MessageRefInput =
+  | DocumentRefInput
+  | AnnotationRefInput
+  | ProposalRefInput
+  | ProjectRefInput
+  | AttachmentRefInput
+  | { type: string; [key: string]: unknown }
+
+/** 落库后的 message_refs 行 */
 export type MessageRef = {
   id: string
   position: number
+  /** document / annotation / project / attachment / proposal；未知类型原样保留 */
   ref_type: string
+  /** 规范化索引 id；project slug 失效时可为 null */
   ref_id: string | null
+  /** 仅 annotation（及 proposal）有 */
   ref_document_id: string | null
+  /** 客户端原样 payload，重放用这个 */
   payload: Record<string, unknown>
 }
 
@@ -71,6 +122,8 @@ export type ConversationTurn = {
   thinking?: string
   streaming?: boolean
   incomplete?: boolean
+  /** 本轮携带的 refs（用户消息常见；流式中通常为空） */
+  refs?: MessageRef[]
   inserted_at: string
 }
 
@@ -89,8 +142,7 @@ export type MessageCreateInput = {
   actor_id: string
   role: MessageRole
   content: string
-  /** refs 后补 */
-  refs?: unknown[]
+  refs?: MessageRefInput[]
 }
 
 export type ListMessagesParams = {
@@ -101,6 +153,6 @@ export type ListMessagesParams = {
 /** 列表行：Conversation + 派生 UI 状态 */
 export type ConversationListItem = Conversation & {
   status: ConversationUiStatus
-  /** refs 后补前恒为空 */
+  /** 由 message refs 派生；本篇文档侧栏用 */
   annotation_ids: string[]
 }

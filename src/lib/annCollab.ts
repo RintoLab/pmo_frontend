@@ -6,7 +6,7 @@
  * - 绿常亮 stage_done：聊完了一个阶段
  * - 黄闪 conclusion：等待用户干预
  *
- * refs 后补前 annotation_ids 恒为空，协作态主要看批注自身 status。
+ * annotation_ids 由 message refs / 反查 API 派生；无关联话题时退回批注自身 status。
  */
 import type { ConversationListItem } from '@/types/conversations'
 import type { Annotation } from '@/types/docs'

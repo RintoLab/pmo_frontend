@@ -8,9 +8,9 @@ import {
   ConversationDetail,
   ConversationList,
   LinkedConversations,
-  StartTopicBar,
   TabBadge,
   type AssistantOption,
+  type TopicAnnotationRef,
 } from '@/components/docs/ConversationPanel'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -34,7 +34,6 @@ export function AnnotationSidebar({
   highlightedIds,
   selectedIds,
   onToggleSelect,
-  onClearSelection,
   onSelectAnnotation,
   onHoverAnnotation,
   onCreateDocLevel,
@@ -55,9 +54,10 @@ export function AnnotationSidebar({
   channelError,
   onOpenConversation,
   onNewConversation,
-  onStartTopicFromSelection,
   onSendMessage,
   onAnswerUi,
+  topicAnnotations,
+  onOpenTopicAnnotation,
   assistantOptions,
   assistantId,
   onAssistantChange,
@@ -72,7 +72,6 @@ export function AnnotationSidebar({
   highlightedIds?: ReadonlySet<string>
   selectedIds?: ReadonlySet<string>
   onToggleSelect?: (annId: string) => void
-  onClearSelection?: () => void
   onSelectAnnotation?: (ann: Annotation | null) => void
   onHoverAnnotation?: (ann: Annotation | null) => void
   onCreateDocLevel?: (body: string) => Promise<void> | void
@@ -92,9 +91,10 @@ export function AnnotationSidebar({
   channelError?: string | null
   onOpenConversation?: (id: string) => void
   onNewConversation?: () => void
-  onStartTopicFromSelection?: () => void
   onSendMessage?: (body: string) => Promise<void>
   onAnswerUi?: (payload: PiAnswerPayload) => Promise<void> | void
+  topicAnnotations?: TopicAnnotationRef[]
+  onOpenTopicAnnotation?: (annotationId: string) => void
   assistantOptions?: AssistantOption[]
   assistantId?: string | null
   onAssistantChange?: (assistantId: string) => void | Promise<void>
@@ -158,7 +158,8 @@ export function AnnotationSidebar({
   return (
     <aside
       className={cn(
-        'flex min-h-0 flex-col rounded-lg border border-border bg-card',
+        // overflow-hidden：外层 max-height 才能把内部列表压进可视区滚动
+        'flex min-h-0 max-h-[inherit] flex-col overflow-hidden rounded-lg border border-border bg-card',
         className,
       )}
       aria-label={t('ann.sidebar.label')}
@@ -214,9 +215,11 @@ export function AnnotationSidebar({
           connecting={connectingConversation}
           streaming={streamingConversation}
           channelError={channelError}
+          topicAnnotations={topicAnnotations}
           onBack={() => onViewChange?.('conversations')}
           onSend={onSendMessage}
           onAnswerUi={onAnswerUi}
+          onOpenAnnotation={onOpenTopicAnnotation}
           assistantOptions={assistantOptions}
           assistantId={assistantId}
           onAssistantChange={onAssistantChange}
@@ -234,7 +237,7 @@ export function AnnotationSidebar({
       ) : null}
 
       {sideView === 'annotations' ? (
-        <>
+        <div className="flex min-h-0 flex-1 flex-col">
           {showTabs ? (
             <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
               <span className="text-[0.78rem] text-muted-foreground">
@@ -254,7 +257,7 @@ export function AnnotationSidebar({
           ) : null}
 
           {composeOpen ? (
-            <div className="border-b border-border px-3.5 py-3">
+            <div className="shrink-0 border-b border-border px-3.5 py-3">
               <p className="mb-1.5 text-[0.8rem] text-muted-foreground">
                 {t('ann.compose.docLevelHint')}
               </p>
@@ -405,15 +408,7 @@ export function AnnotationSidebar({
               </>
             )}
           </div>
-
-          {onStartTopicFromSelection ? (
-            <StartTopicBar
-              selectedCount={selection.size}
-              onStart={onStartTopicFromSelection}
-              onClear={() => onClearSelection?.()}
-            />
-          ) : null}
-        </>
+        </div>
       ) : null}
     </aside>
   )

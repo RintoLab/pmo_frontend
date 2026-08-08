@@ -29,8 +29,17 @@ import type {
   ConversationListItem,
   ConversationTurn,
   ConversationUiStatus,
+  MessageRef,
 } from '@/types/conversations'
 import type { PiAnswerPayload, PiUiRequest } from '@/types/piSession'
+
+/** 话题详情顶部 / 空态展示的关联批注摘要 */
+export type TopicAnnotationRef = {
+  id: string
+  /** 截断后的正文预览 */
+  preview: string
+  status?: string
+}
 
 export type { AnnCollabVisual }
 export { annCollabVisual }
@@ -110,6 +119,12 @@ export function ConversationList({
               </span>
               <span className="mt-0.5 flex items-center gap-1.5 text-[0.75rem] text-muted-foreground">
                 <span>{c.hot ? t('conv.hot') : t('conv.cold')}</span>
+                {c.annotation_ids.length > 0 ? (
+                  <>
+                    <span>·</span>
+                    <span>{t('conv.annCount', { n: c.annotation_ids.length })}</span>
+                  </>
+                ) : null}
                 <span>·</span>
                 <span>{formatRelativeTime(c.updated_at, locale)}</span>
                 <span className="ml-auto">{t(`conv.status.${c.status}`)}</span>
@@ -181,12 +196,14 @@ export function ConversationDetail({
   connecting,
   streaming,
   channelError,
+  topicAnnotations = [],
   assistantOptions = [],
   assistantId,
   onAssistantChange,
   onBack,
   onSend,
   onAnswerUi,
+  onOpenAnnotation,
 }: {
   conversation: ConversationListItem
   turns: ConversationTurn[]
@@ -194,12 +211,15 @@ export function ConversationDetail({
   connecting?: boolean
   streaming?: boolean
   channelError?: string | null
+  /** 本话题关联的批注（pending refs 或消息派生） */
+  topicAnnotations?: TopicAnnotationRef[]
   assistantOptions?: AssistantOption[]
   assistantId?: string | null
   onAssistantChange?: (assistantId: string) => void | Promise<void>
   onBack: () => void
   onSend: (body: string) => Promise<void>
   onAnswerUi: (payload: PiAnswerPayload) => Promise<void> | void
+  onOpenAnnotation?: (annotationId: string) => void
 }) {
   const { t, locale } = useI18n()
   const [composer, setComposer] = useState('')
@@ -207,6 +227,7 @@ export function ConversationDetail({
   const [assistantBusy, setAssistantBusy] = useState(false)
 
   const isEmpty = turns.length === 0
+  const hasTopicRefs = topicAnnotations.length > 0
   const status: ConversationUiStatus =
     pendingUi.length > 0
       ? 'waiting'
@@ -269,13 +290,27 @@ export function ConversationDetail({
           </div>
         ) : null}
 
+        {hasTopicRefs ? (
+          <div className="mb-3">
+            <div className="mb-1.5 text-[0.72rem] font-medium text-muted-foreground">
+              {t('conv.refs', { n: topicAnnotations.length })}
+            </div>
+            <TopicRefChips
+              items={topicAnnotations}
+              onOpen={onOpenAnnotation}
+            />
+          </div>
+        ) : null}
+
         {isEmpty ? (
           <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
             <h3 className="text-[0.9rem] font-semibold text-heading">
               {t('conv.emptyTopic.title')}
             </h3>
             <p className="mt-1 text-[0.82rem] text-muted-foreground">
-              {t('conv.emptyTopic.descPlain')}
+              {hasTopicRefs
+                ? t('conv.emptyTopic.desc')
+                : t('conv.emptyTopic.descPlain')}
             </p>
           </div>
         ) : (
@@ -386,6 +421,77 @@ function StatusGlyph({ status }: { status: ConversationUiStatus }) {
   return <span className="text-muted-foreground">○</span>
 }
 
+function TopicRefChips({
+  items,
+  onOpen,
+}: {
+  items: TopicAnnotationRef[]
+  onOpen?: (annotationId: string) => void
+}) {
+  const { t } = useI18n()
+  if (items.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1">
+      {items.map((item) => {
+        const resolved = item.status === 'resolved' || item.status === 'dismissed'
+        const body = (
+          <>
+            <span className="shrink-0 text-[0.68rem] font-semibold uppercase tracking-wide text-muted-foreground">
+              {t('conv.ref.annotation')}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-heading">{item.preview}</span>
+            {resolved ? (
+              <span className="shrink-0 text-[0.68rem] text-muted-foreground">
+                {t('conv.ref.resolved')}
+              </span>
+            ) : null}
+          </>
+        )
+        if (!onOpen) {
+          return (
+            <div
+              key={item.id}
+              className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[0.8rem]"
+            >
+              {body}
+            </div>
+          )
+        }
+        return (
+          <button
+            key={item.id}
+            type="button"
+            title={t('conv.ref.clickAnn')}
+            onClick={() => onOpen(item.id)}
+            className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left text-[0.8rem] transition-colors hover:border-input hover:bg-muted"
+          >
+            {body}
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function messageAnnotationIds(refs: MessageRef[] | undefined): string[] {
+  if (!refs?.length) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const r of refs) {
+    const id =
+      r.ref_type === 'annotation' && r.ref_id
+        ? r.ref_id
+        : r.payload?.type === 'annotation' && typeof r.payload.id === 'string'
+          ? r.payload.id
+          : null
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
 function MessageBubble({
   msg,
   locale,
@@ -394,11 +500,19 @@ function MessageBubble({
   locale: string
 }) {
   const { t } = useI18n()
+  const annIds = messageAnnotationIds(msg.refs)
 
   if (msg.role === 'user') {
     return (
       <div className="flex justify-end">
         <div className="max-w-[92%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-primary-foreground">
+          {annIds.length > 0 ? (
+            <div className="mb-1.5">
+              <span className="rounded-md bg-primary-foreground/15 px-1.5 py-0.5 text-[0.72rem] font-medium">
+                {t('conv.refs', { n: annIds.length })}
+              </span>
+            </div>
+          ) : null}
           <p className="whitespace-pre-wrap">{msg.body}</p>
           <div className="mt-1 text-right text-[0.68rem] opacity-75">
             {formatDateTime(msg.inserted_at, locale)}
@@ -461,7 +575,11 @@ export function TabBadge({
   )
 }
 
-export function StartTopicBar({
+/**
+ * 开话题入口（替代原右下角 AI 浮钮）：常显，选中与否同一套 UI。
+ * 无选中 → 新空白话题；有选中 → 描述变为「已选 n 条」，动作带上批注 refs。
+ */
+export function StartTopicFab({
   selectedCount,
   onStart,
   onClear,
@@ -471,26 +589,53 @@ export function StartTopicBar({
   onClear: () => void
 }) {
   const { t } = useI18n()
-  if (selectedCount <= 0) return null
+  const hasSelection = selectedCount > 0
+  const description = hasSelection
+    ? t('conv.selected', { n: selectedCount })
+    : t('conv.fab.hint')
+
   return (
-    <div className="flex shrink-0 items-center gap-2 border-t border-border bg-primary-soft/25 px-3 py-2.5">
-      <span className="text-[0.84rem] text-heading">
-        {t('conv.selected', { n: selectedCount })}
-      </span>
-      <button
-        type="button"
-        className="cursor-pointer text-[0.78rem] text-muted-foreground hover:text-heading"
-        onClick={onClear}
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-end p-5">
+      <div
+        role="region"
+        aria-label={t('conv.new')}
+        className="pointer-events-auto flex max-w-[min(24rem,calc(100vw-2.5rem))] items-center gap-2 rounded-2xl border border-border bg-card/95 px-3 py-2.5 shadow-card backdrop-blur-md"
       >
-        {t('common.cancel')}
-      </button>
-      <Button size="sm" variant="primary" className="ml-auto" onClick={onStart}>
-        <MessageSquarePlus className="size-3.5" />
-        {t('conv.startFromAnn')}
-      </Button>
+        <span className="min-w-0 flex-1 truncate text-[0.84rem] text-muted-foreground">
+          {description}
+        </span>
+        {hasSelection ? (
+          <button
+            type="button"
+            className="shrink-0 cursor-pointer text-[0.78rem] text-muted-foreground hover:text-heading"
+            onClick={onClear}
+          >
+            {t('common.cancel')}
+          </button>
+        ) : (
+          // 占位：与「取消」同宽，避免选中时主按钮位移
+          <span className="invisible shrink-0 text-[0.78rem]" aria-hidden>
+            {t('common.cancel')}
+          </span>
+        )}
+        <Button
+          size="sm"
+          variant="primary"
+          className="shrink-0"
+          onClick={onStart}
+          aria-label={t('conv.new')}
+          title={t('conv.new')}
+        >
+          <MessageSquarePlus className="size-3.5" />
+          {t('conv.new')}
+        </Button>
+      </div>
     </div>
   )
 }
+
+/** @deprecated 使用 StartTopicFab */
+export const StartTopicBar = StartTopicFab
 
 export function LinkedConversations({
   items,

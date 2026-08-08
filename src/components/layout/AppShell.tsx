@@ -16,12 +16,23 @@ const nav: { to: string; labelKey: MessageKey; end?: boolean }[] = [
   { to: '/sessions', labelKey: 'nav.sessions' },
 ]
 
+function isDocumentWorkspacePath(pathname: string): boolean {
+  // /documents/:id 与批注 demo：需要侧栏始终落在视口内，故 full-bleed
+  if (pathname === '/demo/annotations') return true
+  if (pathname.startsWith('/documents/')) {
+    const rest = pathname.slice('/documents/'.length)
+    return rest.length > 0 && !rest.includes('/')
+  }
+  return false
+}
+
 export function AppShell() {
   const { t } = useI18n()
   const { pathname } = useLocation()
-  // 首页占满剩余视口；其他页保持原内容宽
+  // 首页 / 文档工作区占满剩余视口；其他页保持原内容宽
   const isHome = pathname === '/'
-  const isFullBleed = isHome
+  const isDocWorkspace = isDocumentWorkspacePath(pathname)
+  const isFullBleed = isHome || isDocWorkspace
 
   // Provider 挂在壳层：全局主题切换时能立刻取消文档副主题覆盖（不必在文档页）
   return (
@@ -61,7 +72,7 @@ export function AppShell() {
           <main
             className={cn(
               'min-h-0 flex-1',
-              isFullBleed ? 'flex overflow-hidden' : 'overflow-y-auto',
+              isFullBleed ? 'flex min-h-0 flex-col overflow-hidden' : 'overflow-y-auto',
             )}
           >
             {isFullBleed ? (

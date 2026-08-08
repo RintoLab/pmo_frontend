@@ -1,13 +1,17 @@
 /**
- * 话题域纯函数：派生 UI 状态、消息 → 轮次、默认 actor 选择。
+ * 话题域纯函数：派生 UI 状态、消息 → 轮次、refs 构造 / 抽取、默认 actor 选择。
  */
 import type { Actor } from '@/types/api'
 import type {
+  AnnotationRefInput,
   Conversation,
   ConversationListItem,
   ConversationMessage,
   ConversationTurn,
   ConversationUiStatus,
+  DocumentRefInput,
+  MessageRef,
+  MessageRefInput,
 } from '@/types/conversations'
 
 const STATUS_SORT: Record<ConversationUiStatus, number> = {
@@ -30,12 +34,16 @@ export function deriveConversationStatus(
 
 export function toListItem(
   conv: Conversation,
-  opts?: { pendingUi?: boolean; streaming?: boolean },
+  opts?: {
+    pendingUi?: boolean
+    streaming?: boolean
+    annotation_ids?: string[]
+  },
 ): ConversationListItem {
   return {
     ...conv,
     status: deriveConversationStatus(conv, opts),
-    annotation_ids: [],
+    annotation_ids: opts?.annotation_ids ?? [],
   }
 }
 
@@ -60,6 +68,7 @@ export function messageToTurn(msg: ConversationMessage): ConversationTurn {
     id: msg.id,
     role: msg.role === 'assistant' ? 'ai' : 'user',
     body: msg.content,
+    refs: msg.refs?.length ? msg.refs : undefined,
     inserted_at: msg.inserted_at,
   }
 }
@@ -139,6 +148,161 @@ export function conversationTitle(conv: Conversation, fallback = '未命名话�
   const t = conv.title?.trim()
   return t && t.length > 0 ? t : fallback
 }
+
+// ── refs ──────────────────────────────────────────────────────────────
+
+export function documentRef(documentId: string): DocumentRefInput {
+  return { type: 'document', id: documentId }
+}
+
+export function annotationRef(
+  documentId: string,
+  annotationId: string,
+): AnnotationRefInput {
+  return { type: 'annotation', id: annotationId, document_id: documentId }
+}
+
+/** 从选中批注构造首条消息 refs（顺序 = 传入顺序） */
+export function refsFromAnnotationIds(
+  documentId: string,
+  annotationIds: readonly string[],
+): AnnotationRefInput[] {
+  return annotationIds.map((id) => annotationRef(documentId, id))
+}
+
+function refAnnotationId(ref: MessageRef): string | null {
+  if (ref.ref_type === 'annotation' && ref.ref_id) return ref.ref_id
+  const payload = ref.payload
+  if (
+    payload &&
+    payload.type === 'annotation' &&
+    typeof payload.id === 'string' &&
+    payload.id.length > 0
+  ) {
+    return payload.id
+  }
+  return null
+}
+
+function refDocumentId(ref: MessageRef): string | null {
+  if (ref.ref_type === 'document' && ref.ref_id) return ref.ref_id
+  if (ref.ref_document_id) return ref.ref_document_id
+  const payload = ref.payload
+  if (
+    payload &&
+    payload.type === 'document' &&
+    typeof payload.id === 'string' &&
+    payload.id.length > 0
+  ) {
+    return payload.id
+  }
+  if (payload && typeof payload.document_id === 'string' && payload.document_id.length > 0) {
+    return payload.document_id
+  }
+  return null
+}
+
+/** 有序去重 */
+export function uniqueIds(ids: readonly string[]): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const id of ids) {
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
+export function annotationIdsFromRefs(refs: readonly MessageRef[]): string[] {
+  return uniqueIds(refs.map(refAnnotationId).filter((x): x is string => Boolean(x)))
+}
+
+export function annotationIdsFromMessages(
+  messages: readonly ConversationMessage[],
+): string[] {
+  const ids: string[] = []
+  for (const m of messages) {
+    if (!m.refs?.length) continue
+    for (const r of m.refs) {
+      const id = refAnnotationId(r)
+      if (id) ids.push(id)
+    }
+  }
+  return uniqueIds(ids)
+}
+
+export function documentIdsFromMessages(
+  messages: readonly ConversationMessage[],
+): string[] {
+  const ids: string[] = []
+  for (const m of messages) {
+    if (!m.refs?.length) continue
+    for (const r of m.refs) {
+      const id = refDocumentId(r)
+      if (id) ids.push(id)
+    }
+  }
+  return uniqueIds(ids)
+}
+
+export function annotationIdsFromRefInputs(
+  refs: readonly MessageRefInput[],
+): string[] {
+  return uniqueIds(
+    refs
+      .filter((r): r is AnnotationRefInput => r.type === 'annotation')
+      .map((r) => r.id),
+  )
+}
+
+/**
+ * 合并 conversation_id → annotation_ids。
+ * 后者覆盖同 key 时取并集（保持既有顺序，新 id 追加）。
+ */
+export function mergeAnnotationIdMaps(
+  base: ReadonlyMap<string, string[]>,
+  extra: ReadonlyMap<string, string[]> | Record<string, string[]>,
+): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const [k, v] of base) out.set(k, [...v])
+
+  const entries: Iterable<[string, string[]]> =
+    extra instanceof Map ? extra.entries() : Object.entries(extra)
+
+  for (const [k, v] of entries) {
+    const prev = out.get(k) ?? []
+    out.set(k, uniqueIds([...prev, ...v]))
+  }
+  return out
+}
+
+/**
+ * 从「批注 → 话题列表」反查结果，建成 conversation → annotation_ids。
+ */
+export function buildConvAnnotationMap(
+  pairs: ReadonlyArray<{ annotationId: string; conversationIds: readonly string[] }>,
+): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const { annotationId, conversationIds } of pairs) {
+    for (const cid of conversationIds) {
+      const prev = out.get(cid) ?? []
+      out.set(cid, uniqueIds([...prev, annotationId]))
+    }
+  }
+  return out
+}
+
+/** prompt 失败 details 里的失效 refs 列表 */
+export function missingRefsFromDetails(details: unknown): unknown[] {
+  if (!details || typeof details !== 'object') return []
+  const rec = details as Record<string, unknown>
+  if (Array.isArray(rec.refs)) return rec.refs
+  if (Array.isArray(details)) return details
+  return []
+}
+
+// ── actors ────────────────────────────────────────────────────────────
 
 /** 选默认 human / AI actor：优先 enabled，其次按更新时间。 */
 export function pickDefaultActors(actors: Actor[]): {

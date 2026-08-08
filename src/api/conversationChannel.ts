@@ -15,6 +15,7 @@ import {
   waitForSocketOpen,
   type PushReply,
 } from '@/api/phoenixSocket'
+import type { MessageRefInput } from '@/types/conversations'
 import type {
   PiAnswerPayload,
   PiEventFrame,
@@ -39,8 +40,8 @@ export type PromptPayload = {
   message: string
   /** 带上则自动落库用户消息 */
   actor_id?: string
-  /** refs 后补 */
-  refs?: unknown[]
+  /** 与 REST message refs 同构；任一解析失败整条 prompt 被拒 */
+  refs?: MessageRefInput[]
   images?: Array<{ type: 'image'; data: string; mimeType: string }>
   /** 失效引用：用户确认后带 skip 重发 */
   on_missing_refs?: 'skip'

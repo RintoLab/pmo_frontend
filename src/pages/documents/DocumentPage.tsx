@@ -24,6 +24,7 @@ import { ConversationChannelClient } from '@/api/conversationChannel'
 import {
   createConversation,
   getConversation,
+  listAnnotationConversations,
   listConversations,
   listMessages,
   updateConversation,
@@ -36,6 +37,7 @@ import {
   AnnotationSidebar,
   type SidebarView,
 } from '@/components/docs/AnnotationSidebar'
+import { StartTopicFab } from '@/components/docs/ConversationPanel'
 import { BlockView } from '@/components/docs/BlockView'
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import { SelectionActionMenu } from '@/components/docs/SelectionActionMenu'
@@ -44,6 +46,7 @@ import { TextHighlight } from '@/components/docs/TextHighlight'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useFlash } from '@/components/ui/flash'
 import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -67,12 +70,19 @@ import {
   type TextMarkSpec,
 } from '@/lib/annotations'
 import {
+  annotationIdsFromMessages,
+  annotationIdsFromRefInputs,
+  buildConvAnnotationMap,
   finalizeStreamingTurns,
+  mergeAnnotationIdMaps,
   mergeTurnsPreservingThinking,
   messagesToTurns,
+  missingRefsFromDetails,
+  refsFromAnnotationIds,
   resolveActors,
   saveActorPrefs,
   toListItem,
+  uniqueIds,
 } from '@/lib/conversations'
 import { getFontOption } from '@/lib/docFonts'
 import { formatDateTime } from '@/lib/format'
@@ -81,6 +91,7 @@ import type {
   Conversation,
   ConversationListItem,
   ConversationTurn,
+  MessageRefInput,
 } from '@/types/conversations'
 import type { Annotation, AnnotationKind } from '@/types/docs'
 import type { PiAnswerPayload, PiEventFrame, PiUiRequest } from '@/types/piSession'
@@ -142,6 +153,38 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     [],
   )
 
+  /** 本篇批注 → 话题反查（派生 annotation_ids / 文档级过滤） */
+  const annotationIdKey = useMemo(
+    () =>
+      (annotationsQuery.data ?? [])
+        .map((a) => a.id)
+        .slice()
+        .sort()
+        .join(','),
+    [annotationsQuery.data],
+  )
+  const convLinksQuery = useAsync(async (signal) => {
+    const anns = annotationsQuery.data ?? []
+    if (!docId || anns.length === 0) {
+      return buildConvAnnotationMap([])
+    }
+    const pairs = await Promise.all(
+      anns.map(async (a) => {
+        try {
+          const res = await listAnnotationConversations(docId, a.id, signal)
+          return {
+            annotationId: a.id,
+            conversationIds: res.data.map((c) => c.id),
+          }
+        } catch {
+          return { annotationId: a.id, conversationIds: [] as string[] }
+        }
+      }),
+    )
+    return buildConvAnnotationMap(pairs)
+  }, [docId, annotationIdKey, annotationsQuery.data])
+  const reloadConvLinks = convLinksQuery.reload
+
   const { settings, updateSettings } = useDocReaderSettings()
   const [mode, setMode] = useState<Mode>('read')
 
@@ -158,6 +201,20 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [connectingConv, setConnectingConv] = useState(false)
   const [streamingConv, setStreamingConv] = useState(false)
   const [channelError, setChannelError] = useState<string | null>(null)
+  /** 首条消息待发送的 refs（选批注开话题后预填，成功发送后清空） */
+  const [pendingTopicRefs, setPendingTopicRefs] = useState<MessageRefInput[]>([])
+  /** 本页会话内学到的 conv → annotation_ids（打开话题 / 本地新建） */
+  const [localAnnIdsByConv, setLocalAnnIdsByConv] = useState<Record<string, string[]>>(
+    () => ({}),
+  )
+  /** 本页新建、反查尚未覆盖的话题 id（保证立刻出现在文档列表） */
+  const [localDocConvIds, setLocalDocConvIds] = useState<Set<string>>(() => new Set())
+  const [missingRefsPrompt, setMissingRefsPrompt] = useState<null | {
+    message: string
+    refs: MessageRefInput[]
+    missing: unknown[]
+  }>(null)
+  const [skipRefsSending, setSkipRefsSending] = useState(false)
   const channelRef = useRef<ConversationChannelClient | null>(null)
   const streamingTurnIdRef = useRef<string | null>(null)
   /** 当前打开话题里，最近一次非空 thinking（不按 id，避免 REST 换 id / 轮次错位） */
@@ -174,7 +231,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [menuBusy, setMenuBusy] = useState(false)
   const [focusToolbarRect, setFocusToolbarRect] = useState<DOMRect | null>(null)
   const articleRef = useRef<HTMLElement | null>(null)
-  /** 文档列（gutter 轨 + 卡片），用于外侧 gutter 垂直对齐 */
+  /** 文档列（正文 + gutter）：独立滚动容器，侧栏不跟着滚 */
   const docColumnRef = useRef<HTMLDivElement | null>(null)
   const blockElRefs = useRef(new Map<string, HTMLElement>())
   const [gutterTops, setGutterTops] = useState<Record<string, number>>({})
@@ -222,19 +279,37 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const activeAssistantId =
     activeConvMeta?.assistant_actor_id ?? defaultActors.assistant?.id ?? null
 
+  const annIdsByConv = useMemo(() => {
+    const fromApi = convLinksQuery.data ?? new Map<string, string[]>()
+    return mergeAnnotationIdMaps(fromApi, localAnnIdsByConv)
+  }, [convLinksQuery.data, localAnnIdsByConv])
+
   const conversations = useMemo((): ConversationListItem[] => {
     const list = conversationsQuery.data ?? []
-    return list.map((c) => {
+    const knownIds = new Set<string>([
+      ...annIdsByConv.keys(),
+      ...localDocConvIds,
+    ])
+    if (activeConvId) knownIds.add(activeConvId)
+
+    // 文档级过滤：只保留与本篇批注有 refs 关联的话题（+ 本页新建 / 当前打开）
+    const filtered = list.filter((c) => knownIds.has(c.id))
+
+    return filtered.map((c) => {
+      const annotation_ids = annIdsByConv.get(c.id) ?? []
       if (c.id === activeConvId) {
         return toListItem(activeConvMeta ?? c, {
           pendingUi: pendingUi.length > 0,
           streaming: streamingConv,
+          annotation_ids,
         })
       }
-      return toListItem(c)
+      return toListItem(c, { annotation_ids })
     })
   }, [
     conversationsQuery.data,
+    annIdsByConv,
+    localDocConvIds,
     activeConvId,
     activeConvMeta,
     pendingUi.length,
@@ -261,6 +336,31 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     for (const a of annotations) map.set(a.id, a)
     return map
   }, [annotations])
+
+  const topicAnnotations = useMemo(() => {
+    const ids = uniqueIds([
+      ...contextAnnotationIds,
+      ...(activeConvId ? (annIdsByConv.get(activeConvId) ?? []) : []),
+      ...annotationIdsFromRefInputs(pendingTopicRefs),
+    ])
+    return ids.map((id) => {
+      const ann = annotationById.get(id)
+      const raw = (ann?.content ?? '').trim().replace(/\s+/g, ' ')
+      const preview =
+        raw.length > 0
+          ? raw.length > 72
+            ? `${raw.slice(0, 72)}…`
+            : raw
+          : id.slice(0, 8)
+      return { id, preview, status: ann?.status }
+    })
+  }, [
+    contextAnnotationIds,
+    activeConvId,
+    annIdsByConv,
+    pendingTopicRefs,
+    annotationById,
+  ])
 
   const visibleAnnotations = useMemo(() => {
     const { active, collapsed } = partitionAnnotations(annotations, closedRoundIds)
@@ -386,12 +486,14 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     if (article) ro.observe(article)
     for (const el of blockElRefs.current.values()) ro.observe(el)
     window.addEventListener('resize', syncGutterTops)
+    col.addEventListener('scroll', syncGutterTops, { passive: true })
     // 字体/图片异步撑高后再对齐一次
     const t1 = window.setTimeout(syncGutterTops, 120)
     const t2 = window.setTimeout(syncGutterTops, 400)
     return () => {
       ro.disconnect()
       window.removeEventListener('resize', syncGutterTops)
+      col.removeEventListener('scroll', syncGutterTops)
       window.clearTimeout(t1)
       window.clearTimeout(t2)
     }
@@ -947,6 +1049,15 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     thinkingSnapshot || lastHotThinkingRef.current,
                   ),
                 )
+                const fromMsgs = annotationIdsFromMessages(res.data)
+                if (fromMsgs.length > 0) {
+                  setContextAnnotationIds(fromMsgs)
+                  setLocalAnnIdsByConv((prev) => {
+                    const merged = uniqueIds([...(prev[id] ?? []), ...fromMsgs])
+                    return { ...prev, [id]: merged }
+                  })
+                  void reloadConvLinks()
+                }
               })
               .catch(() => undefined)
             void getConversation(id)
@@ -964,7 +1075,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           break
       }
     },
-    [applyAgentMessage, applyAssistantDelta, reloadConversations],
+    [applyAgentMessage, applyAssistantDelta, reloadConversations, reloadConvLinks],
   )
 
   const connectConversation = useCallback(
@@ -1029,15 +1140,39 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     [detachChannel, handleChannelEvent, reloadConversations, t],
   )
 
-  async function openConversation(id: string, seed?: Conversation) {
+  function rememberConvAnnotationIds(convId: string, ids: readonly string[]) {
+    if (ids.length === 0) return
+    setLocalAnnIdsByConv((prev) => {
+      const merged = uniqueIds([...(prev[convId] ?? []), ...ids])
+      const prevIds = prev[convId] ?? []
+      if (
+        merged.length === prevIds.length &&
+        merged.every((x, i) => x === prevIds[i])
+      ) {
+        return prev
+      }
+      return { ...prev, [convId]: merged }
+    })
+  }
+
+  async function openConversation(
+    id: string,
+    seed?: Conversation,
+    opts?: { pendingRefs?: MessageRefInput[]; annotationIds?: string[] },
+  ) {
     activeConvIdRef.current = id
     setActiveConvId(id)
     setSidebarView('detail')
-    setContextAnnotationIds([])
     setShowAnnMarks(true)
     setChannelError(null)
     setActiveTurns([])
     setPendingUi([])
+    setMissingRefsPrompt(null)
+
+    const seedAnnIds = opts?.annotationIds ?? annotationIdsFromRefInputs(opts?.pendingRefs ?? [])
+    setPendingTopicRefs(opts?.pendingRefs ?? [])
+    setContextAnnotationIds(seedAnnIds)
+    if (seedAnnIds.length > 0) rememberConvAnnotationIds(id, seedAnnIds)
 
     try {
       const meta = seed ?? (await getConversation(id)).data
@@ -1045,7 +1180,20 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       setActiveConvMeta(meta)
 
       const msgs = await listMessages(id)
+      if (activeConvIdRef.current !== id) return
       setActiveTurns(messagesToTurns(msgs.data))
+
+      const fromMsgs = annotationIdsFromMessages(msgs.data)
+      if (fromMsgs.length > 0) {
+        setContextAnnotationIds(fromMsgs)
+        rememberConvAnnotationIds(id, fromMsgs)
+        // 历史里已有 refs，不必再挂 pending
+        setPendingTopicRefs([])
+      } else if (seedAnnIds.length > 0) {
+        setContextAnnotationIds(seedAnnIds)
+      } else {
+        setContextAnnotationIds([])
+      }
 
       await connectConversation(id)
     } catch (err) {
@@ -1100,10 +1248,34 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }
 
   async function startTopicFromSelection() {
-    // refs 后补：现在只建空话题，选中批注暂不挂上
-    void selectedAnnIds
-    await handleNewConversation()
-    setSelectedAnnIds(new Set())
+    const ids = [...selectedAnnIds]
+    if (ids.length === 0) return
+    try {
+      const actors = await requireActors()
+      if (!actors) return
+      const refs = refsFromAnnotationIds(docId, ids)
+      const created = await createConversation({
+        actor_id: actors.humanId,
+        assistant_actor_id: actors.assistantId,
+      })
+      const conv = created.data
+      setLocalDocConvIds((prev) => new Set(prev).add(conv.id))
+      rememberConvAnnotationIds(conv.id, ids)
+      setSelectedAnnIds(new Set())
+      await reloadConversations()
+      await openConversation(conv.id, conv, {
+        pendingRefs: refs,
+        annotationIds: ids,
+      })
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('common.saveFailed'),
+      )
+    }
   }
 
   async function handleNewConversation() {
@@ -1114,12 +1286,81 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         actor_id: actors.humanId,
         assistant_actor_id: actors.assistantId,
       })
+      const conv = created.data
+      setLocalDocConvIds((prev) => new Set(prev).add(conv.id))
       await reloadConversations()
-      await openConversation(created.data.id, created.data)
+      await openConversation(conv.id, conv)
     } catch (err) {
       flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
+    }
+  }
+
+  async function promptOnChannel(opts: {
+    body: string
+    actorId: string
+    refs?: MessageRefInput[]
+    onMissingRefs?: 'skip'
+    localId: string
+  }) {
+    const client = channelRef.current
+    if (!client?.isJoined) {
+      setChannelError(t('conv.notConnected'))
+      throw new Error(t('conv.notConnected'))
+    }
+
+    const result = await client.prompt({
+      message: opts.body,
+      actor_id: opts.actorId,
+      refs: opts.refs && opts.refs.length > 0 ? opts.refs : undefined,
+      on_missing_refs: opts.onMissingRefs,
+    })
+
+    if (!result.ok) {
+      setActiveTurns((prev) => prev.filter((t) => t.id !== opts.localId))
+      setStreamingConv(false)
+      const reason = result.reason
+      if (reason === 'assistant_actor_required') {
+        setChannelError(t('conv.err.assistantRequired'))
+      } else if (reason === 'session_limit_reached') {
+        setChannelError(t('conv.err.sessionLimit'))
+      } else if (reason === 'agent_unavailable') {
+        setChannelError(t('conv.err.agentUnavailable'))
+      } else if (reason === 'invalid_ref') {
+        setChannelError(t('conv.err.invalidRef'))
+      } else if (reason === 'ref_not_found') {
+        setMissingRefsPrompt({
+          message: opts.body,
+          refs: opts.refs ?? [],
+          missing: missingRefsFromDetails(result.details),
+        })
+        setChannelError(t('conv.sendError.title'))
+      } else {
+        setChannelError(t('conv.channelError', { reason }))
+      }
+      throw new Error(reason)
+    }
+
+    // 首条带 refs 成功后清 pending，并刷新反查
+    if (opts.refs && opts.refs.length > 0) {
+      const annIds = annotationIdsFromRefInputs(opts.refs)
+      if (activeConvId && annIds.length > 0) {
+        rememberConvAnnotationIds(activeConvId, annIds)
+        setContextAnnotationIds((prev) => uniqueIds([...prev, ...annIds]))
+      }
+      setPendingTopicRefs([])
+      void reloadConvLinks()
+    }
+
+    if (activeConvId) {
+      try {
+        const res = await getConversation(activeConvId)
+        setActiveConvMeta(res.data)
+        await reloadConversations()
+      } catch {
+        /* ignore */
+      }
     }
   }
 
@@ -1128,12 +1369,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     const actors = await requireActors()
     if (!actors) throw new Error(t('conv.needActors'))
 
-    const client = channelRef.current
-    if (!client?.isJoined) {
-      setChannelError(t('conv.notConnected'))
-      throw new Error(t('conv.notConnected'))
-    }
-
+    const refs =
+      pendingTopicRefs.length > 0 ? pendingTopicRefs : undefined
     const localId = `local-${Date.now()}`
     setActiveTurns((prev) => [
       ...prev,
@@ -1146,38 +1383,49 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     ])
     setStreamingConv(true)
     setChannelError(null)
+    setMissingRefsPrompt(null)
 
-    const result = await client.prompt({
-      message: body,
-      actor_id: actors.humanId,
+    await promptOnChannel({
+      body,
+      actorId: actors.humanId,
+      refs,
+      localId,
     })
+  }
 
-    if (!result.ok) {
-      setActiveTurns((prev) => prev.filter((t) => t.id !== localId))
-      setStreamingConv(false)
-      const reason = result.reason
-      if (reason === 'assistant_actor_required') {
-        setChannelError(t('conv.err.assistantRequired'))
-      } else if (reason === 'session_limit_reached') {
-        setChannelError(t('conv.err.sessionLimit'))
-      } else if (reason === 'agent_unavailable') {
-        setChannelError(t('conv.err.agentUnavailable'))
-      } else if (reason === 'ref_not_found' || reason === 'invalid_ref') {
-        // refs 后补；先展示原因
-        setChannelError(t('conv.channelError', { reason }))
-      } else {
-        setChannelError(t('conv.channelError', { reason }))
-      }
-      throw new Error(reason)
-    }
+  async function handleSkipMissingRefsAndResend() {
+    if (!missingRefsPrompt || !activeConvId) return
+    const actors = await requireActors()
+    if (!actors) return
 
-    // prompt 成功后刷新 meta（可能已开热）
+    const { message, refs } = missingRefsPrompt
+    const localId = `local-${Date.now()}`
+    setSkipRefsSending(true)
+    setActiveTurns((prev) => [
+      ...prev,
+      {
+        id: localId,
+        role: 'user',
+        body: message,
+        inserted_at: new Date().toISOString(),
+      },
+    ])
+    setStreamingConv(true)
+    setChannelError(null)
+
     try {
-      const res = await getConversation(activeConvId)
-      setActiveConvMeta(res.data)
-      await reloadConversations()
+      await promptOnChannel({
+        body: message,
+        actorId: actors.humanId,
+        refs,
+        onMissingRefs: 'skip',
+        localId,
+      })
+      setMissingRefsPrompt(null)
     } catch {
-      /* ignore */
+      /* channelError 已设 */
+    } finally {
+      setSkipRefsSending(false)
     }
   }
 
@@ -1202,12 +1450,17 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       setActiveConvMeta(null)
       setActiveTurns([])
       setContextAnnotationIds([])
+      setPendingTopicRefs([])
+      setMissingRefsPrompt(null)
+      setPendingUi([])
+      setChannelError(null)
+      setStreamingConv(false)
     }
   }
 
   if (docQuery.status === 'loading' && !doc) {
     return (
-      <div className="flex flex-col gap-5">
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center">
         <Spinner />
       </div>
     )
@@ -1215,14 +1468,16 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   if ((docQuery.error && !doc) || !doc) {
     return (
-      <Alert variant="error" title={t('common.loadFailed')}>
-        {docQuery.error?.summary}
-        <div className="mt-2 flex gap-2">
-          <Link to="/documents" className="underline">
-            {t('common.backToList')}
-          </Link>
-        </div>
-      </Alert>
+      <div className="mx-auto w-full max-w-[1360px] px-5 pt-7">
+        <Alert variant="error" title={t('common.loadFailed')}>
+          {docQuery.error?.summary}
+          <div className="mt-2 flex gap-2">
+            <Link to="/documents" className="underline">
+              {t('common.backToList')}
+            </Link>
+          </div>
+        </Alert>
+      </div>
     )
   }
 
@@ -1237,7 +1492,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const archived = isDocumentArchived(doc)
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-h-0 w-full flex-1 flex-col">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1360px] flex-1 flex-col px-5 pt-5 pb-3">
+      <div className="shrink-0 space-y-3">
       <PageHeader
         crumbs={
           <>
@@ -1348,9 +1605,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           {t('demo.ann.bannerDesc')}
         </Alert>
       ) : null}
+      </div>
 
       {mode === 'history' ? (
-        <section className="rounded-lg border border-border bg-card">
+        <section className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card">
           {revisionsQuery.status === 'loading' && revisions.length === 0 ? (
             <div className="p-5">
               <Spinner />
@@ -1382,7 +1640,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           )}
         </section>
       ) : !hasContent ? (
-        <section className="rounded-lg border border-border bg-card px-5 py-8">
+        <section className="mt-4 rounded-lg border border-border bg-card px-5 py-8">
           <EmptyState
             title={t('doc.empty.title')}
             description={t('doc.empty.desc')}
@@ -1390,21 +1648,22 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         </section>
       ) : (
         /*
-         * 右侧 gutter：文档卡片与侧栏之间，完全在卡片外、不挤正文。
-         * [ 文档卡片 | gutter | 侧栏 ]
+         * 视口填满：正文列独立滚动，侧栏 h-full 钉在剩余高度内
+         *（避免 sticky + max-height 在页头下方时底栏按钮掉出可视区）。
+         * xl: [ 文档+gutter 滚动列 | 侧栏 ]
          */
-        <div
-          ref={docColumnRef}
-          className={cn(
-            'grid grid-cols-1 gap-4 xl:items-start',
-            showAnnMarks
-              ? 'xl:grid-cols-[minmax(0,1fr)_1.75rem_22rem]'
-              : 'xl:grid-cols-1',
-          )}
-        >
+        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 xl:flex-row">
+          <div
+            ref={docColumnRef}
+            className={cn(
+              'min-h-0 min-w-0 flex-1 overflow-y-auto',
+              showAnnMarks &&
+                'xl:grid xl:grid-cols-[minmax(0,1fr)_1.75rem] xl:items-start xl:gap-4',
+            )}
+          >
           <article
             ref={articleRef}
-            className="doc-reader min-w-0 rounded-lg border border-border bg-card px-5 py-5 sm:px-7 xl:col-start-1"
+            className="doc-reader min-w-0 rounded-lg border border-border bg-card px-5 py-5 sm:px-7"
             style={readerStyle}
             onClick={(e) => {
               const target = e.target as HTMLElement | null
@@ -1515,90 +1774,153 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
               ))}
             </div>
           ) : null}
+          </div>
 
           {showAnnMarks ? (
-            <AnnotationSidebar
-                    annotations={annotations}
-                    closedRoundIds={closedRoundIds}
-                    conversations={conversations}
-                    loading={
-                      annotationsQuery.status === 'loading' &&
-                      !annotationsQuery.data
-                    }
-                    activeId={focusedAnnotationId}
-                    highlightedIds={contextAnnIdSet}
-                    selectedIds={selectedAnnIds}
-                    onToggleSelect={toggleAnnSelect}
-                    onClearSelection={() => setSelectedAnnIds(new Set())}
-                    onSelectAnnotation={focusAnnotation}
-                    onHoverAnnotation={(ann) =>
-                      setHoveredAnnotationId(ann?.id ?? null)
-                    }
-                    onCreateDocLevel={handleDocLevelCreate}
-                    onResolve={(a) => void handleResolve(a)}
-                    onReject={(a) => void handleReject(a)}
-                    onReply={handleReply}
-                    onDeleteReply={handleDeleteReply}
-                    onDelete={(a) => void handleDelete(a)}
-                    busyId={busyId}
-                    view={sidebarView}
-                    onViewChange={handleSidebarViewChange}
-                    activeConversation={activeConversation}
-                    activeTurns={activeTurns}
-                    pendingUi={pendingUi}
-                    connectingConversation={connectingConv}
-                    streamingConversation={streamingConv}
-                    channelError={channelError}
-                    onOpenConversation={(id) => void openConversation(id)}
-                    onNewConversation={() => void handleNewConversation()}
-                    onStartTopicFromSelection={() =>
-                      void startTopicFromSelection()
-                    }
-                    onSendMessage={handleSendMessage}
-                    onAnswerUi={(payload) => void handleAnswerUi(payload)}
-                    assistantOptions={assistantOptions}
-                    assistantId={activeAssistantId}
-                    onAssistantChange={(id) => void handleAssistantChange(id)}
-                    className="xl:sticky xl:top-4 xl:max-h-[calc(100vh-6rem)]"
-                  />
-                ) : null}
-
-          <SelectionActionMenu
-            visible={
-              (actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
-              (Boolean(focusedAnnotationId) && !actionMenuOpen && !composerOpen)
-            }
-            anchorRect={
-              actionMenuOpen || composerOpen ? selectionRect : focusToolbarRect
-            }
-            busy={
-              menuBusy ||
-              (Boolean(focusedAnnotationId) && busyId === focusedAnnotationId)
-            }
-            onAction={(kind) => void handleSelectionAction(kind)}
-            onClear={
-              actionMenuOpen || composerOpen
-                ? clearComposeSelection
-                : clearFocusedAnnotation
-            }
-            onDelete={
-              focusedAnnotationId && !actionMenuOpen && !composerOpen
-                ? () => {
-                    const ann = annotationById.get(focusedAnnotationId)
-                    if (ann) void handleDelete(ann)
+            <div
+              className={cn(
+                'flex min-h-0 w-full shrink-0 flex-col',
+                // 与正文列同高；开话题按钮改为页面右下角浮动，不占侧栏底
+                'h-[min(26rem,46vh)] xl:h-full xl:w-[22rem]',
+              )}
+            >
+              <AnnotationSidebar
+                annotations={annotations}
+                closedRoundIds={closedRoundIds}
+                conversations={conversations}
+                loading={
+                  annotationsQuery.status === 'loading' && !annotationsQuery.data
+                }
+                activeId={focusedAnnotationId}
+                highlightedIds={contextAnnIdSet}
+                selectedIds={selectedAnnIds}
+                onToggleSelect={toggleAnnSelect}
+                onSelectAnnotation={focusAnnotation}
+                onHoverAnnotation={(ann) =>
+                  setHoveredAnnotationId(ann?.id ?? null)
+                }
+                onCreateDocLevel={handleDocLevelCreate}
+                onResolve={(a) => void handleResolve(a)}
+                onReject={(a) => void handleReject(a)}
+                onReply={handleReply}
+                onDeleteReply={handleDeleteReply}
+                onDelete={(a) => void handleDelete(a)}
+                busyId={busyId}
+                view={sidebarView}
+                onViewChange={handleSidebarViewChange}
+                activeConversation={activeConversation}
+                activeTurns={activeTurns}
+                pendingUi={pendingUi}
+                connectingConversation={connectingConv}
+                streamingConversation={streamingConv}
+                channelError={channelError}
+                onOpenConversation={(id) => void openConversation(id)}
+                onNewConversation={() => void handleNewConversation()}
+                onSendMessage={handleSendMessage}
+                onAnswerUi={(payload) => void handleAnswerUi(payload)}
+                topicAnnotations={topicAnnotations}
+                onOpenTopicAnnotation={(annId) => {
+                  const ann = annotationById.get(annId)
+                  if (!ann) return
+                  // 保持话题详情打开，只在文档上高亮/滚动
+                  setFocusedAnnotationId(ann.id)
+                  const liveIds = ann.anchors
+                    .filter((a) => !a.stale)
+                    .map((a) => a.block_id)
+                  if (liveIds.length > 0) {
+                    const el = articleRef.current?.querySelector(
+                      `[data-block-id="${liveIds[0]}"]`,
+                    )
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
                   }
-                : undefined
-            }
-          />
-
-          <SelectionComposer
-            visible={composerOpen}
-            anchorRect={selectionRect}
-            onSubmit={handleInlineCreate}
-            onClear={clearComposeSelection}
-          />
+                  document
+                    .getElementById(`annotation-${ann.id}`)
+                    ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                }}
+                assistantOptions={assistantOptions}
+                assistantId={activeAssistantId}
+                onAssistantChange={(id) => void handleAssistantChange(id)}
+                className="min-h-0 flex-1"
+              />
+            </div>
+          ) : null}
         </div>
       )}
+
+      {showAnnMarks && mode === 'read' ? (
+        <StartTopicFab
+          selectedCount={selectedAnnIds.size}
+          onStart={() =>
+            void (selectedAnnIds.size > 0
+              ? startTopicFromSelection()
+              : handleNewConversation())
+          }
+          onClear={() => setSelectedAnnIds(new Set())}
+        />
+      ) : null}
+
+      <SelectionActionMenu
+        visible={
+          (actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
+          (Boolean(focusedAnnotationId) && !actionMenuOpen && !composerOpen)
+        }
+        anchorRect={
+          actionMenuOpen || composerOpen ? selectionRect : focusToolbarRect
+        }
+        busy={
+          menuBusy ||
+          (Boolean(focusedAnnotationId) && busyId === focusedAnnotationId)
+        }
+        onAction={(kind) => void handleSelectionAction(kind)}
+        onClear={
+          actionMenuOpen || composerOpen
+            ? clearComposeSelection
+            : clearFocusedAnnotation
+        }
+        onDelete={
+          focusedAnnotationId && !actionMenuOpen && !composerOpen
+            ? () => {
+                const ann = annotationById.get(focusedAnnotationId)
+                if (ann) void handleDelete(ann)
+              }
+            : undefined
+        }
+      />
+
+      <SelectionComposer
+        visible={composerOpen}
+        anchorRect={selectionRect}
+        onSubmit={handleInlineCreate}
+        onClear={clearComposeSelection}
+      />
+
+      <ConfirmDialog
+        open={missingRefsPrompt != null}
+        title={t('conv.sendError.title')}
+        confirmLabel={t('conv.sendError.skipResend')}
+        danger={false}
+        loading={skipRefsSending}
+        onCancel={() => {
+          if (!skipRefsSending) setMissingRefsPrompt(null)
+        }}
+        onConfirm={() => void handleSkipMissingRefsAndResend()}
+      >
+        {[t('conv.sendError.body')]
+          .concat(
+            missingRefsPrompt && missingRefsPrompt.missing.length > 0
+              ? [
+                  '',
+                  ...missingRefsPrompt.missing.map((item) =>
+                    item && typeof item === 'object'
+                      ? JSON.stringify(item)
+                      : String(item),
+                  ),
+                ]
+              : [],
+          )
+          .join('\n')}
+      </ConfirmDialog>
+      </div>
     </div>
   )
 }

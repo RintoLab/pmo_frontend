@@ -90,7 +90,7 @@ export function createMessage(
   )
 }
 
-/** 从批注反查讨论过它的话题（依赖 message refs；refs 后补前可能为空） */
+/** 从批注反查讨论过它的话题（由 message_refs 派生，非关联表） */
 export function listAnnotationConversations(
   documentId: string,
   annotationId: string,

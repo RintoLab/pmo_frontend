@@ -7,22 +7,38 @@ import { usePiChat } from '@/hooks/PiChatProvider'
 import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 
+function isDocumentWorkspacePath(pathname: string): boolean {
+  if (pathname === '/demo/annotations') return true
+  if (pathname.startsWith('/documents/')) {
+    const rest = pathname.slice('/documents/'.length)
+    return rest.length > 0 && !rest.includes('/')
+  }
+  return false
+}
+
 /**
  * 非首页的快速入口：右下角浮层。
- * 首页用分栏 ChatPanel，这里直接不渲染，避免双份 UI。
+ * 首页用分栏 ChatPanel；文档工作区用侧栏话题 —— 这两处都不渲染，避免双份 UI。
  */
 export function ChatWindow() {
   const t = useT()
   const { pathname } = useLocation()
   const { panelOpen, setPanelOpen, pendingUi, ensureActiveConnected } = usePiChat()
   const isHome = pathname === '/'
+  const isDocWorkspace = isDocumentWorkspacePath(pathname)
+  const hidden = isHome || isDocWorkspace
 
   useEffect(() => {
-    if (isHome || !panelOpen) return
+    if (hidden || !panelOpen) return
     void ensureActiveConnected()
-  }, [isHome, panelOpen, ensureActiveConnected])
+  }, [hidden, panelOpen, ensureActiveConnected])
 
-  if (isHome) return null
+  // 离开文档页时不强制关面板；进入文档页则收起，避免不可见状态占着连接
+  useEffect(() => {
+    if (isDocWorkspace && panelOpen) setPanelOpen(false)
+  }, [isDocWorkspace, panelOpen, setPanelOpen])
+
+  if (hidden) return null
 
   return (
     <div className="pointer-events-none fixed right-5 bottom-5 z-40 flex flex-col items-end gap-3">
