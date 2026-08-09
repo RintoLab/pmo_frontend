@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   MessageSquarePlus,
   Minimize2,
   Paperclip,
+  Pencil,
   Plus,
   SendHorizontal,
   Snowflake,
@@ -25,7 +26,8 @@ import { ThinkingBlock } from '@/components/chat/ChatMessages'
 import { UiRequestPanel } from '@/components/chat/UiRequestPanel'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Select } from '@/components/ui/field'
+import { Field, Select, TextInput } from '@/components/ui/field'
+import { Modal } from '@/components/ui/modal'
 import {
   Popover,
   PopoverContent,
@@ -230,6 +232,7 @@ export function ConversationDetail({
   assistantOptions = [],
   assistantId,
   onAssistantChange,
+  onRename,
   expanded = false,
   onToggleExpanded,
   onBack,
@@ -253,6 +256,8 @@ export function ConversationDetail({
   assistantOptions?: AssistantOption[]
   assistantId?: string | null
   onAssistantChange?: (assistantId: string) => void | Promise<void>
+  /** 手动标题会覆盖自动标题，后端负责标记 title_source=manual。 */
+  onRename?: (title: string) => void | Promise<void>
   expanded?: boolean
   onToggleExpanded?: () => void
   onBack: () => void
@@ -264,6 +269,9 @@ export function ConversationDetail({
   const [composer, setComposer] = useState('')
   const [sending, setSending] = useState(false)
   const [assistantBusy, setAssistantBusy] = useState(false)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameValue, setRenameValue] = useState('')
+  const [renameBusy, setRenameBusy] = useState(false)
   const [composerRefs, setComposerRefs] = useState<DraggedAnnotationRef[]>([])
   const [dragOverPanel, setDragOverPanel] = useState(false)
 
@@ -321,7 +329,41 @@ export function ConversationDetail({
     setComposer('')
     setComposerRefs([])
     setDragOverPanel(false)
+    setRenameOpen(false)
+    setRenameValue('')
   }, [conversation.id])
+
+  function openRename() {
+    setRenameValue(conversation.title?.trim() ?? '')
+    setRenameOpen(true)
+  }
+
+  async function submitRename(event?: FormEvent) {
+    event?.preventDefault()
+    const title = renameValue.trim()
+    if (!title || !onRename || renameBusy) return
+    setRenameBusy(true)
+    try {
+      await onRename(title)
+      setRenameOpen(false)
+    } catch {
+      // 上层负责展示 API 错误；保留输入方便重试。
+    } finally {
+      setRenameBusy(false)
+    }
+  }
+
+  const renameAction = onRename ? (
+    <button
+      type="button"
+      onClick={openRename}
+      className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-heading"
+      aria-label={t('conv.rename')}
+      title={t('conv.rename')}
+    >
+      <Pencil className="size-3.5" />
+    </button>
+  ) : null
 
   async function submit() {
     const body = composer.trim()
@@ -408,9 +450,10 @@ export function ConversationDetail({
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <StatusGlyph status={status} />
-                <h2 className="truncate text-[0.95rem] font-semibold text-heading">
+                <h2 className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading">
                   {conversationTitle(conversation, t('conv.untitled'))}
                 </h2>
+                {renameAction}
               </div>
               <p className="truncate text-[0.72rem] text-muted-foreground">
                 {t(`conv.status.${status}`)}
@@ -425,9 +468,12 @@ export function ConversationDetail({
           <div className="flex min-w-0 items-center gap-1.5 px-1.5 pb-0.5">
             <StatusGlyph status={status} />
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-[0.95rem] font-semibold text-heading">
-                {conversationTitle(conversation, t('conv.untitled'))}
-              </h2>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h2 className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading">
+                  {conversationTitle(conversation, t('conv.untitled'))}
+                </h2>
+                {renameAction}
+              </div>
               <p className="truncate text-[0.72rem] text-muted-foreground">
                 {t(`conv.status.${status}`)}
                 {connecting ? ` · ${t('conv.connecting')}` : ''}
@@ -614,6 +660,41 @@ export function ConversationDetail({
           </Button>
         </div>
       </div>
+
+      <Modal
+        open={renameOpen}
+        title={t('conv.renameTitle')}
+        onClose={() => {
+          if (!renameBusy) setRenameOpen(false)
+        }}
+        footer={
+          <>
+            <Button disabled={renameBusy} onClick={() => setRenameOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              loading={renameBusy}
+              disabled={!renameValue.trim()}
+              onClick={() => void submitRename()}
+            >
+              {t('common.save')}
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={(event) => void submitRename(event)}>
+          <Field label={t('conv.titleLabel')} hint={t('conv.titleHint')}>
+            <TextInput
+              value={renameValue}
+              onChange={(event) => setRenameValue(event.target.value)}
+              placeholder={t('conv.titlePlaceholder')}
+              maxLength={255}
+              autoFocus
+            />
+          </Field>
+        </form>
+      </Modal>
     </div>
   )
 }

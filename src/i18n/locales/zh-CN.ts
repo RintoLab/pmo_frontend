@@ -62,6 +62,7 @@ export default {
   'error.field.token': 'Token',
   'error.field.title': '标题',
   'error.field.project_id': '所属项目',
+  'error.field.actor_id': 'AI 参与者',
   'error.field.base': '整体',
 
   // 导航
@@ -487,6 +488,12 @@ export default {
   'conv.hot': '热',
   'conv.cold': '冷',
   'conv.untitled': '未命名话题',
+  'conv.rename': '修改话题标题',
+  'conv.renameTitle': '修改话题标题',
+  'conv.titleLabel': '标题',
+  'conv.titleHint': '手动标题会覆盖系统自动生成的标题。',
+  'conv.titlePlaceholder': '输入话题标题',
+  'conv.titleUpdated': '话题标题已更新',
   'conv.connecting': '连接中…',
   'conv.connectingHint': '正在接入话题频道…',
   'conv.cool': '转冷',
@@ -561,6 +568,15 @@ export default {
   'actors.emptyAiTitle': '还没有 AI persona',
   'actors.emptyAiDesc': '建一两个 persona（比如架构师、文案），用于不同场景的对话。',
   'actors.aiPersonas': 'AI persona',
+  'actors.titleActor': '话题命名 AI',
+  'actors.titleActorDesc':
+    '指定一位 AI 专门为新话题生成标题。未指定时，系统使用话题自己的 AI。',
+  'actors.titleActorSelect': '负责命名的 AI',
+  'actors.titleActorFallback': '跟随话题的 AI',
+  'actors.titleActorFallbackHint': '当前未指定专人；每个话题由自己的 AI 生成标题。',
+  'actors.titleActorSelectedHint': '当前由“{name}”为新话题生成标题。',
+  'actors.titleActorUpdated': '话题命名 AI 已更新',
+  'actors.titleActorLoadFailed': '无法读取话题命名设置',
   'actors.note':
     'LLM 凭据不在这里配置——由服务器上的 pi 统一管理。设置页不会出现 API key 输入框。',
   'actors.created': 'AI persona 已创建',

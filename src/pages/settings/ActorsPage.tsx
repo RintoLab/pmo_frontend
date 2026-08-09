@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Sparkles } from 'lucide-react'
 import { listAiModels } from '@/api/aiModels'
 import { createActor, listActors, updateActor } from '@/api/actors'
+import { getSettings, updateTitleActor } from '@/api/settings'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
@@ -21,6 +23,7 @@ import type {
   AiProviderModels,
   ThinkingLevel,
 } from '@/types/api'
+import type { SystemSettings } from '@/types/settings'
 
 type AiFormState = {
   name: string
@@ -104,7 +107,15 @@ export function ActorsPage() {
     error: modelsError,
     reload: reloadModels,
   } = useAsync(async (signal) => (await listAiModels(signal)).data, [])
+  const {
+    status: settingsStatus,
+    data: settingsData,
+    error: settingsError,
+    reload: reloadSettings,
+  } = useAsync(async (signal) => (await getSettings(signal)).data, [])
 
+  const [settings, setSettings] = useState<SystemSettings | null>(null)
+  const [titleActorBusy, setTitleActorBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Actor | null>(null)
   const [form, setForm] = useState<AiFormState>(emptyAiForm())
@@ -112,6 +123,24 @@ export function ActorsPage() {
   const [submitting, setSubmitting] = useState(false)
 
   const ais = (data ?? []).filter((a) => a.kind === 'ai')
+  const titleActor = settings?.title_actor ?? null
+  const titleActorCandidates = ais.filter((actor) => actor.enabled)
+  if (
+    titleActor &&
+    !titleActorCandidates.some((actor) => actor.id === titleActor.id)
+  ) {
+    titleActorCandidates.unshift(titleActor)
+  }
+  const titleActorOptions = [
+    { value: '', label: t('actors.titleActorFallback') },
+    ...titleActorCandidates.map((actor) => ({
+      value: actor.id,
+      label:
+        actor.provider || actor.model
+          ? `${actor.name} · ${[actor.provider, actor.model].filter(Boolean).join(' / ')}`
+          : actor.name,
+    })),
+  ]
   const catalog = modelsCatalog ?? EMPTY_CATALOG
 
   const providerModels = useMemo(
@@ -219,6 +248,10 @@ export function ActorsPage() {
     }))
   }
 
+  useEffect(() => {
+    if (settingsData) setSettings(settingsData)
+  }, [settingsData])
+
   // 弹窗打开后模型目录才就绪时，给新建 AI 表单补默认值
   useEffect(() => {
     if (!open || editing) return
@@ -259,7 +292,7 @@ export function ActorsPage() {
         flash.success(t('actors.created'))
       }
       setOpen(false)
-      await reload()
+      await Promise.all([reload(), reloadSettings()])
     } catch (err) {
       setFormError(
         err instanceof ApiError
@@ -274,9 +307,25 @@ export function ActorsPage() {
   async function toggleEnabled(actor: Actor) {
     try {
       await updateActor(actor.id, { kind: actor.kind, enabled: !actor.enabled })
-      await reload()
+      await Promise.all([reload(), reloadSettings()])
     } catch (err) {
       flash.error(err instanceof ApiError ? err.summary : t('actors.toggleFailed'))
+    }
+  }
+
+  async function changeTitleActor(actorId: string) {
+    const nextId = actorId || null
+    if (!settings || titleActorBusy || nextId === (titleActor?.id ?? null)) return
+    setTitleActorBusy(true)
+    try {
+      const result = await updateTitleActor(nextId)
+      // PUT 返回完整 settings，直接替换，避免本地拼接产生过期角色。
+      setSettings(result.data)
+      flash.success(t('actors.titleActorUpdated'))
+    } catch (err) {
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    } finally {
+      setTitleActorBusy(false)
     }
   }
 
@@ -291,6 +340,57 @@ export function ActorsPage() {
           </Button>
         }
       />
+
+      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <Sparkles className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2>{t('actors.titleActor')}</h2>
+            <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
+              {t('actors.titleActorDesc')}
+            </p>
+
+            <div className="mt-4 max-w-xl">
+              {settingsError ? (
+                <Alert variant="error" title={t('actors.titleActorLoadFailed')}>
+                  {settingsError.summary}
+                  <div className="mt-2">
+                    <Button size="sm" onClick={() => void reloadSettings()}>
+                      {t('common.retry')}
+                    </Button>
+                  </div>
+                </Alert>
+              ) : settingsStatus === 'loading' && !settings ? (
+                <Spinner />
+              ) : settings ? (
+                <Field
+                  label={t('actors.titleActorSelect')}
+                  hint={
+                    titleActor
+                      ? t('actors.titleActorSelectedHint', { name: titleActor.name })
+                      : t('actors.titleActorFallbackHint')
+                  }
+                >
+                  <Select
+                    value={titleActor?.id ?? ''}
+                    onValueChange={(value) => void changeTitleActor(value)}
+                    options={titleActorOptions}
+                    disabled={titleActorBusy}
+                    aria-label={t('actors.titleActorSelect')}
+                  />
+                </Field>
+              ) : null}
+              {titleActorBusy ? (
+                <p className="mt-2 text-[0.8rem] text-muted-foreground">
+                  {t('common.processing')}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </section>
 
       {error ? (
         <Alert variant="error" title={t('common.loadFailed')}>

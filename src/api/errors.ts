@@ -82,6 +82,7 @@ const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
   token: 'error.field.token',
   title: 'error.field.title',
   project_id: 'error.field.project_id',
+  actor_id: 'error.field.actor_id',
   base: 'error.field.base',
 }
 

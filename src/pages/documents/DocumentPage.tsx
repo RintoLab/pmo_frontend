@@ -1129,6 +1129,13 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         onEvent: (frame) => {
           if (activeConvIdRef.current === id) handleChannelEvent(frame)
         },
+        onConversationUpdated: (conversation) => {
+          if (activeConvIdRef.current !== conversation.id) return
+          setActiveConvMeta((previous) =>
+            previous ? { ...previous, ...conversation } : conversation,
+          )
+          void reloadConversations()
+        },
         onExit: () => {
           if (activeConvIdRef.current !== id) return
           setStreamingConv(false)
@@ -1307,6 +1314,25 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             ? err.message
             : t('common.saveFailed'),
       )
+    }
+  }
+
+  async function handleConversationRename(title: string) {
+    if (!activeConvId) return
+    try {
+      const res = await updateConversation(activeConvId, { title })
+      setActiveConvMeta(res.data)
+      await reloadConversations()
+      flash.success(t('conv.titleUpdated'))
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('common.saveFailed'),
+      )
+      throw err
     }
   }
 
@@ -1907,6 +1933,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     assistantOptions={assistantOptions}
                     assistantId={activeAssistantId}
                     onAssistantChange={(id) => void handleAssistantChange(id)}
+                    onRename={handleConversationRename}
                     expanded={topicPanelExpanded}
                     onToggleExpanded={() =>
                       setTopicPanelExpanded((expanded) => !expanded)

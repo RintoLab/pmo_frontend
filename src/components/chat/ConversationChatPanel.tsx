@@ -86,6 +86,7 @@ export const ConversationChatPanel = forwardRef<
     async (signal) => (await listConversations(undefined, signal)).data,
     [],
   )
+  const reloadConversations = conversationsQuery.reload
   const actorsQuery = useAsync(
     async (signal) => (await listActors(signal)).data,
     [],
@@ -378,8 +379,8 @@ export const ConversationChatPanel = forwardRef<
       ),
     )
     setActiveMeta(conversationResult.data)
-    await conversationsQuery.reload()
-  }, [conversationsQuery])
+    await reloadConversations()
+  }, [reloadConversations])
 
   const handleChannelEvent = useCallback(
     (frame: PiEventFrame) => {
@@ -443,6 +444,13 @@ export const ConversationChatPanel = forwardRef<
         onEvent: (frame) => {
           if (activeIdRef.current === id) handleChannelEvent(frame)
         },
+        onConversationUpdated: (conversation) => {
+          if (activeIdRef.current !== conversation.id) return
+          setActiveMeta((previous) =>
+            previous ? { ...previous, ...conversation } : conversation,
+          )
+          void reloadConversations()
+        },
         onExit: () => {
           if (activeIdRef.current !== id) return
           streamingTurnIdRef.current = null
@@ -470,7 +478,7 @@ export const ConversationChatPanel = forwardRef<
       const requests = await client.fetchPendingUi()
       if (activeIdRef.current === id) setPendingUi(requests)
     },
-    [detachChannel, handleChannelEvent, refreshActive, t],
+    [detachChannel, handleChannelEvent, refreshActive, reloadConversations, t],
   )
 
   async function openConversation(id: string, seed?: Conversation) {
@@ -519,7 +527,7 @@ export const ConversationChatPanel = forwardRef<
         actor_id: selected.human.id,
         assistant_actor_id: selected.assistant.id,
       })
-      await conversationsQuery.reload()
+      await reloadConversations()
       await openConversation(result.data.id, result.data)
     } catch (error) {
       flash.error(errorText(error, t('common.saveFailed')))
@@ -585,7 +593,21 @@ export const ConversationChatPanel = forwardRef<
       assistant_actor_id: assistantId,
     })
     if (activeIdRef.current === id) setActiveMeta(result.data)
-    await conversationsQuery.reload()
+    await reloadConversations()
+  }
+
+  async function renameConversation(title: string) {
+    const id = activeIdRef.current
+    if (!id) return
+    try {
+      const result = await updateConversation(id, { title })
+      if (activeIdRef.current === id) setActiveMeta(result.data)
+      await reloadConversations()
+      flash.success(t('conv.titleUpdated'))
+    } catch (error) {
+      flash.error(errorText(error, t('common.saveFailed')))
+      throw error
+    }
   }
 
   function showList() {
@@ -596,7 +618,7 @@ export const ConversationChatPanel = forwardRef<
     setTurns([])
     setChannelError(null)
     setView('list')
-    void conversationsQuery.reload()
+    void reloadConversations()
   }
 
   useImperativeHandle(ref, () => ({ startConversation, showList }))
@@ -626,6 +648,7 @@ export const ConversationChatPanel = forwardRef<
             activeMeta?.assistant_actor_id ?? defaults.assistant?.id ?? null
           }
           onAssistantChange={changeAssistant}
+          onRename={renameConversation}
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">

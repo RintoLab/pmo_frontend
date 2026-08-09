@@ -5,9 +5,15 @@
  * 话题不挂 document_id / annotation_id；与批注的关系由 message refs 派生。
  */
 
+export type ConversationTitleSource = 'auto' | 'manual'
+
 export type Conversation = {
   id: string
   title: string | null
+  /** 标题来源；旧后端尚未返回时为空。 */
+  title_source?: ConversationTitleSource | null
+  /** 自动标题生成时间；后端可以仅将其作为内部字段。 */
+  title_generated_at?: string | null
   /** 发起人 */
   actor_id: string | null
   /** 对话的 AI 人格；未设则发消息会被拒 */

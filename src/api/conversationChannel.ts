@@ -15,7 +15,7 @@ import {
   waitForSocketOpen,
   type PushReply,
 } from '@/api/phoenixSocket'
-import type { MessageRefInput } from '@/types/conversations'
+import type { Conversation, MessageRefInput } from '@/types/conversations'
 import type {
   PiAnswerPayload,
   PiEventFrame,
@@ -26,6 +26,8 @@ import { isPiUiRequest } from '@/types/piSession'
 export type ConversationChannelListeners = {
   onPendingUi?: (requests: PiUiRequest[]) => void
   onEvent?: (frame: PiEventFrame) => void
+  /** 标题自动生成、手动改名等 Conversation 元数据变化。 */
+  onConversationUpdated?: (conversation: Conversation) => void
   onUiRequest?: (request: PiUiRequest) => void
   onUiResolved?: (uiId: string) => void
   onExit?: (status: unknown) => void
@@ -46,6 +48,19 @@ export type PromptPayload = {
   /** 失效引用：用户确认后带 skip 重发 */
   on_missing_refs?: 'skip'
   streamingBehavior?: 'steer' | 'followUp'
+}
+
+/**
+ * 兼容后端直接广播 Conversation、REST 风格 `{data}`，以及 `{conversation}` 包装。
+ * 正式协议使用 `{data: Conversation}`；兼容分支方便联调期间渐进接入。
+ */
+export function conversationFromUpdatedPayload(raw: unknown): Conversation | null {
+  const root = asRecord(raw)
+  if (!root) return null
+  const candidate = asRecord(root.data) ?? asRecord(root.conversation) ?? root
+  return typeof candidate.id === 'string' && candidate.id.length > 0
+    ? (candidate as Conversation)
+    : null
 }
 
 function normalizeUiRequest(raw: unknown): PiUiRequest | null {
@@ -167,6 +182,11 @@ export class ConversationChannelClient {
       if (frame && typeof frame === 'object') {
         this.listeners.onEvent?.(frame as PiEventFrame)
       }
+    })
+
+    channel.on('conversation_updated', (payload: unknown) => {
+      const conversation = conversationFromUpdatedPayload(payload)
+      if (conversation) this.listeners.onConversationUpdated?.(conversation)
     })
 
     channel.on('ui_request', (payload: unknown) => {
