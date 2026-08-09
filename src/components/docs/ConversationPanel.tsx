@@ -1,23 +1,42 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   Bot,
   ChevronLeft,
   ChevronRight,
   Circle,
+  FileText,
+  Folder,
   HelpCircle,
+  Link2,
   Loader2,
+  Maximize2,
+  MessageSquare,
   MessageSquarePlus,
+  Minimize2,
+  Paperclip,
   Plus,
   SendHorizontal,
   Snowflake,
+  X,
 } from 'lucide-react'
 import { ThinkingBlock } from '@/components/chat/ChatMessages'
 import { UiRequestPanel } from '@/components/chat/UiRequestPanel'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Select } from '@/components/ui/field'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { useI18n } from '@/i18n/context'
+import {
+  hasAnnotationDrag,
+  readAnnotationDrag,
+  type DraggedAnnotationRef,
+} from '@/lib/annotationDrag'
 import {
   annCollabVisual,
   type AnnCollabVisual,
@@ -30,6 +49,7 @@ import type {
   ConversationTurn,
   ConversationUiStatus,
   MessageRef,
+  MessageRefInput,
 } from '@/types/conversations'
 import type { PiAnswerPayload, PiUiRequest } from '@/types/piSession'
 
@@ -38,6 +58,16 @@ export type TopicAnnotationRef = {
   id: string
   /** 截断后的正文预览 */
   preview: string
+  status?: string
+}
+
+/** 聊天窗口顶部展示的关联资源。 */
+export type TopicResourceRef = {
+  type: string
+  id: string
+  title: string
+  subtitle?: string
+  href?: string
   status?: string
 }
 
@@ -186,7 +216,6 @@ export type AssistantOption = {
   name: string
   /** 如 xai / grok-4.5 */
   detail?: string | null
-  disabled?: boolean
 }
 
 export function ConversationDetail({
@@ -197,9 +226,15 @@ export function ConversationDetail({
   streaming,
   channelError,
   topicAnnotations = [],
+  topicResources = [],
+  showTopicRefs = true,
+  /** 从批注跳入时，返回应回到该批注 */
+  backToAnnotation = false,
   assistantOptions = [],
   assistantId,
   onAssistantChange,
+  expanded = false,
+  onToggleExpanded,
   onBack,
   onSend,
   onAnswerUi,
@@ -213,11 +248,18 @@ export function ConversationDetail({
   channelError?: string | null
   /** 本话题关联的批注（pending refs 或消息派生） */
   topicAnnotations?: TopicAnnotationRef[]
+  /** 本话题关联的文档、批注、项目、附件等资源。 */
+  topicResources?: TopicResourceRef[]
+  /** 是否展示关联资源区。 */
+  showTopicRefs?: boolean
+  backToAnnotation?: boolean
   assistantOptions?: AssistantOption[]
   assistantId?: string | null
   onAssistantChange?: (assistantId: string) => void | Promise<void>
+  expanded?: boolean
+  onToggleExpanded?: () => void
   onBack: () => void
-  onSend: (body: string) => Promise<void>
+  onSend: (body: string, refs?: MessageRefInput[]) => Promise<void>
   onAnswerUi: (payload: PiAnswerPayload) => Promise<void> | void
   onOpenAnnotation?: (annotationId: string) => void
 }) {
@@ -225,18 +267,63 @@ export function ConversationDetail({
   const [composer, setComposer] = useState('')
   const [sending, setSending] = useState(false)
   const [assistantBusy, setAssistantBusy] = useState(false)
+  const [composerRefs, setComposerRefs] = useState<DraggedAnnotationRef[]>([])
+  const [dragOverPanel, setDragOverPanel] = useState(false)
 
   const isEmpty = turns.length === 0
-  const hasTopicRefs = topicAnnotations.length > 0
+  const resources = useMemo(() => {
+    const out: TopicResourceRef[] = []
+    const seen = new Set<string>()
+    const push = (item: TopicResourceRef) => {
+      const key = `${item.type}:${item.id}`
+      if (seen.has(key)) return
+      seen.add(key)
+      out.push(item)
+    }
+    topicResources.forEach(push)
+    topicAnnotations.forEach((annotation) =>
+      push({
+        type: 'annotation',
+        id: annotation.id,
+        title: annotation.preview,
+        status: annotation.status,
+      }),
+    )
+    return out
+  }, [topicAnnotations, topicResources])
+  const hasTopicRefs = resources.length > 0
+  const backLabel = backToAnnotation ? t('conv.backToAnn') : t('conv.back')
   const status: ConversationUiStatus =
     pendingUi.length > 0
       ? 'waiting'
       : streaming
         ? 'running'
         : conversation.status
+  const expandLabel = expanded
+    ? t('conv.panel.collapse')
+    : t('conv.panel.expand')
+  const panelToggle = onToggleExpanded ? (
+    <Button
+      size="icon"
+      variant="ghost"
+      className="shrink-0"
+      onClick={onToggleExpanded}
+      aria-label={expandLabel}
+      aria-expanded={expanded}
+      title={expandLabel}
+    >
+      {expanded ? (
+        <Minimize2 className="size-4" />
+      ) : (
+        <Maximize2 className="size-4" />
+      )}
+    </Button>
+  ) : null
 
   useEffect(() => {
     setComposer('')
+    setComposerRefs([])
+    setDragOverPanel(false)
   }, [conversation.id])
 
   async function submit() {
@@ -244,8 +331,16 @@ export function ConversationDetail({
     if (!body || sending || connecting) return
     setSending(true)
     try {
-      await onSend(body)
+      await onSend(
+        body,
+        composerRefs.map(({ id, document_id }) => ({
+          type: 'annotation',
+          id,
+          document_id,
+        })),
+      )
       setComposer('')
+      setComposerRefs([])
     } catch {
       /* 错误由上层展示；保留输入 */
     } finally {
@@ -254,25 +349,118 @@ export function ConversationDetail({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-1 border-b border-border px-1.5 py-1.5">
-        <Button size="icon" variant="ghost" onClick={onBack} aria-label={t('conv.back')}>
-          <ChevronLeft className="size-4" />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <StatusGlyph status={status} />
-            <h2 className="truncate text-[0.95rem] font-semibold text-heading">
-              {conversationTitle(conversation, t('conv.untitled'))}
-            </h2>
-          </div>
-          <p className="truncate text-[0.72rem] text-muted-foreground">
-            {t(`conv.status.${status}`)}
-            {connecting ? ` · ${t('conv.connecting')}` : ''}
-            {conversation.replay_pending ? ` · ${t('conv.replayPending')}` : ''}
-          </p>
+    <div
+      className={cn(
+        'relative flex min-h-0 flex-1 flex-col transition-colors',
+        dragOverPanel && 'bg-primary-soft/20 ring-2 ring-inset ring-primary/45',
+      )}
+      onDragEnter={(event) => {
+        if (!hasAnnotationDrag(event.dataTransfer)) return
+        event.preventDefault()
+        setDragOverPanel(true)
+      }}
+      onDragOver={(event) => {
+        if (!hasAnnotationDrag(event.dataTransfer)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+        setDragOverPanel(true)
+      }}
+      onDragLeave={(event) => {
+        const next = event.relatedTarget
+        if (next instanceof Node && event.currentTarget.contains(next)) return
+        setDragOverPanel(false)
+      }}
+      onDrop={(event) => {
+        const items = readAnnotationDrag(event.dataTransfer)
+        if (items.length === 0) return
+        event.preventDefault()
+        setDragOverPanel(false)
+        setComposerRefs((prev) =>
+          Array.from(
+            new Map([...prev, ...items].map((item) => [item.id, item])).values(),
+          ),
+        )
+      }}
+    >
+      {dragOverPanel ? (
+        <div className="pointer-events-none absolute inset-2 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-primary/60 bg-card/85 text-[0.85rem] font-semibold text-primary shadow-card backdrop-blur-sm">
+          {t('conv.dropRef')}
         </div>
+      ) : null}
+      <header className="flex shrink-0 flex-col gap-1 border-b border-border px-1.5 py-1.5">
+        {backToAnnotation ? (
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex w-fit max-w-full cursor-pointer items-center gap-0.5 rounded-md px-1.5 py-1 text-[0.82rem] font-medium text-primary transition-colors hover:bg-primary-soft"
+          >
+            <ChevronLeft className="size-3.5 shrink-0" />
+            <span className="truncate">{backLabel}</span>
+          </button>
+        ) : (
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={onBack}
+              aria-label={backLabel}
+              title={backLabel}
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <StatusGlyph status={status} />
+                <h2 className="truncate text-[0.95rem] font-semibold text-heading">
+                  {conversationTitle(conversation, t('conv.untitled'))}
+                </h2>
+              </div>
+              <p className="truncate text-[0.72rem] text-muted-foreground">
+                {t(`conv.status.${status}`)}
+                {connecting ? ` · ${t('conv.connecting')}` : ''}
+                {conversation.replay_pending ? ` · ${t('conv.replayPending')}` : ''}
+              </p>
+            </div>
+            {panelToggle}
+          </div>
+        )}
+        {backToAnnotation ? (
+          <div className="flex min-w-0 items-center gap-1.5 px-1.5 pb-0.5">
+            <StatusGlyph status={status} />
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-[0.95rem] font-semibold text-heading">
+                {conversationTitle(conversation, t('conv.untitled'))}
+              </h2>
+              <p className="truncate text-[0.72rem] text-muted-foreground">
+                {t(`conv.status.${status}`)}
+                {connecting ? ` · ${t('conv.connecting')}` : ''}
+                {conversation.replay_pending ? ` · ${t('conv.replayPending')}` : ''}
+              </p>
+            </div>
+            {panelToggle}
+          </div>
+        ) : null}
       </header>
+
+      {/* 关联资源固定在标题下，滚动消息时仍可快速回到文档、批注等上下文。 */}
+      {showTopicRefs ? (
+        <div className="shrink-0 border-b border-border px-3 py-2">
+          <div className="mb-1.5 flex items-center gap-1.5 text-[0.72rem] font-medium text-muted-foreground">
+            <Link2 className="size-3.5" />
+            <span>{t('conv.resources')}</span>
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.68rem] font-semibold">
+              {resources.length}
+            </span>
+          </div>
+          {hasTopicRefs ? (
+            <TopicResourceList items={resources} onOpenAnnotation={onOpenAnnotation} />
+          ) : (
+            <p className="text-[0.78rem] text-muted-foreground">
+              {t('conv.resourcesEmpty')}
+            </p>
+          )}
+        </div>
+      ) : null}
 
       {/* messages */}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
@@ -287,18 +475,6 @@ export function ConversationDetail({
           <div className="mb-3 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-[0.8rem] text-destructive">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
             <span>{channelError}</span>
-          </div>
-        ) : null}
-
-        {hasTopicRefs ? (
-          <div className="mb-3">
-            <div className="mb-1.5 text-[0.72rem] font-medium text-muted-foreground">
-              {t('conv.refs', { n: topicAnnotations.length })}
-            </div>
-            <TopicRefChips
-              items={topicAnnotations}
-              onOpen={onOpenAnnotation}
-            />
           </div>
         ) : null}
 
@@ -337,9 +513,42 @@ export function ConversationDetail({
 
       {/* composer */}
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-3">
+        {composerRefs.length > 0 ? (
+          <div className="mb-2 flex flex-wrap gap-1.5" aria-label={t('conv.composerRefs')}>
+            {composerRefs.map((ref) => (
+              <span
+                key={ref.id}
+                className="inline-flex max-w-full items-center gap-1 rounded-lg border border-primary/25 bg-primary-soft px-2 py-1 text-[0.75rem] text-heading"
+              >
+                <span className="shrink-0 font-semibold text-primary">
+                  {t('conv.ref.annotation')}
+                </span>
+                <span className="max-w-44 truncate">{ref.preview?.trim() || ref.id}</span>
+                <button
+                  type="button"
+                  className="ml-0.5 cursor-pointer rounded-sm text-muted-foreground hover:text-destructive"
+                  aria-label={t('conv.removeRef')}
+                  title={t('conv.removeRef')}
+                  onClick={() =>
+                    setComposerRefs((prev) => prev.filter((item) => item.id !== ref.id))
+                  }
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
         {assistantOptions.length > 0 && onAssistantChange ? (
-          <div className="mb-2 flex items-center gap-2">
-            <Bot className="size-3.5 shrink-0 text-muted-foreground" />
+          <div className="mb-2 flex items-center gap-1.5">
+            <Link
+              to="/settings/actors"
+              aria-label={t('actors.title')}
+              title={t('actors.title')}
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-heading hover:no-underline"
+            >
+              <Bot className="size-3.5" />
+            </Link>
             <Select
               aria-label={t('conv.assistant.label')}
               value={assistantId ?? ''}
@@ -348,11 +557,10 @@ export function ConversationDetail({
               placeholder={t('conv.assistant.placeholder')}
               options={assistantOptions.map((a) => ({
                 value: a.id,
-                disabled: a.disabled,
                 label: a.detail ? (
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-medium">{a.name}</span>
-                    <span className="truncate text-[0.72rem] text-muted-foreground">
+                  <span className="flex w-full min-w-0 items-center gap-2">
+                    <span className="min-w-0 truncate font-medium">{a.name}</span>
+                    <span className="ml-auto max-w-[65%] shrink-0 truncate text-muted-foreground">
                       {a.detail}
                     </span>
                   </span>
@@ -421,56 +629,84 @@ function StatusGlyph({ status }: { status: ConversationUiStatus }) {
   return <span className="text-muted-foreground">○</span>
 }
 
-function TopicRefChips({
+function resourceLabel(type: string, t: ReturnType<typeof useI18n>['t']): string {
+  if (type === 'document') return t('conv.ref.document')
+  if (type === 'annotation') return t('conv.ref.annotation')
+  if (type === 'project') return t('conv.ref.project')
+  if (type === 'attachment') return t('conv.ref.attachment')
+  if (type === 'proposal') return t('conv.ref.proposal')
+  return t('conv.ref.resource')
+}
+
+function ResourceIcon({ type }: { type: string }) {
+  if (type === 'document') return <FileText className="size-3.5" />
+  if (type === 'annotation') return <MessageSquare className="size-3.5" />
+  if (type === 'project') return <Folder className="size-3.5" />
+  if (type === 'attachment') return <Paperclip className="size-3.5" />
+  return <Link2 className="size-3.5" />
+}
+
+function TopicResourceList({
   items,
-  onOpen,
+  onOpenAnnotation,
 }: {
-  items: TopicAnnotationRef[]
-  onOpen?: (annotationId: string) => void
+  items: TopicResourceRef[]
+  onOpenAnnotation?: (annotationId: string) => void
 }) {
   const { t } = useI18n()
-  if (items.length === 0) return null
   return (
-    <div className="flex flex-col gap-1">
+    <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto" aria-label={t('conv.resources')}>
       {items.map((item) => {
         const resolved = item.status === 'resolved' || item.status === 'dismissed'
-        const body = (
+        const content = (
           <>
-            <span className="shrink-0 text-[0.68rem] font-semibold uppercase tracking-wide text-muted-foreground">
-              {t('conv.ref.annotation')}
+            <span className="shrink-0 text-muted-foreground">
+              <ResourceIcon type={item.type} />
             </span>
-            <span className="min-w-0 flex-1 truncate text-heading">{item.preview}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[0.8rem] font-medium text-heading">
+                {item.title}
+              </span>
+              <span className="block truncate text-[0.68rem] text-muted-foreground">
+                {resourceLabel(item.type, t)}
+                {item.subtitle ? ` · ${item.subtitle}` : ''}
+              </span>
+            </span>
             {resolved ? (
               <span className="shrink-0 text-[0.68rem] text-muted-foreground">
                 {t('conv.ref.resolved')}
               </span>
             ) : null}
+            {item.href || (item.type === 'annotation' && onOpenAnnotation) ? (
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+            ) : null}
           </>
         )
-        if (!onOpen) {
-          return (
-            <div
-              key={item.id}
-              className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[0.8rem]"
-            >
-              {body}
-            </div>
-          )
-        }
+        const className =
+          'flex w-full items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left transition-colors hover:border-input hover:bg-muted'
+
         return (
-          <button
-            key={item.id}
-            type="button"
-            title={t('conv.ref.clickAnn')}
-            onClick={() => onOpen(item.id)}
-            className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left text-[0.8rem] transition-colors hover:border-input hover:bg-muted"
-          >
-            {body}
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-          </button>
+          <li key={`${item.type}:${item.id}`}>
+            {item.type === 'annotation' && onOpenAnnotation ? (
+              <button
+                type="button"
+                title={t('conv.ref.clickAnn')}
+                onClick={() => onOpenAnnotation(item.id)}
+                className={cn(className, 'cursor-pointer')}
+              >
+                {content}
+              </button>
+            ) : item.href ? (
+              <Link to={item.href} className={cn(className, 'no-underline hover:no-underline')}>
+                {content}
+              </Link>
+            ) : (
+              <div className={className}>{content}</div>
+            )}
+          </li>
         )
       })}
-    </div>
+    </ul>
   )
 }
 
@@ -575,49 +811,57 @@ export function TabBadge({
   )
 }
 
-/**
- * 开话题入口（替代原右下角 AI 浮钮）：常显，选中与否同一套 UI。
- * 无选中 → 新空白话题；有选中 → 描述变为「已选 n 条」，动作带上批注 refs。
- */
+/** 开话题入口（替代原右下角 AI 浮钮）。 */
 export function StartTopicFab({
-  selectedCount,
   onStart,
-  onClear,
+  onDropRefs,
 }: {
-  selectedCount: number
   onStart: () => void
-  onClear: () => void
+  onDropRefs?: (refs: DraggedAnnotationRef[]) => void
 }) {
   const { t } = useI18n()
-  const hasSelection = selectedCount > 0
-  const description = hasSelection
-    ? t('conv.selected', { n: selectedCount })
-    : t('conv.fab.hint')
+  const [dragOver, setDragOver] = useState(false)
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-end p-5">
       <div
         role="region"
         aria-label={t('conv.new')}
-        className="pointer-events-auto flex max-w-[min(24rem,calc(100vw-2.5rem))] items-center gap-2 rounded-2xl border border-border bg-card/95 px-3 py-2.5 shadow-card backdrop-blur-md"
-      >
-        <span className="min-w-0 flex-1 truncate text-[0.84rem] text-muted-foreground">
-          {description}
-        </span>
-        {hasSelection ? (
-          <button
-            type="button"
-            className="shrink-0 cursor-pointer text-[0.78rem] text-muted-foreground hover:text-heading"
-            onClick={onClear}
-          >
-            {t('common.cancel')}
-          </button>
-        ) : (
-          // 占位：与「取消」同宽，避免选中时主按钮位移
-          <span className="invisible shrink-0 text-[0.78rem]" aria-hidden>
-            {t('common.cancel')}
-          </span>
+        className={cn(
+          'pointer-events-auto flex max-w-[min(24rem,calc(100vw-2.5rem))] items-center gap-2 rounded-2xl border bg-card/95 px-3 py-2.5 shadow-card backdrop-blur-md transition-colors',
+          dragOver ? 'border-primary bg-primary-soft ring-2 ring-primary/25' : 'border-border',
         )}
+        onDragEnter={(event) => {
+          if (!onDropRefs || !hasAnnotationDrag(event.dataTransfer)) return
+          event.preventDefault()
+          setDragOver(true)
+        }}
+        onDragOver={(event) => {
+          if (!onDropRefs || !hasAnnotationDrag(event.dataTransfer)) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+          setDragOver(true)
+        }}
+        onDragLeave={(event) => {
+          const next = event.relatedTarget
+          if (next instanceof Node && event.currentTarget.contains(next)) return
+          setDragOver(false)
+        }}
+        onDrop={(event) => {
+          if (!onDropRefs) return
+          const refs = readAnnotationDrag(event.dataTransfer)
+          if (refs.length === 0) return
+          event.preventDefault()
+          setDragOver(false)
+          onDropRefs(refs)
+        }}
+      >
+        <span className={cn(
+          'min-w-0 flex-1 truncate text-[0.84rem]',
+          dragOver ? 'font-medium text-primary' : 'text-muted-foreground',
+        )}>
+          {dragOver ? t('conv.fab.dropHint') : t('conv.fab.hint')}
+        </span>
         <Button
           size="sm"
           variant="primary"
@@ -679,9 +923,107 @@ export function LinkedConversations({
 }
 
 /**
- * 批注协作态色点（卡片右上角，与正文角标同一套）：
+ * 批注卡右上角：聊天图标 + 相关话题入口。
  * 灰=待决 · 绿闪=正在聊 · 绿常亮=阶段聊完 · 黄闪=等你处理
+ * 点开列出该批注关联的全部话题，便于跳转。
  */
+export function AnnTopicButton({
+  visual,
+  conversations,
+  onOpen,
+}: {
+  visual: AnnCollabVisual
+  conversations: ConversationListItem[]
+  onOpen: (conversationId: string) => void
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const sorted = useMemo(() => sortConversations(conversations), [conversations])
+
+  if (visual === 'done' && sorted.length === 0) return null
+
+  const displayVisual: Exclude<AnnCollabVisual, 'done'> =
+    visual === 'done' ? 'stage_done' : visual
+  const label = t(`ann.collab.${displayVisual}`)
+  const countLabel =
+    sorted.length > 1
+      ? t('ann.gutter.count', { n: sorted.length })
+      : sorted.length === 1
+        ? conversationTitle(sorted[0]!, t('conv.untitled'))
+        : label
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            'doc-ann-gutter-btn',
+            `doc-ann-collab--${displayVisual}`,
+          )}
+          title={countLabel}
+          aria-label={countLabel}
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <MessageSquare className="doc-ann-collab__icon" aria-hidden />
+          {sorted.length > 1 ? (
+            <span className="doc-ann-gutter-btn__n">
+              {sorted.length > 9 ? '9+' : sorted.length}
+            </span>
+          ) : null}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="left"
+        align="start"
+        sideOffset={6}
+        className="w-64 p-2"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-1.5 pb-1.5 text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">
+          {sorted.length > 0
+            ? t('conv.linkedCount', { n: sorted.length })
+            : t('conv.linked')}
+        </div>
+        {sorted.length === 0 ? (
+          <p className="px-1.5 py-2 text-[0.82rem] leading-snug text-muted-foreground">
+            {t('ann.gutter.empty')}
+          </p>
+        ) : (
+          <ul className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
+            {sorted.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  className="flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-muted"
+                  onClick={() => {
+                    setOpen(false)
+                    onOpen(c.id)
+                  }}
+                >
+                  <StatusIcon status={c.status} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.84rem] font-medium leading-snug text-heading">
+                      {conversationTitle(c, t('conv.untitled'))}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1 text-[0.7rem] text-muted-foreground">
+                      <span>{t(`conv.status.${c.status}`)}</span>
+                    </span>
+                  </span>
+                  <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** @deprecated 使用 AnnTopicButton */
 export function CollabGlyph({ visual }: { visual: AnnCollabVisual }) {
   const { t } = useI18n()
   if (visual === 'done') return null
@@ -693,7 +1035,7 @@ export function CollabGlyph({ visual }: { visual: AnnCollabVisual }) {
       aria-label={t(`ann.collab.${visual}`)}
       className={cn('ann-collab-glyph', `ann-collab-glyph--${visual}`)}
     >
-      <span className="doc-ann-collab__dot" aria-hidden />
+      <MessageSquare className="doc-ann-collab__icon" aria-hidden />
     </span>
   )
 }

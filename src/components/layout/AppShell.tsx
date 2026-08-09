@@ -5,15 +5,13 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { SettingsMenu } from '@/components/SettingsMenu'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
-import { PiChatProvider } from '@/hooks/PiChatProvider'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
-const nav: { to: string; labelKey: MessageKey; end?: boolean }[] = [
-  { to: '/', labelKey: 'nav.home', end: true },
+const nav: { to: string; labelKey: MessageKey }[] = [
   { to: '/documents', labelKey: 'nav.documents' },
   { to: '/projects', labelKey: 'nav.projects' },
-  { to: '/sessions', labelKey: 'nav.sessions' },
+  { to: '/conversations', labelKey: 'nav.sessions' },
 ]
 
 function isDocumentWorkspacePath(pathname: string): boolean {
@@ -37,11 +35,15 @@ export function AppShell() {
   // Provider 挂在壳层：全局主题切换时能立刻取消文档副主题覆盖（不必在文档页）
   return (
     <DocReaderSettingsProvider>
-      <PiChatProvider>
-        <div className="flex h-svh flex-col overflow-hidden">
-          <header className="z-20 flex h-14 shrink-0 items-center gap-6 border-b border-border bg-card/90 px-7 backdrop-blur-[10px]">
+      <div className="flex h-svh flex-col overflow-hidden">
+        <header className="z-20 flex h-14 shrink-0 items-center gap-6 border-b border-border bg-card/90 px-7 backdrop-blur-[10px]">
             <div>
-              <NavLink to="/" className="inline-flex items-baseline gap-2 text-inherit no-underline hover:no-underline">
+              <NavLink
+                to="/"
+                aria-label={t('nav.home')}
+                title={t('nav.home')}
+                className="inline-flex items-baseline gap-2 text-inherit no-underline hover:no-underline"
+              >
                 <span className="font-serif font-bold tracking-wide text-heading">PMO</span>
                 <span className="text-[0.85rem] text-muted-foreground">Rinto</span>
               </NavLink>
@@ -51,7 +53,6 @@ export function AppShell() {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  end={item.end}
                   className={({ isActive }) =>
                     cn(
                       'rounded-full px-3 py-2 text-[0.92rem] text-muted-foreground no-underline hover:bg-muted hover:text-heading hover:no-underline',
@@ -68,8 +69,8 @@ export function AppShell() {
               <ThemeSwitcher />
               <SettingsMenu />
             </div>
-          </header>
-          <main
+        </header>
+        <main
             className={cn(
               'min-h-0 flex-1',
               isFullBleed ? 'flex min-h-0 flex-col overflow-hidden' : 'overflow-y-auto',
@@ -82,10 +83,9 @@ export function AppShell() {
                 <Outlet />
               </div>
             )}
-          </main>
-          <ChatWindow />
-        </div>
-      </PiChatProvider>
+        </main>
+        <ChatWindow />
+      </div>
     </DocReaderSettingsProvider>
   )
 }

@@ -10,9 +10,14 @@ import {
   mergeAnnotationIdMaps,
   missingRefsFromDetails,
   refsFromAnnotationIds,
+  resourceRefsFromTurns,
   uniqueIds,
 } from '@/lib/conversations'
-import type { ConversationMessage, MessageRef } from '@/types/conversations'
+import type {
+  ConversationMessage,
+  ConversationTurn,
+  MessageRef,
+} from '@/types/conversations'
 
 function ref(partial: Partial<MessageRef> & Pick<MessageRef, 'ref_type'>): MessageRef {
   return {
@@ -122,6 +127,35 @@ describe('annotationIdsFromRefs / messages', () => {
       }),
     ]
     expect(documentIdsFromMessages(messages)).toEqual(['doc-ann', 'doc-direct'])
+  })
+})
+
+describe('resourceRefsFromTurns', () => {
+  it('dedupes resources and includes a parent document for annotation refs', () => {
+    const turns: ConversationTurn[] = [
+      {
+        id: 't1',
+        role: 'user',
+        body: 'review this',
+        inserted_at: '2026-01-01T00:00:00Z',
+        refs: [
+          ref({
+            ref_type: 'annotation',
+            ref_id: 'ann-1',
+            ref_document_id: 'doc-1',
+            payload: { type: 'annotation', id: 'ann-1', document_id: 'doc-1' },
+          }),
+          ref({ ref_type: 'document', ref_id: 'doc-1' }),
+          ref({ ref_type: 'project', ref_id: null, payload: { type: 'project', slug: 'pmo' } }),
+        ],
+      },
+    ]
+
+    expect(resourceRefsFromTurns(turns)).toEqual([
+      { type: 'document', id: 'doc-1', document_id: null },
+      { type: 'annotation', id: 'ann-1', document_id: 'doc-1' },
+      { type: 'project', id: 'pmo', document_id: null },
+    ])
   })
 })
 

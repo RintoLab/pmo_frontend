@@ -127,6 +127,14 @@ export type ConversationTurn = {
   inserted_at: string
 }
 
+/** 从话题消息引用中归一出的关联资源，用于聊天窗口资源列表。 */
+export type ConversationResourceRef = {
+  type: string
+  id: string
+  /** 批注、提案等资源所属的文档。 */
+  document_id: string | null
+}
+
 export type ConversationCreateInput = {
   title?: string | null
   actor_id?: string | null

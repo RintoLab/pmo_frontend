@@ -254,19 +254,8 @@ export function wrapTextHighlight(
   if (!target) return () => {}
 
   const marks: HTMLElement[] = []
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode(n) {
-      // 跳过已有批注 mark 内的文本，防止嵌套
-      let p: Node | null = n.parentNode
-      while (p && p !== root) {
-        if (p instanceof HTMLElement && p.dataset.annMark === '1') {
-          return NodeFilter.FILTER_REJECT
-        }
-        p = p.parentNode
-      }
-      return NodeFilter.FILTER_ACCEPT
-    },
-  })
+  // 允许遍历已有 mark 内的文本：先包大范围、再包小范围，才能形成嵌套批注。
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   // 建立「归一化字符 → 原始 text node 偏移」映射，再切分
   type MapEntry = { node: Text; start: number; end: number }
   const map: MapEntry[] = []
@@ -318,29 +307,68 @@ export function wrapTextHighlight(
     }
   }
 
-  for (const s of slices) {
+  function createMark(): HTMLElement {
+    const mark = document.createElement('mark')
+    mark.className = className
+    mark.dataset.annMark = '1'
+    if (annotationId) mark.dataset.annId = annotationId
+    // 默认保持文本编辑/划选语义；Shift 模式激活期间异步重打 mark 时也要继承状态。
+    mark.draggable =
+      annotationId !== 'compose' &&
+      Boolean(root.closest('.doc-reader--annotation-drag'))
+    if (annotationIds && annotationIds.length > 0) {
+      mark.dataset.annIds = annotationIds.join(',')
+    }
+    return mark
+  }
+
+  // 同一视觉段落里的相邻 text node（例如普通文字 + <strong>）应由一个 mark
+  // 包住，避免行内 Markdown 把一条批注切成多段下划线和多个拖拽影像。
+  const containerSelector =
+    'p,li,h1,h2,h3,h4,h5,h6,td,th,pre,figcaption'
+  function visualContainer(text: Text): HTMLElement {
+    let el = text.parentElement
+    while (el && el !== root) {
+      if (el.matches(containerSelector)) return el
+      el = el.parentElement
+    }
+    return root
+  }
+
+  type SliceGroup = { container: HTMLElement; slices: Slice[] }
+  const groups: SliceGroup[] = []
+  for (const slice of slices) {
+    const container = visualContainer(slice.node)
+    const last = groups[groups.length - 1]
+    if (last?.container === container) last.slices.push(slice)
+    else groups.push({ container, slices: [slice] })
+  }
+
+  for (const group of groups) {
+    const first = group.slices[0]
+    const last = group.slices[group.slices.length - 1]
     try {
-      const mark = document.createElement('mark')
-      mark.className = className
-      mark.dataset.annMark = '1'
-      if (annotationId) mark.dataset.annId = annotationId
-      if (annotationIds && annotationIds.length > 0) {
-        mark.dataset.annIds = annotationIds.join(',')
-      }
-      if (s.start === 0 && s.end === s.node.data.length) {
-        s.node.parentNode?.replaceChild(mark, s.node)
-        mark.appendChild(s.node)
-        marks.push(mark)
-      } else {
-        const full = s.node
-        const mid = full.splitText(s.start)
-        mid.splitText(s.end - s.start)
-        mid.parentNode?.replaceChild(mark, mid)
-        mark.appendChild(mid)
-        marks.push(mark)
-      }
+      const range = document.createRange()
+      range.setStart(first.node, first.start)
+      range.setEnd(last.node, last.end)
+      const mark = createMark()
+      mark.appendChild(range.extractContents())
+      range.insertNode(mark)
+      marks.push(mark)
     } catch {
-      // 节点已被拆过则跳过
+      // 极端 DOM（异步渲染正好替换节点）退回逐 text node 包裹。
+      for (const slice of group.slices) {
+        try {
+          const mark = createMark()
+          const mid = slice.node.splitText(slice.start)
+          mid.splitText(slice.end - slice.start)
+          mid.parentNode?.replaceChild(mark, mid)
+          mark.appendChild(mid)
+          marks.push(mark)
+        } catch {
+          /* 节点已失效则跳过 */
+        }
+      }
     }
   }
 
@@ -355,13 +383,20 @@ export function wrapTextHighlight(
   }
 }
 
-/** 依次打多条 mark（后打的跳过已 mark 文本） */
+/** 由大到小打 mark，使父范围先包裹、子范围成为内层 mark。 */
 export function wrapTextHighlights(
   root: HTMLElement,
   specs: TextMarkSpec[],
 ): () => void {
   const cleanups: Array<() => void> = []
-  for (const spec of specs) {
+  const ordered = specs
+    .slice()
+    .sort(
+      (a, b) =>
+        normalizeSelectionText(b.needle).length -
+        normalizeSelectionText(a.needle).length,
+    )
+  for (const spec of ordered) {
     cleanups.push(
       wrapTextHighlight(
         root,

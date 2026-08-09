@@ -1,5 +1,5 @@
 /**
- * 批注协作态色点角标。
+ * 批注协作态聊天图标。
  *
  * - 灰常亮 open：待决（还没人聊）
  * - 绿闪 discussing：正在聊
@@ -7,6 +7,7 @@
  * - 黄闪 conclusion：等待用户干预
  *
  * annotation_ids 由 message refs / 反查 API 派生；无关联话题时退回批注自身 status。
+ * 相关话题入口做在批注卡右上角（AnnTopicButton），不再单独占 gutter 列。
  */
 import type { ConversationListItem } from '@/types/conversations'
 import type { Annotation } from '@/types/docs'
@@ -63,56 +64,4 @@ export function pickCollabVisual(
     if (COLLAB_RANK[v] > COLLAB_RANK[best]) best = v
   }
   return best === 'done' ? null : best
-}
-
-export type BlockCollabItem = {
-  annotation: Annotation
-  visual: Exclude<AnnCollabVisual, 'done'>
-}
-
-export type BlockCollabCluster = {
-  visual: Exclude<AnnCollabVisual, 'done'>
-  count: number
-  items: BlockCollabItem[]
-}
-
-/**
- * 按 block 聚合协作态（页边 gutter 用）。
- * 同段多条 → 最高优先级色点 + 条数；点开再列明细。
- */
-export function clusterCollabByBlock(
-  annotations: readonly Annotation[],
-  conversations: ConversationListItem[],
-): Map<string, BlockCollabCluster> {
-  const byBlock = new Map<string, BlockCollabItem[]>()
-
-  for (const ann of annotations) {
-    const visual = annCollabVisual(ann, conversations)
-    if (visual === 'done') continue
-    const blockIds = new Set<string>()
-    for (const a of ann.anchors) {
-      if (!a.stale) blockIds.add(a.block_id)
-    }
-    for (const bid of blockIds) {
-      const list = byBlock.get(bid) ?? []
-      list.push({ annotation: ann, visual })
-      byBlock.set(bid, list)
-    }
-  }
-
-  const out = new Map<string, BlockCollabCluster>()
-  for (const [bid, items] of byBlock) {
-    const uniq = new Map<string, BlockCollabItem>()
-    for (const it of items) uniq.set(it.annotation.id, it)
-    const list = [...uniq.values()]
-    const visual = pickCollabVisual(list.map((i) => i.visual))
-    if (!visual) continue
-    list.sort((a, b) => {
-      const d = COLLAB_RANK[b.visual] - COLLAB_RANK[a.visual]
-      if (d !== 0) return d
-      return b.annotation.inserted_at.localeCompare(a.annotation.inserted_at)
-    })
-    out.set(bid, { visual, count: list.length, items: list })
-  }
-  return out
 }

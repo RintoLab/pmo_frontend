@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Wrench } from 'lucide-react'
-import { useT } from '@/i18n/context'
+import { Bot, ChevronDown, ChevronRight, Loader2, Wrench } from 'lucide-react'
+import { useI18n, useT } from '@/i18n/context'
+import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ChatItem } from '@/types/piSession'
 
@@ -92,8 +93,14 @@ function SystemText({ text, level }: { text: string; level?: 'info' | 'warning' 
   )
 }
 
+function itemDateTime(at: number): string {
+  const milliseconds = at < 1_000_000_000_000 ? at * 1000 : at
+  return new Date(milliseconds).toISOString()
+}
+
 function MessageBubble({ item }: { item: ChatItem }) {
-  const t = useT()
+  const { t, locale } = useI18n()
+  const time = formatDateTime(itemDateTime(item.at), locale)
 
   if (item.kind === 'system') {
     return <SystemText text={item.text} level={item.level} />
@@ -102,8 +109,9 @@ function MessageBubble({ item }: { item: ChatItem }) {
   if (item.kind === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-[0.92rem] leading-relaxed whitespace-pre-wrap text-primary-foreground">
-          {item.text}
+        <div className="max-w-[92%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-primary-foreground">
+          <p className="whitespace-pre-wrap">{item.text}</p>
+          <div className="mt-1 text-right text-[0.68rem] opacity-75">{time}</div>
         </div>
       </div>
     )
@@ -111,17 +119,19 @@ function MessageBubble({ item }: { item: ChatItem }) {
 
   if (item.kind === 'tool') {
     return (
-      <div className="flex justify-start">
+      <div className="flex gap-2">
+        <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <Wrench className="size-3.5" />
+        </span>
         <details
           className={cn(
-            'max-w-[90%] rounded-xl border text-[0.82rem]',
+            'min-w-0 max-w-[92%] flex-1 rounded-xl border text-[0.82rem]',
             item.isError
               ? 'border-destructive/30 bg-destructive-soft/40'
               : 'border-border bg-muted/40',
           )}
         >
           <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 marker:content-none [&::-webkit-details-marker]:hidden">
-            <Wrench className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="font-medium">
               {t('chat.toolResult', { name: item.toolName })}
             </span>
@@ -132,33 +142,45 @@ function MessageBubble({ item }: { item: ChatItem }) {
           <pre className="max-h-48 overflow-auto border-t border-border/70 px-2.5 py-2 whitespace-pre-wrap text-muted-foreground">
             {item.text || t('chat.emptyToolResult')}
           </pre>
+          <div className="px-2.5 pb-1.5 text-[0.68rem] text-muted-foreground">
+            {time}
+          </div>
         </details>
       </div>
     )
   }
 
   return (
-    <div className="flex justify-start">
-      <div className="max-w-[90%] rounded-2xl rounded-bl-md border border-border bg-card px-3.5 py-2 text-[0.92rem] leading-relaxed shadow-sm">
-        {item.thinking ? (
-          <ThinkingBlock text={item.thinking} streaming={item.streaming} />
-        ) : null}
-        {item.text ? (
-          <div className="whitespace-pre-wrap text-card-foreground">
-            {item.text}
-            {item.streaming ? (
-              <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-primary/70 align-middle" />
-            ) : null}
-          </div>
-        ) : item.streaming ? (
-          <div className="text-muted-foreground">{t('chat.generating')}</div>
-        ) : (
-          <div className="text-muted-foreground">{t('chat.emptyAssistant')}</div>
-        )}
-        <ToolCallsBlock toolCalls={item.toolCalls} />
-        {item.error ? (
-          <div className="mt-1.5 text-[0.82rem] text-destructive">{item.error}</div>
-        ) : null}
+    <div className="flex gap-2">
+      <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+        <Bot className="size-3.5" />
+      </span>
+      <div className="min-w-0 max-w-[92%] flex-1">
+        <div className="rounded-2xl rounded-bl-md border border-border bg-background px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-card-foreground">
+          {item.thinking ? (
+            <ThinkingBlock text={item.thinking} streaming={item.streaming} />
+          ) : null}
+          {item.text ? (
+            <div className="whitespace-pre-wrap">
+              {item.text}
+              {item.streaming ? (
+                <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-primary/70 align-middle" />
+              ) : null}
+            </div>
+          ) : item.streaming ? (
+            <span className="inline-flex items-center gap-1 text-[0.75rem] text-primary">
+              <Loader2 className="size-3 animate-spin" />
+              {t('chat.generating')}
+            </span>
+          ) : (
+            <div className="text-muted-foreground">{t('chat.emptyAssistant')}</div>
+          )}
+          <ToolCallsBlock toolCalls={item.toolCalls} />
+          {item.error ? (
+            <div className="mt-1.5 text-[0.82rem] text-destructive">{item.error}</div>
+          ) : null}
+          <div className="mt-1 text-[0.68rem] text-muted-foreground">{time}</div>
+        </div>
       </div>
     </div>
   )

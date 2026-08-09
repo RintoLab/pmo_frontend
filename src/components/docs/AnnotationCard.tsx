@@ -4,19 +4,17 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  MessageSquare,
+  GripVertical,
   MessageSquareReply,
   RotateCcw,
-  ThumbsDown,
-  ThumbsUp,
   Trash2,
   User,
-  type LucideIcon,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n/context'
+import { writeAnnotationDrag } from '@/lib/annotationDrag'
 import { formatDateTime } from '@/lib/format'
 import {
   focusQuote,
@@ -24,34 +22,12 @@ import {
   truncateQuote,
 } from '@/lib/annotations'
 import { cn } from '@/lib/utils'
-import type { Annotation, AnnotationStatus } from '@/types/docs'
-
-const STATUS_VARIANT: Record<
-  AnnotationStatus,
-  'muted' | 'accent' | 'success' | 'warning' | 'danger'
-> = {
-  open: 'accent',
-  resolved: 'success',
-  dismissed: 'muted',
-}
-
-const KIND_ICON: Record<
-  Annotation['kind'],
-  { Icon: LucideIcon; className: string }
-> = {
-  agree: { Icon: ThumbsUp, className: 'text-success' },
-  comment: { Icon: MessageSquare, className: 'text-primary' },
-  disagree: { Icon: ThumbsDown, className: 'text-warning' },
-  remove: { Icon: Trash2, className: 'text-destructive' },
-}
+import type { Annotation } from '@/types/docs'
 
 export function AnnotationCard({
   annotation,
   active,
   defaultCollapsed = false,
-  selectable = false,
-  selected = false,
-  onToggleSelect,
   collabGlyph,
   linkedSlot,
   onFocus,
@@ -66,9 +42,6 @@ export function AnnotationCard({
   annotation: Annotation
   active?: boolean
   defaultCollapsed?: boolean
-  selectable?: boolean
-  selected?: boolean
-  onToggleSelect?: () => void
   /** 协作态锚点（未决/讨论中/待处理），放在卡片右上角 */
   collabGlyph?: ReactNode
   /** 相关话题列表等扩展区 */
@@ -108,89 +81,65 @@ export function AnnotationCard({
     <article
       id={`annotation-${annotation.id}`}
       className={cn(
-        'relative rounded-lg border bg-card px-3 py-2.5 transition-colors',
+        'rounded-lg border bg-card px-3 py-2.5 transition-colors',
         active
           ? 'border-primary bg-primary-soft/25 ring-2 ring-primary/25'
           : 'border-border hover:border-input',
-        selected && !active && 'border-primary/40 bg-primary-soft/10',
-        collabGlyph && 'pr-10',
       )}
       onMouseEnter={() => onHover?.(annotation)}
       onMouseLeave={() => onHover?.(null)}
     >
-      {collabGlyph ? (
-        <div className="absolute top-2.5 right-2.5 z-10">{collabGlyph}</div>
-      ) : null}
-
-      <header className="flex items-start gap-2">
-        {selectable ? (
-          <input
-            type="checkbox"
-            checked={selected}
-            onChange={() => onToggleSelect?.()}
-            className="mt-1 size-3.5 shrink-0 cursor-pointer accent-[var(--accent)]"
-            aria-label={t('conv.selectAnn')}
-            onClick={(e) => e.stopPropagation()}
-          />
-        ) : (
-          <button
-            type="button"
-            className="mt-0.5 shrink-0 cursor-pointer text-muted-foreground hover:text-heading"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? t('ann.expand') : t('ann.collapse')}
-            onClick={() => setCollapsed((v) => !v)}
-          >
-            {collapsed ? (
-              <ChevronRight className="size-4" />
-            ) : (
-              <ChevronDown className="size-4" />
-            )}
-          </button>
-        )}
-
-        <div className="min-w-0 flex-1">
+      <header>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            {selectable ? (
-              <button
-                type="button"
-                className="shrink-0 cursor-pointer text-muted-foreground hover:text-heading"
-                aria-expanded={!collapsed}
-                aria-label={collapsed ? t('ann.expand') : t('ann.collapse')}
-                onClick={() => setCollapsed((v) => !v)}
-              >
-                {collapsed ? (
-                  <ChevronRight className="size-3.5" />
-                ) : (
-                  <ChevronDown className="size-3.5" />
-                )}
-              </button>
-            ) : null}
-            {(() => {
-              const { Icon, className } = KIND_ICON[annotation.kind]
-              return (
-                <span
-                  role="img"
-                  className={cn(
-                    'inline-flex size-6 items-center justify-center rounded-full bg-muted',
-                    className,
-                  )}
-                  title={t(`ann.kind.${annotation.kind}`)}
-                  aria-label={t(`ann.kind.${annotation.kind}`)}
-                >
-                  <Icon className="size-3.5" aria-hidden />
-                </span>
-              )
-            })()}
-            <Badge variant={STATUS_VARIANT[annotation.status]}>
-              {t(`ann.status.${annotation.status}`)}
-            </Badge>
+            <button
+              type="button"
+              className="shrink-0 cursor-pointer text-muted-foreground hover:text-heading"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? t('ann.expand') : t('ann.collapse')}
+              onClick={() => setCollapsed((v) => !v)}
+            >
+              {collapsed ? (
+                <ChevronRight className="size-3.5" />
+              ) : (
+                <ChevronDown className="size-3.5" />
+              )}
+            </button>
             {anchorCount === 0 ? (
               <Badge variant="muted">{t('ann.anchor.doc')}</Badge>
             ) : null}
             {partialStale ? (
               <Badge variant="warning">{t('ann.anchor.partialStale')}</Badge>
             ) : null}
-            <span className="ml-auto flex items-center gap-1 pr-1 text-[0.75rem] text-muted-foreground">
+            {collabGlyph ? (
+              <span className="inline-flex shrink-0 items-center">{collabGlyph}</span>
+            ) : null}
+            <span
+              draggable
+              className="inline-flex cursor-default items-center text-muted-foreground/70 hover:text-primary active:cursor-grabbing"
+              role="img"
+              aria-label={t('ann.drag')}
+              title={t('ann.drag')}
+              onDragStart={(event) => {
+                event.stopPropagation()
+                if (!event.shiftKey) {
+                  event.preventDefault()
+                  return
+                }
+                writeAnnotationDrag(event.dataTransfer, [
+                  {
+                    type: 'annotation',
+                    id: annotation.id,
+                    document_id: annotation.document_id,
+                    preview: quote.text || annotation.body,
+                    status: annotation.status,
+                  },
+                ])
+              }}
+            >
+              <GripVertical className="size-3.5" />
+            </span>
+            <span className="ml-auto flex items-center gap-1 text-[0.75rem] text-muted-foreground">
               {annotation.actor_kind === 'ai' ? (
                 <Bot className="size-3.5" />
               ) : (

@@ -97,7 +97,7 @@ export function Select({
             className,
           )}
         >
-          <span className="min-w-0 truncate">{display}</span>
+          <span className="min-w-0 flex-1 truncate">{display}</span>
           <ChevronDown
             aria-hidden
             className="size-4 shrink-0 text-muted-foreground"

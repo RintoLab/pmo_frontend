@@ -578,18 +578,25 @@ mark.doc-ann-mark {
   color: inherit;
   border-radius: 0.12em;
   padding: 0.02em 0.06em;
-  cursor: pointer;
+  cursor: text;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   text-decoration: none;
   background: transparent;
 }
+.doc-reader--annotation-drag mark.doc-ann-mark,
+mark.doc-ann-mark[draggable='true'] {
+  cursor: grab;
+}
+.doc-reader--annotation-drag mark.doc-ann-mark:active,
+mark.doc-ann-mark[draggable='true']:active {
+  cursor: grabbing;
+}
 /*
- * 协作态色点
+ * 批注关联话题入口
  * 灰常亮=待决 · 绿闪=正在聊 · 绿常亮=阶段聊完 · 黄闪=等你处理
- * 正文：段旁 gutter 聚合；侧栏：卡片角点
  */
-@keyframes doc-ann-dot-blink {
+@keyframes doc-ann-collab-blink {
   0%,
   100% {
     opacity: 1;
@@ -599,35 +606,23 @@ mark.doc-ann-mark {
   }
 }
 
-.doc-ann-collab__dot {
-  display: block;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--bg-elevated) 85%, transparent);
+.doc-ann-collab__icon {
+  width: 0.72rem;
+  height: 0.72rem;
+  flex-shrink: 0;
+  stroke-width: 2.2;
 }
 
-/* 侧栏卡片右上角小点 */
 .ann-collab-glyph {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   flex-shrink: 0;
 }
 
-/*
- * 右侧 gutter 轨：夹在文档卡片与批注侧栏之间，不入侵正文。
- * 布局：[ 文档 | gutter 1.75rem | 侧栏 ]
- */
-.doc-ann-gutter-rail {
-  pointer-events: none;
-}
-.doc-ann-gutter-rail__item {
-  pointer-events: auto;
-}
+/* 批注卡上的协作/话题入口按钮 */
 .doc-ann-gutter-btn {
   display: inline-flex;
   align-items: center;
@@ -664,7 +659,7 @@ mark.doc-ann-mark {
   font-variant-numeric: tabular-nums;
 }
 
-/* —— 四态颜色（gutter 按钮 / 侧栏 glyph 共用 --* 类） —— */
+/* —— 四态颜色（话题按钮 / glyph 共用） —— */
 .doc-ann-collab--open,
 .ann-collab-glyph--open {
   color: #9ca3af;
@@ -673,9 +668,9 @@ mark.doc-ann-mark {
 .ann-collab-glyph--discussing {
   color: #22c55e;
 }
-.doc-ann-collab--discussing .doc-ann-collab__dot,
-.ann-collab-glyph--discussing .doc-ann-collab__dot {
-  animation: doc-ann-dot-blink 1.2s ease-in-out infinite;
+.doc-ann-collab--discussing .doc-ann-collab__icon,
+.ann-collab-glyph--discussing .doc-ann-collab__icon {
+  animation: doc-ann-collab-blink 1.2s ease-in-out infinite;
 }
 .doc-ann-collab--stage_done,
 .ann-collab-glyph--stage_done {
@@ -685,16 +680,16 @@ mark.doc-ann-mark {
 .ann-collab-glyph--conclusion {
   color: #eab308;
 }
-.doc-ann-collab--conclusion .doc-ann-collab__dot,
-.ann-collab-glyph--conclusion .doc-ann-collab__dot {
-  animation: doc-ann-dot-blink 1.1s ease-in-out infinite;
+.doc-ann-collab--conclusion .doc-ann-collab__icon,
+.ann-collab-glyph--conclusion .doc-ann-collab__icon {
+  animation: doc-ann-collab-blink 1.1s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .doc-ann-collab--discussing .doc-ann-collab__dot,
-  .ann-collab-glyph--discussing .doc-ann-collab__dot,
-  .doc-ann-collab--conclusion .doc-ann-collab__dot,
-  .ann-collab-glyph--conclusion .doc-ann-collab__dot {
+  .doc-ann-collab--discussing .doc-ann-collab__icon,
+  .ann-collab-glyph--discussing .doc-ann-collab__icon,
+  .doc-ann-collab--conclusion .doc-ann-collab__icon,
+  .ann-collab-glyph--conclusion .doc-ann-collab__icon {
     animation: none !important;
     opacity: 1;
   }

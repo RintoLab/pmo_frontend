@@ -1,54 +1,71 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { wrapTextHighlights, type TextMarkSpec } from '@/lib/annotations'
 import { cn } from '@/lib/utils'
 
-/**
- * 在子树文本中打批注 mark。
- *
- * React 每次 reconcile 会按 VDOM 重写文本节点，冲掉 DOM mark，
- * 所以必须在 layout 阶段（及异步高亮完成后）重新包裹。
- */
-export function TextHighlight({
-  marks,
-  contentKey,
-  className,
-  children,
-}: {
+type TextHighlightProps = {
   marks: TextMarkSpec[]
   contentKey?: string
   className?: string
   children: ReactNode
-}) {
-  const ref = useRef<HTMLDivElement>(null)
+}
 
-  // 序列化依赖，避免 marks 数组引用抖动
-  const marksKey = marks
-    .map((m) =>
-      [m.annotationId ?? '', m.className, m.needle].join('\u0000'),
+function marksSignature(marks: readonly TextMarkSpec[]): string {
+  return marks
+    .map((mark) =>
+      [
+        mark.annotationId ?? '',
+        mark.annotationIds?.join(',') ?? '',
+        mark.className,
+        mark.needle,
+      ].join('\u0000'),
     )
     .join('\n')
+}
+
+/**
+ * 在子树文本中打批注 mark。
+ *
+ * mark 是命令式插入的 DOM。组件必须避免在无关的父级 state 更新时重新
+ * reconcile 子树，否则浏览器刚认定的原生拖拽源会在 dragstart 前被替换。
+ */
+function TextHighlightImpl({
+  marks,
+  contentKey,
+  className,
+  children,
+}: TextHighlightProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  const marksKey = marksSignature(marks)
 
   useLayoutEffect(() => {
     const root = ref.current
     if (!root || marks.length === 0) return
 
-    let cleanup = wrapTextHighlights(root, marks)
+    let cleanup = () => {}
+    let observer: MutationObserver | null = null
 
-    // 代码块 Shiki / mermaid 异步替换 DOM 后补打
-    const timers = [80, 250, 600].map((ms) =>
-      window.setTimeout(() => {
-        cleanup()
-        cleanup = wrapTextHighlights(root, marks)
-      }, ms),
-    )
+    const apply = () => {
+      // 包/拆 mark 本身也会产生 mutation；操作期间断开，避免观察器自激循环。
+      observer?.disconnect()
+      cleanup()
+      cleanup = wrapTextHighlights(root, marks)
+      observer?.observe(root, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      })
+    }
+
+    observer = new MutationObserver(apply)
+    apply()
 
     return () => {
-      for (const id of timers) window.clearTimeout(id)
+      observer?.disconnect()
       cleanup()
     }
-    // marks 闭包来自本次 render；marksKey 触发更新
+    // marks 闭包来自本次 render；marksKey/contentKey 触发实际内容更新。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [marksKey, contentKey, children])
+  }, [marksKey, contentKey])
 
   return (
     <div ref={ref} className={cn(className)}>
@@ -56,3 +73,16 @@ export function TextHighlight({
     </div>
   )
 }
+
+/**
+ * contentKey/marks 未变时跳过整个子树 reconcile，保证正在按 Shift 发起的
+ * 原生拖拽不会因为聊天流式更新等无关 render 丢失 source element。
+ */
+export const TextHighlight = memo(
+  TextHighlightImpl,
+  (prev, next) =>
+    prev.contentKey != null &&
+    prev.contentKey === next.contentKey &&
+    prev.className === next.className &&
+    marksSignature(prev.marks) === marksSignature(next.marks),
+)

@@ -1,0 +1,655 @@
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { MessagesSquare } from 'lucide-react'
+import { listActors } from '@/api/actors'
+import { getAnnotation } from '@/api/annotations'
+import { ConversationChannelClient } from '@/api/conversationChannel'
+import {
+  createConversation,
+  getConversation,
+  listConversations,
+  listMessages,
+  updateConversation,
+} from '@/api/conversations'
+import { getDocument } from '@/api/documents'
+import {
+  ConversationDetail,
+  ConversationList,
+  type TopicResourceRef,
+} from '@/components/docs/ConversationPanel'
+import { Spinner } from '@/components/ui/spinner'
+import { useFlash } from '@/components/ui/flash'
+import { useAsync } from '@/hooks/useAsync'
+import { useT } from '@/i18n/context'
+import {
+  finalizeStreamingTurns,
+  mergeTurnsPreservingThinking,
+  messagesToTurns,
+  resolveActors,
+  resourceRefsFromTurns,
+  saveActorPrefs,
+  toListItem,
+} from '@/lib/conversations'
+import { cn } from '@/lib/utils'
+import type { Actor } from '@/types/api'
+import type {
+  Conversation,
+  ConversationListItem,
+  ConversationResourceRef,
+  ConversationTurn,
+} from '@/types/conversations'
+import { documentTitle } from '@/types/docs'
+import type {
+  PiAgentMessage,
+  PiAnswerPayload,
+  PiEventFrame,
+  PiUiRequest,
+} from '@/types/piSession'
+import {
+  applyAssistantMessageEvent,
+  extractTextContent,
+  extractThinkingContent,
+  getAssistantMessageEvent,
+  preferNonEmpty,
+} from '@/types/piSession'
+
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback
+}
+
+/**
+ * 全局对话面板。
+ * 数据和生命周期都来自持久化 Conversation；pi session 只是后端的冷热实现细节。
+ */
+export type ConversationChatPanelHandle = {
+  startConversation: () => Promise<void>
+  showList: () => void
+}
+
+export const ConversationChatPanel = forwardRef<
+  ConversationChatPanelHandle,
+  { className?: string }
+>(function ConversationChatPanel({ className }, ref) {
+  const t = useT()
+  const flash = useFlash()
+  const conversationsQuery = useAsync(
+    async (signal) => (await listConversations(undefined, signal)).data,
+    [],
+  )
+  const actorsQuery = useAsync(
+    async (signal) => (await listActors(signal)).data,
+    [],
+  )
+
+  const [view, setView] = useState<'list' | 'detail'>('list')
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [activeMeta, setActiveMeta] = useState<Conversation | null>(null)
+  const [turns, setTurns] = useState<ConversationTurn[]>([])
+  const [pendingUi, setPendingUi] = useState<PiUiRequest[]>([])
+  const [connecting, setConnecting] = useState(false)
+  const [streaming, setStreaming] = useState(false)
+  const [channelError, setChannelError] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [topicResources, setTopicResources] = useState<TopicResourceRef[]>([])
+
+  const channelRef = useRef<ConversationChannelClient | null>(null)
+  const activeIdRef = useRef<string | null>(null)
+  const streamingTurnIdRef = useRef<string | null>(null)
+  const lastThinkingRef = useRef('')
+  activeIdRef.current = activeId
+
+  const actors = useMemo(
+    () => (actorsQuery.data ?? []).filter((actor) => actor.enabled),
+    [actorsQuery.data],
+  )
+  const defaults = useMemo(() => resolveActors(actors), [actors])
+  const aiActors = useMemo(
+    () => actors.filter((actor) => actor.kind === 'ai'),
+    [actors],
+  )
+  const assistantOptions = useMemo(
+    () =>
+      aiActors.map((actor) => ({
+        id: actor.id,
+        name: actor.name,
+        detail:
+          actor.provider || actor.model
+            ? [actor.provider, actor.model].filter(Boolean).join(' · ')
+            : null,
+      })),
+    [aiActors],
+  )
+
+  const conversations = useMemo((): ConversationListItem[] => {
+    return (conversationsQuery.data ?? []).map((conversation) =>
+      conversation.id === activeId
+        ? toListItem(activeMeta ?? conversation, {
+            pendingUi: pendingUi.length > 0,
+            streaming,
+          })
+        : toListItem(conversation),
+    )
+  }, [conversationsQuery.data, activeId, activeMeta, pendingUi.length, streaming])
+
+  const activeConversation = useMemo(() => {
+    if (!activeId) return null
+    const fromList = conversations.find((conversation) => conversation.id === activeId)
+    if (fromList) return fromList
+    return activeMeta
+      ? toListItem(activeMeta, {
+          pendingUi: pendingUi.length > 0,
+          streaming,
+        })
+      : null
+  }, [activeId, activeMeta, conversations, pendingUi.length, streaming])
+
+  const resourceKey = JSON.stringify(resourceRefsFromTurns(turns))
+
+  useEffect(() => {
+    let cancelled = false
+    const resourceRefs = JSON.parse(resourceKey) as ConversationResourceRef[]
+    const placeholders: TopicResourceRef[] = resourceRefs.map((resource) => ({
+      type: resource.type,
+      id: resource.id,
+      title: resource.id,
+      href:
+        resource.type === 'document'
+          ? `/documents/${encodeURIComponent(resource.id)}`
+          : resource.type === 'annotation' && resource.document_id
+            ? `/documents/${encodeURIComponent(resource.document_id)}`
+            : resource.type === 'project'
+              ? `/projects/${encodeURIComponent(resource.id)}`
+              : undefined,
+    }))
+    setTopicResources(placeholders)
+    if (resourceRefs.length === 0) return () => { cancelled = true }
+
+    const documents = new Map<string, ReturnType<typeof getDocument>>()
+    const loadDocument = (id: string) => {
+      let request = documents.get(id)
+      if (!request) {
+        request = getDocument(id)
+        documents.set(id, request)
+      }
+      return request
+    }
+
+    void Promise.all(
+      resourceRefs.map(async (resource): Promise<TopicResourceRef> => {
+        const fallback = placeholders.find(
+          (item) => item.type === resource.type && item.id === resource.id,
+        )!
+        try {
+          if (resource.type === 'document') {
+            const result = await loadDocument(resource.id)
+            return { ...fallback, title: documentTitle(result.data) }
+          }
+          if (resource.type === 'annotation' && resource.document_id) {
+            const annotation = await getAnnotation(resource.document_id, resource.id)
+            let subtitle: string | undefined
+            try {
+              const document = await loadDocument(resource.document_id)
+              subtitle = documentTitle(document.data)
+            } catch {
+              /* 批注本身可用时，不因文档标题加载失败而丢掉摘要。 */
+            }
+            const body = (annotation.data.body || annotation.data.content).trim()
+            return {
+              ...fallback,
+              title: body || resource.id,
+              subtitle,
+              status: annotation.data.status,
+            }
+          }
+          return fallback
+        } catch {
+          return fallback
+        }
+      }),
+    ).then((resources) => {
+      if (!cancelled) setTopicResources(resources)
+    })
+
+    return () => { cancelled = true }
+  }, [resourceKey])
+
+  const detachChannel = useCallback(() => {
+    channelRef.current?.detach()
+    channelRef.current = null
+    streamingTurnIdRef.current = null
+    lastThinkingRef.current = ''
+    setConnecting(false)
+    setStreaming(false)
+    setPendingUi([])
+  }, [])
+
+  useEffect(() => () => detachChannel(), [detachChannel])
+
+  const rememberThinking = useCallback((thinking: string) => {
+    if (thinking.trim()) lastThinkingRef.current = thinking
+  }, [])
+
+  const applyAgentMessage = useCallback(
+    (message: PiAgentMessage, phase: 'start' | 'update' | 'end') => {
+      if (message.role !== 'assistant') return
+
+      const bodyFromMessage = extractTextContent(message.content)
+      const thinkingFromMessage = extractThinkingContent(message.content)
+      if (thinkingFromMessage) rememberThinking(thinkingFromMessage)
+      const rawTimestamp = message.timestamp ?? Date.now()
+      const timestamp = rawTimestamp < 1_000_000_000_000 ? rawTimestamp * 1000 : rawTimestamp
+      const insertedAt = new Date(timestamp).toISOString()
+
+      if (phase === 'start') {
+        const id = `ws-ai-${rawTimestamp}`
+        streamingTurnIdRef.current = id
+        setStreaming(true)
+        setTurns((previous) => [
+          ...previous,
+          {
+            id,
+            role: 'ai',
+            body: bodyFromMessage,
+            thinking: thinkingFromMessage || undefined,
+            inserted_at: insertedAt,
+            streaming: true,
+          },
+        ])
+        return
+      }
+
+      const streamingId = streamingTurnIdRef.current
+      setTurns((previous) => {
+        if (streamingId) {
+          return previous.map((turn) => {
+            if (turn.id !== streamingId) return turn
+            const thinking = preferNonEmpty(
+              thinkingFromMessage,
+              turn.thinking ?? lastThinkingRef.current,
+            )
+            if (thinking) rememberThinking(thinking)
+            return {
+              ...turn,
+              body: preferNonEmpty(bodyFromMessage, turn.body),
+              thinking: thinking || undefined,
+              streaming: phase !== 'end',
+              incomplete: Boolean(message.errorMessage),
+            }
+          })
+        }
+
+        const id = `ws-ai-${rawTimestamp}`
+        if (phase !== 'end') streamingTurnIdRef.current = id
+        const thinking = preferNonEmpty(thinkingFromMessage, lastThinkingRef.current)
+        return [
+          ...previous,
+          {
+            id,
+            role: 'ai',
+            body: bodyFromMessage,
+            thinking: thinking || undefined,
+            inserted_at: insertedAt,
+            streaming: phase !== 'end',
+            incomplete: Boolean(message.errorMessage),
+          },
+        ]
+      })
+
+      if (phase === 'end') {
+        streamingTurnIdRef.current = null
+        setStreaming(false)
+      }
+    },
+    [rememberThinking],
+  )
+
+  const applyAssistantDelta = useCallback(
+    (frame: PiEventFrame) => {
+      const event = getAssistantMessageEvent(frame)
+      if (!event) return
+
+      let streamingId = streamingTurnIdRef.current
+      if (!streamingId) {
+        streamingId = `ws-ai-${Date.now()}`
+        streamingTurnIdRef.current = streamingId
+        const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
+        if (parts.thinking) rememberThinking(parts.thinking)
+        setTurns((previous) => [
+          ...previous,
+          {
+            id: streamingId!,
+            role: 'ai',
+            body: parts.text,
+            thinking: parts.thinking || undefined,
+            inserted_at: new Date().toISOString(),
+            streaming: true,
+          },
+        ])
+        setStreaming(true)
+        return
+      }
+
+      setTurns((previous) =>
+        previous.map((turn) => {
+          if (turn.id !== streamingId) return turn
+          const parts = applyAssistantMessageEvent(
+            {
+              text: turn.body,
+              thinking: turn.thinking || lastThinkingRef.current,
+            },
+            event,
+          )
+          if (parts.thinking) rememberThinking(parts.thinking)
+          return {
+            ...turn,
+            body: parts.text,
+            thinking: parts.thinking || undefined,
+            streaming: true,
+          }
+        }),
+      )
+      setStreaming(true)
+    },
+    [rememberThinking],
+  )
+
+  const refreshActive = useCallback(async (id: string) => {
+    const [messagesResult, conversationResult] = await Promise.all([
+      listMessages(id),
+      getConversation(id),
+    ])
+    if (activeIdRef.current !== id) return
+    const thinkingSnapshot = lastThinkingRef.current
+    setTurns((previous) =>
+      mergeTurnsPreservingThinking(
+        finalizeStreamingTurns(previous),
+        messagesToTurns(messagesResult.data),
+        thinkingSnapshot,
+      ),
+    )
+    setActiveMeta(conversationResult.data)
+    await conversationsQuery.reload()
+  }, [conversationsQuery])
+
+  const handleChannelEvent = useCallback(
+    (frame: PiEventFrame) => {
+      switch (frame.type) {
+        case 'message_start':
+          if (frame.message) applyAgentMessage(frame.message, 'start')
+          break
+        case 'message_update':
+          if (frame.message) applyAgentMessage(frame.message, 'update')
+          else applyAssistantDelta(frame)
+          break
+        case 'message_end':
+          if (frame.message) applyAgentMessage(frame.message, 'end')
+          break
+        case 'turn_start':
+          lastThinkingRef.current = ''
+          setStreaming(true)
+          break
+        case 'turn_end': {
+          if (frame.message && streamingTurnIdRef.current) {
+            applyAgentMessage(frame.message, 'end')
+          } else {
+            streamingTurnIdRef.current = null
+            setStreaming(false)
+            setTurns((previous) => finalizeStreamingTurns(previous))
+          }
+          const id = activeIdRef.current
+          if (id) void refreshActive(id).catch(() => undefined)
+          break
+        }
+        default:
+          break
+      }
+    },
+    [applyAgentMessage, applyAssistantDelta, refreshActive],
+  )
+
+  const connectConversation = useCallback(
+    async (id: string) => {
+      detachChannel()
+      setConnecting(true)
+      setChannelError(null)
+
+      const client = new ConversationChannelClient(id, {
+        onPendingUi: (requests) => {
+          if (activeIdRef.current === id) setPendingUi(requests)
+        },
+        onUiRequest: (request) => {
+          if (activeIdRef.current !== id) return
+          setPendingUi((previous) =>
+            previous.some((item) => item.id === request.id)
+              ? previous
+              : [...previous, request],
+          )
+        },
+        onUiResolved: (uiId) => {
+          if (activeIdRef.current === id) {
+            setPendingUi((previous) => previous.filter((item) => item.id !== uiId))
+          }
+        },
+        onEvent: (frame) => {
+          if (activeIdRef.current === id) handleChannelEvent(frame)
+        },
+        onExit: () => {
+          if (activeIdRef.current !== id) return
+          streamingTurnIdRef.current = null
+          setStreaming(false)
+          void refreshActive(id).catch(() => undefined)
+        },
+        onError: (reason) => {
+          if (activeIdRef.current === id) {
+            setChannelError(t('conv.channelError', { reason }))
+          }
+        },
+      })
+      channelRef.current = client
+
+      const result = await client.join()
+      if (activeIdRef.current !== id) {
+        client.detach()
+        return
+      }
+      setConnecting(false)
+      if (!result.ok) {
+        setChannelError(t('conv.channelError', { reason: result.reason }))
+        return
+      }
+      const requests = await client.fetchPendingUi()
+      if (activeIdRef.current === id) setPendingUi(requests)
+    },
+    [detachChannel, handleChannelEvent, refreshActive, t],
+  )
+
+  async function openConversation(id: string, seed?: Conversation) {
+    activeIdRef.current = id
+    setActiveId(id)
+    setActiveMeta(seed ?? null)
+    setTurns([])
+    setPendingUi([])
+    setChannelError(null)
+    setView('detail')
+
+    try {
+      const [meta, messages] = await Promise.all([
+        seed ? Promise.resolve(seed) : getConversation(id).then((result) => result.data),
+        listMessages(id).then((result) => result.data),
+      ])
+      if (activeIdRef.current !== id) return
+      setActiveMeta(meta)
+      setTurns(messagesToTurns(messages))
+      await connectConversation(id)
+    } catch (error) {
+      setConnecting(false)
+      const message = errorText(error, t('common.loadFailed'))
+      setChannelError(message)
+      flash.error(message)
+    }
+  }
+
+  function requireActors(): { human: Actor; assistant: Actor } | null {
+    const human = defaults.human
+    const assistant = defaults.assistant ?? aiActors[0] ?? null
+    if (!human || !assistant) {
+      flash.error(t('conv.needActors'))
+      return null
+    }
+    return { human, assistant }
+  }
+
+  async function startConversation() {
+    if (creating) return
+    const selected = requireActors()
+    if (!selected) return
+    setCreating(true)
+    try {
+      const result = await createConversation({
+        actor_id: selected.human.id,
+        assistant_actor_id: selected.assistant.id,
+      })
+      await conversationsQuery.reload()
+      await openConversation(result.data.id, result.data)
+    } catch (error) {
+      flash.error(errorText(error, t('common.saveFailed')))
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  async function sendMessage(body: string) {
+    const id = activeIdRef.current
+    const client = channelRef.current
+    const selected = requireActors()
+    if (!id || !client?.isJoined || !selected) {
+      const message = t('conv.notConnected')
+      setChannelError(message)
+      throw new Error(message)
+    }
+
+    const localId = `local-${Date.now()}`
+    setTurns((previous) => [
+      ...previous,
+      {
+        id: localId,
+        role: 'user',
+        body,
+        inserted_at: new Date().toISOString(),
+      },
+    ])
+    setStreaming(true)
+    setChannelError(null)
+
+    const result = await client.prompt({
+      message: body,
+      actor_id: selected.human.id,
+    })
+    if (!result.ok) {
+      setTurns((previous) => previous.filter((turn) => turn.id !== localId))
+      setStreaming(false)
+      const message = t('conv.channelError', { reason: result.reason })
+      setChannelError(message)
+      throw new Error(message)
+    }
+    void refreshActive(id).catch(() => undefined)
+  }
+
+  async function answerUi(payload: PiAnswerPayload) {
+    const client = channelRef.current
+    if (!client?.isJoined) {
+      setChannelError(t('conv.notConnected'))
+      return
+    }
+    const result = await client.answer(payload)
+    if (!result.ok) {
+      setChannelError(t('conv.channelError', { reason: result.reason }))
+    }
+  }
+
+  async function changeAssistant(assistantId: string) {
+    const id = activeIdRef.current
+    if (!id) return
+    saveActorPrefs({ assistantId })
+    const result = await updateConversation(id, {
+      assistant_actor_id: assistantId,
+    })
+    if (activeIdRef.current === id) setActiveMeta(result.data)
+    await conversationsQuery.reload()
+  }
+
+  function showList() {
+    detachChannel()
+    activeIdRef.current = null
+    setActiveId(null)
+    setActiveMeta(null)
+    setTurns([])
+    setChannelError(null)
+    setView('list')
+    void conversationsQuery.reload()
+  }
+
+  useImperativeHandle(ref, () => ({ startConversation, showList }))
+
+  return (
+    <aside
+      className={cn(
+        'flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card',
+        className,
+      )}
+      aria-label={t('conv.tab')}
+    >
+      {view === 'detail' && activeConversation ? (
+        <ConversationDetail
+          conversation={activeConversation}
+          turns={turns}
+          pendingUi={pendingUi}
+          connecting={connecting}
+          streaming={streaming}
+          channelError={channelError}
+          topicResources={topicResources}
+          onBack={showList}
+          onSend={sendMessage}
+          onAnswerUi={(payload) => void answerUi(payload)}
+          assistantOptions={assistantOptions}
+          assistantId={
+            activeMeta?.assistant_actor_id ?? defaults.assistant?.id ?? null
+          }
+          onAssistantChange={changeAssistant}
+        />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <header className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2.5">
+            <MessagesSquare className="size-4 text-primary" />
+            <h2 className="text-[0.95rem] font-semibold text-heading">
+              {t('conv.tab')}
+            </h2>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
+              {conversations.length}
+            </span>
+          </header>
+          {conversationsQuery.status === 'loading' && !conversationsQuery.data ? (
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              <Spinner />
+            </div>
+          ) : (
+            <ConversationList
+              items={conversations}
+              onOpen={(id) => void openConversation(id)}
+              onNew={() => void startConversation()}
+              hasOpenAnnotations={false}
+              onGoAnnotations={() => undefined}
+            />
+          )}
+        </div>
+      )}
+    </aside>
+  )
+})

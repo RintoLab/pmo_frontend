@@ -1,11 +1,12 @@
-import { useEffect } from 'react'
+import { useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { MessageSquare, X } from 'lucide-react'
-import { ChatPanel } from '@/components/chat/ChatPanel'
+import { MessageSquarePlus, X } from 'lucide-react'
+import {
+  ConversationChatPanel,
+  type ConversationChatPanelHandle,
+} from '@/components/chat/ConversationChatPanel'
 import { Button } from '@/components/ui/button'
-import { usePiChat } from '@/hooks/PiChatProvider'
 import { useT } from '@/i18n/context'
-import { cn } from '@/lib/utils'
 
 function isDocumentWorkspacePath(pathname: string): boolean {
   if (pathname === '/demo/annotations') return true
@@ -17,58 +18,87 @@ function isDocumentWorkspacePath(pathname: string): boolean {
 }
 
 /**
- * 非首页的快速入口：右下角浮层。
- * 首页用分栏 ChatPanel；文档工作区用侧栏话题 —— 这两处都不渲染，避免双份 UI。
+ * 全局话题入口：沿用文档审阅页 StartTopicFab 的浮动操作条。
+ * 文档工作区已有自己的「新话题」入口，因此只在那里隐藏。
  */
 export function ChatWindow() {
   const t = useT()
   const { pathname } = useLocation()
-  const { panelOpen, setPanelOpen, pendingUi, ensureActiveConnected } = usePiChat()
-  const isHome = pathname === '/'
-  const isDocWorkspace = isDocumentWorkspacePath(pathname)
-  const hidden = isHome || isDocWorkspace
+  const panelRef = useRef<ConversationChatPanelHandle>(null)
+  const [starting, setStarting] = useState(false)
+  const [panelOpen, setPanelOpenState] = useState(() => {
+    try {
+      return sessionStorage.getItem('pmo-conversation-open') === '1'
+    } catch {
+      return false
+    }
+  })
+  const hidden = isDocumentWorkspacePath(pathname) || pathname === '/conversations'
 
-  useEffect(() => {
-    if (hidden || !panelOpen) return
-    void ensureActiveConnected()
-  }, [hidden, panelOpen, ensureActiveConnected])
+  function setPanelOpen(open: boolean) {
+    setPanelOpenState(open)
+    try {
+      sessionStorage.setItem('pmo-conversation-open', open ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }
 
-  // 离开文档页时不强制关面板；进入文档页则收起，避免不可见状态占着连接
-  useEffect(() => {
-    if (isDocWorkspace && panelOpen) setPanelOpen(false)
-  }, [isDocWorkspace, panelOpen, setPanelOpen])
+  async function startTopic() {
+    if (starting) return
+    setPanelOpen(true)
+    setStarting(true)
+    try {
+      await panelRef.current?.startConversation()
+    } finally {
+      setStarting(false)
+    }
+  }
 
   if (hidden) return null
 
   return (
     <div className="pointer-events-none fixed right-5 bottom-5 z-40 flex flex-col items-end gap-3">
-      {panelOpen ? (
-        <div className="pointer-events-auto flex h-[min(70vh,640px)] w-[min(420px,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-2xl border border-border shadow-card">
-          <ChatPanel autoConnect={false} onClose={() => setPanelOpen(false)} />
-        </div>
-      ) : null}
-
-      <Button
-        type="button"
-        variant="primary"
-        size="icon"
-        aria-label={panelOpen ? t('chat.collapse') : t('chat.open')}
-        aria-expanded={panelOpen}
-        onClick={() => setPanelOpen(!panelOpen)}
-        className={cn(
-          'pointer-events-auto relative size-12 shadow-card',
-          pendingUi.length > 0 &&
-            !panelOpen &&
-            'ring-2 ring-warning ring-offset-2 ring-offset-background',
-        )}
+      <div
+        className={
+          panelOpen
+            ? 'pointer-events-auto flex h-[min(70vh,640px)] w-[min(22rem,calc(100vw-2.5rem))] flex-col shadow-card'
+            : 'hidden'
+        }
       >
-        {panelOpen ? <X className="size-5" /> : <MessageSquare className="size-5" />}
-        {pendingUi.length > 0 && !panelOpen ? (
-          <span className="absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full bg-warning text-[0.7rem] font-bold text-[color:var(--bg)]">
-            {pendingUi.length}
+        <ConversationChatPanel ref={panelRef} />
+      </div>
+
+      <div
+        role="region"
+        aria-label={t('conv.new')}
+        className="pointer-events-auto flex w-[min(24rem,calc(100vw-2.5rem))] items-center gap-2 rounded-2xl border border-border bg-card/95 px-3 py-2.5 shadow-card backdrop-blur-md transition-colors"
+      >
+        <button
+          type="button"
+          aria-label={panelOpen ? t('chat.collapse') : t('chat.open')}
+          aria-expanded={panelOpen}
+          onClick={() => setPanelOpen(!panelOpen)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 truncate rounded-lg px-1 py-1 text-left text-[0.84rem] text-muted-foreground transition-colors hover:bg-muted hover:text-heading"
+        >
+          {panelOpen ? <X className="size-3.5 shrink-0" /> : null}
+          <span className="truncate">
+            {panelOpen ? t('chat.collapse') : t('conv.fab.hint')}
           </span>
-        ) : null}
-      </Button>
+        </button>
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          aria-label={t('conv.new')}
+          onClick={() => void startTopic()}
+          loading={starting}
+          className="shrink-0"
+        >
+          <MessageSquarePlus className="size-3.5" />
+          {t('conv.new')}
+        </Button>
+      </div>
     </div>
   )
 }

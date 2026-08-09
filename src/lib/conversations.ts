@@ -7,6 +7,7 @@ import type {
   Conversation,
   ConversationListItem,
   ConversationMessage,
+  ConversationResourceRef,
   ConversationTurn,
   ConversationUiStatus,
   DocumentRefInput,
@@ -244,6 +245,60 @@ export function documentIdsFromMessages(
     }
   }
   return uniqueIds(ids)
+}
+
+function resourceId(ref: MessageRef): string | null {
+  const payload = ref.payload
+  // 项目详情路由使用 slug；规范化 ref_id 可能是项目 UUID。
+  if (
+    ref.ref_type === 'project' &&
+    typeof payload?.slug === 'string' &&
+    payload.slug.length > 0
+  ) {
+    return payload.slug
+  }
+  if (ref.ref_id) return ref.ref_id
+  if (typeof payload?.id === 'string' && payload.id.length > 0) return payload.id
+  if (typeof payload?.slug === 'string' && payload.slug.length > 0) return payload.slug
+  return null
+}
+
+/**
+ * 汇总聊天中的关联资源。批注会同时带出所属文档，方便从全局聊天直接回到上下文。
+ * 结果按首次出现顺序去重。
+ */
+export function resourceRefsFromTurns(
+  turns: readonly ConversationTurn[],
+): ConversationResourceRef[] {
+  const out: ConversationResourceRef[] = []
+  const seen = new Set<string>()
+  const push = (item: ConversationResourceRef) => {
+    const key = `${item.type}:${item.id}`
+    if (!item.id || seen.has(key)) return
+    seen.add(key)
+    out.push(item)
+  }
+
+  for (const turn of turns) {
+    for (const ref of turn.refs ?? []) {
+      const type = ref.ref_type ||
+        (typeof ref.payload?.type === 'string' ? ref.payload.type : '')
+      const id = resourceId(ref)
+      const documentId = refDocumentId(ref)
+
+      if (type === 'annotation' && documentId) {
+        push({ type: 'document', id: documentId, document_id: null })
+      }
+      if (id) {
+        push({
+          type: type || 'resource',
+          id,
+          document_id: type === 'document' ? null : documentId,
+        })
+      }
+    }
+  }
+  return out
 }
 
 export function annotationIdsFromRefInputs(

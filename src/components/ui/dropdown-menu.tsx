@@ -111,7 +111,7 @@ export function DropdownMenuRadioItem({
       )}
       {...props}
     >
-      <span className="flex flex-1 items-center gap-2.5">{children}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2.5">{children}</span>
       <span className="inline-flex w-3.5 text-primary">
         <DropdownMenuPrimitive.ItemIndicator>
           <Check className="size-3.5" strokeWidth={2.5} />
