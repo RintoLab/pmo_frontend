@@ -43,6 +43,15 @@ export function HomePage() {
       {/* 橱窗内容 */}
       <div className="min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-[min(1200px,calc(100%-40px))] flex-col gap-10 pt-7 pb-16">
+      <header>
+        <h1 className="font-serif text-[2rem] leading-tight text-heading">
+          {t('home.title')}
+        </h1>
+        <p className="mt-1 text-[0.95rem] text-muted-foreground">
+          {t('home.desc')}
+        </p>
+      </header>
+
       {/* 甘特橱窗：schedule API 未就绪前用示例数据占位 */}
       <ShowcaseSection
         icon={GanttChart}

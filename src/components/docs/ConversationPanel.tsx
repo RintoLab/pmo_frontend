@@ -137,7 +137,6 @@ export function ConversationList({
             className={cn(
               'mb-1.5 flex w-full cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-input hover:bg-muted/40',
               c.status === 'waiting' && 'border-info/40 bg-info-soft/20',
-              c.status === 'cold' && 'opacity-80',
             )}
           >
             <StatusIcon status={c.status} />

@@ -71,7 +71,12 @@ export function MiniGantt({
         <Legend />
       </div>
 
-      <div className="overflow-x-auto">
+      <div
+        className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary focus-visible:outline-none"
+        tabIndex={0}
+        role="region"
+        aria-label={t('gantt.aria', { name: schedule.iterationName })}
+      >
         <div
           className="relative min-w-[560px]"
           style={{ height: chartH }}
