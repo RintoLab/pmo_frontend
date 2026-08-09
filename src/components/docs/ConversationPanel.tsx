@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   Bot,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -16,7 +17,6 @@ import {
   MessageSquarePlus,
   Minimize2,
   Paperclip,
-  Pencil,
   Plus,
   SendHorizontal,
   Snowflake,
@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { ThinkingBlock } from '@/components/chat/ChatMessages'
 import { UiRequestPanel } from '@/components/chat/UiRequestPanel'
+import { BlockView } from '@/components/docs/BlockView'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field, Select, TextInput } from '@/components/ui/field'
@@ -274,6 +275,7 @@ export function ConversationDetail({
   const [renameBusy, setRenameBusy] = useState(false)
   const [composerRefs, setComposerRefs] = useState<DraggedAnnotationRef[]>([])
   const [dragOverPanel, setDragOverPanel] = useState(false)
+  const [resourcesExpanded, setResourcesExpanded] = useState(false)
 
   const isEmpty = turns.length === 0
   const resources = useMemo(() => {
@@ -298,12 +300,16 @@ export function ConversationDetail({
   }, [topicAnnotations, topicResources])
   const hasTopicRefs = resources.length > 0
   const backLabel = backToAnnotation ? t('conv.backToAnn') : t('conv.back')
-  const status: ConversationUiStatus =
-    pendingUi.length > 0
-      ? 'waiting'
-      : streaming
-        ? 'running'
-        : conversation.status
+  // 详情头部只提示当前交互阶段；hot/cold/idle 是后台资源状态，
+  // 不应在会话内作为用户可见状态展示。
+  const activityStatus: 'ready' | 'waiting' | 'running' =
+    pendingUi.length > 0 ? 'waiting' : streaming ? 'running' : 'ready'
+  const activityLabel =
+    activityStatus === 'ready'
+      ? t('conv.status.ready')
+      : t(`conv.status.${activityStatus}`)
+  const activityGlyphStatus: ConversationUiStatus =
+    activityStatus === 'ready' ? 'idle' : activityStatus
   const expandLabel = expanded
     ? t('conv.panel.collapse')
     : t('conv.panel.expand')
@@ -329,6 +335,7 @@ export function ConversationDetail({
     setComposer('')
     setComposerRefs([])
     setDragOverPanel(false)
+    setResourcesExpanded(false)
     setRenameOpen(false)
     setRenameValue('')
   }, [conversation.id])
@@ -352,18 +359,6 @@ export function ConversationDetail({
       setRenameBusy(false)
     }
   }
-
-  const renameAction = onRename ? (
-    <button
-      type="button"
-      onClick={openRename}
-      className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-heading"
-      aria-label={t('conv.rename')}
-      title={t('conv.rename')}
-    >
-      <Pencil className="size-3.5" />
-    </button>
-  ) : null
 
   async function submit() {
     const body = composer.trim()
@@ -449,59 +444,95 @@ export function ConversationDetail({
             </Button>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <StatusGlyph status={status} />
-                <h2 className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading">
+                <span title={activityLabel} aria-label={activityLabel}>
+                  <StatusGlyph status={activityGlyphStatus} />
+                </span>
+                <h2
+                  className={cn(
+                    'min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading',
+                    onRename && 'cursor-text',
+                  )}
+                  onDoubleClick={onRename ? openRename : undefined}
+                  title={onRename ? t('conv.rename') : undefined}
+                >
                   {conversationTitle(conversation, t('conv.untitled'))}
                 </h2>
-                {renameAction}
               </div>
-              <p className="truncate text-[0.72rem] text-muted-foreground">
-                {t(`conv.status.${status}`)}
-                {connecting ? ` · ${t('conv.connecting')}` : ''}
-                {conversation.replay_pending ? ` · ${t('conv.replayPending')}` : ''}
-              </p>
             </div>
             {panelToggle}
           </div>
         )}
         {backToAnnotation ? (
           <div className="flex min-w-0 items-center gap-1.5 px-1.5 pb-0.5">
-            <StatusGlyph status={status} />
+            <span title={activityLabel} aria-label={activityLabel}>
+              <StatusGlyph status={activityGlyphStatus} />
+            </span>
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5">
-                <h2 className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading">
+                <h2
+                  className={cn(
+                    'min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading',
+                    onRename && 'cursor-text',
+                  )}
+                  onDoubleClick={onRename ? openRename : undefined}
+                  title={onRename ? t('conv.rename') : undefined}
+                >
                   {conversationTitle(conversation, t('conv.untitled'))}
                 </h2>
-                {renameAction}
               </div>
-              <p className="truncate text-[0.72rem] text-muted-foreground">
-                {t(`conv.status.${status}`)}
-                {connecting ? ` · ${t('conv.connecting')}` : ''}
-                {conversation.replay_pending ? ` · ${t('conv.replayPending')}` : ''}
-              </p>
             </div>
             {panelToggle}
           </div>
         ) : null}
       </header>
 
-      {/* 关联资源固定在标题下，滚动消息时仍可快速回到文档、批注等上下文。 */}
-      {showTopicRefs ? (
+      {/* 无关联资源时不占空间；多个资源默认折叠，避免挤压消息区域。 */}
+      {showTopicRefs && hasTopicRefs ? (
         <div className="shrink-0 border-b border-border px-3 py-2">
-          <div className="mb-1.5 flex items-center gap-1.5 text-[0.72rem] font-medium text-muted-foreground">
-            <Link2 className="size-3.5" />
-            <span>{t('conv.resources')}</span>
-            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.68rem] font-semibold">
-              {resources.length}
-            </span>
-          </div>
-          {hasTopicRefs ? (
-            <TopicResourceList items={resources} onOpenAnnotation={onOpenAnnotation} />
+          {resources.length > 1 ? (
+            <button
+              type="button"
+              className={cn(
+                'flex w-full cursor-pointer items-center gap-1.5 rounded-md text-[0.72rem] font-medium text-muted-foreground transition-colors hover:text-heading',
+                resourcesExpanded && 'mb-1.5',
+              )}
+              aria-expanded={resourcesExpanded}
+              aria-label={
+                resourcesExpanded
+                  ? t('conv.resourcesCollapse')
+                  : t('conv.resourcesExpand')
+              }
+              title={
+                resourcesExpanded
+                  ? t('conv.resourcesCollapse')
+                  : t('conv.resourcesExpand')
+              }
+              onClick={() => setResourcesExpanded((value) => !value)}
+            >
+              <Link2 className="size-3.5" />
+              <span>{t('conv.resources')}</span>
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.68rem] font-semibold">
+                {resources.length}
+              </span>
+              <ChevronDown
+                className={cn(
+                  'ml-auto size-3.5 transition-transform',
+                  resourcesExpanded && 'rotate-180',
+                )}
+              />
+            </button>
           ) : (
-            <p className="text-[0.78rem] text-muted-foreground">
-              {t('conv.resourcesEmpty')}
-            </p>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[0.72rem] font-medium text-muted-foreground">
+              <Link2 className="size-3.5" />
+              <span>{t('conv.resources')}</span>
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.68rem] font-semibold">
+                {resources.length}
+              </span>
+            </div>
           )}
+          {resources.length === 1 || resourcesExpanded ? (
+            <TopicResourceList items={resources} onOpenAnnotation={onOpenAnnotation} />
+          ) : null}
         </div>
       ) : null}
 
@@ -846,7 +877,11 @@ function MessageBubble({
           {msg.thinking ? (
             <ThinkingBlock text={msg.thinking} streaming={Boolean(msg.streaming)} />
           ) : null}
-          {msg.body ? <p className="whitespace-pre-wrap">{msg.body}</p> : null}
+          {msg.body ? (
+            <div className="min-w-0 overflow-hidden [&_h1]:text-[1.25rem] [&_h2]:text-[1.12rem] [&_h3]:text-base [&_h4]:text-[0.95rem] [&_h5]:text-[0.9rem] [&_h6]:text-[0.85rem] [&_p]:my-1.5">
+              <BlockView block={{ content: msg.body }} />
+            </div>
+          ) : null}
           {msg.streaming ? (
             <span className="mt-1 inline-flex items-center gap-1 text-[0.75rem] text-primary">
               <Loader2 className="size-3 animate-spin" />
