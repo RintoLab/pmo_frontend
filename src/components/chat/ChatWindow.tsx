@@ -66,7 +66,7 @@ export function ChatWindow() {
             : 'hidden'
         }
       >
-        <ConversationChatPanel ref={panelRef} />
+        <ConversationChatPanel ref={panelRef} showFooterNewAction={false} />
       </div>
 
       <div

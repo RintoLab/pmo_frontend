@@ -75,8 +75,11 @@ export type ConversationChatPanelHandle = {
 
 export const ConversationChatPanel = forwardRef<
   ConversationChatPanelHandle,
-  { className?: string }
->(function ConversationChatPanel({ className }, ref) {
+  { className?: string; showFooterNewAction?: boolean }
+>(function ConversationChatPanel(
+  { className, showFooterNewAction = true },
+  ref,
+) {
   const t = useT()
   const flash = useFlash()
   const conversationsQuery = useAsync(
@@ -646,6 +649,7 @@ export const ConversationChatPanel = forwardRef<
               onNew={() => void startConversation()}
               hasOpenAnnotations={false}
               onGoAnnotations={() => undefined}
+              showFooterNewAction={showFooterNewAction}
             />
           )}
         </div>

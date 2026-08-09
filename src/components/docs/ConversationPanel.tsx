@@ -81,12 +81,14 @@ export function ConversationList({
   onNew,
   hasOpenAnnotations,
   onGoAnnotations,
+  showFooterNewAction = true,
 }: {
   items: ConversationListItem[]
   onOpen: (id: string) => void
   onNew: () => void
   hasOpenAnnotations: boolean
   onGoAnnotations: () => void
+  showFooterNewAction?: boolean
 }) {
   const { t, locale } = useI18n()
   const sorted = useMemo(() => sortConversations(items), [items])
@@ -115,12 +117,6 @@ export function ConversationList({
               )
             }
           />
-        </div>
-        <div className="shrink-0 border-t border-border p-2.5">
-          <Button variant="secondary" className="w-full" onClick={onNew}>
-            <Plus className="size-3.5" />
-            {t('conv.new')}
-          </Button>
         </div>
       </div>
     )
@@ -162,12 +158,14 @@ export function ConversationList({
           </button>
         ))}
       </div>
-      <div className="shrink-0 border-t border-border p-2.5">
-        <Button variant="secondary" className="w-full" onClick={onNew}>
-          <Plus className="size-3.5" />
-          {t('conv.new')}
-        </Button>
-      </div>
+      {showFooterNewAction ? (
+        <div className="shrink-0 border-t border-border p-2.5">
+          <Button variant="secondary" className="w-full" onClick={onNew}>
+            <Plus className="size-3.5" />
+            {t('conv.new')}
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }
