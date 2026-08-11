@@ -18,6 +18,7 @@ import { documentTitle } from '@/types/docs'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
 import { BOARD_TASK_PARAM, TaskBoard } from '@/components/board/TaskBoard'
+import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { MiniGantt } from '@/components/gantt/MiniGantt'
 import { WbsTree } from '@/components/wbs/WbsTree'
 import { Alert } from '@/components/ui/alert'
@@ -56,6 +57,7 @@ import {
   LayoutGrid,
   ListTree,
   Pencil,
+  Upload,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAsync } from '@/hooks/useAsync'
@@ -119,6 +121,7 @@ export function ProjectDetailPage() {
     [projectQuery.data?.id],
   )
 
+  const [importOpen, setImportOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [editForm, setEditForm] = useState<ProjectUpdateInput>({})
   const [editError, setEditError] = useState<ApiError | null>(null)
@@ -418,12 +421,24 @@ export function ProjectDetailPage() {
           <section className="rounded-lg border border-border bg-card px-5 py-[18px]">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="font-serif text-[1.05rem] text-heading">{t('docs.title')}</h2>
-              <Link
-                to={`/documents?project=${encodeURIComponent(project.slug)}`}
-                className="text-[0.88rem] text-primary no-underline hover:underline"
-              >
-                {t('project.docsLink')}
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link
+                  to={`/documents?project=${encodeURIComponent(project.slug)}`}
+                  className="text-[0.88rem] text-primary no-underline hover:underline"
+                >
+                  {t('project.docsLink')}
+                </Link>
+                {project.status === 'active' ? (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => setImportOpen(true)}
+                  >
+                    <Upload />
+                    {t('docs.import')}
+                  </Button>
+                ) : null}
+              </div>
             </div>
             {docsQuery.status === 'loading' && !docsQuery.data ? (
               <Spinner />
@@ -434,15 +449,16 @@ export function ProjectDetailPage() {
                 title={t('docs.emptyTitle')}
                 description={t('project.docsEmptyDesc')}
                 action={
-                  <Link
-                    to={`/documents?project=${encodeURIComponent(project.slug)}`}
-                    className={cn(
-                      buttonVariants({ variant: 'primary', size: 'sm' }),
-                      'no-underline',
-                    )}
-                  >
-                    {t('docs.new')}
-                  </Link>
+                  project.status === 'active' ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => setImportOpen(true)}
+                    >
+                      <Upload />
+                      {t('docs.import')}
+                    </Button>
+                  ) : null
                 }
               />
             ) : (
@@ -467,6 +483,18 @@ export function ProjectDetailPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      <DocumentImportModal
+        open={importOpen}
+        projects={[project]}
+        initialProjectId={project.id}
+        projectLocked
+        onClose={() => setImportOpen(false)}
+        onImported={(document) => {
+          setImportOpen(false)
+          navigate(`/documents/${document.id}`)
+        }}
+      />
 
       <Modal
         open={reposOpen}

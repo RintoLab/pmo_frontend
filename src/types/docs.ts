@@ -73,10 +73,18 @@ export interface DocumentDetail extends Document {
   latest_revision: DocRevision
 }
 
+export type DocumentCreateBlockInput = {
+  actor_id: string
+  /** 完整 Markdown 片段。 */
+  content: string
+}
+
 export type DocumentCreateInput = {
   title: string
   /** 可空：未归属任何项目 */
   project_id?: string | null
+  change_summary?: string | null
+  blocks?: DocumentCreateBlockInput[]
 }
 
 /** 列表筛选：全部 / 某项目 / 未归属 */

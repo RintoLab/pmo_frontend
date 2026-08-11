@@ -69,6 +69,12 @@ export async function createDocument(
   if (input.project_id) {
     body.project_id = input.project_id
   }
+  if (input.change_summary) {
+    body.change_summary = input.change_summary
+  }
+  if (input.blocks) {
+    body.blocks = input.blocks
+  }
   return api.post<DataResponse<DocumentDetail>>('/documents', body, signal)
 }
 

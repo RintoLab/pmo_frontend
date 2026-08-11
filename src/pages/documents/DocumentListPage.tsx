@@ -1,17 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { archiveDocument, createDocument, listDocuments } from '@/api/documents'
+import { archiveDocument, listDocuments } from '@/api/documents'
 import { listProjects } from '@/api/projects'
 import { ApiError } from '@/api/errors'
+import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Field, Select, TextInput } from '@/components/ui/field'
 import { useFlash } from '@/components/ui/flash'
-import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
@@ -20,7 +19,7 @@ import { cn } from '@/lib/utils'
 import type { Document, DocumentListFilter } from '@/types/docs'
 import { documentTitle } from '@/types/docs'
 import type { ProjectSummary } from '@/types/api'
-import { Archive, FileText } from 'lucide-react'
+import { Archive, FileText, Upload } from 'lucide-react'
 
 type Scope = 'all' | 'unassigned' | string // string = project slug
 
@@ -52,7 +51,10 @@ export function DocumentListPage() {
     async (signal) => (await listProjects(signal)).data,
     [],
   )
-  const projects = projectsQuery.data ?? []
+  const projects = useMemo(
+    () => projectsQuery.data ?? [],
+    [projectsQuery.data],
+  )
 
   const listFilter = useMemo(
     () => filterFromScope(scope, projects),
@@ -85,11 +87,7 @@ export function DocumentListPage() {
     projectsQuery.status === 'success' &&
     listFilter === null
 
-  const [createOpen, setCreateOpen] = useState(false)
-  const [title, setTitle] = useState('')
-  const [createProjectId, setCreateProjectId] = useState<string>('')
-  const [creating, setCreating] = useState(false)
-  const [formError, setFormError] = useState<ApiError | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
 
   const [archiving, setArchiving] = useState<Document | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
@@ -104,45 +102,9 @@ export function DocumentListPage() {
     }
   }
 
-  function openCreate() {
-    setTitle('')
-    // 当前筛在某项目时，默认归属该项目
-    if (scope !== 'all' && scope !== 'unassigned') {
-      const p = projects.find((x) => x.slug === scope)
-      setCreateProjectId(p?.id ?? '')
-    } else if (scope === 'unassigned') {
-      setCreateProjectId('')
-    } else {
-      setCreateProjectId('')
-    }
-    setFormError(null)
-    setCreateOpen(true)
-  }
-
-  async function onCreate(e: React.FormEvent) {
-    e.preventDefault()
-    setCreating(true)
-    setFormError(null)
-    try {
-      const { data } = await createDocument({
-        title: title.trim(),
-        project_id: createProjectId || null,
-      })
-      setCreateOpen(false)
-      navigate(`/documents/${data.id}`)
-    } catch (err) {
-      setFormError(
-        err instanceof ApiError
-          ? err
-          : new ApiError({
-              status: 0,
-              code: 'unknown',
-              message: t('docs.createFailed'),
-            }),
-      )
-    } finally {
-      setCreating(false)
-    }
+  function defaultProjectId() {
+    if (scope === 'all' || scope === 'unassigned') return ''
+    return projects.find((project) => project.slug === scope)?.id ?? ''
   }
 
   async function confirmArchive() {
@@ -176,8 +138,9 @@ export function DocumentListPage() {
         title={t('docs.title')}
         description={t('docs.desc')}
         actions={
-          <Button variant="primary" onClick={openCreate}>
-            {t('docs.new')}
+          <Button variant="primary" onClick={() => setImportOpen(true)}>
+            <Upload className="size-4" />
+            {t('docs.import')}
           </Button>
         }
       />
@@ -274,8 +237,9 @@ export function DocumentListPage() {
                 : t('docs.emptyProject')
           }
           action={
-            <Button variant="primary" onClick={openCreate}>
-              {t('docs.new')}
+            <Button variant="primary" onClick={() => setImportOpen(true)}>
+              <Upload className="size-4" />
+              {t('docs.import')}
             </Button>
           }
         />
@@ -333,58 +297,16 @@ export function DocumentListPage() {
         </ul>
       ) : null}
 
-      <Modal
-        open={createOpen}
-        title={t('docs.new')}
-        onClose={() => !creating && setCreateOpen(false)}
-        footer={
-          <>
-            <Button onClick={() => setCreateOpen(false)} disabled={creating}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              variant="primary"
-              loading={creating}
-              onClick={(e) => {
-                e.preventDefault()
-                const formEl = document.getElementById(
-                  'create-document-form',
-                ) as HTMLFormElement | null
-                formEl?.requestSubmit()
-              }}
-            >
-              {t('common.create')}
-            </Button>
-          </>
-        }
-      >
-        <form id="create-document-form" className="flex flex-col gap-3.5" onSubmit={onCreate}>
-          {formError ? <Alert variant="error">{formError.summary}</Alert> : null}
-          <Field label={t('docs.form.title')} error={formError?.fieldErrors.title}>
-            <TextInput
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={t('docs.form.titlePlaceholder')}
-              required
-              autoFocus
-            />
-          </Field>
-          <Field
-            label={t('docs.form.project')}
-            hint={t('docs.form.projectHint')}
-            error={formError?.fieldErrors.project_id}
-          >
-            <Select
-              value={createProjectId}
-              onValueChange={setCreateProjectId}
-              options={[
-                { value: '', label: t('docs.form.noProject') },
-                ...projects.map((p) => ({ value: p.id, label: p.name })),
-              ]}
-            />
-          </Field>
-        </form>
-      </Modal>
+      <DocumentImportModal
+        open={importOpen}
+        projects={projects}
+        initialProjectId={defaultProjectId()}
+        onClose={() => setImportOpen(false)}
+        onImported={(document) => {
+          setImportOpen(false)
+          navigate(`/documents/${document.id}`)
+        }}
+      />
 
       <ConfirmDialog
         open={archiving !== null}
