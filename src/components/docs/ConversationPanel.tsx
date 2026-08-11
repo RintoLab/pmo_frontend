@@ -20,7 +20,10 @@ import {
   Plus,
   SendHorizontal,
   Snowflake,
+  X,
 } from 'lucide-react'
+import { deleteAttachment, uploadAttachment } from '@/api/attachments'
+import { AttachmentPreview } from '@/components/chat/AttachmentPreview'
 import { ThinkingBlock } from '@/components/chat/ChatMessages'
 import {
   InlineReferenceEditor,
@@ -53,7 +56,11 @@ import {
   annCollabVisual,
   type AnnCollabVisual,
 } from '@/lib/annCollab'
-import { conversationTitle, sortConversations } from '@/lib/conversations'
+import {
+  attachmentIdsFromRefs,
+  conversationTitle,
+  sortConversations,
+} from '@/lib/conversations'
 import { formatDateTime, formatRelativeTime } from '@/lib/format'
 import {
   compactInlineRefs,
@@ -62,6 +69,7 @@ import {
   removeInlineRef,
 } from '@/lib/inlineRefs'
 import { cn } from '@/lib/utils'
+import type { Attachment } from '@/types/api'
 import type {
   ConversationListItem,
   ConversationTurn,
@@ -241,6 +249,14 @@ function StatusIcon({ status }: { status: ConversationUiStatus }) {
   )
 }
 
+type ComposerAttachment = {
+  clientId: string
+  file: File
+  previewUrl: string
+  status: 'uploading' | 'ready' | 'error'
+  attachment?: Attachment
+}
+
 export type AssistantOption = {
   id: string
   name: string
@@ -262,6 +278,7 @@ export function ConversationDetail({
   backToAnnotation = false,
   assistantOptions = [],
   assistantId,
+  attachmentActorId,
   onAssistantChange,
   onRename,
   mentionContext = { kind: 'global' },
@@ -287,6 +304,8 @@ export function ConversationDetail({
   backToAnnotation?: boolean
   assistantOptions?: AssistantOption[]
   assistantId?: string | null
+  /** Human actor credited for image uploads. */
+  attachmentActorId?: string | null
   onAssistantChange?: (assistantId: string) => void | Promise<void>
   /** 手动标题会覆盖自动标题，后端负责标记 title_source=manual。 */
   onRename?: (title: string) => void | Promise<void>
@@ -307,6 +326,7 @@ export function ConversationDetail({
   const [renameValue, setRenameValue] = useState('')
   const [renameBusy, setRenameBusy] = useState(false)
   const [composerRefs, setComposerRefs] = useState<ComposerResourceRef[]>([])
+  const [composerAttachments, setComposerAttachments] = useState<ComposerAttachment[]>([])
   const [mention, setMention] = useState<{
     start: number
     end: number
@@ -314,6 +334,10 @@ export function ConversationDetail({
   } | null>(null)
   const editorRef = useRef<InlineReferenceEditorHandle>(null)
   const mentionMenuRef = useRef<ResourceMentionMenuHandle>(null)
+  const attachmentInputRef = useRef<HTMLInputElement>(null)
+  const composerAttachmentsRef = useRef<ComposerAttachment[]>([])
+  const cancelledUploadIdsRef = useRef(new Set<string>())
+  composerAttachmentsRef.current = composerAttachments
   /** Escape 后把当前 @ 当普通文本；离开该 token 或删掉 @ 后才允许再次触发。 */
   const dismissedMentionStartRef = useRef<number | null>(null)
   const [dragOverPanel, setDragOverPanel] = useState(false)
@@ -373,9 +397,24 @@ export function ConversationDetail({
     </Button>
   ) : null
 
+  function discardAttachments(items: ComposerAttachment[]) {
+    for (const item of items) {
+      URL.revokeObjectURL(item.previewUrl)
+      if (item.status === 'uploading') {
+        cancelledUploadIdsRef.current.add(item.clientId)
+      } else if (item.attachment) {
+        void deleteAttachment(item.attachment.id).catch(() => undefined)
+      }
+    }
+  }
+
   useEffect(() => {
     setComposer('')
     setComposerRefs([])
+    const abandonedAttachments = composerAttachmentsRef.current
+    composerAttachmentsRef.current = []
+    discardAttachments(abandonedAttachments)
+    setComposerAttachments([])
     setMention(null)
     dismissedMentionStartRef.current = null
     setDragOverPanel(false)
@@ -383,6 +422,13 @@ export function ConversationDetail({
     setRenameOpen(false)
     setRenameValue('')
   }, [conversation.id])
+
+  useEffect(
+    () => () => {
+      discardAttachments(composerAttachmentsRef.current)
+    },
+    [],
+  )
 
   function openRename() {
     setRenameValue(conversation.title?.trim() ?? '')
@@ -423,22 +469,102 @@ export function ConversationDetail({
     setMention(candidate)
   }
 
+  function addImages(files: FileList | readonly File[] | null) {
+    if (!files || !attachmentActorId) return
+    for (const file of Array.from(files)) {
+      const clientId = globalThis.crypto?.randomUUID?.() ??
+        `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const item: ComposerAttachment = {
+        clientId,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        status: 'uploading',
+      }
+      setComposerAttachments((previous) => {
+        const next = [...previous, item]
+        composerAttachmentsRef.current = next
+        return next
+      })
+      void uploadAttachment(attachmentActorId, file)
+        .then(({ data }) => {
+          if (cancelledUploadIdsRef.current.delete(clientId)) {
+            void deleteAttachment(data.id).catch(() => undefined)
+            return
+          }
+          setComposerAttachments((previous) => {
+            const next = previous.map((current): ComposerAttachment =>
+              current.clientId === clientId
+                ? { ...current, status: 'ready', attachment: data }
+                : current,
+            )
+            composerAttachmentsRef.current = next
+            return next
+          })
+        })
+        .catch(() => {
+          if (cancelledUploadIdsRef.current.delete(clientId)) return
+          setComposerAttachments((previous) => {
+            const next = previous.map((current): ComposerAttachment =>
+              current.clientId === clientId
+                ? { ...current, status: 'error' }
+                : current,
+            )
+            composerAttachmentsRef.current = next
+            return next
+          })
+        })
+    }
+    if (attachmentInputRef.current) attachmentInputRef.current.value = ''
+  }
+
+  function removeImage(clientId: string) {
+    const item = composerAttachmentsRef.current.find(
+      (current) => current.clientId === clientId,
+    )
+    if (!item) return
+    URL.revokeObjectURL(item.previewUrl)
+    if (item.status === 'uploading') {
+      cancelledUploadIdsRef.current.add(clientId)
+    } else if (item.attachment) {
+      void deleteAttachment(item.attachment.id).catch(() => undefined)
+    }
+    const remaining = composerAttachmentsRef.current.filter(
+      (current) => current.clientId !== clientId,
+    )
+    composerAttachmentsRef.current = remaining
+    setComposerAttachments(remaining)
+  }
+
+  function clearSentImages() {
+    const sent = composerAttachmentsRef.current
+    composerAttachmentsRef.current = []
+    for (const item of sent) URL.revokeObjectURL(item.previewUrl)
+    setComposerAttachments([])
+  }
+
   async function submit() {
     const body = composer.trim()
-    if (!body || sending || connecting) return
+    const attachmentBlocked = composerAttachments.some(
+      (item) => item.status !== 'ready',
+    )
+    if (!body || sending || connecting || attachmentBlocked) return
     const compacted = compactInlineRefs(body, composerRefs)
+    const attachmentRefs: MessageRefInput[] = composerAttachments.flatMap((item) =>
+      item.attachment ? [{ type: 'attachment', id: item.attachment.id }] : [],
+    )
     setSending(true)
     try {
       await onSend(
         compacted.content,
-        compacted.refs.map((item) => item.ref),
+        [...compacted.refs.map((item) => item.ref), ...attachmentRefs],
       )
       setComposer('')
       setComposerRefs([])
+      clearSentImages()
       setMention(null)
       dismissedMentionStartRef.current = null
     } catch {
-      /* 错误由上层展示；保留输入 */
+      /* 错误由上层展示；保留输入与图片，方便重试。 */
     } finally {
       setSending(false)
     }
@@ -714,8 +840,52 @@ export function ConversationDetail({
             />
           </div>
         ) : null}
-        <div className="relative flex items-end gap-1.5 rounded-2xl border border-input bg-background px-2 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/15">
-          <ResourceMentionMenu
+        <div className="relative rounded-2xl border border-input bg-background px-2 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/15">
+          {composerAttachments.length > 0 ? (
+            <div className="mb-2 flex gap-2 overflow-x-auto px-1 pb-0.5" aria-label={t('conv.image.pending')}>
+              {composerAttachments.map((item) => (
+                <div key={item.clientId} className="relative shrink-0">
+                  <AttachmentPreview
+                    src={item.previewUrl}
+                    alt={item.file.name}
+                  />
+                  <button
+                    type="button"
+                    className="absolute -top-1 -right-1 flex size-5 cursor-pointer items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm hover:text-destructive"
+                    aria-label={t('conv.image.remove')}
+                    title={t('conv.image.remove')}
+                    onClick={() => removeImage(item.clientId)}
+                  >
+                    <X className="size-3" />
+                  </button>
+                  {item.status !== 'ready' ? (
+                    <span
+                      className={cn(
+                        'absolute inset-x-1 bottom-1 rounded px-1 py-0.5 text-center text-[0.62rem] font-medium shadow-sm',
+                        item.status === 'error'
+                          ? 'bg-destructive-soft text-destructive'
+                          : 'bg-card/90 text-muted-foreground',
+                      )}
+                    >
+                      {item.status === 'error'
+                        ? t('conv.image.uploadFailed')
+                        : t('conv.image.uploading')}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <div className="flex items-end gap-1.5">
+            <input
+              ref={attachmentInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              multiple
+              className="sr-only"
+              onChange={(event) => addImages(event.target.files)}
+            />
+            <ResourceMentionMenu
             ref={mentionMenuRef}
             open={mention !== null}
             query={mention?.query ?? ''}
@@ -747,7 +917,19 @@ export function ConversationDetail({
               })
             }}
           />
-          <InlineReferenceEditor
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="shrink-0"
+              disabled={Boolean(connecting) || sending || !attachmentActorId}
+              aria-label={t('conv.image.upload')}
+              title={attachmentActorId ? t('conv.image.upload') : t('conv.needActors')}
+              onClick={() => attachmentInputRef.current?.click()}
+            >
+              <Paperclip className="size-4" />
+            </Button>
+            <InlineReferenceEditor
             ref={editorRef}
             value={composer}
             refs={composerRefs}
@@ -765,6 +947,7 @@ export function ConversationDetail({
               )
               requestAnimationFrame(() => editorRef.current?.focus())
             }}
+            onPasteImages={addImages}
             placeholder={
               connecting
                 ? t('conv.connecting')
@@ -814,6 +997,7 @@ export function ConversationDetail({
               Boolean(connecting) ||
               !composer.trim() ||
               sending ||
+              composerAttachments.some((item) => item.status !== 'ready') ||
               (!assistantId && assistantOptions.length > 0)
             }
             loading={sending}
@@ -821,6 +1005,7 @@ export function ConversationDetail({
           >
             <SendHorizontal className="size-4" />
           </Button>
+          </div>
         </div>
       </div>
 
@@ -951,6 +1136,18 @@ function TopicResourceList({
   )
 }
 
+function MessageAttachments({ refs }: { refs: ConversationTurn['refs'] }) {
+  const ids = attachmentIdsFromRefs(refs ?? [])
+  if (ids.length === 0) return null
+  return (
+    <div className="mb-2 flex max-w-full flex-wrap gap-2">
+      {ids.map((id) => (
+        <AttachmentPreview key={id} attachmentId={id} className="size-24" />
+      ))}
+    </div>
+  )
+}
+
 function MessageBubble({
   msg,
   locale,
@@ -972,6 +1169,7 @@ function MessageBubble({
               </span>
             </div>
           ) : null}
+          <MessageAttachments refs={msg.refs} />
           <p className="whitespace-pre-wrap">{msg.body}</p>
           <div className="mt-1 text-right text-[0.68rem] opacity-75">
             {formatDateTime(msg.inserted_at, locale)}
@@ -991,6 +1189,7 @@ function MessageBubble({
           {msg.thinking ? (
             <ThinkingBlock text={msg.thinking} streaming={Boolean(msg.streaming)} />
           ) : null}
+          <MessageAttachments refs={msg.refs} />
           {msg.body ? (
             <div className="min-w-0 overflow-hidden [&_h1]:text-[1.25rem] [&_h2]:text-[1.12rem] [&_h3]:text-base [&_h4]:text-[0.95rem] [&_h5]:text-[0.9rem] [&_h6]:text-[0.85rem] [&_p]:my-1.5">
               <BlockView block={{ content: msg.body }} />

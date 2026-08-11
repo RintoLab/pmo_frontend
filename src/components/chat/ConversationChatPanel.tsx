@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { MessagesSquare } from 'lucide-react'
 import { listActors } from '@/api/actors'
+import { getAttachment } from '@/api/attachments'
 import { getAnnotation } from '@/api/annotations'
 import { ConversationChannelClient } from '@/api/conversationChannel'
 import {
@@ -33,6 +34,7 @@ import { useT } from '@/i18n/context'
 import {
   finalizeStreamingTurns,
   mergeTurnsPreservingThinking,
+  messageRefsFromInputs,
   messagesToTurns,
   resolveActors,
   resourceRefsFromTurns,
@@ -223,6 +225,13 @@ export const ConversationChatPanel = forwardRef<
             const project = await getProject(resource.id)
             return { ...fallback, title: project.data.name }
           }
+          if (resource.type === 'attachment') {
+            const attachment = await getAttachment(resource.id)
+            return {
+              ...fallback,
+              title: attachment.data.filename || t('conv.ref.attachment'),
+            }
+          }
           return fallback
         } catch {
           return fallback
@@ -233,7 +242,7 @@ export const ConversationChatPanel = forwardRef<
     })
 
     return () => { cancelled = true }
-  }, [resourceKey])
+  }, [resourceKey, t])
 
   const detachChannel = useCallback(() => {
     channelRef.current?.detach()
@@ -564,6 +573,7 @@ export const ConversationChatPanel = forwardRef<
         id: localId,
         role: 'user',
         body,
+        refs: refs.length > 0 ? messageRefsFromInputs(refs) : undefined,
         inserted_at: new Date().toISOString(),
       },
     ])
@@ -660,6 +670,7 @@ export const ConversationChatPanel = forwardRef<
           assistantId={
             activeMeta?.assistant_actor_id ?? defaults.assistant?.id ?? null
           }
+          attachmentActorId={defaults.human?.id ?? null}
           onAssistantChange={changeAssistant}
           onRename={renameConversation}
         />

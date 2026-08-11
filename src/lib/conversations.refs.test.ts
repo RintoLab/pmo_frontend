@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   annotationIdsFromMessages,
   annotationIdsFromRefInputs,
+  attachmentIdsFromRefs,
   annotationIdsFromRefs,
   annotationRef,
   buildConvAnnotationMap,
   documentIdsFromMessages,
   documentRef,
   mergeAnnotationIdMaps,
+  messageRefsFromInputs,
   missingRefsFromDetails,
   refsFromAnnotationIds,
   resourceRefsFromTurns,
@@ -57,6 +59,34 @@ describe('refs builders', () => {
       { type: 'annotation', id: 'a', document_id: 'doc1' },
       { type: 'annotation', id: 'b', document_id: 'doc1' },
     ])
+  })
+})
+
+describe('message attachment refs', () => {
+  it('builds optimistic refs and recovers attachment ids', () => {
+    const refs = messageRefsFromInputs([
+      { type: 'attachment', id: 'image-1' },
+      { type: 'document', id: 'doc-1' },
+    ])
+    expect(refs[0]).toMatchObject({
+      position: 0,
+      ref_type: 'attachment',
+      ref_id: 'image-1',
+      payload: { type: 'attachment', id: 'image-1' },
+    })
+    expect(attachmentIdsFromRefs(refs)).toEqual(['image-1'])
+  })
+
+  it('falls back to the raw payload id', () => {
+    expect(
+      attachmentIdsFromRefs([
+        ref({
+          ref_type: 'attachment',
+          ref_id: null,
+          payload: { type: 'attachment', id: 'image-2' },
+        }),
+      ]),
+    ).toEqual(['image-2'])
   })
 })
 

@@ -147,6 +147,19 @@ export type RepoCredentialUpdateInput = {
   token?: string
 }
 
+export interface Attachment {
+  id: string
+  actor_id: string
+  filename: string | null
+  mime_type: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+  byte_size: number
+  width: number
+  height: number
+  checksum: string
+  inserted_at: string
+  last_used_at: string | null
+}
+
 export type DataResponse<T> = { data: T }
 export type ListResponse<T> = { data: T[] }
 

@@ -153,6 +153,7 @@ export const InlineReferenceEditor = forwardRef<
     onCaretMove?: (value: string, caret: number) => void
     onBlur?: () => void
     onRemoveRef?: (index: number) => void
+    onPasteImages?: (files: File[]) => void
     onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void
   }
 >(function InlineReferenceEditor(
@@ -167,6 +168,7 @@ export const InlineReferenceEditor = forwardRef<
     onCaretMove,
     onBlur,
     onRemoveRef,
+    onPasteImages,
     onKeyDown,
   },
   ref,
@@ -212,7 +214,9 @@ export const InlineReferenceEditor = forwardRef<
             ? t('conv.ref.annotation')
             : type === 'project'
               ? t('conv.ref.project')
-              : t('conv.ref.resource')
+              : type === 'attachment'
+                ? t('conv.ref.attachment')
+                : t('conv.ref.resource')
       const title = document.createElement('span')
       title.className = 'truncate'
       title.textContent = resource?.title ?? segment.label
@@ -253,8 +257,22 @@ export const InlineReferenceEditor = forwardRef<
 
   function onPaste(event: ClipboardEvent<HTMLDivElement>) {
     event.preventDefault()
-    insertPlainText(event.clipboardData.getData('text/plain'))
-    emitChange()
+    const itemImages = Array.from(event.clipboardData.items)
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null)
+    const images = itemImages.length > 0
+      ? itemImages
+      : Array.from(event.clipboardData.files).filter((file) =>
+          file.type.startsWith('image/'),
+        )
+    if (images.length > 0) onPasteImages?.(images)
+
+    const text = event.clipboardData.getData('text/plain')
+    if (text) {
+      insertPlainText(text)
+      emitChange()
+    }
   }
 
   return (

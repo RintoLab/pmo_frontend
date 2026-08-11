@@ -17,11 +17,9 @@ function buildUrl(path: string): string {
   return `${config.apiBaseUrl}${normalized}`
 }
 
-function buildHeaders(hasBody: boolean): HeadersInit {
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-  }
-  if (hasBody) {
+function buildHeaders(hasJsonBody: boolean, accept = 'application/json'): HeadersInit {
+  const headers: Record<string, string> = { Accept: accept }
+  if (hasJsonBody) {
     headers['Content-Type'] = 'application/json'
   }
   if (config.apiToken) {
@@ -33,13 +31,18 @@ function buildHeaders(hasBody: boolean): HeadersInit {
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET'
   const hasBody = options.body !== undefined && options.body !== null
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
 
   let response: Response
   try {
     response = await fetch(buildUrl(path), {
       method,
-      headers: buildHeaders(hasBody),
-      body: hasBody ? JSON.stringify(options.body) : undefined,
+      headers: buildHeaders(hasBody && !isFormData),
+      body: hasBody
+        ? isFormData
+          ? (options.body as FormData)
+          : JSON.stringify(options.body)
+        : undefined,
       signal: options.signal,
     })
   } catch (err) {
@@ -77,11 +80,32 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return (await response.json()) as T
 }
 
+export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  let response: Response
+  try {
+    response = await fetch(buildUrl(path), {
+      headers: buildHeaders(false, 'image/png, image/jpeg, image/gif, image/webp'),
+      signal,
+    })
+  } catch (err) {
+    const message =
+      err instanceof Error && err.name === 'AbortError'
+        ? translate(getActiveLocale(), 'error.network.aborted')
+        : translate(getActiveLocale(), 'error.network.unreachable')
+    throw new ApiError({ status: 0, code: 'network_error', message })
+  }
+  if (!response.ok) throw await parseApiError(response)
+  return response.blob()
+}
+
 export const api = {
   get: <T>(path: string, signal?: AbortSignal) =>
     apiRequest<T>(path, { method: 'GET', signal }),
 
   post: <T>(path: string, body?: unknown, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: 'POST', body, signal }),
+
+  postForm: <T>(path: string, body: FormData, signal?: AbortSignal) =>
     apiRequest<T>(path, { method: 'POST', body, signal }),
 
   patch: <T>(path: string, body?: unknown, signal?: AbortSignal) =>

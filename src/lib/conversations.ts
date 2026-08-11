@@ -64,6 +64,25 @@ export function conversationWaitingCount(
   return items.filter((c) => c.status === 'waiting').length
 }
 
+/** Builds transient MessageRef-shaped rows so optimistic turns render their refs immediately. */
+export function messageRefsFromInputs(inputs: readonly MessageRefInput[]): MessageRef[] {
+  return inputs.map((input, position) => {
+    const id = 'id' in input && typeof input.id === 'string' ? input.id : null
+    const documentId =
+      'document_id' in input && typeof input.document_id === 'string'
+        ? input.document_id
+        : null
+    return {
+      id: `local-ref-${position}`,
+      position,
+      ref_type: input.type,
+      ref_id: input.type === 'project' ? null : id,
+      ref_document_id: documentId,
+      payload: { ...input },
+    }
+  })
+}
+
 export function messageToTurn(msg: ConversationMessage): ConversationTurn {
   return {
     id: msg.id,
@@ -217,6 +236,16 @@ export function uniqueIds(ids: readonly string[]): string[] {
 
 export function annotationIdsFromRefs(refs: readonly MessageRef[]): string[] {
   return uniqueIds(refs.map(refAnnotationId).filter((x): x is string => Boolean(x)))
+}
+
+export function attachmentIdsFromRefs(refs: readonly MessageRef[]): string[] {
+  return uniqueIds(
+    refs.flatMap((ref) => {
+      if (ref.ref_type !== 'attachment' && ref.payload?.type !== 'attachment') return []
+      if (ref.ref_id) return [ref.ref_id]
+      return typeof ref.payload?.id === 'string' ? [ref.payload.id] : []
+    }),
+  )
 }
 
 export function annotationIdsFromMessages(

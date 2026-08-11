@@ -80,6 +80,7 @@ import {
   finalizeStreamingTurns,
   mergeAnnotationIdMaps,
   mergeTurnsPreservingThinking,
+  messageRefsFromInputs,
   messagesToTurns,
   missingRefsFromDetails,
   resolveActors,
@@ -1456,6 +1457,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         id: localId,
         role: 'user',
         body: messageBody,
+        refs: refs ? messageRefsFromInputs(refs) : undefined,
         inserted_at: new Date().toISOString(),
       },
     ])
@@ -1485,6 +1487,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         id: localId,
         role: 'user',
         body: message,
+        refs: refs.length > 0 ? messageRefsFromInputs(refs) : undefined,
         inserted_at: new Date().toISOString(),
       },
     ])
@@ -1949,6 +1952,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     }}
                     assistantOptions={assistantOptions}
                     assistantId={activeAssistantId}
+                    attachmentActorId={defaultActors.human?.id ?? null}
                     onAssistantChange={(id) => void handleAssistantChange(id)}
                     onRename={handleConversationRename}
                     mentionContext={{
