@@ -1,2 +1,3 @@
-/** @deprecated 使用 hooks/PiChatProvider 的 usePiChat */
-export { usePiChat, PiChatProvider } from '@/hooks/PiChatProvider'
+/** @deprecated 分别从 PiChatContext 与 PiChatProvider 导入。 */
+export { usePiChat } from '@/hooks/PiChatContext'
+export { PiChatProvider } from '@/hooks/PiChatProvider'

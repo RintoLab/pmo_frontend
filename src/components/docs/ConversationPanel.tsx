@@ -37,6 +37,10 @@ import {
 } from '@/components/chat/ResourceMentionMenu'
 import { UiRequestPanel } from '@/components/chat/UiRequestPanel'
 import { BlockView } from '@/components/docs/BlockView'
+import type {
+  TopicAnnotationRef,
+  TopicResourceRef,
+} from '@/components/docs/conversationPanelTypes'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Field, Select, TextInput } from '@/components/ui/field'
@@ -52,10 +56,7 @@ import {
   readAnnotationDrag,
   type DraggedAnnotationRef,
 } from '@/lib/annotationDrag'
-import {
-  annCollabVisual,
-  type AnnCollabVisual,
-} from '@/lib/annCollab'
+import type { AnnCollabVisual } from '@/lib/annCollab'
 import {
   attachmentIdsFromRefs,
   conversationTitle,
@@ -78,28 +79,6 @@ import type {
   MessageRefInput,
 } from '@/types/conversations'
 import type { PiAnswerPayload, PiUiRequest } from '@/types/piSession'
-
-/** 话题详情顶部 / 空态展示的关联批注摘要 */
-export type TopicAnnotationRef = {
-  id: string
-  /** 截断后的正文预览 */
-  preview: string
-  status?: string
-}
-
-/** 聊天窗口顶部展示的关联资源。 */
-export type TopicResourceRef = {
-  type: string
-  id: string
-  title: string
-  subtitle?: string
-  href?: string
-  status?: string
-}
-
-export type { AnnCollabVisual, ResourceMentionContext }
-export { annCollabVisual }
-export { conversationWaitingCount, sortConversations } from '@/lib/conversations'
 
 /** 返回光标前正在输入的 @ 查询；空白和常见中英文标点都可作为边界。 */
 function mentionAtCaret(
@@ -898,6 +877,7 @@ export function ConversationDetail({
               type="file"
               accept="image/png,image/jpeg,image/gif,image/webp"
               multiple
+              aria-label={t('conv.image.upload')}
               className="sr-only"
               onChange={(event) => addImages(event.target.files)}
             />
@@ -1017,6 +997,8 @@ export function ConversationDetail({
               (!assistantId && assistantOptions.length > 0)
             }
             loading={sending}
+            aria-label={t('conv.send')}
+            title={t('conv.send')}
             onClick={() => void submit()}
           >
             <SendHorizontal className="size-4" />
@@ -1198,7 +1180,7 @@ function MessageBodyWithReferences({
           <span
             key={`${segment.index}:${index}`}
             title={refPlaceholderTitle(ref, fallback)}
-            className="mx-0.5 inline-flex max-w-52 items-center gap-1 rounded-md bg-primary-foreground/15 px-1.5 py-0.5 align-baseline text-[0.78rem] font-medium leading-tight"
+            className="mx-0.5 inline-flex max-w-52 items-center gap-1 rounded-md border border-primary-foreground/50 px-1.5 py-0.5 align-baseline text-[0.78rem] font-medium leading-tight"
           >
             <Link2 className="size-3 shrink-0" />
             <span className="truncate">{refPlaceholderTitle(ref, fallback)}</span>
@@ -1222,17 +1204,17 @@ function MessageBubble({
   if (msg.role === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[92%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-primary-foreground">
+        <div className="max-w-[92%] rounded-2xl rounded-br-md bg-primary-hover px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-primary-foreground">
           {refCount > 0 ? (
             <div className="mb-1.5">
-              <span className="rounded-md bg-primary-foreground/15 px-1.5 py-0.5 text-[0.72rem] font-medium">
+              <span className="rounded-md border border-primary-foreground/50 px-1.5 py-0.5 text-[0.72rem] font-medium">
                 {t('conv.refs', { n: refCount })}
               </span>
             </div>
           ) : null}
           <MessageAttachments refs={msg.refs} />
           <MessageBodyWithReferences body={msg.body} refs={msg.refs} />
-          <div className="mt-1 text-right text-[0.68rem] opacity-75">
+          <div className="mt-1 text-right text-[0.68rem] text-primary-foreground">
             {formatDateTime(msg.inserted_at, locale)}
           </div>
         </div>

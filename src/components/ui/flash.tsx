@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -15,16 +13,12 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { Button } from '@/components/ui/button'
-
-type FlashVariant = 'error' | 'info' | 'success' | 'warning'
-
-type FlashInput = {
-  message: string
-  title?: string
-  variant?: FlashVariant
-  /** 自动关闭毫秒数；0 表示不自动关闭。默认 success/info 3200，error/warning 5000 */
-  duration?: number
-}
+import {
+  FlashContext,
+  type FlashApi,
+  type FlashInput,
+  type FlashVariant,
+} from '@/components/ui/flashContext'
 
 type FlashItem = {
   id: string
@@ -33,18 +27,6 @@ type FlashItem = {
   variant: FlashVariant
   duration: number
 }
-
-type FlashApi = {
-  show: (input: FlashInput) => string
-  success: (message: string, opts?: Omit<FlashInput, 'message' | 'variant'>) => string
-  error: (message: string, opts?: Omit<FlashInput, 'message' | 'variant'>) => string
-  info: (message: string, opts?: Omit<FlashInput, 'message' | 'variant'>) => string
-  warning: (message: string, opts?: Omit<FlashInput, 'message' | 'variant'>) => string
-  dismiss: (id: string) => void
-  clear: () => void
-}
-
-const FlashContext = createContext<FlashApi | null>(null)
 
 const DEFAULT_DURATION: Record<FlashVariant, number> = {
   success: 3200,
@@ -139,14 +121,6 @@ export function FlashProvider({ children }: { children: ReactNode }) {
       <FlashViewport items={items} onDismiss={dismiss} />
     </FlashContext.Provider>
   )
-}
-
-export function useFlash(): FlashApi {
-  const ctx = useContext(FlashContext)
-  if (!ctx) {
-    throw new Error('useFlash must be used within FlashProvider')
-  }
-  return ctx
 }
 
 function FlashViewport({

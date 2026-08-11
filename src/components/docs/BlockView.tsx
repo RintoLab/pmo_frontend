@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Image as ImageIcon } from 'lucide-react'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { MermaidBlock } from '@/components/docs/MermaidBlock'
-import { useDocReaderSettings } from '@/hooks/useDocReaderSettings'
+import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useT } from '@/i18n/context'
 import {
   highlightCode,
@@ -123,7 +123,8 @@ function HighlightedCode({ code, lang }: { code: string; lang: string }) {
         </figcaption>
       ) : null}
       <pre
-        className="overflow-x-auto p-3.5 font-mono text-[0.91em] leading-relaxed"
+        tabIndex={0}
+        className="overflow-x-auto p-3.5 font-mono text-[0.91em] leading-relaxed outline-none focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/40"
         style={{ color: fg }}
       >
         <code>

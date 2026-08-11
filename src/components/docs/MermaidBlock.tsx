@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useDocReaderSettings } from '@/hooks/useDocReaderSettings'
+import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useT } from '@/i18n/context'
 import { resolveMermaidTheme } from '@/lib/mermaidThemes'
 import { useTheme } from '@/theme/context'

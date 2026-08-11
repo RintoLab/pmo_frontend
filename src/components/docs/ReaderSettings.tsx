@@ -8,8 +8,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import type { DocReaderSettings } from '@/hooks/useDocReaderSettings'
-import { DOC_READER_SIZE } from '@/hooks/useDocReaderSettings'
+import {
+  DOC_READER_SIZE,
+  type DocReaderSettings,
+} from '@/lib/docReaderSettings'
 import type { MessageKey } from '@/i18n'
 import { useT } from '@/i18n/context'
 import type { CodeThemeId } from '@/lib/codeThemes'

@@ -3,7 +3,7 @@ import {
   parseStoredSettings,
   reconcileThemeOverrides,
   DOC_READER_DEFAULTS,
-} from '@/hooks/useDocReaderSettings'
+} from '@/lib/docReaderSettings'
 import {
   DOC_FONT_OPTIONS,
   firstAvailableFont,

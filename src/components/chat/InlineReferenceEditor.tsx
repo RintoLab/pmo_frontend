@@ -285,6 +285,7 @@ export const InlineReferenceEditor = forwardRef<
       <div
         ref={rootRef}
         role="textbox"
+        aria-label={t('conv.composer.label')}
         aria-multiline="true"
         aria-disabled={disabled || undefined}
         contentEditable={!disabled}

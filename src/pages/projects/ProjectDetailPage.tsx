@@ -23,8 +23,9 @@ import { MiniGantt } from '@/components/gantt/MiniGantt'
 import { WbsTree } from '@/components/wbs/WbsTree'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { useFlash } from '@/components/ui/flash'
+import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/buttonVariants'
+import { useFlash } from '@/components/ui/flashContext'
 import {
   DropdownMenu,
   DropdownMenuContent,

@@ -1,10 +1,8 @@
 import { useMemo, useState } from 'react'
 import { ChevronLeft, MessageSquarePlus, MessagesSquare } from 'lucide-react'
 import { AnnotationCard } from '@/components/docs/AnnotationCard'
-import {
-  annCollabVisual,
-  AnnTopicButton,
-} from '@/components/docs/ConversationPanel'
+import { AnnTopicButton } from '@/components/docs/ConversationPanel'
+import { annCollabVisual } from '@/lib/annCollab'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Spinner } from '@/components/ui/spinner'

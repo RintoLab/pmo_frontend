@@ -5,7 +5,7 @@ import {
   type ConversationChatPanelHandle,
 } from '@/components/chat/ConversationChatPanel'
 import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
-import type { ResourceMentionContext } from '@/components/docs/ConversationPanel'
+import type { ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
 
 function mentionContextForPath(pathname: string): ResourceMentionContext {
   if (pathname === '/') return { kind: 'home' }

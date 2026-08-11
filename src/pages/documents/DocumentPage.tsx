@@ -41,10 +41,9 @@ import {
   ConversationDetail,
   ConversationList,
   ConversationPanelExpandButton,
-  conversationWaitingCount,
   TabBadge,
-  type TopicResourceRef,
 } from '@/components/docs/ConversationPanel'
+import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
 import { BlockView } from '@/components/docs/BlockView'
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import { SelectionActionMenu } from '@/components/docs/SelectionActionMenu'
@@ -54,11 +53,11 @@ import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { useFlash } from '@/components/ui/flash'
+import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useAsync } from '@/hooks/useAsync'
-import { useDocReaderSettings } from '@/hooks/useDocReaderSettings'
+import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
 import {
   anchorsFromSelection,
@@ -90,6 +89,7 @@ import {
   uniqueIds,
 } from '@/lib/conversations'
 import { getFontOption } from '@/lib/docFonts'
+import { conversationWaitingCount } from '@/lib/conversations'
 import { formatDateTime } from '@/lib/format'
 import { inlineRefToken } from '@/lib/inlineRefs'
 import { cn } from '@/lib/utils'

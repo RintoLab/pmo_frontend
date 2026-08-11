@@ -25,11 +25,11 @@ import {
   ConversationDetail,
   ConversationList,
   ConversationPanelExpandButton,
-  type ResourceMentionContext,
-  type TopicResourceRef,
 } from '@/components/docs/ConversationPanel'
+import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
+import type { ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
 import { Spinner } from '@/components/ui/spinner'
-import { useFlash } from '@/components/ui/flash'
+import { useFlash } from '@/components/ui/flashContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import {
