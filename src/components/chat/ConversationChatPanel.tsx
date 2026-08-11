@@ -24,6 +24,7 @@ import { getProject } from '@/api/projects'
 import {
   ConversationDetail,
   ConversationList,
+  ConversationPanelExpandButton,
   type ResourceMentionContext,
   type TopicResourceRef,
 } from '@/components/docs/ConversationPanel'
@@ -84,9 +85,17 @@ export const ConversationChatPanel = forwardRef<
     className?: string
     showFooterNewAction?: boolean
     mentionContext?: ResourceMentionContext
+    expanded?: boolean
+    onToggleExpanded?: () => void
   }
 >(function ConversationChatPanel(
-  { className, showFooterNewAction = true, mentionContext = { kind: 'global' } },
+  {
+    className,
+    showFooterNewAction = true,
+    mentionContext = { kind: 'global' },
+    expanded = false,
+    onToggleExpanded,
+  },
   ref,
 ) {
   const t = useT()
@@ -673,6 +682,8 @@ export const ConversationChatPanel = forwardRef<
           attachmentActorId={defaults.human?.id ?? null}
           onAssistantChange={changeAssistant}
           onRename={renameConversation}
+          expanded={expanded}
+          onToggleExpanded={onToggleExpanded}
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
@@ -684,6 +695,14 @@ export const ConversationChatPanel = forwardRef<
             <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
               {conversations.length}
             </span>
+            {onToggleExpanded ? (
+              <span className="ml-auto">
+                <ConversationPanelExpandButton
+                  expanded={expanded}
+                  onToggle={onToggleExpanded}
+                />
+              </span>
+            ) : null}
           </header>
           {conversationsQuery.status === 'loading' && !conversationsQuery.data ? (
             <div className="flex min-h-0 flex-1 items-center justify-center">

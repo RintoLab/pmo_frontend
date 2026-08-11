@@ -66,6 +66,7 @@ import {
   compactInlineRefs,
   inlineRefToken,
   insertInlineRef,
+  parseInlineRefs,
   removeInlineRef,
 } from '@/lib/inlineRefs'
 import { cn } from '@/lib/utils'
@@ -264,6 +265,35 @@ export type AssistantOption = {
   detail?: string | null
 }
 
+/** 浮动话题窗口在列表、详情中共用的放大/还原按钮。 */
+export function ConversationPanelExpandButton({
+  expanded,
+  onToggle,
+}: {
+  expanded: boolean
+  onToggle: () => void
+}) {
+  const { t } = useI18n()
+  const label = expanded ? t('conv.panel.collapse') : t('conv.panel.expand')
+  return (
+    <Button
+      size="icon"
+      variant="ghost"
+      className="shrink-0"
+      onClick={onToggle}
+      aria-label={label}
+      aria-expanded={expanded}
+      title={label}
+    >
+      {expanded ? (
+        <Minimize2 className="size-4" />
+      ) : (
+        <Maximize2 className="size-4" />
+      )}
+    </Button>
+  )
+}
+
 export function ConversationDetail({
   conversation,
   turns,
@@ -376,25 +406,11 @@ export function ConversationDetail({
       : t(`conv.status.${activityStatus}`)
   const activityGlyphStatus: ConversationUiStatus =
     activityStatus === 'ready' ? 'idle' : activityStatus
-  const expandLabel = expanded
-    ? t('conv.panel.collapse')
-    : t('conv.panel.expand')
   const panelToggle = onToggleExpanded ? (
-    <Button
-      size="icon"
-      variant="ghost"
-      className="shrink-0"
-      onClick={onToggleExpanded}
-      aria-label={expandLabel}
-      aria-expanded={expanded}
-      title={expandLabel}
-    >
-      {expanded ? (
-        <Minimize2 className="size-4" />
-      ) : (
-        <Maximize2 className="size-4" />
-      )}
-    </Button>
+    <ConversationPanelExpandButton
+      expanded={expanded}
+      onToggle={onToggleExpanded}
+    />
   ) : null
 
   function discardAttachments(items: ComposerAttachment[]) {
@@ -1148,6 +1164,51 @@ function MessageAttachments({ refs }: { refs: ConversationTurn['refs'] }) {
   )
 }
 
+function refPlaceholderTitle(
+  ref: NonNullable<ConversationTurn['refs']>[number],
+  fallback: string,
+) {
+  const payload = ref.payload
+  const explicit = [payload?.title, payload?.name, payload?.filename].find(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0,
+  )
+  return explicit ?? fallback
+}
+
+/** 把 [type](reference#N) 渲染成消息内可见的原子占位，而不是暴露协议文本。 */
+function MessageBodyWithReferences({
+  body,
+  refs = [],
+}: {
+  body: string
+  refs?: NonNullable<ConversationTurn['refs']>
+}) {
+  const { t } = useI18n()
+  const segments = parseInlineRefs(body)
+  return (
+    <p className="whitespace-pre-wrap">
+      {segments.map((segment, index) => {
+        if (segment.type === 'text') return segment.content
+        const ref =
+          refs.find((item) => item.position === segment.index) ?? refs[segment.index]
+        if (!ref) return segment.token
+        const type = ref.ref_type || segment.label
+        const fallback = resourceLabel(type, t)
+        return (
+          <span
+            key={`${segment.index}:${index}`}
+            title={refPlaceholderTitle(ref, fallback)}
+            className="mx-0.5 inline-flex max-w-52 items-center gap-1 rounded-md bg-primary-foreground/15 px-1.5 py-0.5 align-baseline text-[0.78rem] font-medium leading-tight"
+          >
+            <Link2 className="size-3 shrink-0" />
+            <span className="truncate">{refPlaceholderTitle(ref, fallback)}</span>
+          </span>
+        )
+      })}
+    </p>
+  )
+}
+
 function MessageBubble({
   msg,
   locale,
@@ -1170,7 +1231,7 @@ function MessageBubble({
             </div>
           ) : null}
           <MessageAttachments refs={msg.refs} />
-          <p className="whitespace-pre-wrap">{msg.body}</p>
+          <MessageBodyWithReferences body={msg.body} refs={msg.refs} />
           <div className="mt-1 text-right text-[0.68rem] opacity-75">
             {formatDateTime(msg.inserted_at, locale)}
           </div>

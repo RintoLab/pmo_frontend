@@ -36,11 +36,12 @@ import {
   AnnotationSidebar,
   type SidebarView,
 } from '@/components/docs/AnnotationSidebar'
+import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
 import {
   ConversationDetail,
   ConversationList,
+  ConversationPanelExpandButton,
   conversationWaitingCount,
-  StartTopicFab,
   TabBadge,
   type TopicResourceRef,
 } from '@/components/docs/ConversationPanel'
@@ -216,6 +217,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [contextAnnotationIds, setContextAnnotationIds] = useState<string[]>([])
   const [hoveredAnnotationId, setHoveredAnnotationId] = useState<string | null>(null)
   const [sidebarView, setSidebarView] = useState<SidebarView>('annotations')
+  const [topicPanelOpen, setTopicPanelOpen] = useState(false)
   const [topicPanelExpanded, setTopicPanelExpanded] = useState(false)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [activeConvMeta, setActiveConvMeta] = useState<Conversation | null>(null)
@@ -499,9 +501,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     composeDrafts,
   ])
 
-  const topicsPanelOpen =
-    sidebarView === 'conversations' || sidebarView === 'detail'
-
   const setAnnotationDragMode = useCallback((active: boolean) => {
     // 不能通过 state 重渲染：浏览器在 mousedown 时就决定能否开始原生拖拽，
     // 此时替换 mark DOM 会让已识别的拖拽源失效。直接同步切属性才稳定。
@@ -531,21 +530,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       window.removeEventListener('blur', deactivateOnBlur)
     }
   }, [setAnnotationDragMode])
-
-  useEffect(() => {
-    if (!topicPanelExpanded) return
-    const collapseOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        setTopicPanelExpanded(false)
-      }
-    }
-    window.addEventListener('keydown', collapseOnEscape)
-    return () => window.removeEventListener('keydown', collapseOnEscape)
-  }, [topicPanelExpanded])
-
-  useEffect(() => {
-    if (sidebarView !== 'detail') setTopicPanelExpanded(false)
-  }, [sidebarView])
 
   const clearComposeSelection = useCallback(() => {
     setComposeDrafts([])
@@ -1216,6 +1200,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   /** 离开话题进批注，并记下可返回的话题 */
   function leaveTopicToAnnotation(annId: string) {
     const fromTopicId = activeConvIdRef.current
+    setTopicPanelOpen(false)
     handleSidebarViewChange('annotations')
     setShowAnnMarks(true)
     setEntryAnnotationId(null)
@@ -1236,6 +1221,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     activeConvIdRef.current = id
     setActiveConvId(id)
     setSidebarView('detail')
+    setTopicPanelOpen(true)
     // 正文批注痕迹继续保留，方便直接拖进话题作为 ref。
     clearFocusedAnnotation()
     setChannelError(null)
@@ -1524,6 +1510,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   function handleSidebarViewChange(next: SidebarView) {
     setSidebarView(next)
+    if (next === 'annotations') setTopicPanelOpen(false)
     if (next !== 'detail') {
       detachChannel()
       activeConvIdRef.current = null
@@ -1688,37 +1675,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 >
                   <Highlighter className="size-3.5" />
                   {t('ann.marks.label')}
-                </button>
-                <button
-                  type="button"
-                  title={t('conv.tab')}
-                  aria-pressed={topicsPanelOpen}
-                  onClick={() => {
-                    if (topicsPanelOpen) {
-                      // 关掉话题栏：有来源批注则跳回，否则回到 marks 列表
-                      if (entryAnnotationId) {
-                        leaveTopicToAnnotation(entryAnnotationId)
-                      } else {
-                        handleSidebarViewChange('annotations')
-                        setShowAnnMarks(true)
-                        setEntryAnnotationId(null)
-                      }
-                      return
-                    }
-                    // 保留正文批注痕迹，打开话题后可拖入输入框做 ref。
-                    clearFocusedAnnotation()
-                    setSidebarView('conversations')
-                  }}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.84rem] transition-colors',
-                    topicsPanelOpen
-                      ? 'border-primary/30 bg-primary-soft font-semibold text-primary'
-                      : 'border-border bg-card text-muted-foreground hover:text-heading',
-                  )}
-                >
-                  <MessagesSquare className="size-3.5" />
-                  {t('conv.tab')}
-                  <TabBadge count={waitingTopicCount} tone="waiting" />
                 </button>
               </>
             ) : null}
@@ -1903,100 +1859,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           </article>
           </div>
 
-          {/* marks / topics 二选一：右侧只挂一栏 */}
-          {topicsPanelOpen ? (
-            <>
-              {topicPanelExpanded ? (
-                <button
-                  type="button"
-                  aria-label={t('conv.panel.collapse')}
-                  className="fixed inset-0 z-30 cursor-default bg-black/25 backdrop-blur-[1px] xl:hidden"
-                  onClick={() => setTopicPanelExpanded(false)}
-                />
-              ) : null}
-              <div
-                className={cn(
-                  'flex min-h-0 shrink-0 flex-col transition-[width] duration-200',
-                  topicPanelExpanded
-                    ? 'fixed inset-x-3 top-[4.5rem] bottom-3 z-40 h-auto w-auto shadow-2xl xl:static xl:z-auto xl:h-full xl:w-[clamp(35rem,48vw,47.5rem)] xl:shadow-none'
-                    : 'h-[min(26rem,46vh)] w-full xl:h-full xl:w-[22rem]',
-                )}
-              >
-              <aside
-                className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card"
-                aria-label={t('conv.tab')}
-              >
-                {sidebarView === 'detail' && activeConversation ? (
-                  <ConversationDetail
-                    conversation={activeConversation}
-                    turns={activeTurns}
-                    pendingUi={pendingUi}
-                    connecting={connectingConv}
-                    streaming={streamingConv}
-                    channelError={channelError}
-                    topicAnnotations={topicAnnotations}
-                    topicResources={topicResources}
-                    backToAnnotation={Boolean(entryAnnotationId)}
-                    onBack={() => {
-                      if (entryAnnotationId) {
-                        leaveTopicToAnnotation(entryAnnotationId)
-                        return
-                      }
-                      handleSidebarViewChange('conversations')
-                    }}
-                    onSend={handleSendMessage}
-                    onAnswerUi={(payload) => void handleAnswerUi(payload)}
-                    onOpenAnnotation={(annId) => {
-                      if (!annotationById.has(annId)) return
-                      leaveTopicToAnnotation(annId)
-                    }}
-                    assistantOptions={assistantOptions}
-                    assistantId={activeAssistantId}
-                    attachmentActorId={defaultActors.human?.id ?? null}
-                    onAssistantChange={(id) => void handleAssistantChange(id)}
-                    onRename={handleConversationRename}
-                    mentionContext={{
-                      kind: 'document',
-                      documentId: docId,
-                      annotations,
-                    }}
-                    expanded={topicPanelExpanded}
-                    onToggleExpanded={() =>
-                      setTopicPanelExpanded((expanded) => !expanded)
-                    }
-                  />
-                ) : (
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    <header className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2.5">
-                      <MessagesSquare className="size-4 text-primary" />
-                      <h2 className="text-[0.95rem] font-semibold text-heading">
-                        {t('conv.tab')}
-                      </h2>
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
-                        {conversations.length}
-                      </span>
-                      <TabBadge count={waitingTopicCount} tone="waiting" />
-                    </header>
-                    <ConversationList
-                      items={conversations}
-                      onOpen={(id) => void openConversation(id)}
-                      onNew={() => void handleNewConversation()}
-                      hasOpenAnnotations={openCount > 0}
-                      onGoAnnotations={() => {
-                        handleSidebarViewChange('annotations')
-                        setShowAnnMarks(true)
-                      }}
-                    />
-                  </div>
-                )}
-                </aside>
-              </div>
-            </>
-          ) : showAnnMarks ? (
+          {/* 批注固定留在文档侧栏；话题统一使用右下角浮动窗口。 */}
+          {showAnnMarks ? (
             <div
               className={cn(
                 'flex min-h-0 w-full shrink-0 flex-col',
-                // 与正文列同高；开话题按钮改为页面右下角浮动，不占侧栏底
                 'h-[min(26rem,46vh)] xl:h-full xl:w-[22rem]',
               )}
             >
@@ -2039,20 +1906,112 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         </div>
       )}
 
-      {mode === 'read' && hasContent && sidebarView !== 'detail' ? (
-        <StartTopicFab
-          onStart={() => void handleNewConversation()}
-          onDropRefs={(refs) =>
-            void handleNewConversation(
-              refs.map(({ id, document_id }) => ({
-                type: 'annotation',
-                id,
-                document_id,
-              })),
-            )
+      <FloatingConversationWindow
+        open={topicPanelOpen}
+        expanded={topicPanelExpanded}
+        onOpenChange={(open) => {
+          setTopicPanelOpen(open)
+          if (open && sidebarView === 'annotations') {
+            setSidebarView('conversations')
           }
-        />
-      ) : null}
+        }}
+        onExpandedChange={setTopicPanelExpanded}
+        onStart={() => {
+          setTopicPanelOpen(true)
+          void handleNewConversation()
+        }}
+        onDropRefs={
+          mode === 'read' && hasContent
+            ? (refs) => {
+                setTopicPanelOpen(true)
+                void handleNewConversation(
+                  refs.map(({ id, document_id }) => ({
+                    type: 'annotation',
+                    id,
+                    document_id,
+                  })),
+                )
+              }
+            : undefined
+        }
+      >
+        <aside
+          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card"
+          aria-label={t('conv.tab')}
+        >
+          {sidebarView === 'detail' && activeConversation ? (
+            <ConversationDetail
+              conversation={activeConversation}
+              turns={activeTurns}
+              pendingUi={pendingUi}
+              connecting={connectingConv}
+              streaming={streamingConv}
+              channelError={channelError}
+              topicAnnotations={topicAnnotations}
+              topicResources={topicResources}
+              backToAnnotation={Boolean(entryAnnotationId)}
+              onBack={() => {
+                if (entryAnnotationId) {
+                  leaveTopicToAnnotation(entryAnnotationId)
+                  return
+                }
+                handleSidebarViewChange('conversations')
+              }}
+              onSend={handleSendMessage}
+              onAnswerUi={(payload) => void handleAnswerUi(payload)}
+              onOpenAnnotation={(annId) => {
+                if (!annotationById.has(annId)) return
+                leaveTopicToAnnotation(annId)
+              }}
+              assistantOptions={assistantOptions}
+              assistantId={activeAssistantId}
+              attachmentActorId={defaultActors.human?.id ?? null}
+              onAssistantChange={(id) => void handleAssistantChange(id)}
+              onRename={handleConversationRename}
+              mentionContext={{
+                kind: 'document',
+                documentId: docId,
+                annotations,
+              }}
+              expanded={topicPanelExpanded}
+              onToggleExpanded={() =>
+                setTopicPanelExpanded((expanded) => !expanded)
+              }
+            />
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <header className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2.5">
+                <MessagesSquare className="size-4 text-primary" />
+                <h2 className="text-[0.95rem] font-semibold text-heading">
+                  {t('conv.tab')}
+                </h2>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
+                  {conversations.length}
+                </span>
+                <TabBadge count={waitingTopicCount} tone="waiting" />
+                <span className="ml-auto">
+                  <ConversationPanelExpandButton
+                    expanded={topicPanelExpanded}
+                    onToggle={() =>
+                      setTopicPanelExpanded((expanded) => !expanded)
+                    }
+                  />
+                </span>
+              </header>
+              <ConversationList
+                items={conversations}
+                onOpen={(id) => void openConversation(id)}
+                onNew={() => void handleNewConversation()}
+                hasOpenAnnotations={openCount > 0}
+                onGoAnnotations={() => {
+                  handleSidebarViewChange('annotations')
+                  setShowAnnMarks(true)
+                }}
+              />
+            </div>
+          )}
+        </aside>
+      </FloatingConversationWindow>
 
       <SelectionActionMenu
         visible={
