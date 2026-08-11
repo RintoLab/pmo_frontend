@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { MessageSquarePlus, X } from 'lucide-react'
 import {
@@ -6,7 +6,20 @@ import {
   type ConversationChatPanelHandle,
 } from '@/components/chat/ConversationChatPanel'
 import { Button } from '@/components/ui/button'
+import type { ResourceMentionContext } from '@/components/docs/ConversationPanel'
 import { useT } from '@/i18n/context'
+
+function mentionContextForPath(pathname: string): ResourceMentionContext {
+  if (pathname === '/') return { kind: 'home' }
+  const projectMatch = pathname.match(/^\/projects\/([^/]+)$/)
+  if (projectMatch) {
+    return {
+      kind: 'project',
+      projectSlug: decodeURIComponent(projectMatch[1]!),
+    }
+  }
+  return { kind: 'global' }
+}
 
 function isDocumentWorkspacePath(pathname: string): boolean {
   if (pathname === '/demo/annotations') return true
@@ -25,6 +38,7 @@ export function ChatWindow() {
   const t = useT()
   const { pathname } = useLocation()
   const panelRef = useRef<ConversationChatPanelHandle>(null)
+  const mentionContext = useMemo(() => mentionContextForPath(pathname), [pathname])
   const [starting, setStarting] = useState(false)
   const [panelOpen, setPanelOpenState] = useState(() => {
     try {
@@ -66,7 +80,11 @@ export function ChatWindow() {
             : 'hidden'
         }
       >
-        <ConversationChatPanel ref={panelRef} showFooterNewAction={false} />
+        <ConversationChatPanel
+          ref={panelRef}
+          showFooterNewAction={false}
+          mentionContext={mentionContext}
+        />
       </div>
 
       <div

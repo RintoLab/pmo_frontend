@@ -89,6 +89,7 @@ import {
 } from '@/lib/conversations'
 import { getFontOption } from '@/lib/docFonts'
 import { formatDateTime } from '@/lib/format'
+import { inlineRefToken } from '@/lib/inlineRefs'
 import { cn } from '@/lib/utils'
 import type {
   Conversation,
@@ -119,14 +120,17 @@ type DocumentPageProps = {
   forcedDocId?: string
 }
 
+function refInputKey(ref: MessageRefInput): string {
+  return ref.type === 'annotation'
+    ? `annotation:${ref.document_id}:${ref.id}`
+    : JSON.stringify(ref)
+}
+
 function uniqueRefInputs(refs: readonly MessageRefInput[]): MessageRefInput[] {
   const out: MessageRefInput[] = []
   const seen = new Set<string>()
   for (const ref of refs) {
-    const key =
-      ref.type === 'annotation'
-        ? `annotation:${ref.document_id}:${ref.id}`
-        : JSON.stringify(ref)
+    const key = refInputKey(ref)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(ref)
@@ -1430,7 +1434,20 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     const actors = await requireActors()
     if (!actors) throw new Error(t('conv.needActors'))
 
-    const mergedRefs = uniqueRefInputs([...pendingTopicRefs, ...droppedRefs])
+    // 输入框里的 refs 已由 [type](reference#N) 定位，必须保持在数组前部。
+    // 开话题时预填、但没有光标位置的 refs 追加到正文末尾并补上 link。
+    const inlineRefs = uniqueRefInputs(droppedRefs)
+    const inlineKeys = new Set(inlineRefs.map(refInputKey))
+    const pendingOnly = uniqueRefInputs(pendingTopicRefs).filter(
+      (ref) => !inlineKeys.has(refInputKey(ref)),
+    )
+    const mergedRefs = [...inlineRefs, ...pendingOnly]
+    const pendingMarkers = pendingOnly.map((ref, index) =>
+      inlineRefToken(inlineRefs.length + index, ref.type),
+    )
+    const messageBody = pendingMarkers.length > 0
+      ? `${body}${/\s$/.test(body) ? '' : ' '}${pendingMarkers.join(' ')}`
+      : body
     const refs = mergedRefs.length > 0 ? mergedRefs : undefined
     const localId = `local-${Date.now()}`
     setActiveTurns((prev) => [
@@ -1438,7 +1455,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       {
         id: localId,
         role: 'user',
-        body,
+        body: messageBody,
         inserted_at: new Date().toISOString(),
       },
     ])
@@ -1447,7 +1464,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setMissingRefsPrompt(null)
 
     await promptOnChannel({
-      body,
+      body: messageBody,
       actorId: actors.humanId,
       refs,
       localId,
@@ -1934,6 +1951,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     assistantId={activeAssistantId}
                     onAssistantChange={(id) => void handleAssistantChange(id)}
                     onRename={handleConversationRename}
+                    mentionContext={{
+                      kind: 'document',
+                      documentId: docId,
+                      annotations,
+                    }}
                     expanded={topicPanelExpanded}
                     onToggleExpanded={() =>
                       setTopicPanelExpanded((expanded) => !expanded)

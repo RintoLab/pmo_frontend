@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -20,9 +20,18 @@ import {
   Plus,
   SendHorizontal,
   Snowflake,
-  X,
 } from 'lucide-react'
 import { ThinkingBlock } from '@/components/chat/ChatMessages'
+import {
+  InlineReferenceEditor,
+  type InlineReferenceEditorHandle,
+} from '@/components/chat/InlineReferenceEditor'
+import {
+  ResourceMentionMenu,
+  type ComposerResourceRef,
+  type ResourceMentionContext,
+  type ResourceMentionMenuHandle,
+} from '@/components/chat/ResourceMentionMenu'
 import { UiRequestPanel } from '@/components/chat/UiRequestPanel'
 import { BlockView } from '@/components/docs/BlockView'
 import { Button } from '@/components/ui/button'
@@ -46,12 +55,17 @@ import {
 } from '@/lib/annCollab'
 import { conversationTitle, sortConversations } from '@/lib/conversations'
 import { formatDateTime, formatRelativeTime } from '@/lib/format'
+import {
+  compactInlineRefs,
+  inlineRefToken,
+  insertInlineRef,
+  removeInlineRef,
+} from '@/lib/inlineRefs'
 import { cn } from '@/lib/utils'
 import type {
   ConversationListItem,
   ConversationTurn,
   ConversationUiStatus,
-  MessageRef,
   MessageRefInput,
 } from '@/types/conversations'
 import type { PiAnswerPayload, PiUiRequest } from '@/types/piSession'
@@ -74,9 +88,25 @@ export type TopicResourceRef = {
   status?: string
 }
 
-export type { AnnCollabVisual }
+export type { AnnCollabVisual, ResourceMentionContext }
 export { annCollabVisual }
 export { conversationWaitingCount, sortConversations } from '@/lib/conversations'
+
+/** 返回光标前正在输入的 @ 查询；空白和常见中英文标点都可作为边界。 */
+function mentionAtCaret(
+  value: string,
+  caret: number,
+): { start: number; end: number; query: string } | null {
+  const before = value.slice(0, caret)
+  const match = before.match(/(?:^|[\s([{"'，。！？、：；])@([^\s@]*)$/u)
+  if (!match) return null
+  const query = match[1] ?? ''
+  return {
+    start: caret - query.length - 1,
+    end: caret,
+    query,
+  }
+}
 
 export function ConversationList({
   items,
@@ -234,6 +264,7 @@ export function ConversationDetail({
   assistantId,
   onAssistantChange,
   onRename,
+  mentionContext = { kind: 'global' },
   expanded = false,
   onToggleExpanded,
   onBack,
@@ -259,6 +290,8 @@ export function ConversationDetail({
   onAssistantChange?: (assistantId: string) => void | Promise<void>
   /** 手动标题会覆盖自动标题，后端负责标记 title_source=manual。 */
   onRename?: (title: string) => void | Promise<void>
+  /** @ 引用菜单按当前页面优先展示的资源范围。 */
+  mentionContext?: ResourceMentionContext
   expanded?: boolean
   onToggleExpanded?: () => void
   onBack: () => void
@@ -273,7 +306,16 @@ export function ConversationDetail({
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [renameBusy, setRenameBusy] = useState(false)
-  const [composerRefs, setComposerRefs] = useState<DraggedAnnotationRef[]>([])
+  const [composerRefs, setComposerRefs] = useState<ComposerResourceRef[]>([])
+  const [mention, setMention] = useState<{
+    start: number
+    end: number
+    query: string
+  } | null>(null)
+  const editorRef = useRef<InlineReferenceEditorHandle>(null)
+  const mentionMenuRef = useRef<ResourceMentionMenuHandle>(null)
+  /** Escape 后把当前 @ 当普通文本；离开该 token 或删掉 @ 后才允许再次触发。 */
+  const dismissedMentionStartRef = useRef<number | null>(null)
   const [dragOverPanel, setDragOverPanel] = useState(false)
   const [resourcesExpanded, setResourcesExpanded] = useState(false)
 
@@ -334,6 +376,8 @@ export function ConversationDetail({
   useEffect(() => {
     setComposer('')
     setComposerRefs([])
+    setMention(null)
+    dismissedMentionStartRef.current = null
     setDragOverPanel(false)
     setResourcesExpanded(false)
     setRenameOpen(false)
@@ -360,21 +404,39 @@ export function ConversationDetail({
     }
   }
 
+  function updateMention(value: string, caret: number) {
+    const candidate = mentionAtCaret(value, caret)
+    const dismissedStart = dismissedMentionStartRef.current
+    if (dismissedStart == null) {
+      setMention(candidate)
+      return
+    }
+
+    // 仍在 Escape 取消的同一个 @ token 内：保持菜单关闭，允许继续打字。
+    if (value[dismissedStart] === '@' && candidate?.start === dismissedStart) {
+      setMention(null)
+      return
+    }
+
+    // @ 被删掉、光标离开该 token，或开始了另一个 @：解除抑制。
+    dismissedMentionStartRef.current = null
+    setMention(candidate)
+  }
+
   async function submit() {
     const body = composer.trim()
     if (!body || sending || connecting) return
+    const compacted = compactInlineRefs(body, composerRefs)
     setSending(true)
     try {
       await onSend(
-        body,
-        composerRefs.map(({ id, document_id }) => ({
-          type: 'annotation',
-          id,
-          document_id,
-        })),
+        compacted.content,
+        compacted.refs.map((item) => item.ref),
       )
       setComposer('')
       setComposerRefs([])
+      setMention(null)
+      dismissedMentionStartRef.current = null
     } catch {
       /* 错误由上层展示；保留输入 */
     } finally {
@@ -409,11 +471,37 @@ export function ConversationDetail({
         if (items.length === 0) return
         event.preventDefault()
         setDragOverPanel(false)
-        setComposerRefs((prev) =>
-          Array.from(
-            new Map([...prev, ...items].map((item) => [item.id, item])).values(),
-          ),
-        )
+        const additions: ComposerResourceRef[] = items.map((item) => ({
+          key: `annotation:${item.document_id}:${item.id}`,
+          type: 'annotation',
+          id: item.id,
+          title: item.preview?.trim() || item.id,
+          ref: {
+            type: 'annotation',
+            id: item.id,
+            document_id: item.document_id,
+          },
+        }))
+        const nextRefs = [...composerRefs]
+        const markers: string[] = []
+        for (const addition of additions) {
+          let index = nextRefs.findIndex((item) => item.key === addition.key)
+          if (index < 0) {
+            index = nextRefs.length
+            nextRefs.push(addition)
+          }
+          markers.push(inlineRefToken(index, addition.type))
+        }
+        const caret = editorRef.current?.getCaret() ?? composer.length
+        const separator = caret > 0 && !/\s$/.test(composer.slice(0, caret)) ? ' ' : ''
+        const inserted = `${separator}${markers.join(' ')}`
+        setComposer(`${composer.slice(0, caret)}${inserted}${composer.slice(caret)}`)
+        setComposerRefs(nextRefs)
+        requestAnimationFrame(() => {
+          const nextCaret = caret + inserted.length
+          editorRef.current?.focus({ preventScroll: true })
+          editorRef.current?.setCaret(nextCaret)
+        })
       }}
     >
       {dragOverPanel ? (
@@ -587,32 +675,6 @@ export function ConversationDetail({
 
       {/* composer */}
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-3">
-        {composerRefs.length > 0 ? (
-          <div className="mb-2 flex flex-wrap gap-1.5" aria-label={t('conv.composerRefs')}>
-            {composerRefs.map((ref) => (
-              <span
-                key={ref.id}
-                className="inline-flex max-w-full items-center gap-1 rounded-lg border border-primary/25 bg-primary-soft px-2 py-1 text-[0.75rem] text-heading"
-              >
-                <span className="shrink-0 font-semibold text-primary">
-                  {t('conv.ref.annotation')}
-                </span>
-                <span className="max-w-44 truncate">{ref.preview?.trim() || ref.id}</span>
-                <button
-                  type="button"
-                  className="ml-0.5 cursor-pointer rounded-sm text-muted-foreground hover:text-destructive"
-                  aria-label={t('conv.removeRef')}
-                  title={t('conv.removeRef')}
-                  onClick={() =>
-                    setComposerRefs((prev) => prev.filter((item) => item.id !== ref.id))
-                  }
-                >
-                  <X className="size-3" />
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
         {assistantOptions.length > 0 && onAssistantChange ? (
           <div className="mb-2 flex items-center gap-1.5">
             <Link
@@ -652,11 +714,57 @@ export function ConversationDetail({
             />
           </div>
         ) : null}
-        <div className="flex items-end gap-1.5 rounded-2xl border border-input bg-background px-2 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/15">
-          <textarea
+        <div className="relative flex items-end gap-1.5 rounded-2xl border border-input bg-background px-2 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/15">
+          <ResourceMentionMenu
+            ref={mentionMenuRef}
+            open={mention !== null}
+            query={mention?.query ?? ''}
+            context={mentionContext}
+            onClose={() => setMention(null)}
+            onSelect={(resource) => {
+              const current = mention
+              if (!current) return
+              let refIndex = composerRefs.findIndex((item) => item.key === resource.key)
+              const nextRefs = [...composerRefs]
+              if (refIndex < 0) {
+                refIndex = nextRefs.length
+                nextRefs.push(resource)
+              }
+              const inserted = insertInlineRef(
+                composer,
+                current.start,
+                current.end,
+                refIndex,
+                resource.type,
+              )
+              setComposer(inserted.content)
+              setComposerRefs(nextRefs)
+              setMention(null)
+              dismissedMentionStartRef.current = null
+              requestAnimationFrame(() => {
+                editorRef.current?.focus()
+                editorRef.current?.setCaret(inserted.caret)
+              })
+            }}
+          />
+          <InlineReferenceEditor
+            ref={editorRef}
             value={composer}
-            onChange={(e) => setComposer(e.target.value)}
-            rows={2}
+            refs={composerRefs}
+            onChange={(value, caret) => {
+              setComposer(value)
+              updateMention(value, caret)
+            }}
+            onClick={updateMention}
+            onCaretMove={updateMention}
+            onBlur={() => setMention(null)}
+            onRemoveRef={(index) => {
+              setComposer(removeInlineRef(composer, index))
+              setComposerRefs((previous) =>
+                previous.filter((_, itemIndex) => itemIndex !== index),
+              )
+              requestAnimationFrame(() => editorRef.current?.focus())
+            }}
             placeholder={
               connecting
                 ? t('conv.connecting')
@@ -665,9 +773,33 @@ export function ConversationDetail({
                   : t('conv.composer.placeholder')
             }
             disabled={Boolean(connecting)}
-            className="max-h-28 min-h-[40px] flex-1 resize-none bg-transparent py-1.5 text-[0.9rem] leading-normal text-heading outline-none placeholder:text-muted-foreground disabled:opacity-60"
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              // Escape 直接在输入框这一层消费。菜单卸载/重渲染不能参与焦点处理，
+              // 否则 selection 事件会用仍在文本里的 @ 把菜单再次打开。
+              if (e.key === 'Escape' && mention && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                e.stopPropagation()
+                dismissedMentionStartRef.current = mention.start
+                setMention(null)
+                requestAnimationFrame(() => {
+                  const editor = editorRef.current
+                  const root = document.activeElement
+                  if (editor && !(root instanceof HTMLElement && root.isContentEditable)) {
+                    editor.focus({ preventScroll: true })
+                  }
+                })
+                return
+              }
+
+              const mentionHandled =
+                !e.nativeEvent.isComposing &&
+                mentionMenuRef.current?.handleKeyDown(e)
+              if (mentionHandled) {
+                e.preventDefault()
+                e.stopPropagation()
+                return
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
                 void submit()
               }
@@ -819,24 +951,6 @@ function TopicResourceList({
   )
 }
 
-function messageAnnotationIds(refs: MessageRef[] | undefined): string[] {
-  if (!refs?.length) return []
-  const out: string[] = []
-  const seen = new Set<string>()
-  for (const r of refs) {
-    const id =
-      r.ref_type === 'annotation' && r.ref_id
-        ? r.ref_id
-        : r.payload?.type === 'annotation' && typeof r.payload.id === 'string'
-          ? r.payload.id
-          : null
-    if (!id || seen.has(id)) continue
-    seen.add(id)
-    out.push(id)
-  }
-  return out
-}
-
 function MessageBubble({
   msg,
   locale,
@@ -845,16 +959,16 @@ function MessageBubble({
   locale: string
 }) {
   const { t } = useI18n()
-  const annIds = messageAnnotationIds(msg.refs)
+  const refCount = msg.refs?.length ?? 0
 
   if (msg.role === 'user') {
     return (
       <div className="flex justify-end">
         <div className="max-w-[92%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-primary-foreground">
-          {annIds.length > 0 ? (
+          {refCount > 0 ? (
             <div className="mb-1.5">
               <span className="rounded-md bg-primary-foreground/15 px-1.5 py-0.5 text-[0.72rem] font-medium">
-                {t('conv.refs', { n: annIds.length })}
+                {t('conv.refs', { n: refCount })}
               </span>
             </div>
           ) : null}

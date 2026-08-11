@@ -19,9 +19,11 @@ import {
   updateConversation,
 } from '@/api/conversations'
 import { getDocument } from '@/api/documents'
+import { getProject } from '@/api/projects'
 import {
   ConversationDetail,
   ConversationList,
+  type ResourceMentionContext,
   type TopicResourceRef,
 } from '@/components/docs/ConversationPanel'
 import { Spinner } from '@/components/ui/spinner'
@@ -44,6 +46,7 @@ import type {
   ConversationListItem,
   ConversationResourceRef,
   ConversationTurn,
+  MessageRefInput,
 } from '@/types/conversations'
 import { documentTitle } from '@/types/docs'
 import type {
@@ -75,9 +78,13 @@ export type ConversationChatPanelHandle = {
 
 export const ConversationChatPanel = forwardRef<
   ConversationChatPanelHandle,
-  { className?: string; showFooterNewAction?: boolean }
+  {
+    className?: string
+    showFooterNewAction?: boolean
+    mentionContext?: ResourceMentionContext
+  }
 >(function ConversationChatPanel(
-  { className, showFooterNewAction = true },
+  { className, showFooterNewAction = true, mentionContext = { kind: 'global' } },
   ref,
 ) {
   const t = useT()
@@ -211,6 +218,10 @@ export const ConversationChatPanel = forwardRef<
               subtitle,
               status: annotation.data.status,
             }
+          }
+          if (resource.type === 'project') {
+            const project = await getProject(resource.id)
+            return { ...fallback, title: project.data.name }
           }
           return fallback
         } catch {
@@ -536,7 +547,7 @@ export const ConversationChatPanel = forwardRef<
     }
   }
 
-  async function sendMessage(body: string) {
+  async function sendMessage(body: string, refs: MessageRefInput[] = []) {
     const id = activeIdRef.current
     const client = channelRef.current
     const selected = requireActors()
@@ -562,6 +573,7 @@ export const ConversationChatPanel = forwardRef<
     const result = await client.prompt({
       message: body,
       actor_id: selected.human.id,
+      refs: refs.length > 0 ? refs : undefined,
     })
     if (!result.ok) {
       setTurns((previous) => previous.filter((turn) => turn.id !== localId))
@@ -643,6 +655,7 @@ export const ConversationChatPanel = forwardRef<
           onBack={showList}
           onSend={sendMessage}
           onAnswerUi={(payload) => void answerUi(payload)}
+          mentionContext={mentionContext}
           assistantOptions={assistantOptions}
           assistantId={
             activeMeta?.assistant_actor_id ?? defaults.assistant?.id ?? null
