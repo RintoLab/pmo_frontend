@@ -7,6 +7,29 @@ import { I18nProvider } from '@/i18n/I18nProvider'
 import { ThemeProvider } from '@/theme/ThemeProvider'
 import '@/index.css'
 
+// 过滤已知的良性 ResizeObserver 错误。Radix useSize（Popper 箭头测量）在
+// RO 回调里同步 setState，浏览器会把当帧放不下的通知推迟到下一帧，并以
+// uncaught error 形式上报这条消息；并非真实错误。精确匹配消息文本，
+// 不影响其他错误的正常上报。
+const BENIGN_RESIZE_OBSERVER_MESSAGES = [
+  'ResizeObserver loop completed with undelivered notifications',
+  'ResizeObserver loop limit exceeded', // Safari / 旧版 Chrome 措辞
+]
+
+window.addEventListener(
+  'error',
+  (event) => {
+    if (
+      typeof event.message === 'string' &&
+      BENIGN_RESIZE_OBSERVER_MESSAGES.some((msg) => event.message.includes(msg))
+    ) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
+  },
+  true,
+)
+
 const root = document.getElementById('root')
 if (!root) {
   throw new Error('Root element #root not found')
