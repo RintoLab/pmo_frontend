@@ -192,7 +192,7 @@ export function ProjectDetailPage() {
     try {
       await archiveProject(projectQuery.data.slug)
       flash.success(t('project.archived'))
-      navigate('/projects')
+      navigate('/')
     } catch (err) {
       setArchiveOpen(false)
       flash.error(asApiError(err, t('project.archiveFailed')).summary)
@@ -288,7 +288,7 @@ export function ProjectDetailPage() {
             <Button size="sm" onClick={() => void projectQuery.reload()}>
               {t('common.retry')}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => navigate('/projects')}>
+            <Button size="sm" variant="ghost" onClick={() => navigate('/')}>
               {t('common.backToList')}
             </Button>
           </div>
@@ -309,7 +309,7 @@ export function ProjectDetailPage() {
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <div className="flex min-w-0 items-center gap-1.5 text-[0.88rem] text-muted-foreground [&_a]:text-muted-foreground [&_a:hover]:text-primary">
-              <Link to="/projects" className="shrink-0">
+              <Link to="/" className="shrink-0">
                 {t('projects.title')}
               </Link>
               <span className="shrink-0">/</span>
@@ -423,12 +423,6 @@ export function ProjectDetailPage() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="font-serif text-[1.05rem] text-heading">{t('docs.title')}</h2>
               <div className="flex items-center gap-2">
-                <Link
-                  to={`/documents?project=${encodeURIComponent(project.slug)}`}
-                  className="text-[0.88rem] text-primary no-underline hover:underline"
-                >
-                  {t('project.docsLink')}
-                </Link>
                 {project.status === 'active' ? (
                   <Button
                     size="sm"

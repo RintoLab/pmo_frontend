@@ -1,11 +1,9 @@
 import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { AnnotationDemoPage } from '@/pages/demo/AnnotationDemoPage'
-import { DocumentListPage } from '@/pages/documents/DocumentListPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { HomePage } from '@/pages/HomePage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
-import { ProjectListPage } from '@/pages/projects/ProjectListPage'
 import { ActorsPage } from '@/pages/settings/ActorsPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
@@ -19,9 +17,9 @@ export default function App() {
         <Route index element={<HomePage />} />
         {/* 临时：批注能力体验页（本地 mock，不持久化） */}
         <Route path="demo/annotations" element={<AnnotationDemoPage />} />
-        <Route path="documents" element={<DocumentListPage />} />
+        <Route path="documents" element={<Navigate to="/" replace />} />
         <Route path="documents/:docId" element={<DocumentPage />} />
-        <Route path="projects" element={<ProjectListPage />} />
+        <Route path="projects" element={<Navigate to="/" replace />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />
         <Route path="conversations" element={<ConversationsPage />} />
         <Route path="sessions" element={<Navigate to="/conversations" replace />} />

@@ -87,9 +87,15 @@ const dict: Record<MessageKey, string> = {
   'nav.settings': 'Settings',
 
   // Home showcase
-  'home.title': 'PMO',
+  'home.title': 'Projects',
   'home.desc':
-    'Documents and projects live here. The home page is a display window—open each section for the full list.',
+    'Every piece of work belongs to a project. Browse its document gallery, then step inside for the board, schedule, and repositories.',
+  'home.docs.loadFailed': 'Failed to load documents',
+  'home.project.docsCount': '{n} documents',
+  'home.project.open': 'Open project',
+  'home.project.gallery': 'Document gallery',
+  'home.project.galleryHint': 'Browse this project’s documents horizontally.',
+  'home.project.empty': 'There are no documents in this gallery yet.',
   'home.seeAll': 'See all',
   'home.seeAllCount': 'See all ({n})',
   'home.docs.title': 'Documents',

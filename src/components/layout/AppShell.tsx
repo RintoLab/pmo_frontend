@@ -6,13 +6,6 @@ import { SettingsMenu } from '@/components/SettingsMenu'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
 import { useI18n } from '@/i18n/context'
-import type { MessageKey } from '@/i18n'
-
-const nav: { to: string; labelKey: MessageKey }[] = [
-  { to: '/documents', labelKey: 'nav.documents' },
-  { to: '/projects', labelKey: 'nav.projects' },
-  { to: '/conversations', labelKey: 'nav.sessions' },
-]
 
 function isDocumentWorkspacePath(pathname: string): boolean {
   // /documents/:id 与批注 demo：需要侧栏始终落在视口内，故 full-bleed
@@ -49,22 +42,6 @@ export function AppShell() {
                 <span className="text-[0.85rem] text-muted-foreground">Rinto</span>
               </NavLink>
             </div>
-            <nav className="flex gap-1" aria-label={t('nav.main')}>
-              {nav.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={({ isActive }) =>
-                    cn(
-                      'rounded-full px-3 py-2 text-[0.92rem] text-muted-foreground no-underline hover:bg-muted hover:text-heading hover:no-underline',
-                      isActive && 'bg-primary-soft font-semibold text-primary hover:bg-primary-soft hover:text-primary',
-                    )
-                  }
-                >
-                  {t(item.labelKey)}
-                </NavLink>
-              ))}
-            </nav>
             <div className="ml-auto flex items-center gap-2">
               <LanguageSwitcher />
               <ThemeSwitcher />

@@ -54,7 +54,6 @@ type Level =
   | { kind: 'root' }
   | { kind: 'projects' }
   | { kind: 'project'; project: ProjectSummary }
-  | { kind: 'unassigned' }
   | { kind: 'document'; document: Document }
 
 type MenuItem = {
@@ -207,6 +206,7 @@ export const ResourceMentionMenu = forwardRef<
               (result) => result.data,
             ),
           ])
+          const projectIds = new Set(projects.map((project) => project.id))
           nextItems = [
             ...projects.map((project): MenuItem => {
               const resource = projectResource(project)
@@ -218,15 +218,20 @@ export const ResourceMentionMenu = forwardRef<
                 resource,
               }
             }),
-            ...documents.map((document): MenuItem => {
-              const resource = documentResource(document)
-              return {
-                key: resource.key,
-                label: resource.title,
-                type: 'document',
-                resource,
-              }
-            }),
+            ...documents
+              .filter(
+                (document) =>
+                  document.project_id && projectIds.has(document.project_id),
+              )
+              .map((document): MenuItem => {
+                const resource = documentResource(document)
+                return {
+                  key: resource.key,
+                  label: resource.title,
+                  type: 'document',
+                  resource,
+                }
+              }),
           ]
         } else if (level.kind === 'root') {
           nextItems = [
@@ -235,12 +240,6 @@ export const ResourceMentionMenu = forwardRef<
               label: t('conv.mention.projects'),
               type: 'group',
               next: { kind: 'projects' },
-            },
-            {
-              key: 'group:unassigned',
-              label: t('conv.mention.unassigned'),
-              type: 'group',
-              next: { kind: 'unassigned' },
             },
           ]
         } else if (level.kind === 'projects') {
@@ -262,20 +261,6 @@ export const ResourceMentionMenu = forwardRef<
               { scope: 'project', projectId: level.project.id },
               controller.signal,
             )
-          ).data
-          nextItems = documents.map((document) => {
-            const resource = documentResource(document)
-            return {
-              key: resource.key,
-              label: resource.title,
-              type: 'document',
-              resource,
-              next: { kind: 'document', document },
-            }
-          })
-        } else if (level.kind === 'unassigned') {
-          const documents = (
-            await listDocuments({ scope: 'unassigned' }, controller.signal)
           ).data
           nextItems = documents.map((document) => {
             const resource = documentResource(document)

@@ -79,7 +79,7 @@ export function DocumentImportModal({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (!file || !title.trim() || blocks.length === 0) return
+    if (!file || !title.trim() || !projectId || blocks.length === 0) return
 
     setSubmitting(true)
     setError(null)
@@ -93,7 +93,7 @@ export function DocumentImportModal({
 
       const { data } = await createDocument({
         title: title.trim(),
-        project_id: projectId || null,
+        project_id: projectId,
         change_summary: t('docs.import.changeSummary'),
         blocks: blocks.map((content) => ({ actor_id: actor.id, content })),
       })
@@ -118,7 +118,7 @@ export function DocumentImportModal({
           <Button
             variant="primary"
             loading={submitting}
-            disabled={!file || !title.trim() || blocks.length === 0}
+            disabled={!file || !title.trim() || !projectId || blocks.length === 0}
             onClick={(e) => {
               e.preventDefault()
               const form = document.getElementById(
@@ -226,13 +226,10 @@ export function DocumentImportModal({
             <Select
               value={projectId}
               onValueChange={setProjectId}
-              options={[
-                { value: '', label: t('docs.form.noProject') },
-                ...projects.map((project) => ({
-                  value: project.id,
-                  label: project.name,
-                })),
-              ]}
+              options={projects.map((project) => ({
+                value: project.id,
+                label: project.name,
+              }))}
             />
           </Field>
         ) : null}

@@ -1,28 +1,43 @@
-import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowRight, FileText, FolderKanban, GanttChart } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowRight,
+  FileText,
+  FolderKanban,
+  GanttChart,
+  Plus,
+  Upload,
+} from 'lucide-react'
 import { listDocuments } from '@/api/documents'
+import { ApiError } from '@/api/errors'
 import { mockHomeGanttSchedule } from '@/api/mock/gantt'
-import { listProjects } from '@/api/projects'
+import { createProject, listProjects } from '@/api/projects'
+import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { MiniGantt } from '@/components/gantt/MiniGantt'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { buttonVariants } from '@/components/ui/buttonVariants'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Field, TextArea, TextInput } from '@/components/ui/field'
+import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
-import { formatDateTime } from '@/lib/format'
+import { formatDateTime, slugify } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import type { ProjectCreateInput, ProjectSummary } from '@/types/api'
+import type { Document } from '@/types/docs'
 import { documentTitle } from '@/types/docs'
 
-/** 橱窗只摆几本，完整列表进各自入口再看 */
-const SHOWCASE_LIMIT = 6
+const emptyProjectForm: ProjectCreateInput = {
+  name: '',
+  slug: '',
+  description: '',
+}
 
 export function HomePage() {
-  const { t, locale } = useI18n()
-
+  const navigate = useNavigate()
+  const { t } = useI18n()
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
     [],
@@ -32,135 +47,116 @@ export function HomePage() {
     [],
   )
 
-  const projects = (projectsQuery.data ?? []).slice(0, SHOWCASE_LIMIT)
-  const docs = (docsQuery.data ?? []).slice(0, SHOWCASE_LIMIT)
-  const projectById = new Map((projectsQuery.data ?? []).map((p) => [p.id, p]))
+  const projects = projectsQuery.data ?? []
+  const documentsByProject = useMemo(() => {
+    const grouped = new Map<string, Document[]>()
+    for (const document of docsQuery.data ?? []) {
+      if (!document.project_id) continue
+      const documents = grouped.get(document.project_id) ?? []
+      documents.push(document)
+      grouped.set(document.project_id, documents)
+    }
+    return grouped
+  }, [docsQuery.data])
 
-  const projectsTotal = projectsQuery.data?.length ?? 0
-  const docsTotal = docsQuery.data?.length ?? 0
+  const [createOpen, setCreateOpen] = useState(false)
+  const [projectForm, setProjectForm] = useState<ProjectCreateInput>(emptyProjectForm)
+  const [slugTouched, setSlugTouched] = useState(false)
+  const [createBusy, setCreateBusy] = useState(false)
+  const [createError, setCreateError] = useState<ApiError | null>(null)
+  const [importProject, setImportProject] = useState<ProjectSummary | null>(null)
+
+  function openCreateProject() {
+    setProjectForm(emptyProjectForm)
+    setSlugTouched(false)
+    setCreateError(null)
+    setCreateOpen(true)
+  }
+
+  function changeProjectName(name: string) {
+    setProjectForm((previous) => ({
+      ...previous,
+      name,
+      slug: slugTouched ? previous.slug : slugify(name),
+    }))
+  }
+
+  async function submitProject(event: React.FormEvent) {
+    event.preventDefault()
+    setCreateBusy(true)
+    setCreateError(null)
+    try {
+      const { data: project } = await createProject({
+        name: projectForm.name.trim(),
+        slug: projectForm.slug.trim(),
+        description: projectForm.description.trim(),
+      })
+      setCreateOpen(false)
+      await projectsQuery.reload()
+      navigate(`/projects/${project.slug}`)
+    } catch (error) {
+      setCreateError(
+        error instanceof ApiError
+          ? error
+          : new ApiError({
+              status: 0,
+              code: 'unknown',
+              message: t('projects.createFailed'),
+            }),
+      )
+    } finally {
+      setCreateBusy(false)
+    }
+  }
+
+  const loading = projectsQuery.status === 'loading' && !projectsQuery.data
 
   return (
-    <div className="flex min-h-0 w-full flex-1">
-      {/* 橱窗内容 */}
-      <div className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-[min(1200px,calc(100%-40px))] flex-col gap-10 pt-7 pb-16">
-      <header>
-        <h1 className="font-serif text-[2rem] leading-tight text-heading">
-          {t('home.title')}
-        </h1>
-        <p className="mt-1 text-[0.95rem] text-muted-foreground">
-          {t('home.desc')}
-        </p>
-      </header>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex w-[min(1240px,calc(100%-40px))] flex-col gap-6 pt-8 pb-20">
+        <h1 className="sr-only">Rinto PMO</h1>
 
-      {/* 甘特橱窗：schedule API 未就绪前用示例数据占位 */}
-      <ShowcaseSection
-        icon={GanttChart}
-        title={t('home.gantt.title')}
-        subtitle={t('home.gantt.subtitle')}
-      >
-        <MiniGantt schedule={mockHomeGanttSchedule()} />
-      </ShowcaseSection>
+        <div className="flex items-center gap-2 text-primary">
+          <FolderKanban className="size-4" />
+          <span className="text-[0.78rem] font-bold tracking-[0.16em] uppercase">
+            Rinto PMO
+          </span>
+        </div>
 
-      {/* 文档橱窗 */}
-      <ShowcaseSection
-        icon={FileText}
-        title={t('home.docs.title')}
-        subtitle={t('home.docs.subtitle')}
-        moreTo="/documents"
-        moreLabel={
-          docsTotal > SHOWCASE_LIMIT
-            ? t('home.seeAllCount', { n: docsTotal })
-            : t('home.seeAll')
-        }
-      >
-        {docsQuery.error ? (
-          <Alert variant="error" title={t('common.loadFailed')}>
-            {docsQuery.error.summary}
-            <div className="mt-2">
-              <Button size="sm" onClick={() => void docsQuery.reload()}>
-                {t('common.retry')}
-              </Button>
+        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+          <div className="flex items-start gap-3 border-b border-border bg-muted/20 px-5 py-4">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+              <GanttChart className="size-4" />
+            </span>
+            <div>
+              <h2 className="font-serif text-[1.15rem] text-heading">
+                {t('home.gantt.title')}
+              </h2>
+              <p className="mt-0.5 text-[0.85rem] text-muted-foreground">
+                {t('home.gantt.subtitle')}
+              </p>
             </div>
-          </Alert>
-        ) : docsQuery.status === 'loading' && !docsQuery.data ? (
-          <Spinner />
-        ) : docs.length === 0 ? (
-          <EmptyState
-            title={t('docs.emptyTitle')}
-            description={t('home.docs.empty')}
-            action={
-              <Link
-                to="/documents"
-                className={cn(buttonVariants({ variant: 'primary' }), 'no-underline')}
-              >
-                {t('home.docs.go')}
-              </Link>
-            }
-          />
-        ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-            {docs.map((doc, i) => {
-              const project = doc.project_id
-                ? projectById.get(doc.project_id)
-                : null
-              return (
-                <Link
-                  key={doc.id}
-                  to={`/documents/${doc.id}`}
-                  className={cn(
-                    'group relative flex min-h-[148px] flex-col justify-between overflow-hidden rounded-lg border border-border bg-card p-4 text-inherit no-underline shadow-card transition',
-                    'hover:-translate-y-0.5 hover:border-primary hover:no-underline',
-                  )}
-                  style={{
-                    // 轻微错落，像架上的书脊深浅不一
-                    backgroundImage:
-                      i % 3 === 0
-                        ? 'linear-gradient(160deg, color-mix(in oklab, var(--color-primary-soft) 55%, transparent), transparent 60%)'
-                        : undefined,
-                  }}
-                >
-                  <div className="flex flex-col gap-2">
-                    <FileText className="size-4 text-muted-foreground transition group-hover:text-primary" />
-                    <h3 className="line-clamp-3 font-serif text-[1.05rem] leading-snug text-heading">
-                      {documentTitle(doc)}
-                    </h3>
-                  </div>
-                  <div className="mt-4 flex flex-col gap-1.5">
-                    {project ? (
-                      <Badge variant="accent" className="w-fit">
-                        {project.name}
-                      </Badge>
-                    ) : (
-                      <Badge variant="muted" className="w-fit">
-                        {t('docs.unassigned')}
-                      </Badge>
-                    )}
-                    {doc.latest_revision.inserted_at ? (
-                      <span className="text-[0.78rem] text-muted-foreground">
-                        {formatDateTime(doc.latest_revision.inserted_at, locale)}
-                      </span>
-                    ) : null}
-                  </div>
-                </Link>
-              )
-            })}
           </div>
-        )}
-      </ShowcaseSection>
+          <div className="p-5">
+            <MiniGantt schedule={mockHomeGanttSchedule()} />
+          </div>
+        </section>
 
-      {/* 项目橱窗 */}
-      <ShowcaseSection
-        icon={FolderKanban}
-        title={t('home.projects.title')}
-        subtitle={t('home.projects.subtitle')}
-        moreTo="/projects"
-        moreLabel={
-          projectsTotal > SHOWCASE_LIMIT
-            ? t('home.seeAllCount', { n: projectsTotal })
-            : t('home.seeAll')
-        }
-      >
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="font-serif text-[2rem] leading-tight text-heading">
+              {t('home.title')}
+            </h2>
+            <p className="mt-1 max-w-2xl text-[0.95rem] text-muted-foreground">
+              {t('home.desc')}
+            </p>
+          </div>
+          <Button variant="primary" onClick={openCreateProject}>
+            <Plus className="size-4" />
+            {t('projects.new')}
+          </Button>
+        </header>
+
         {projectsQuery.error ? (
           <Alert variant="error" title={t('common.loadFailed')}>
             {projectsQuery.error.summary}
@@ -170,95 +166,256 @@ export function HomePage() {
               </Button>
             </div>
           </Alert>
-        ) : projectsQuery.status === 'loading' && !projectsQuery.data ? (
-          <Spinner />
-        ) : projects.length === 0 ? (
+        ) : null}
+
+        {docsQuery.error ? (
+          <Alert variant="error" title={t('home.docs.loadFailed')}>
+            {docsQuery.error.summary}
+            <div className="mt-2">
+              <Button size="sm" onClick={() => void docsQuery.reload()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          </Alert>
+        ) : null}
+
+        {loading ? <Spinner /> : null}
+
+        {!loading && projects.length === 0 && !projectsQuery.error ? (
           <EmptyState
             title={t('projects.emptyTitle')}
-            description={t('home.projects.empty')}
+            description={t('projects.emptyDesc')}
             action={
-              <Link
-                to="/projects"
-                className={cn(buttonVariants({ variant: 'primary' }), 'no-underline')}
-              >
-                {t('home.projects.go')}
-              </Link>
+              <Button variant="primary" onClick={openCreateProject}>
+                <Plus className="size-4" />
+                {t('projects.new')}
+              </Button>
             }
           />
-        ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3.5">
+        ) : null}
+
+        {projects.length > 0 ? (
+          <div className="flex flex-col gap-5">
             {projects.map((project) => (
-              <Link
+              <ProjectGallery
                 key={project.id}
-                to={`/projects/${project.slug}`}
-                className="flex flex-col gap-2 rounded-lg border border-border bg-card p-[18px] text-inherit no-underline shadow-card transition hover:-translate-y-px hover:border-primary hover:no-underline"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-serif text-[1.15rem] text-heading">
-                    {project.name}
-                  </h3>
-                  <Badge variant={project.status === 'active' ? 'success' : 'muted'}>
-                    {project.status === 'active'
-                      ? t('status.active')
-                      : t('status.archived')}
-                  </Badge>
-                </div>
-                <code className="w-fit rounded bg-muted px-1.5 py-0.5 text-[0.86em] text-muted-foreground uppercase">
-                  {project.slug}
-                </code>
-                <p className="line-clamp-2 text-[0.92rem] text-muted-foreground">
-                  {project.description || t('common.noDescription')}
-                </p>
-              </Link>
+                project={project}
+                documents={documentsByProject.get(project.id) ?? []}
+                documentsLoading={docsQuery.status === 'loading' && !docsQuery.data}
+                onImport={() => setImportProject(project)}
+              />
             ))}
           </div>
-        )}
-      </ShowcaseSection>
-        </div>
+        ) : null}
       </div>
 
+      <DocumentImportModal
+        open={importProject !== null}
+        projects={importProject ? [importProject] : []}
+        initialProjectId={importProject?.id ?? ''}
+        projectLocked
+        onClose={() => setImportProject(null)}
+        onImported={(document) => {
+          setImportProject(null)
+          navigate(`/documents/${document.id}`)
+        }}
+      />
+
+      <Modal
+        open={createOpen}
+        title={t('projects.new')}
+        onClose={() => !createBusy && setCreateOpen(false)}
+        footer={
+          <>
+            <Button onClick={() => setCreateOpen(false)} disabled={createBusy}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              loading={createBusy}
+              onClick={() =>
+                (document.getElementById('home-create-project-form') as HTMLFormElement | null)
+                  ?.requestSubmit()
+              }
+            >
+              {t('common.create')}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="home-create-project-form"
+          className="flex flex-col gap-3.5"
+          onSubmit={submitProject}
+        >
+          {createError ? <Alert variant="error">{createError.summary}</Alert> : null}
+          <Field
+            label={t('projects.form.name')}
+            error={createError?.fieldErrors.name}
+          >
+            <TextInput
+              value={projectForm.name}
+              onChange={(event) => changeProjectName(event.target.value)}
+              placeholder={t('projects.form.namePlaceholder')}
+              required
+              autoFocus
+            />
+          </Field>
+          <Field
+            label={t('projects.form.slug')}
+            hint={t('projects.form.slugHint')}
+            error={createError?.fieldErrors.slug}
+          >
+            <TextInput
+              value={projectForm.slug.toUpperCase()}
+              onChange={(event) => {
+                setSlugTouched(true)
+                setProjectForm((previous) => ({
+                  ...previous,
+                  slug: event.target.value.toLowerCase(),
+                }))
+              }}
+              pattern="^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$"
+              placeholder="pmo"
+              required
+            />
+          </Field>
+          <Field
+            label={t('projects.form.description')}
+            hint={t('projects.form.descriptionHint')}
+            error={createError?.fieldErrors.description}
+          >
+            <TextArea
+              value={projectForm.description}
+              onChange={(event) =>
+                setProjectForm((previous) => ({
+                  ...previous,
+                  description: event.target.value,
+                }))
+              }
+              rows={4}
+              placeholder={t('projects.form.descriptionPlaceholder')}
+              required
+            />
+          </Field>
+        </form>
+      </Modal>
     </div>
   )
 }
 
-function ShowcaseSection({
-  icon: Icon,
-  title,
-  subtitle,
-  moreTo,
-  moreLabel,
-  children,
+function ProjectGallery({
+  project,
+  documents,
+  documentsLoading,
+  onImport,
 }: {
-  icon: typeof FileText
-  title: string
-  subtitle: string
-  moreTo?: string
-  moreLabel?: string
-  children: ReactNode
+  project: ProjectSummary
+  documents: Document[]
+  documentsLoading: boolean
+  onImport: () => void
 }) {
+  const { t, locale } = useI18n()
+  const active = project.status === 'active'
+
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex size-9 items-center justify-center rounded-full bg-primary-soft text-primary">
-            <Icon className="size-4" />
+    <section className="grid overflow-hidden rounded-xl border border-border bg-card shadow-card md:grid-cols-[250px_minmax(0,1fr)]">
+      <div className="flex flex-col border-b border-border bg-muted/25 p-5 md:border-r md:border-b-0">
+        <div className="flex items-start justify-between gap-2">
+          <span className="flex size-9 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <FolderKanban className="size-[18px]" />
           </span>
-          <div>
-            <h2 className="font-serif text-[1.35rem] text-heading">{title}</h2>
-            <p className="mt-0.5 text-[0.9rem] text-muted-foreground">{subtitle}</p>
-          </div>
+          <Badge variant={active ? 'success' : 'muted'}>
+            {active ? t('status.active') : t('status.archived')}
+          </Badge>
         </div>
-        {moreTo && moreLabel ? (
+        <h2 className="mt-4 font-serif text-[1.25rem] leading-snug text-heading">
+          {project.name}
+        </h2>
+        <code className="mt-1 w-fit text-[0.75rem] text-muted-foreground uppercase">
+          {project.slug}
+        </code>
+        <p className="mt-3 line-clamp-3 text-[0.88rem] leading-relaxed text-muted-foreground">
+          {project.description || t('common.noDescription')}
+        </p>
+        <div className="mt-auto pt-5">
+          <div className="mb-2 text-[0.78rem] text-muted-foreground">
+            {t('home.project.docsCount', { n: documents.length })}
+          </div>
           <Link
-            to={moreTo}
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[0.9rem] font-semibold text-primary no-underline transition hover:bg-primary-soft hover:no-underline"
+            to={`/projects/${project.slug}`}
+            className="inline-flex items-center gap-1.5 text-[0.88rem] font-semibold text-primary no-underline hover:underline"
           >
-            {moreLabel}
+            {t('home.project.open')}
             <ArrowRight className="size-3.5" />
           </Link>
-        ) : null}
+        </div>
       </div>
-      {children}
+
+      <div className="min-w-0 p-5">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-serif text-[1.05rem] text-heading">
+              {t('home.project.gallery')}
+            </h3>
+            <p className="text-[0.8rem] text-muted-foreground">
+              {t('home.project.galleryHint')}
+            </p>
+          </div>
+          {active ? (
+            <Button size="sm" variant="ghost" onClick={onImport}>
+              <Upload className="size-3.5" />
+              {t('docs.import')}
+            </Button>
+          ) : null}
+        </div>
+
+        {documentsLoading ? (
+          <Spinner />
+        ) : documents.length === 0 ? (
+          <div className="flex min-h-32 items-center justify-center rounded-lg border border-dashed border-border bg-muted/15 px-5 text-center">
+            <div>
+              <p className="text-[0.9rem] text-muted-foreground">
+                {t('home.project.empty')}
+              </p>
+              {active ? (
+                <Button className="mt-3" size="sm" variant="secondary" onClick={onImport}>
+                  <Upload className="size-3.5" />
+                  {t('docs.import')}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="flex snap-x gap-3 overflow-x-auto pt-1 pb-2">
+            {documents.map((document, index) => (
+              <Link
+                key={document.id}
+                to={`/documents/${document.id}`}
+                className={cn(
+                  'group flex min-h-36 w-[230px] shrink-0 snap-start flex-col justify-between rounded-lg border border-border bg-background p-4 text-inherit no-underline transition',
+                  'hover:-translate-y-0.5 hover:border-primary hover:shadow-card hover:no-underline',
+                  index === 0 && 'bg-primary-soft/25',
+                )}
+              >
+                <div>
+                  <FileText className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
+                  <h4 className="mt-3 line-clamp-3 font-serif text-[1rem] leading-snug text-heading">
+                    {documentTitle(document)}
+                  </h4>
+                </div>
+                {document.latest_revision.inserted_at ? (
+                  <span className="mt-4 text-[0.75rem] text-muted-foreground">
+                    {t('docs.updatedAt', {
+                      time: formatDateTime(document.latest_revision.inserted_at, locale),
+                    })}
+                  </span>
+                ) : null}
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   )
 }

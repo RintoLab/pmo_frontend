@@ -81,8 +81,14 @@ export default {
   'nav.settings': '设置',
 
   // 首页橱窗
-  'home.title': 'PMO',
-  'home.desc': '文档与项目都在这里。首页只作橱窗陈列，完整列表请进各自入口。',
+  'home.title': '项目',
+  'home.desc': '每项工作都归于一个项目。沿着项目游廊浏览文档，再进入项目处理看板、排期与仓库。',
+  'home.docs.loadFailed': '文档加载失败',
+  'home.project.docsCount': '{n} 篇文档',
+  'home.project.open': '进入项目',
+  'home.project.gallery': '文档游廊',
+  'home.project.galleryHint': '横向浏览这个项目里的文档。',
+  'home.project.empty': '这条游廊里还没有文档。',
   'home.seeAll': '查看全部',
   'home.seeAllCount': '查看全部（{n}）',
   'home.docs.title': '文档',
