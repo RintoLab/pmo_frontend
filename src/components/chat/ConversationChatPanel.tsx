@@ -87,6 +87,7 @@ export const ConversationChatPanel = forwardRef<
     mentionContext?: ResourceMentionContext
     expanded?: boolean
     onToggleExpanded?: () => void
+    onClosePanel?: () => void
     /** 先展示空白对话，直到用户发送第一条消息时才创建 Conversation。 */
     deferCreationUntilFirstMessage?: boolean
     /** 左侧话题列表 + 右侧大聊天窗口。 */
@@ -99,6 +100,7 @@ export const ConversationChatPanel = forwardRef<
     mentionContext = { kind: 'global' },
     expanded = false,
     onToggleExpanded,
+    onClosePanel,
     deferCreationUntilFirstMessage = false,
     splitLayout = false,
   },
@@ -117,7 +119,7 @@ export const ConversationChatPanel = forwardRef<
   )
 
   const [view, setView] = useState<'list' | 'draft' | 'detail'>(() =>
-    deferCreationUntilFirstMessage ? 'draft' : 'list',
+    deferCreationUntilFirstMessage && splitLayout ? 'draft' : 'list',
   )
   const [activeId, setActiveId] = useState<string | null>(null)
   const [activeMeta, setActiveMeta] = useState<Conversation | null>(null)
@@ -577,6 +579,8 @@ export const ConversationChatPanel = forwardRef<
   async function startConversation(): Promise<boolean> {
     if (creating) return false
     if (deferCreationUntilFirstMessage) {
+      // 重复点击「新话题」时保留当前草稿，避免发送失败后再次创建空话题。
+      if (view === 'draft') return true
       detachChannel()
       activeIdRef.current = null
       draftCreatedRef.current = null
@@ -775,6 +779,7 @@ export const ConversationChatPanel = forwardRef<
             <ConversationPanelExpandButton
               expanded={expanded}
               onToggle={onToggleExpanded}
+              onClose={onClosePanel}
             />
           </span>
         ) : null}
@@ -825,6 +830,7 @@ export const ConversationChatPanel = forwardRef<
       onRename={isDraft ? undefined : renameConversation}
       expanded={expanded}
       onToggleExpanded={onToggleExpanded}
+      onClosePanel={onClosePanel}
     />
   ) : null
 

@@ -61,6 +61,7 @@ import {
   attachmentIdsFromRefs,
   conversationTitle,
   groupConversationsByDate,
+  sortConversations,
 } from '@/lib/conversations'
 import { formatDateTime, formatRelativeTime } from '@/lib/format'
 import {
@@ -348,28 +349,42 @@ export type AssistantOption = {
 export function ConversationPanelExpandButton({
   expanded,
   onToggle,
+  onClose,
 }: {
   expanded: boolean
   onToggle: () => void
+  onClose?: () => void
 }) {
   const { t } = useI18n()
   const label = expanded ? t('conv.panel.collapse') : t('conv.panel.expand')
   return (
-    <Button
-      size="icon"
-      variant="ghost"
-      className="shrink-0"
-      onClick={onToggle}
-      aria-label={label}
-      aria-expanded={expanded}
-      title={label}
-    >
-      {expanded ? (
-        <Minimize2 className="size-4" />
-      ) : (
-        <Maximize2 className="size-4" />
-      )}
-    </Button>
+    <span className="inline-flex shrink-0 items-center gap-0.5">
+      <Button
+        size="icon"
+        variant="ghost"
+        onClick={onToggle}
+        aria-label={label}
+        aria-expanded={expanded}
+        title={label}
+      >
+        {expanded ? (
+          <Minimize2 className="size-4" />
+        ) : (
+          <Maximize2 className="size-4" />
+        )}
+      </Button>
+      {onClose ? (
+        <Button
+          size="icon"
+          variant="ghost"
+          onClick={onClose}
+          aria-label={t('common.close')}
+          title={t('common.close')}
+        >
+          <X className="size-4" />
+        </Button>
+      ) : null}
+    </span>
   )
 }
 
@@ -393,6 +408,7 @@ export function ConversationDetail({
   mentionContext = { kind: 'global' },
   expanded = false,
   onToggleExpanded,
+  onClosePanel,
   showBackAction = true,
   onBack,
   onSend,
@@ -423,6 +439,7 @@ export function ConversationDetail({
   mentionContext?: ResourceMentionContext
   expanded?: boolean
   onToggleExpanded?: () => void
+  onClosePanel?: () => void
   /** 分栏布局已有常驻列表时可隐藏返回按钮。 */
   showBackAction?: boolean
   onBack: () => void
@@ -492,6 +509,7 @@ export function ConversationDetail({
     <ConversationPanelExpandButton
       expanded={expanded}
       onToggle={onToggleExpanded}
+      onClose={onClosePanel}
     />
   ) : null
 

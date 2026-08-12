@@ -256,6 +256,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [sidebarView, setSidebarView] = useState<SidebarView>('annotations')
   const [topicPanelOpen, setTopicPanelOpen] = useState(false)
   const [topicPanelExpanded, setTopicPanelExpanded] = useState(false)
+  const [draftConversation, setDraftConversation] =
+    useState<ConversationListItem | null>(null)
+  const [draftAssistantId, setDraftAssistantId] = useState<string | null>(null)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [activeConvMeta, setActiveConvMeta] = useState<Conversation | null>(null)
   const [activeTurns, setActiveTurns] = useState<ConversationTurn[]>([])
@@ -282,6 +285,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }>(null)
   const [skipRefsSending, setSkipRefsSending] = useState(false)
   const channelRef = useRef<ConversationChannelClient | null>(null)
+  /** 首条消息发送失败时保留已创建的话题，重试不再重复创建。 */
+  const draftCreatedRef = useRef<Conversation | null>(null)
   const streamingTurnIdRef = useRef<string | null>(null)
   /** 当前打开话题里，最近一次非空 thinking（不按 id，避免 REST 换 id / 轮次错位） */
   const lastHotThinkingRef = useRef<string>('')
@@ -366,9 +371,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       })),
     [aiActors],
   )
-  /** 当前话题绑定的 AI；无话题时用默认 prefs */
+  /** 当前话题绑定的 AI；草稿阶段只保存在前端，首条消息发送时写入。 */
   const activeAssistantId =
-    activeConvMeta?.assistant_actor_id ?? defaultActors.assistant?.id ?? null
+    (draftConversation ? draftAssistantId : activeConvMeta?.assistant_actor_id) ??
+    defaultActors.assistant?.id ??
+    null
 
   const annIdsByConv = useMemo(() => {
     const fromApi = convLinksQuery.data ?? new Map<string, string[]>()
@@ -407,10 +414,26 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     streamingConv,
   ])
 
-  const activeConversation = useMemo(
-    () => conversations.find((c) => c.id === activeConvId) ?? null,
-    [conversations, activeConvId],
-  )
+  const activeConversation = useMemo(() => {
+    if (draftConversation) return draftConversation
+    const fromList = conversations.find((c) => c.id === activeConvId)
+    if (fromList) return fromList
+    return activeConvMeta
+      ? toListItem(activeConvMeta, {
+          pendingUi: pendingUi.length > 0,
+          streaming: streamingConv,
+          annotation_ids: annIdsByConv.get(activeConvMeta.id) ?? [],
+        })
+      : null
+  }, [
+    draftConversation,
+    conversations,
+    activeConvId,
+    activeConvMeta,
+    pendingUi.length,
+    streamingConv,
+    annIdsByConv,
+  ])
   const contextAnnIdSet = useMemo(
     () => new Set(contextAnnotationIds),
     [contextAnnotationIds],
@@ -1223,17 +1246,18 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       const joined = await client.join()
       if (activeConvIdRef.current !== id) {
         client.detach()
-        return
+        return false
       }
       setConnectingConv(false)
       if (!joined.ok) {
         setChannelError(t('conv.channelError', { reason: joined.reason }))
-        return
+        return false
       }
 
       // join 后 pending_ui 会推一次；再主动拉一次兜底
       const pending = await client.fetchPendingUi()
       if (activeConvIdRef.current === id) setPendingUi(pending)
+      return true
     },
     [detachChannel, handleChannelEvent, reloadConversations, t],
   )
@@ -1293,6 +1317,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       fromAnnotationId?: string
     },
   ) {
+    draftCreatedRef.current = null
+    setDraftConversation(null)
+    setDraftAssistantId(null)
     activeConvIdRef.current = id
     setActiveConvId(id)
     setSidebarView('detail')
@@ -1356,13 +1383,25 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }
 
   async function handleAssistantChange(assistantId: string) {
+    saveActorPrefs({ assistantId })
+    if (draftConversation) {
+      setDraftAssistantId(assistantId)
+      const createdDraft = draftCreatedRef.current
+      if (createdDraft) {
+        const result = await updateConversation(createdDraft.id, {
+          assistant_actor_id: assistantId,
+        })
+        draftCreatedRef.current = result.data
+        setActiveConvMeta(result.data)
+      }
+      return
+    }
     if (!activeConvId) return
     const prev = activeConvMeta?.assistant_actor_id ?? null
     if (prev === assistantId) return
     setActiveConvMeta((meta) =>
       meta ? { ...meta, assistant_actor_id: assistantId } : meta,
     )
-    saveActorPrefs({ assistantId })
     try {
       const res = await updateConversation(activeConvId, {
         assistant_actor_id: assistantId,
@@ -1402,26 +1441,54 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     }
   }
 
-  async function handleNewConversation(refs: MessageRefInput[] = []) {
-    try {
-      const actors = await requireActors()
-      if (!actors) return
-      const created = await createConversation({
-        actor_id: actors.humanId,
-        assistant_actor_id: actors.assistantId,
-      })
-      const conv = created.data
-      setLocalDocConvIds((prev) => new Set(prev).add(conv.id))
-      await reloadConversations()
-      await openConversation(conv.id, conv, {
-        pendingRefs: refs,
-        annotationIds: annotationIdsFromRefInputs(refs),
-      })
-    } catch (err) {
-      flash.error(
-        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
-      )
+  function handleNewConversation(refs: MessageRefInput[] = []) {
+    // 已在新话题草稿中时只重新打开；重复点击不重置、更不会请求后端。
+    if (draftConversation) {
+      if (refs.length > 0) {
+        setPendingTopicRefs((current) => uniqueRefInputs([...current, ...refs]))
+        setContextAnnotationIds((current) =>
+          uniqueIds([...current, ...annotationIdsFromRefInputs(refs)]),
+        )
+      }
+      setSidebarView('detail')
+      setTopicPanelOpen(true)
+      return
     }
+
+    detachChannel()
+    draftCreatedRef.current = null
+    activeConvIdRef.current = null
+    setActiveConvId(null)
+    setActiveConvMeta(null)
+    setActiveTurns([])
+    setPendingUi([])
+    setChannelError(null)
+    setMissingRefsPrompt(null)
+    setStreamingConv(false)
+    setDraftAssistantId(null)
+
+    const now = new Date().toISOString()
+    setDraftConversation({
+      id: `__new_document_conversation__:${globalThis.crypto?.randomUUID?.() ?? now}`,
+      title: t('conv.new'),
+      actor_id: null,
+      assistant_actor_id: null,
+      pi_session_id: null,
+      hot: false,
+      inserted_at: now,
+      updated_at: now,
+      status: 'idle',
+      annotation_ids: [],
+    })
+
+    const annotationIds = annotationIdsFromRefInputs(refs)
+    setPendingTopicRefs(refs)
+    setContextAnnotationIds(annotationIds)
+    setEntryAnnotationId(null)
+    setReturnConversationId(null)
+    setSidebarView('detail')
+    setTopicPanelOpen(true)
+    clearFocusedAnnotation()
   }
 
   async function handleDecideProposal(proposalId: string) {
@@ -1518,6 +1585,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }
 
   async function promptOnChannel(opts: {
+    conversationId: string
     body: string
     actorId: string
     refs?: MessageRefInput[]
@@ -1565,29 +1633,78 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     // 首条带 refs 成功后清 pending，并刷新反查
     if (opts.refs && opts.refs.length > 0) {
       const annIds = annotationIdsFromRefInputs(opts.refs)
-      if (activeConvId && annIds.length > 0) {
-        rememberConvAnnotationIds(activeConvId, annIds)
+      if (annIds.length > 0) {
+        rememberConvAnnotationIds(opts.conversationId, annIds)
         setContextAnnotationIds((prev) => uniqueIds([...prev, ...annIds]))
       }
       setPendingTopicRefs([])
       void reloadConvLinks()
     }
 
-    if (activeConvId) {
-      try {
-        const res = await getConversation(activeConvId)
+    try {
+      const res = await getConversation(opts.conversationId)
+      if (activeConvIdRef.current === opts.conversationId) {
         setActiveConvMeta(res.data)
-        await reloadConversations()
-      } catch {
-        /* ignore */
       }
+      await reloadConversations()
+    } catch {
+      /* ignore */
     }
   }
 
+  function finishDraftConversation(conversationId: string) {
+    draftCreatedRef.current = null
+    void reloadConversations()
+
+    // 先让 ConversationDetail 清理已发送的输入与附件，再切换真实 id。
+    window.setTimeout(() => {
+      if (activeConvIdRef.current !== conversationId) return
+      setDraftConversation(null)
+      setDraftAssistantId(null)
+    }, 0)
+  }
+
   async function handleSendMessage(body: string, droppedRefs: MessageRefInput[] = []) {
-    if (!activeConvId) return
+    const sendingDraft = Boolean(draftConversation)
+    let conversationId = activeConvIdRef.current
     const actors = await requireActors()
     if (!actors) throw new Error(t('conv.needActors'))
+
+    if (sendingDraft) {
+      let conversation = draftCreatedRef.current
+      if (!conversation) {
+        try {
+          const created = await createConversation({
+            actor_id: actors.humanId,
+            assistant_actor_id: actors.assistantId,
+          })
+          conversation = created.data
+          draftCreatedRef.current = conversation
+          setLocalDocConvIds((prev) => new Set(prev).add(created.data.id))
+        } catch (err) {
+          const message =
+            err instanceof ApiError
+              ? err.summary
+              : err instanceof Error
+                ? err.message
+                : t('common.saveFailed')
+          flash.error(message)
+          throw err
+        }
+      }
+
+      conversationId = conversation.id
+      activeConvIdRef.current = conversation.id
+      setActiveConvId(conversation.id)
+      setActiveConvMeta(conversation)
+
+      if (!channelRef.current?.isJoined) {
+        const connected = await connectConversation(conversation.id)
+        if (!connected) throw new Error(t('conv.notConnected'))
+      }
+    }
+
+    if (!conversationId) throw new Error(t('conv.notConnected'))
 
     // 输入框里的 refs 已由 [type](reference#N) 定位，必须保持在数组前部。
     // 开话题时预填、但没有光标位置的 refs 追加到正文末尾并补上 link。
@@ -1620,11 +1737,13 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setMissingRefsPrompt(null)
 
     await promptOnChannel({
+      conversationId,
       body: messageBody,
       actorId: actors.humanId,
       refs,
       localId,
     })
+    if (sendingDraft) finishDraftConversation(conversationId)
   }
 
   async function handleSkipMissingRefsAndResend() {
@@ -1650,6 +1769,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
     try {
       await promptOnChannel({
+        conversationId: activeConvId,
         body: message,
         actorId: actors.humanId,
         refs,
@@ -1657,6 +1777,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         localId,
       })
       setMissingRefsPrompt(null)
+      if (draftConversation) finishDraftConversation(activeConvId)
     } catch {
       /* channelError 已设 */
     } finally {
@@ -1684,6 +1805,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       activeConvIdRef.current = null
       setActiveConvId(null)
       setActiveConvMeta(null)
+      setDraftConversation(null)
+      setDraftAssistantId(null)
+      draftCreatedRef.current = null
       setActiveTurns([])
       setContextAnnotationIds([])
       setPendingTopicRefs([])
@@ -2159,10 +2283,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           }
         }}
         onExpandedChange={setTopicPanelExpanded}
-        onStart={() => {
-          setTopicPanelOpen(true)
-          void handleNewConversation()
-        }}
+        onStart={() => handleNewConversation()}
         onDropRefs={
           mode === 'read' && hasContent
             ? (refs) => {
@@ -2210,7 +2331,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
               assistantId={activeAssistantId}
               attachmentActorId={defaultActors.human?.id ?? null}
               onAssistantChange={(id) => void handleAssistantChange(id)}
-              onRename={handleConversationRename}
+              onRename={draftConversation ? undefined : handleConversationRename}
               mentionContext={{
                 kind: 'document',
                 documentId: docId,
@@ -2220,6 +2341,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
               onToggleExpanded={() =>
                 setTopicPanelExpanded((expanded) => !expanded)
               }
+              onClosePanel={() => setTopicPanelOpen(false)}
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -2238,6 +2360,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     onToggle={() =>
                       setTopicPanelExpanded((expanded) => !expanded)
                     }
+                    onClose={() => setTopicPanelOpen(false)}
                   />
                 </span>
               </header>
@@ -2250,6 +2373,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                   handleSidebarViewChange('annotations')
                   setShowAnnMarks(true)
                 }}
+                showFooterNewAction={false}
               />
             </div>
           )}

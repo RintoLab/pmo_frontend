@@ -80,9 +80,11 @@ export function ChatWindow() {
       <ConversationChatPanel
         ref={panelRef}
         showFooterNewAction={false}
+        deferCreationUntilFirstMessage
         mentionContext={mentionContext}
         expanded={expanded}
         onToggleExpanded={() => setExpanded((value) => !value)}
+        onClosePanel={() => setPanelOpen(false)}
       />
     </FloatingConversationWindow>
   )
