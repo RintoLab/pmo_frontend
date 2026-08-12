@@ -60,7 +60,7 @@ import type { AnnCollabVisual } from '@/lib/annCollab'
 import {
   attachmentIdsFromRefs,
   conversationTitle,
-  sortConversations,
+  groupConversationsByDate,
 } from '@/lib/conversations'
 import { formatDateTime, formatRelativeTime } from '@/lib/format'
 import {
@@ -81,6 +81,22 @@ import type {
 import type { PiAnswerPayload, PiUiRequest } from '@/types/piSession'
 
 /** 返回光标前正在输入的 @ 查询；空白和常见中英文标点都可作为边界。 */
+function calendarDateKey(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function formatConversationGroupDate(date: Date, locale: string, now: Date): string {
+  return new Intl.DateTimeFormat(locale, {
+    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short',
+  }).format(date)
+}
+
 function mentionAtCaret(
   value: string,
   caret: number,
@@ -103,6 +119,9 @@ export function ConversationList({
   hasOpenAnnotations,
   onGoAnnotations,
   showFooterNewAction = true,
+  activeId = null,
+  showDraftItem = false,
+  draftActive = false,
 }: {
   items: ConversationListItem[]
   onOpen: (id: string) => void
@@ -110,11 +129,17 @@ export function ConversationList({
   hasOpenAnnotations: boolean
   onGoAnnotations: () => void
   showFooterNewAction?: boolean
+  activeId?: string | null
+  showDraftItem?: boolean
+  draftActive?: boolean
 }) {
   const { t, locale } = useI18n()
-  const sorted = useMemo(() => sortConversations(items), [items])
+  const groups = useMemo(() => groupConversationsByDate(items), [items])
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+    () => new Set(),
+  )
 
-  if (sorted.length === 0) {
+  if (groups.length === 0 && !showDraftItem) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
@@ -143,41 +168,116 @@ export function ConversationList({
     )
   }
 
+  const now = new Date()
+  const todayKey = calendarDateKey(now)
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const yesterdayKey = calendarDateKey(yesterday)
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
-        {sorted.map((c) => (
+        {showDraftItem ? (
           <button
-            key={c.id}
             type="button"
-            onClick={() => onOpen(c.id)}
+            onClick={onNew}
             className={cn(
-              'mb-1.5 flex w-full cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-input hover:bg-muted/40',
-              c.status === 'waiting' && 'border-info/40 bg-info-soft/20',
+              'mb-2 flex w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
+              draftActive
+                ? 'border-primary/40 bg-primary-soft text-primary'
+                : 'border-border bg-card text-heading hover:border-input hover:bg-muted/40',
             )}
           >
-            <StatusIcon status={c.status} />
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1.5">
-                <span className="truncate font-semibold text-heading">
-                  {conversationTitle(c, t('conv.untitled'))}
-                </span>
-              </span>
-              <span className="mt-0.5 flex items-center gap-1.5 text-[0.75rem] text-muted-foreground">
-                <span>{c.hot ? t('conv.hot') : t('conv.cold')}</span>
-                {c.annotation_ids.length > 0 ? (
-                  <>
-                    <span>·</span>
-                    <span>{t('conv.annCount', { n: c.annotation_ids.length })}</span>
-                  </>
-                ) : null}
-                <span>·</span>
-                <span>{formatRelativeTime(c.updated_at, locale)}</span>
-                <span className="ml-auto">{t(`conv.status.${c.status}`)}</span>
-              </span>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+              <MessageSquarePlus className="size-3.5" />
             </span>
+            <span className="min-w-0 flex-1 font-semibold">{t('conv.new')}</span>
           </button>
-        ))}
+        ) : null}
+        {groups.map((group, groupIndex) => {
+          const heading =
+            group.key === todayKey
+              ? t('conv.date.today')
+              : group.key === yesterdayKey
+                ? t('conv.date.yesterday')
+                : group.date
+                  ? formatConversationGroupDate(group.date, locale, now)
+                  : t('conv.date.unknown')
+          const collapsible = group.key === 'unknown' || group.key < todayKey
+          const collapsed = collapsible && collapsedGroups.has(group.key)
+
+          return (
+            <section key={group.key} aria-label={heading}>
+              <h3
+                className={cn(
+                  'pb-1.5 pt-2 text-xs font-semibold text-muted-foreground',
+                  groupIndex === 0 && 'pt-0',
+                )}
+              >
+                {collapsible ? (
+                  <button
+                    type="button"
+                    aria-expanded={!collapsed}
+                    onClick={() =>
+                      setCollapsedGroups((current) => {
+                        const next = new Set(current)
+                        if (next.has(group.key)) next.delete(group.key)
+                        else next.add(group.key)
+                        return next
+                      })
+                    }
+                    className="flex w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-left hover:bg-muted/60 hover:text-heading"
+                  >
+                    {collapsed ? (
+                      <ChevronRight className="size-3.5" />
+                    ) : (
+                      <ChevronDown className="size-3.5" />
+                    )}
+                    <span>{heading}</span>
+                    <span className="ml-auto font-normal tabular-nums">
+                      {group.items.length}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="block px-1.5 py-0.5">{heading}</span>
+                )}
+              </h3>
+              {!collapsed && group.items.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onOpen(c.id)}
+                  className={cn(
+                    'mb-1.5 flex w-full cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-input hover:bg-muted/40',
+                    c.status === 'waiting' && 'border-info/40 bg-info-soft/20',
+                    c.id === activeId && 'border-primary/40 bg-primary-soft/60',
+                  )}
+                >
+                  <StatusIcon status={c.status} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate font-semibold text-heading">
+                        {conversationTitle(c, t('conv.untitled'))}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[0.75rem] text-muted-foreground">
+                      <span>{c.hot ? t('conv.hot') : t('conv.cold')}</span>
+                      {c.annotation_ids.length > 0 ? (
+                        <>
+                          <span>·</span>
+                          <span>{t('conv.annCount', { n: c.annotation_ids.length })}</span>
+                        </>
+                      ) : null}
+                      <span>·</span>
+                      <span>{formatRelativeTime(c.updated_at, locale)}</span>
+                      <span className="ml-auto">{t(`conv.status.${c.status}`)}</span>
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </section>
+          )
+        })}
       </div>
       {showFooterNewAction ? (
         <div className="shrink-0 border-t border-border p-2.5">
@@ -293,6 +393,7 @@ export function ConversationDetail({
   mentionContext = { kind: 'global' },
   expanded = false,
   onToggleExpanded,
+  showBackAction = true,
   onBack,
   onSend,
   onAnswerUi,
@@ -322,6 +423,8 @@ export function ConversationDetail({
   mentionContext?: ResourceMentionContext
   expanded?: boolean
   onToggleExpanded?: () => void
+  /** 分栏布局已有常驻列表时可隐藏返回按钮。 */
+  showBackAction?: boolean
   onBack: () => void
   onSend: (body: string, refs?: MessageRefInput[]) => Promise<void>
   onAnswerUi: (payload: PiAnswerPayload) => Promise<void> | void
@@ -642,15 +745,17 @@ export function ConversationDetail({
           </button>
         ) : (
           <div className="flex items-center gap-1">
-            <Button
-              size="icon"
-              variant="ghost"
-              onClick={onBack}
-              aria-label={backLabel}
-              title={backLabel}
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
+            {showBackAction ? (
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={onBack}
+                aria-label={backLabel}
+                title={backLabel}
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+            ) : null}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span title={activityLabel} aria-label={activityLabel}>

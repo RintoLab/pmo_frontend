@@ -87,6 +87,10 @@ export const ConversationChatPanel = forwardRef<
     mentionContext?: ResourceMentionContext
     expanded?: boolean
     onToggleExpanded?: () => void
+    /** 先展示空白对话，直到用户发送第一条消息时才创建 Conversation。 */
+    deferCreationUntilFirstMessage?: boolean
+    /** 左侧话题列表 + 右侧大聊天窗口。 */
+    splitLayout?: boolean
   }
 >(function ConversationChatPanel(
   {
@@ -95,6 +99,8 @@ export const ConversationChatPanel = forwardRef<
     mentionContext = { kind: 'global' },
     expanded = false,
     onToggleExpanded,
+    deferCreationUntilFirstMessage = false,
+    splitLayout = false,
   },
   ref,
 ) {
@@ -110,9 +116,12 @@ export const ConversationChatPanel = forwardRef<
     [],
   )
 
-  const [view, setView] = useState<'list' | 'detail'>('list')
+  const [view, setView] = useState<'list' | 'draft' | 'detail'>(() =>
+    deferCreationUntilFirstMessage ? 'draft' : 'list',
+  )
   const [activeId, setActiveId] = useState<string | null>(null)
   const [activeMeta, setActiveMeta] = useState<Conversation | null>(null)
+  const [draftAssistantId, setDraftAssistantId] = useState<string | null>(null)
   const [turns, setTurns] = useState<ConversationTurn[]>([])
   const [pendingUi, setPendingUi] = useState<PiUiRequest[]>([])
   const [connecting, setConnecting] = useState(false)
@@ -123,6 +132,8 @@ export const ConversationChatPanel = forwardRef<
 
   const channelRef = useRef<ConversationChannelClient | null>(null)
   const activeIdRef = useRef<string | null>(null)
+  const draftCreatedRef = useRef<Conversation | null>(null)
+  const draftStartedAtRef = useRef(new Date().toISOString())
   const streamingTurnIdRef = useRef<string | null>(null)
   const lastThinkingRef = useRef('')
   activeIdRef.current = activeId
@@ -171,6 +182,19 @@ export const ConversationChatPanel = forwardRef<
         })
       : null
   }, [activeId, activeMeta, conversations, pendingUi.length, streaming])
+
+  const draftConversation = useMemo<ConversationListItem>(() => ({
+    id: '__new_conversation__',
+    title: t('conv.new'),
+    actor_id: null,
+    assistant_actor_id: null,
+    pi_session_id: null,
+    hot: false,
+    inserted_at: draftStartedAtRef.current,
+    updated_at: draftStartedAtRef.current,
+    status: 'idle',
+    annotation_ids: [],
+  }), [t])
 
   const resourceKey = JSON.stringify(resourceRefsFromTurns(turns))
 
@@ -448,7 +472,7 @@ export const ConversationChatPanel = forwardRef<
   )
 
   const connectConversation = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
       detachChannel()
       setConnecting(true)
       setChannelError(null)
@@ -497,15 +521,16 @@ export const ConversationChatPanel = forwardRef<
       const result = await client.join()
       if (activeIdRef.current !== id) {
         client.detach()
-        return
+        return false
       }
       setConnecting(false)
       if (!result.ok) {
         setChannelError(t('conv.channelError', { reason: result.reason }))
-        return
+        return false
       }
       const requests = await client.fetchPendingUi()
       if (activeIdRef.current === id) setPendingUi(requests)
+      return true
     },
     [detachChannel, handleChannelEvent, refreshActive, reloadConversations, t],
   )
@@ -536,9 +561,12 @@ export const ConversationChatPanel = forwardRef<
     }
   }
 
-  function requireActors(): { human: Actor; assistant: Actor } | null {
+  function requireActors(assistantId?: string | null): { human: Actor; assistant: Actor } | null {
     const human = defaults.human
-    const assistant = defaults.assistant ?? aiActors[0] ?? null
+    const requestedAssistant = assistantId
+      ? aiActors.find((actor) => actor.id === assistantId) ?? null
+      : null
+    const assistant = requestedAssistant ?? defaults.assistant ?? aiActors[0] ?? null
     if (!human || !assistant) {
       flash.error(t('conv.needActors'))
       return null
@@ -548,6 +576,19 @@ export const ConversationChatPanel = forwardRef<
 
   async function startConversation(): Promise<boolean> {
     if (creating) return false
+    if (deferCreationUntilFirstMessage) {
+      detachChannel()
+      activeIdRef.current = null
+      draftCreatedRef.current = null
+      setActiveId(null)
+      setActiveMeta(null)
+      setTurns([])
+      setPendingUi([])
+      setChannelError(null)
+      setView('draft')
+      return true
+    }
+
     const selected = requireActors()
     if (!selected) return false
     setCreating(true)
@@ -606,6 +647,52 @@ export const ConversationChatPanel = forwardRef<
     void refreshActive(id).catch(() => undefined)
   }
 
+  async function sendDraftMessage(body: string, refs: MessageRefInput[] = []) {
+    if (creating) return
+    const selected = requireActors(draftAssistantId)
+    if (!selected) throw new Error(t('conv.needActors'))
+
+    setCreating(true)
+    setChannelError(null)
+    try {
+      let conversation = draftCreatedRef.current
+      if (!conversation) {
+        const result = await createConversation({
+          actor_id: selected.human.id,
+          assistant_actor_id: selected.assistant.id,
+        })
+        conversation = result.data
+        draftCreatedRef.current = conversation
+      }
+
+      activeIdRef.current = conversation.id
+      setActiveId(conversation.id)
+      setActiveMeta(conversation)
+      const connected = await connectConversation(conversation.id)
+      if (!connected) throw new Error(t('conv.notConnected'))
+
+      await sendMessage(body, refs)
+      draftCreatedRef.current = null
+      void reloadConversations()
+
+      // 先让 ConversationDetail 完成发送后的输入框/附件清理，再切换真实 id。
+      // 否则其 conversation.id 变更清理会把刚发送的附件当成草稿删除。
+      const conversationId = conversation.id
+      window.setTimeout(() => {
+        if (activeIdRef.current !== conversationId) return
+        setActiveId(conversationId)
+        setView('detail')
+      }, 0)
+    } catch (error) {
+      const message = errorText(error, t('common.saveFailed'))
+      if (!channelRef.current?.isJoined) setChannelError(message)
+      flash.error(message)
+      throw error
+    } finally {
+      setCreating(false)
+    }
+  }
+
   async function answerUi(payload: PiAnswerPayload) {
     const client = channelRef.current
     if (!client?.isJoined) {
@@ -619,9 +706,22 @@ export const ConversationChatPanel = forwardRef<
   }
 
   async function changeAssistant(assistantId: string) {
+    saveActorPrefs({ assistantId })
+    if (view === 'draft') {
+      setDraftAssistantId(assistantId)
+      const draft = draftCreatedRef.current
+      if (draft) {
+        const result = await updateConversation(draft.id, {
+          assistant_actor_id: assistantId,
+        })
+        draftCreatedRef.current = result.data
+        if (activeIdRef.current === draft.id) setActiveMeta(result.data)
+      }
+      return
+    }
+
     const id = activeIdRef.current
     if (!id) return
-    saveActorPrefs({ assistantId })
     const result = await updateConversation(id, {
       assistant_actor_id: assistantId,
     })
@@ -646,6 +746,7 @@ export const ConversationChatPanel = forwardRef<
   function showList() {
     detachChannel()
     activeIdRef.current = null
+    draftCreatedRef.current = null
     setActiveId(null)
     setActiveMeta(null)
     setTurns([])
@@ -656,6 +757,96 @@ export const ConversationChatPanel = forwardRef<
 
   useImperativeHandle(ref, () => ({ startConversation, showList }))
 
+  const displayedConversation = view === 'draft' ? draftConversation : activeConversation
+  const isDraft = view === 'draft'
+
+  const listPanel = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2.5">
+        <MessagesSquare className="size-4 text-primary" />
+        <h2 className="text-[0.95rem] font-semibold text-heading">
+          {t('conv.tab')}
+        </h2>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
+          {conversations.length}
+        </span>
+        {onToggleExpanded ? (
+          <span className="ml-auto">
+            <ConversationPanelExpandButton
+              expanded={expanded}
+              onToggle={onToggleExpanded}
+            />
+          </span>
+        ) : null}
+      </header>
+      {conversationsQuery.status === 'loading' && !conversationsQuery.data ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center">
+          <Spinner />
+        </div>
+      ) : (
+        <ConversationList
+          items={conversations}
+          onOpen={(id) => void openConversation(id)}
+          onNew={() => void startConversation()}
+          hasOpenAnnotations={false}
+          onGoAnnotations={() => undefined}
+          showFooterNewAction={splitLayout ? false : showFooterNewAction}
+          activeId={isDraft ? null : activeId}
+          showDraftItem={splitLayout}
+          draftActive={isDraft}
+        />
+      )}
+    </div>
+  )
+
+  const detailPanel = view !== 'list' && displayedConversation ? (
+    <ConversationDetail
+      conversation={displayedConversation}
+      turns={turns}
+      pendingUi={pendingUi}
+      connecting={connecting || (isDraft && creating)}
+      streaming={streaming}
+      channelError={channelError}
+      topicResources={isDraft ? [] : topicResources}
+      showTopicRefs={!isDraft}
+      showBackAction={!splitLayout}
+      onBack={showList}
+      onSend={isDraft ? sendDraftMessage : sendMessage}
+      onAnswerUi={(payload) => void answerUi(payload)}
+      mentionContext={mentionContext}
+      assistantOptions={assistantOptions}
+      assistantId={
+        isDraft
+          ? draftAssistantId ?? defaults.assistant?.id ?? null
+          : activeMeta?.assistant_actor_id ?? defaults.assistant?.id ?? null
+      }
+      attachmentActorId={defaults.human?.id ?? null}
+      onAssistantChange={changeAssistant}
+      onRename={isDraft ? undefined : renameConversation}
+      expanded={expanded}
+      onToggleExpanded={onToggleExpanded}
+    />
+  ) : null
+
+  if (splitLayout) {
+    return (
+      <section
+        className={cn(
+          'flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-card',
+          className,
+        )}
+        aria-label={t('conv.tab')}
+      >
+        <aside className="flex w-72 shrink-0 border-r border-border bg-muted/20 lg:w-80">
+          {listPanel}
+        </aside>
+        <div className="flex min-w-0 flex-1 bg-card">
+          {detailPanel}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <aside
       className={cn(
@@ -664,64 +855,7 @@ export const ConversationChatPanel = forwardRef<
       )}
       aria-label={t('conv.tab')}
     >
-      {view === 'detail' && activeConversation ? (
-        <ConversationDetail
-          conversation={activeConversation}
-          turns={turns}
-          pendingUi={pendingUi}
-          connecting={connecting}
-          streaming={streaming}
-          channelError={channelError}
-          topicResources={topicResources}
-          onBack={showList}
-          onSend={sendMessage}
-          onAnswerUi={(payload) => void answerUi(payload)}
-          mentionContext={mentionContext}
-          assistantOptions={assistantOptions}
-          assistantId={
-            activeMeta?.assistant_actor_id ?? defaults.assistant?.id ?? null
-          }
-          attachmentActorId={defaults.human?.id ?? null}
-          onAssistantChange={changeAssistant}
-          onRename={renameConversation}
-          expanded={expanded}
-          onToggleExpanded={onToggleExpanded}
-        />
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <header className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2.5">
-            <MessagesSquare className="size-4 text-primary" />
-            <h2 className="text-[0.95rem] font-semibold text-heading">
-              {t('conv.tab')}
-            </h2>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
-              {conversations.length}
-            </span>
-            {onToggleExpanded ? (
-              <span className="ml-auto">
-                <ConversationPanelExpandButton
-                  expanded={expanded}
-                  onToggle={onToggleExpanded}
-                />
-              </span>
-            ) : null}
-          </header>
-          {conversationsQuery.status === 'loading' && !conversationsQuery.data ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center">
-              <Spinner />
-            </div>
-          ) : (
-            <ConversationList
-              items={conversations}
-              onOpen={(id) => void openConversation(id)}
-              onNew={() => void startConversation()}
-              hasOpenAnnotations={false}
-              onGoAnnotations={() => undefined}
-              showFooterNewAction={showFooterNewAction}
-            />
-          )}
-        </div>
-      )}
+      {detailPanel ?? listPanel}
     </aside>
   )
 })

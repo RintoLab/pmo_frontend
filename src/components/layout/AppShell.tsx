@@ -27,10 +27,11 @@ function isDocumentWorkspacePath(pathname: string): boolean {
 export function AppShell() {
   const { t } = useI18n()
   const { pathname } = useLocation()
-  // 首页 / 文档工作区占满剩余视口；其他页保持原内容宽
+  // 首页、文档工作区与全局话题页占满剩余视口；其他页保持原内容宽
   const isHome = pathname === '/'
   const isDocWorkspace = isDocumentWorkspacePath(pathname)
-  const isFullBleed = isHome || isDocWorkspace
+  const isGlobalTopics = pathname === '/conversations'
+  const isFullBleed = isHome || isDocWorkspace || isGlobalTopics
 
   // Provider 挂在壳层：全局主题切换时能立刻取消文档副主题覆盖（不必在文档页）
   return (

@@ -58,6 +58,40 @@ export function sortConversations<T extends { status: ConversationUiStatus; upda
   })
 }
 
+export type ConversationDateGroup<T> = {
+  /** 浏览器本地时区下的 YYYY-MM-DD；无效时间统一归入 unknown。 */
+  key: string
+  date: Date | null
+  items: T[]
+}
+
+function localDateKey(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+/**
+ * 按最后更新时间的本地自然日分组，并保留接口返回的组间、组内顺序。
+ */
+export function groupConversationsByDate<
+  T extends { status: ConversationUiStatus; updated_at: string },
+>(items: T[]): ConversationDateGroup<T>[] {
+  const groups = new Map<string, ConversationDateGroup<T>>()
+
+  for (const item of items) {
+    const parsed = new Date(item.updated_at)
+    const date = Number.isNaN(parsed.getTime()) ? null : parsed
+    const key = date ? localDateKey(date) : 'unknown'
+    const group = groups.get(key)
+    if (group) group.items.push(item)
+    else groups.set(key, { key, date, items: [item] })
+  }
+
+  return [...groups.values()]
+}
+
 export function conversationWaitingCount(
   items: Array<{ status: ConversationUiStatus }>,
 ): number {

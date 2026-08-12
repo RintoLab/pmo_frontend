@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { MessageSquarePlus, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ArrowUpRight, MessageCircle, MessageSquarePlus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/i18n/context'
 import {
@@ -83,7 +84,7 @@ export function FloatingConversationWindow({
           role="region"
           aria-label={t('conv.new')}
           className={cn(
-            'pointer-events-auto flex w-[min(24rem,calc(100vw-2.5rem))] shrink-0 items-center gap-2 rounded-2xl border bg-card/95 px-3 py-2.5 shadow-card backdrop-blur-md transition-colors',
+            'pointer-events-auto flex w-[min(30rem,calc(100vw-2.5rem))] shrink-0 items-center gap-1.5 rounded-2xl border bg-card/95 p-1.5 shadow-card backdrop-blur-md transition-colors',
             dragOver
               ? 'border-primary bg-primary-soft ring-2 ring-primary/25'
               : 'border-border',
@@ -119,11 +120,15 @@ export function FloatingConversationWindow({
             aria-expanded={open}
             onClick={() => onOpenChange(!open)}
             className={cn(
-              'flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 truncate rounded-lg px-1 py-1 text-left text-[0.84rem] transition-colors hover:bg-muted hover:text-heading',
+              'flex min-w-0 flex-1 cursor-pointer items-center gap-2 truncate rounded-xl px-2.5 py-1.5 text-left text-[0.84rem] transition-colors hover:bg-muted hover:text-heading',
               dragOver ? 'font-medium text-primary' : 'text-muted-foreground',
             )}
           >
-            {open ? <X className="size-3.5 shrink-0" /> : null}
+            {open ? (
+              <X className="size-3.5 shrink-0" />
+            ) : (
+              <MessageCircle className="size-4 shrink-0 text-primary" />
+            )}
             <span className="truncate">
               {dragOver
                 ? t('conv.fab.dropHint')
@@ -139,10 +144,25 @@ export function FloatingConversationWindow({
             aria-label={t('conv.new')}
             onClick={onStart}
             loading={starting}
-            className="shrink-0"
+            className="shrink-0 rounded-xl"
           >
             <MessageSquarePlus className="size-3.5" />
             {t('conv.new')}
+          </Button>
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="shrink-0 rounded-xl text-muted-foreground"
+          >
+            <Link
+              to="/conversations"
+              aria-label={t('conv.openPage')}
+              title={t('conv.openPage')}
+            >
+              <span>{t('conv.tab')}</span>
+              <ArrowUpRight className="size-3.5 opacity-70" />
+            </Link>
           </Button>
         </div>
       </div>
