@@ -87,6 +87,54 @@ export type DocumentCreateInput = {
   blocks?: DocumentCreateBlockInput[]
 }
 
+// ---- 提案 / 争用 / 提交 ------------------------------------------------------
+
+export type ProposalStatus = 'live' | 'accepted' | 'rejected' | 'superseded'
+
+/** 某个话题对一个稳定 block 提出的完整替换文本。 */
+export interface BlockProposal {
+  id: string
+  document_id: string
+  block_id: string
+  conversation_id: string | null
+  actor_id: string
+  content: string
+  base_revision_id: string
+  status: ProposalStatus
+  decided_by_actor_id: string | null
+  decided_at: string | null
+  inserted_at: string
+  updated_at: string
+}
+
+export type BlockProposalCreateInput = {
+  block_id: string
+  conversation_id: string
+  actor_id: string
+  content: string
+}
+
+export type ProposedResponse = {
+  data: BlockProposal
+  live_proposals: number
+  contended: boolean
+}
+
+export type Contention = {
+  block_id: string
+  proposals: BlockProposal[]
+}
+
+export type DocumentCommitInput = {
+  actor_id: string
+  base_revision_id: string
+  block_ids?: string[]
+  resolve_annotation_ids?: string[]
+  source_conversation_id?: string | null
+  title?: string
+  change_summary?: string | null
+}
+
 /** 列表筛选：全部 / 某项目 / 未归属 */
 export type DocumentListFilter =
   | { scope: 'all' }

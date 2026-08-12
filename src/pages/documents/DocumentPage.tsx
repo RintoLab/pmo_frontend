@@ -7,7 +7,14 @@ import {
   type CSSProperties,
 } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { BookOpenText, Highlighter, History, MessagesSquare } from 'lucide-react'
+import {
+  AlertTriangle,
+  BookOpenText,
+  GitCommitHorizontal,
+  Highlighter,
+  History,
+  MessagesSquare,
+} from 'lucide-react'
 import {
   createAnnotation,
   deleteAnnotation,
@@ -30,6 +37,12 @@ import {
 } from '@/api/conversations'
 import { getDocument, listRevisions } from '@/api/documents'
 import { ApiError } from '@/api/errors'
+import {
+  commitDocument,
+  decideProposal,
+  listContentions,
+  listProposals,
+} from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { listProjects } from '@/api/projects'
 import {
@@ -46,6 +59,10 @@ import {
 import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
 import { BlockView } from '@/components/docs/BlockView'
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
+import {
+  ProposalReviewDialog,
+  type ProposalCommitDraft,
+} from '@/components/docs/ProposalReviewDialog'
 import { SelectionActionMenu } from '@/components/docs/SelectionActionMenu'
 import { SelectionComposer } from '@/components/docs/SelectionComposer'
 import { TextHighlight } from '@/components/docs/TextHighlight'
@@ -99,7 +116,11 @@ import type {
   ConversationTurn,
   MessageRefInput,
 } from '@/types/conversations'
-import type { Annotation, AnnotationKind } from '@/types/docs'
+import type {
+  Annotation,
+  AnnotationKind,
+  BlockProposal,
+} from '@/types/docs'
 import type { PiAnswerPayload, PiEventFrame, PiUiRequest } from '@/types/piSession'
 import {
   applyAssistantMessageEvent,
@@ -176,6 +197,20 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     async (signal) => (await listActors(signal)).data,
     [],
   )
+  const proposalsQuery = useAsync(
+    async (signal) =>
+      isDemo
+        ? []
+        : (await listProposals(docId, { status: 'live' }, signal)).data,
+    [docId, isDemo],
+  )
+  const reloadProposals = proposalsQuery.reload
+  const contentionsQuery = useAsync(
+    async (signal) =>
+      isDemo ? [] : (await listContentions(docId, signal)).data,
+    [docId, isDemo],
+  )
+  const reloadContentions = contentionsQuery.reload
 
   /** 本篇批注 → 话题反查（派生 annotation_ids / 文档级过滤） */
   const annotationIdKey = useMemo(
@@ -211,6 +246,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   const { settings, updateSettings } = useDocReaderSettings()
   const [mode, setMode] = useState<Mode>('read')
+  const [proposalDialogOpen, setProposalDialogOpen] = useState(false)
+  const [proposalDialogBlockId, setProposalDialogBlockId] = useState<string | null>(null)
 
   const [composeDrafts, setComposeDrafts] = useState<SelectionAnchorDraft[]>([])
   const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(null)
@@ -272,6 +309,33 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const title = doc ? documentTitle(doc) : ''
   const blocks = useMemo(() => (doc ? documentBlocks(doc) : []), [doc])
   const hasContent = blocks.length > 0
+  const liveProposals = useMemo(
+    () => proposalsQuery.data ?? [],
+    [proposalsQuery.data],
+  )
+  const contentions = useMemo(
+    () => contentionsQuery.data ?? [],
+    [contentionsQuery.data],
+  )
+  const proposalsByBlock = useMemo(() => {
+    const map = new Map<string, BlockProposal[]>()
+    for (const proposal of liveProposals) {
+      const list = map.get(proposal.block_id) ?? []
+      list.push(proposal)
+      map.set(proposal.block_id, list)
+    }
+    return map
+  }, [liveProposals])
+  const contentionBlockIds = useMemo(
+    () =>
+      new Set([
+        ...contentions.map((item) => item.block_id),
+        ...[...proposalsByBlock]
+          .filter(([, list]) => list.length > 1)
+          .map(([blockId]) => blockId),
+      ]),
+    [contentions, proposalsByBlock],
+  )
   const revisions = useMemo(() => revisionsQuery.data ?? [], [revisionsQuery.data])
   const annotations = useMemo(
     () => annotationsQuery.data ?? [],
@@ -1042,6 +1106,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           setStreamingConv(true)
           break
         case 'turn_end': {
+          // AI 可能在本轮通过工具写入/改写 proposal。回合结束后刷新工作台，
+          // 让段落标记和争用无需整页刷新即可出现。
+          void Promise.all([reloadProposals(), reloadContentions()])
+
           if (frame.message && streamingTurnIdRef.current) {
             applyAgentMessage(frame.message, 'end')
           } else {
@@ -1091,7 +1159,14 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           break
       }
     },
-    [applyAgentMessage, applyAssistantDelta, reloadConversations, reloadConvLinks],
+    [
+      applyAgentMessage,
+      applyAssistantDelta,
+      reloadConversations,
+      reloadContentions,
+      reloadConvLinks,
+      reloadProposals,
+    ],
   )
 
   const connectConversation = useCallback(
@@ -1346,6 +1421,99 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
+    }
+  }
+
+  async function handleDecideProposal(proposalId: string) {
+    const human = defaultActors.human
+    if (!human) {
+      flash.error(t('conv.needActors'))
+      throw new Error(t('conv.needActors'))
+    }
+    try {
+      await decideProposal(docId, proposalId, human.id)
+      await Promise.all([proposalsQuery.reload(), contentionsQuery.reload()])
+      flash.success(t('proposal.adopted'))
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('proposal.adoptFailed'),
+      )
+      throw err
+    }
+  }
+
+  async function handleDiscussProposals(proposals: BlockProposal[]) {
+    try {
+      const actors = await requireActors()
+      if (!actors) throw new Error(t('conv.needActors'))
+      const proposalRefs: MessageRefInput[] = proposals.map((proposal) => ({
+        type: 'proposal',
+        id: proposal.id,
+        document_id: docId,
+      }))
+      const relatedAnnotationIds = uniqueIds(
+        proposals.flatMap((proposal) =>
+          proposal.conversation_id
+            ? (annIdsByConv.get(proposal.conversation_id) ?? [])
+            : [],
+        ),
+      )
+      const annotationRefs: MessageRefInput[] = relatedAnnotationIds.map((id) => ({
+        type: 'annotation',
+        id,
+        document_id: docId,
+      }))
+      const refs = [...proposalRefs, ...annotationRefs]
+      const created = await createConversation({
+        actor_id: actors.humanId,
+        assistant_actor_id: actors.assistantId,
+      })
+      const conv = created.data
+      setLocalDocConvIds((prev) => new Set(prev).add(conv.id))
+      await reloadConversations()
+      await openConversation(conv.id, conv, { pendingRefs: refs })
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('proposal.discussFailed'),
+      )
+      throw err
+    }
+  }
+
+  async function handleCommitProposals(input: ProposalCommitDraft) {
+    const human = defaultActors.human
+    if (!human) {
+      flash.error(t('conv.needActors'))
+      throw new Error(t('conv.needActors'))
+    }
+    const count = input.block_ids?.length ?? 0
+    try {
+      await commitDocument(docId, { ...input, actor_id: human.id })
+      await Promise.all([
+        docQuery.reload(),
+        revisionsQuery.reload(),
+        annotationsQuery.reload(),
+        proposalsQuery.reload(),
+        contentionsQuery.reload(),
+      ])
+      flash.success(t('proposal.review.success', { n: count }))
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('proposal.review.failed'),
+      )
+      throw err
     }
   }
 
@@ -1740,6 +1908,48 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             ref={docColumnRef}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto"
           >
+          {liveProposals.length > 0 ? (
+            <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-primary/25 bg-card/95 px-4 py-3 shadow-card backdrop-blur">
+              <GitCommitHorizontal className="size-5 text-primary" />
+              <button
+                type="button"
+                className="cursor-pointer font-semibold text-heading hover:text-primary"
+                onClick={() => {
+                  const firstBlockId = proposalsByBlock.keys().next().value ?? null
+                  if (firstBlockId) {
+                    articleRef.current
+                      ?.querySelector(`[data-block-id="${firstBlockId}"]`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  }
+                }}
+              >
+                {t('proposal.bar.changes', { n: proposalsByBlock.size })}
+              </button>
+              {contentionBlockIds.size > 0 ? (
+                <button
+                  type="button"
+                  className="flex cursor-pointer items-center gap-1 font-semibold text-destructive hover:underline"
+                  onClick={() => {
+                    setProposalDialogBlockId(contentionBlockIds.values().next().value ?? null)
+                    setProposalDialogOpen(true)
+                  }}
+                >
+                  <AlertTriangle className="size-4" />
+                  {t('proposal.bar.contentions', { n: contentionBlockIds.size })}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[0.88rem] font-semibold text-primary-foreground hover:bg-primary-hover"
+                onClick={() => {
+                  setProposalDialogBlockId(null)
+                  setProposalDialogOpen(true)
+                }}
+              >
+                {t('proposal.bar.review')}
+              </button>
+            </div>
+          ) : null}
           <article
             ref={articleRef}
             className="doc-reader min-w-0 rounded-lg border border-border bg-card px-5 py-5 sm:px-7"
@@ -1838,15 +2048,48 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     m.annotationId === focusedAnnotationId ||
                     m.annotationIds?.includes(focusedAnnotationId!),
                 )
+              const blockProposals = proposalsByBlock.get(block.id) ?? []
+              const blockContended = contentionBlockIds.has(block.id)
               return (
                 <div
                   key={block.id}
                   data-block-id={block.id}
                   className={cn(
-                    'doc-ann-block rounded-sm',
+                    'doc-ann-block relative rounded-sm',
                     focusedHere && 'doc-ann-block--context',
                   )}
                 >
+                  {blockProposals.length > 0 ? (
+                    <button
+                      type="button"
+                      title={
+                        blockContended
+                          ? t('proposal.marker.contention', { n: blockProposals.length })
+                          : t('proposal.marker.change')
+                      }
+                      aria-label={
+                        blockContended
+                          ? t('proposal.marker.contention', { n: blockProposals.length })
+                          : t('proposal.marker.change')
+                      }
+                      onClick={() => {
+                        setProposalDialogBlockId(block.id)
+                        setProposalDialogOpen(true)
+                      }}
+                      className={cn(
+                        'absolute top-1 bottom-1 -left-[1.35rem] w-3 cursor-pointer rounded-full border-l-4 transition-all hover:w-4 focus-visible:outline-2 focus-visible:outline-offset-2',
+                        blockContended
+                          ? 'border-destructive bg-destructive-soft focus-visible:outline-destructive'
+                          : 'border-info bg-info-soft focus-visible:outline-info',
+                      )}
+                    >
+                      {blockContended ? (
+                        <span className="absolute top-1/2 left-1/2 flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-destructive text-[0.62rem] font-bold text-white shadow-sm">
+                          {blockProposals.length}
+                        </span>
+                      ) : null}
+                    </button>
+                  ) : null}
                   <TextHighlight
                     marks={marks}
                     contentKey={`${block.id}:${block.content}:${marks.map((m) => `${m.annotationId}:${m.className}`).join('|')}`}
@@ -2012,6 +2255,28 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           )}
         </aside>
       </FloatingConversationWindow>
+
+      {!isDemo ? (
+        <ProposalReviewDialog
+          open={proposalDialogOpen}
+          initialBlockId={proposalDialogBlockId}
+          proposals={liveProposals}
+          contentions={contentions}
+          blocks={blocks}
+          actors={actorsQuery.data ?? []}
+          conversations={conversationsQuery.data ?? []}
+          annotations={annotations}
+          baseRevisionId={doc.latest_revision.id}
+          documentTitle={title}
+          onOpenChange={(open) => {
+            setProposalDialogOpen(open)
+            if (!open) setProposalDialogBlockId(null)
+          }}
+          onDecide={handleDecideProposal}
+          onDiscuss={handleDiscussProposals}
+          onCommit={handleCommitProposals}
+        />
+      ) : null}
 
       <SelectionActionMenu
         visible={
