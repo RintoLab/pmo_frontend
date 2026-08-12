@@ -399,7 +399,12 @@ function ProjectGallery({
                 )}
               >
                 <div>
-                  <FileText className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
+                  <div className="flex items-center justify-between gap-2">
+                    <FileText className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
+                    {document.fleeting ? (
+                      <Badge variant="warning">{t('docs.fleeting.badge')}</Badge>
+                    ) : null}
+                  </div>
                   <h4 className="mt-3 line-clamp-3 font-serif text-[1rem] leading-snug text-heading">
                     {documentTitle(document)}
                   </h4>

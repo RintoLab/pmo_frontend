@@ -465,6 +465,9 @@ export function ProjectDetailPage() {
                       className="flex items-center gap-3 py-2.5 text-inherit no-underline hover:no-underline"
                     >
                       <span className="font-medium text-heading">{documentTitle(doc)}</span>
+                      {doc.fleeting ? (
+                        <Badge variant="warning">{t('docs.fleeting.badge')}</Badge>
+                      ) : null}
                       <span className="ml-auto text-[0.85rem] text-muted-foreground">
                         {doc.latest_revision.inserted_at
                           ? formatDateTime(doc.latest_revision.inserted_at, locale)

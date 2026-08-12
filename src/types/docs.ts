@@ -63,6 +63,8 @@ export interface DocRevision extends DocRevisionSummary {
 export interface Document {
   id: string
   project_id: string | null
+  /** 是否处于草稿阶段（fleeting note）；false = 已固化。列表与详情均返回 */
+  fleeting: boolean
   archived_at: string | null
   inserted_at: string | null
   updated_at: string | null
@@ -135,11 +137,15 @@ export type DocumentCommitInput = {
   change_summary?: string | null
 }
 
-/** 列表筛选：全部 / 某项目 / 未归属 */
-export type DocumentListFilter =
+/** 列表筛选：全部 / 某项目 / 未归属；可选按草稿阶段过滤 */
+export type DocumentListFilter = (
   | { scope: 'all' }
   | { scope: 'project'; projectId: string }
   | { scope: 'unassigned' }
+) & {
+  /** true = 只看草稿；false = 只看已固化；缺省 = 不过滤 */
+  fleeting?: boolean
+}
 
 // ---- 兼容旧阅读器 mock 的版本 / diff 类型（T9.3） ---------------------------
 

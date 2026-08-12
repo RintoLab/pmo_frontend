@@ -355,6 +355,8 @@ export async function mockGetDocumentDetail(docId: string): Promise<DocumentDeta
     id: doc.id,
     // 示例页不挂真实项目，避免依赖后端项目列表
     project_id: null,
+    // 示例页视为已固化文档，不展示草稿标签
+    fleeting: false,
     archived_at: doc.archived_at,
     inserted_at: doc.inserted_at,
     updated_at: doc.updated_at,

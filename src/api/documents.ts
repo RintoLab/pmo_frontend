@@ -28,13 +28,17 @@ import type {
 } from '@/types/docs'
 
 function listPath(filter: DocumentListFilter = { scope: 'all' }): string {
+  const params = new URLSearchParams()
   if (filter.scope === 'project') {
-    return `/documents?project_id=${encodeURIComponent(filter.projectId)}`
+    params.set('project_id', filter.projectId)
+  } else if (filter.scope === 'unassigned') {
+    params.set('project_id', 'none')
   }
-  if (filter.scope === 'unassigned') {
-    return '/documents?project_id=none'
+  if (typeof filter.fleeting === 'boolean') {
+    params.set('fleeting', String(filter.fleeting))
   }
-  return '/documents'
+  const qs = params.toString()
+  return qs ? `/documents?${qs}` : '/documents'
 }
 
 export async function listDocuments(

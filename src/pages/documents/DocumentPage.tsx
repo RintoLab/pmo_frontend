@@ -1894,6 +1894,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         description={
           <div className="flex flex-wrap items-center gap-2">
             {isDemo ? <Badge variant="accent">{t('demo.ann.badge')}</Badge> : null}
+            {doc.fleeting ? (
+              <Badge variant="warning">{t('docs.fleeting.badge')}</Badge>
+            ) : null}
             {archived ? (
               <Badge variant="muted">{t('docs.reader.archived')}</Badge>
             ) : null}

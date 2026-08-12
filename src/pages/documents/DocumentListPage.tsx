@@ -23,10 +23,18 @@ import { Archive, FileText, Upload } from 'lucide-react'
 
 type Scope = 'all' | 'unassigned' | string // string = project slug
 
+type Stage = 'all' | 'fleeting' | 'settled'
+
 function scopeFromSearch(raw: string | null): Scope {
   if (!raw) return 'all'
   if (raw === 'none') return 'unassigned'
   return raw
+}
+
+function stageFromSearch(raw: string | null): Stage {
+  if (raw === '1' || raw === 'true') return 'fleeting'
+  if (raw === '0' || raw === 'false') return 'settled'
+  return 'all'
 }
 
 function filterFromScope(
@@ -46,6 +54,7 @@ export function DocumentListPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const scope = scopeFromSearch(searchParams.get('project'))
+  const stage = stageFromSearch(searchParams.get('fleeting'))
 
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
@@ -56,10 +65,13 @@ export function DocumentListPage() {
     [projectsQuery.data],
   )
 
-  const listFilter = useMemo(
-    () => filterFromScope(scope, projects),
-    [scope, projects],
-  )
+  const listFilter = useMemo<DocumentListFilter | null>(() => {
+    const base = filterFromScope(scope, projects)
+    if (!base) return null
+    if (stage === 'fleeting') return { ...base, fleeting: true }
+    if (stage === 'settled') return { ...base, fleeting: false }
+    return base
+  }, [scope, projects, stage])
 
   // 等项目列表就绪后再按 slug 解析 project_id；全部/未归属可立刻拉
   const docsReady =
@@ -72,7 +84,7 @@ export function DocumentListPage() {
       if (!docsReady || !listFilter) return [] as Document[]
       return (await listDocuments(listFilter, signal)).data
     },
-    [docsReady, listFilter?.scope, listFilter && 'projectId' in listFilter ? listFilter.projectId : null],
+    [docsReady, listFilter?.scope, listFilter && 'projectId' in listFilter ? listFilter.projectId : null, stage],
   )
 
   const projectById = useMemo(() => {
@@ -92,14 +104,27 @@ export function DocumentListPage() {
   const [archiving, setArchiving] = useState<Document | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
 
-  function setScope(next: Scope) {
-    if (next === 'all') {
-      setSearchParams({}, { replace: true })
-    } else if (next === 'unassigned') {
-      setSearchParams({ project: 'none' }, { replace: true })
-    } else {
-      setSearchParams({ project: next }, { replace: true })
+  function updateParams(nextScope: Scope, nextStage: Stage) {
+    const params: Record<string, string> = {}
+    if (nextScope === 'unassigned') {
+      params.project = 'none'
+    } else if (nextScope !== 'all') {
+      params.project = nextScope
     }
+    if (nextStage === 'fleeting') {
+      params.fleeting = '1'
+    } else if (nextStage === 'settled') {
+      params.fleeting = '0'
+    }
+    setSearchParams(params, { replace: true })
+  }
+
+  function setScope(next: Scope) {
+    updateParams(next, stage)
+  }
+
+  function setStage(next: Stage) {
+    updateParams(scope, next)
   }
 
   function defaultProjectId() {
@@ -196,6 +221,41 @@ export function DocumentListPage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[0.86rem] font-semibold text-muted-foreground">
+          {t('docs.filter.stage.label')}
+        </span>
+        <div
+          className="flex flex-wrap gap-1 rounded-full border border-border bg-card p-0.5"
+          role="tablist"
+          aria-label={t('docs.filter.stage.label')}
+        >
+          {(
+            [
+              { id: 'all' as const, label: t('docs.filter.stage.all') },
+              { id: 'fleeting' as const, label: t('docs.filter.stage.fleeting') },
+              { id: 'settled' as const, label: t('docs.filter.stage.settled') },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={stage === item.id}
+              onClick={() => setStage(item.id)}
+              className={cn(
+                'cursor-pointer rounded-full px-3 py-1.5 text-[0.88rem] transition-colors',
+                stage === item.id
+                  ? 'bg-primary-soft font-semibold text-primary'
+                  : 'text-muted-foreground hover:text-heading',
+              )}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {unknownProjectSlug ? (
         <Alert variant="warning" title={t('docs.filter.unknownProject')}>
           {t('docs.filter.unknownProjectDesc', { slug: String(scope) })}
@@ -230,11 +290,15 @@ export function DocumentListPage() {
         <EmptyState
           title={t('docs.emptyTitle')}
           description={
-            scope === 'unassigned'
-              ? t('docs.emptyUnassigned')
-              : scope === 'all'
-                ? t('docs.emptyDesc')
-                : t('docs.emptyProject')
+            stage === 'fleeting'
+              ? t('docs.emptyFleeting')
+              : stage === 'settled'
+                ? t('docs.emptySettled')
+                : scope === 'unassigned'
+                  ? t('docs.emptyUnassigned')
+                  : scope === 'all'
+                    ? t('docs.emptyDesc')
+                    : t('docs.emptyProject')
           }
           action={
             <Button variant="primary" onClick={() => setImportOpen(true)}>
@@ -264,6 +328,9 @@ export function DocumentListPage() {
                       {documentTitle(doc)}
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-[0.82rem] text-muted-foreground">
+                      {doc.fleeting ? (
+                        <Badge variant="warning">{t('docs.fleeting.badge')}</Badge>
+                      ) : null}
                       {project ? (
                         <Badge variant="accent">{project.name}</Badge>
                       ) : (
