@@ -75,7 +75,7 @@ function errorText(error: unknown, fallback: string): string {
  * 数据和生命周期都来自持久化 Conversation；pi session 只是后端的冷热实现细节。
  */
 export type ConversationChatPanelHandle = {
-  startConversation: () => Promise<void>
+  startConversation: () => Promise<boolean>
   showList: () => void
 }
 
@@ -546,20 +546,22 @@ export const ConversationChatPanel = forwardRef<
     return { human, assistant }
   }
 
-  async function startConversation() {
-    if (creating) return
+  async function startConversation(): Promise<boolean> {
+    if (creating) return false
     const selected = requireActors()
-    if (!selected) return
+    if (!selected) return false
     setCreating(true)
     try {
       const result = await createConversation({
         actor_id: selected.human.id,
         assistant_actor_id: selected.assistant.id,
       })
-      await reloadConversations()
-      await openConversation(result.data.id, result.data)
+      void reloadConversations()
+      void openConversation(result.data.id, result.data)
+      return true
     } catch (error) {
       flash.error(errorText(error, t('common.saveFailed')))
+      return false
     } finally {
       setCreating(false)
     }

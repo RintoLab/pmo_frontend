@@ -57,10 +57,10 @@ export function ChatWindow() {
 
   async function startTopic() {
     if (starting) return
-    setPanelOpen(true)
     setStarting(true)
     try {
-      await panelRef.current?.startConversation()
+      const started = await panelRef.current?.startConversation()
+      if (started) setPanelOpen(true)
     } finally {
       setStarting(false)
     }
