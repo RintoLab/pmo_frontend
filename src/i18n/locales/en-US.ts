@@ -686,7 +686,6 @@ const dict: Record<MessageKey, string> = {
   'profile.bioPlaceholder': 'Optional one-liner for yourself or the team',
   'profile.notSet': 'Profile not set yet — save to appear as yourself in conversations.',
   'profile.updated': 'Profile updated',
-
   // Actors
   'actors.title': 'Actors',
   'actors.desc':

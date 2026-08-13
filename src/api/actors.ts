@@ -22,3 +22,4 @@ export function createActor(actor: ActorCreateInput, signal?: AbortSignal) {
 export function updateActor(id: string, actor: ActorUpdateInput, signal?: AbortSignal) {
   return api.patch<DataResponse<Actor>>(`/actors/${id}`, actor, signal)
 }
+

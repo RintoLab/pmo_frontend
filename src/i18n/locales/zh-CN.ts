@@ -658,7 +658,6 @@ export default {
   'profile.bioPlaceholder': '可选，给自己或团队看的一句话',
   'profile.notSet': '还没有设置资料，保存后即可在对话中作为你出现。',
   'profile.updated': '个人资料已更新',
-
   // 参与者
   'actors.title': '参与者',
   'actors.desc':

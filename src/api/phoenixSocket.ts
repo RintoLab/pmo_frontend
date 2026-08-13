@@ -4,6 +4,7 @@
  */
 import { Socket } from 'phoenix'
 import { config } from '@/config'
+import { getApiToken } from '@/api/apiToken'
 
 let sharedSocket: Socket | null = null
 let socketRefCount = 0
@@ -11,7 +12,11 @@ let socketRefCount = 0
 export function acquireSocket(): Socket {
   if (!sharedSocket) {
     sharedSocket = new Socket(config.socketUrl, {
-      params: config.apiToken ? { token: config.apiToken } : {},
+      // 每次（重）连都从构建配置读取 token
+      params: () => {
+        const token = getApiToken()
+        return token ? { token } : {}
+      },
       reconnectAfterMs: (tries: number) => {
         const schedule = [500, 1000, 2000, 5000, 10000]
         return schedule[Math.min(tries - 1, schedule.length - 1)] ?? 10000

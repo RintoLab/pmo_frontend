@@ -1,4 +1,5 @@
 import { config } from '@/config'
+import { getApiToken } from '@/api/apiToken'
 import { ApiError, parseApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
 
@@ -22,8 +23,9 @@ function buildHeaders(hasJsonBody: boolean, accept = 'application/json'): Header
   if (hasJsonBody) {
     headers['Content-Type'] = 'application/json'
   }
-  if (config.apiToken) {
-    headers.Authorization = `Bearer ${config.apiToken}`
+  const token = getApiToken()
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
   }
   return headers
 }
