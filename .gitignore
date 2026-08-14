@@ -18,6 +18,7 @@
 # local package caches
 # Logs
 dist
+/public/runtime-config.js
 dist-ssr
 lerna-debug.log*
 logs

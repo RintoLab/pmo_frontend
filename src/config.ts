@@ -1,5 +1,7 @@
+const runtimeConfig = globalThis.__RINTO_CONFIG__
+
 export const config = {
-  apiBaseUrl: (import.meta.env.VITE_API_BASE_URL ?? '/api/v1').replace(/\/$/, ''),
+  apiBaseUrl: (runtimeConfig?.apiBaseUrl ?? '/api/v1').replace(/\/$/, ''),
   /** Phoenix socket endpoint（仅 websocket）。开发时由 Vite 代理到后端。 */
-  socketUrl: import.meta.env.VITE_SOCKET_URL ?? '/socket',
+  socketUrl: runtimeConfig?.socketUrl ?? '/socket',
 } as const

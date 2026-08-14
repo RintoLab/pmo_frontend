@@ -25,21 +25,69 @@ jobs:
           node --version
           pnpm --version
 
-      - name: Check required secret
+      - name: Fetch production env from R-Nacos
         env:
-          PMO_API_TOKEN: ${{ secrets.PMO_API_TOKEN }}
+          NACOS_URL: ${{ vars.NACOSURL }}
+          NACOS_USER: ${{ vars.NACOSUSER }}
+          NACOS_PASSWORD: ${{ secrets.NACOSPASSWORD }}
         run: |
-          if [ -z "$PMO_API_TOKEN" ]; then
-            echo "::error::Repository secret PMO_API_TOKEN is not configured"
-            exit 1
-          fi
+          node --input-type=module <<'EOF'
+          import { writeFile } from 'node:fs/promises'
+
+          const required = ['NACOS_URL', 'NACOS_USER', 'NACOS_PASSWORD']
+          const missing = required.filter((name) => !process.env[name]?.trim())
+          if (missing.length > 0) {
+            throw new Error(`Missing Gitea Actions configuration: ${missing.join(', ')}`)
+          }
+
+          const serverUrl = process.env.NACOS_URL.trim().replace(/\/+$/, '')
+          const apiBaseUrl = serverUrl.endsWith('/nacos') ? serverUrl : `${serverUrl}/nacos`
+          const namespaceId = 'd32aaeb9-4eec-4cd7-a67f-50e5023bba2f'
+          const group = 'PMO_FE'
+          const dataId = '.env'
+
+          const loginResponse = await fetch(`${apiBaseUrl}/v1/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              username: process.env.NACOS_USER,
+              password: process.env.NACOS_PASSWORD,
+            }),
+          })
+          if (!loginResponse.ok) {
+            throw new Error(`R-Nacos login failed with HTTP ${loginResponse.status}`)
+          }
+
+          const loginResult = await loginResponse.json()
+          if (typeof loginResult.accessToken !== 'string' || !loginResult.accessToken) {
+            throw new Error('R-Nacos login response does not contain accessToken')
+          }
+
+          const configUrl = new URL(`${apiBaseUrl}/v1/cs/configs`)
+          configUrl.searchParams.set('tenant', namespaceId)
+          configUrl.searchParams.set('dataId', dataId)
+          configUrl.searchParams.set('group', group)
+          configUrl.searchParams.set('accessToken', loginResult.accessToken)
+          const configResponse = await fetch(configUrl)
+          if (!configResponse.ok) {
+            throw new Error(
+              `Unable to read R-Nacos config ${namespaceId}/${group}/${dataId}: HTTP ${configResponse.status}`,
+            )
+          }
+
+          const envFile = await configResponse.text()
+          if (!envFile.trim()) {
+            throw new Error(`R-Nacos config ${namespaceId}/${group}/${dataId} is empty`)
+          }
+
+          await writeFile('.env.production.local', envFile, { mode: 0o600 })
+          console.log(`Loaded production environment from R-Nacos config ${namespaceId}/${group}/${dataId}`)
+          EOF
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Build production bundle
-        env:
-          VITE_API_TOKEN: ${{ secrets.PMO_API_TOKEN }}
         run: pnpm build
 
       - name: Verify build output
