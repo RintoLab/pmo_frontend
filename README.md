@@ -50,8 +50,7 @@ pnpm dev
 
 Gitea Actions 构建时会登录 R-Nacos，把整份 env 配置保存为 `.env.production.local`，再生成前端运行时配置。R-Nacos 中默认使用：
 
-- Namespace：`prod.internal`
-- Namespace ID：`d32aaeb9-4eec-4cd7-a67f-50e5023bba2f`
+- Namespace：`HOME`（Namespace ID 同样为 `HOME`，通过 Actions Variable `NACOSNAMESPACE` 提供）
 - Group：`PMO_FE`
 - Data ID：`.env`
 - 类型：`properties` 或 `text`
@@ -71,9 +70,10 @@ BACKEND_UPSTREAM=https://pmo-api.kenton.wang
 |---|---|---|
 | Variable | `NACOSURL` | R-Nacos 地址，可填写服务根地址或以 `/nacos` 结尾的地址 |
 | Variable | `NACOSUSER` | OpenAPI 登录用户名 |
+| Variable | `NACOSNAMESPACE` | 实际 Namespace ID；当前 R-Nacos 中填写 `HOME` |
 | Secret | `NACOSPASS` | OpenAPI 登录密码 |
 
-Namespace、Group 和 Data ID 已在构建工作流中明文固定；R-Nacos 地址与用户名使用 Actions Variables，密码使用 Secret。
+Namespace 显示名称、Group 和 Data ID 已在构建工作流中固定。工作流优先使用 `NACOSNAMESPACE` 作为 `tenant`；未配置时才根据 `HOME` 的显示名称动态查询实际 Namespace ID。R-Nacos 地址、用户名和 Namespace ID 使用 Actions Variables，密码使用 Secret。
 
 ### 自动部署
 

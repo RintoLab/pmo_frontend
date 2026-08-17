@@ -36,6 +36,7 @@ jobs:
         env:
           NACOS_URL: ${{ vars.NACOSURL }}
           NACOS_USER: ${{ vars.NACOSUSER }}
+          NACOS_NAMESPACE: ${{ vars.NACOSNAMESPACE }}
           NACOS_PASS: ${{ secrets.NACOSPASS }}
         run: |
           node --input-type=module <<'EOF'
@@ -50,7 +51,7 @@ jobs:
 
           const serverUrl = process.env.NACOS_URL.trim().replace(/\/+$/, '')
           const apiBaseUrl = serverUrl.endsWith('/nacos') ? serverUrl : `${serverUrl}/nacos`
-          const namespaceId = 'd32aaeb9-4eec-4cd7-a67f-50e5023bba2f'
+          const namespaceName = 'HOME'
           const group = 'PMO_FE'
           const dataId = '.env'
 
@@ -71,21 +72,47 @@ jobs:
             throw new Error('R-Nacos login response does not contain accessToken')
           }
 
+          // tenant 参数必须使用 Namespace ID。优先读取 Actions Variable；未配置时才按显示名称查询。
+          let namespaceId = process.env.NACOS_NAMESPACE?.trim()
+          if (!namespaceId) {
+            const namespacesUrl = new URL(`${apiBaseUrl}/v1/console/namespaces`)
+            namespacesUrl.searchParams.set('accessToken', loginResult.accessToken)
+            const namespacesResponse = await fetch(namespacesUrl)
+            if (!namespacesResponse.ok) {
+              throw new Error(`Unable to list R-Nacos namespaces: HTTP ${namespacesResponse.status}`)
+            }
+            const namespacesResult = await namespacesResponse.json()
+            const namespaces = Array.isArray(namespacesResult.data) ? namespacesResult.data : []
+            const namespace = namespaces.find(
+              (item) => item?.namespaceShowName === namespaceName || item?.namespace === namespaceName,
+            )
+            if (typeof namespace?.namespace !== 'string') {
+              const available = namespaces
+                .map((item) => `${item?.namespaceShowName ?? '?'} (${item?.namespace ?? '?'})`)
+                .join(', ')
+              throw new Error(
+                `R-Nacos namespace ${namespaceName} was not found. Available namespaces: ${available || '(none)'}`,
+              )
+            }
+            namespaceId = namespace.namespace
+          }
+
           const configUrl = new URL(`${apiBaseUrl}/v1/cs/configs`)
           configUrl.searchParams.set('tenant', namespaceId)
           configUrl.searchParams.set('dataId', dataId)
           configUrl.searchParams.set('group', group)
           configUrl.searchParams.set('accessToken', loginResult.accessToken)
           const configResponse = await fetch(configUrl)
+          const envFile = await configResponse.text()
           if (!configResponse.ok) {
             throw new Error(
-              `Unable to read R-Nacos config ${namespaceId}/${group}/${dataId}: HTTP ${configResponse.status}`,
+              `Unable to read R-Nacos config ${namespaceName} (${namespaceId})/${group}/${dataId}: ` +
+                `HTTP ${configResponse.status}: ${envFile.slice(0, 200)}`,
             )
           }
 
-          const envFile = await configResponse.text()
           if (!envFile.trim()) {
-            throw new Error(`R-Nacos config ${namespaceId}/${group}/${dataId} is empty`)
+            throw new Error(`R-Nacos config ${namespaceName} (${namespaceId})/${group}/${dataId} is empty`)
           }
 
           await writeFile('.env.production.local', envFile, { mode: 0o600 })
@@ -100,7 +127,9 @@ jobs:
             await appendFile(process.env.GITHUB_ENV, `BACKEND_UPSTREAM=${backendUpstream}\n`)
           }
 
-          console.log(`Loaded production environment from R-Nacos config ${namespaceId}/${group}/${dataId}`)
+          console.log(
+            `Loaded production environment from R-Nacos config ${namespaceName} (${namespaceId})/${group}/${dataId}`,
+          )
           EOF
 
       - name: Install dependencies
