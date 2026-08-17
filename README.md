@@ -61,6 +61,8 @@ Gitea Actions 构建时会登录 R-Nacos，把整份 env 配置保存为 `.env.p
 API_BASE_URL=/api/v1
 API_TOKEN=your-temporary-token
 SOCKET_URL=/socket
+# 目标服务器上的内部 Nginx 将 /api、/socket 转发到此地址
+BACKEND_UPSTREAM=https://pmo-api.kenton.wang
 ```
 
 仓库需要配置以下 Actions 值：
@@ -69,9 +71,29 @@ SOCKET_URL=/socket
 |---|---|---|
 | Variable | `NACOSURL` | R-Nacos 地址，可填写服务根地址或以 `/nacos` 结尾的地址 |
 | Variable | `NACOSUSER` | OpenAPI 登录用户名 |
-| Secret | `NACOSPASSWORD` | OpenAPI 登录密码 |
+| Secret | `NACOSPASS` | OpenAPI 登录密码 |
 
 Namespace、Group 和 Data ID 已在构建工作流中明文固定；R-Nacos 地址与用户名使用 Actions Variables，密码使用 Secret。
+
+### 自动部署
+
+`main` 构建成功后，工作流会将 `dist` 打成 `tar.gz`，通过 SSH 上传至目标服务器，并以版本目录 + `current` 符号链接原子切换。默认发布到 `/apps/pmo_frontend`。随后安装 `deploy/nginx/pmo_frontend.conf.template` 生成的内部 HTTP origin 配置、校验并 reload。切换后会通过目标服务器本机 Nginx 检查首页、`runtime-config.js`、`/api/v1` 和 `/socket/websocket`；连续 10 次检查失败会恢复上一个前端版本并让 Actions 失败。服务器默认保留最近 5 个版本。
+
+需要配置：
+
+| 类型 | 名称 | 必填 | 默认值 / 说明 |
+|---|---|---|---|
+| Variable | `DEPLOYHOST` | 是 | Debian 目标主机名或 IPv4 地址 |
+| Variable | `DEPLOYPORT` | 否 | SSH 端口，默认 `22` |
+| Variable | `DEPLOYROOT` | 否 | 发布目录，默认 `/apps/pmo_frontend` |
+| Secret | `DEPLOY_PRIVATE_KEY` | 是 | `deploy` 与 `root` 共用的 SSH 私钥；对应公钥需加入两个用户的 `authorized_keys` |
+| Secret | `DEPLOYKNOWNHOSTS` | 否 | 可不配置；未配置时工作流自动使用 `ssh-keyscan` 获取，配置后则可校验预先信任的主机公钥 |
+
+`BACKEND_UPSTREAM` 是目标服务器上内部 Nginx 代理的后端地址；当前后端域名可配置为 `https://pmo-api.kenton.wang`。它从 R-Nacos 的 `PMO_FE/.env` 读取；未配置时默认使用 `http://127.0.0.1:4000`，无需再创建同名 Actions Variable。内部 Nginx 会携带正确的 upstream Host 与 TLS SNI。
+
+部署明确区分两个用户：`deploy` 负责上传、解包以及切换 `/apps/pmo_frontend/current`，因此 `/apps` 及项目目录保持归 `deploy` 所有；`root` 仅负责在 Debian 上通过 `apt-get` 安装 Nginx（尚未安装时）、写入 `/etc/nginx/conf.d/pmo_frontend.conf`、停用 Debian 自带的默认站点，以及校验、启动或 reload Nginx。两个用户使用同一份 SSH 私钥直接登录，不依赖 `sudo`。
+
+这里不配置公网域名和 TLS，统一作为 `default_server` 监听内部 HTTP；前置反向代理负责域名、SSL 终止，并应传递 `Host`、`X-Forwarded-Proto` 与 WebSocket Upgrade 头。内部 Nginx 默认代理 `/api/` 和 Phoenix `/socket`，其余路径提供前端静态文件及 React Router history fallback。
 
 ## 脚本
 

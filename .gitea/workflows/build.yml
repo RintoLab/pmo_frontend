@@ -1,4 +1,4 @@
-name: Build frontend
+name: Build and deploy frontend
 
 on:
   push:
@@ -8,11 +8,18 @@ on:
 
 jobs:
   build:
-    name: Build production bundle
+    name: Build and deploy production bundle
     runs-on: amd64
     container:
       image: node:24.10.0-bookworm
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      DEPLOY_HOST: ${{ vars.DEPLOYHOST }}
+      DEPLOY_PORT: ${{ vars.DEPLOYPORT }}
+      DEPLOY_ROOT: ${{ vars.DEPLOYROOT }}
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Check out repository
@@ -29,12 +36,13 @@ jobs:
         env:
           NACOS_URL: ${{ vars.NACOSURL }}
           NACOS_USER: ${{ vars.NACOSUSER }}
-          NACOS_PASSWORD: ${{ secrets.NACOSPASSWORD }}
+          NACOS_PASS: ${{ secrets.NACOSPASS }}
         run: |
           node --input-type=module <<'EOF'
-          import { writeFile } from 'node:fs/promises'
+          import { appendFile, writeFile } from 'node:fs/promises'
+          import { parseEnv } from 'node:util'
 
-          const required = ['NACOS_URL', 'NACOS_USER', 'NACOS_PASSWORD']
+          const required = ['NACOS_URL', 'NACOS_USER', 'NACOS_PASS']
           const missing = required.filter((name) => !process.env[name]?.trim())
           if (missing.length > 0) {
             throw new Error(`Missing Gitea Actions configuration: ${missing.join(', ')}`)
@@ -51,7 +59,7 @@ jobs:
             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
             body: new URLSearchParams({
               username: process.env.NACOS_USER,
-              password: process.env.NACOS_PASSWORD,
+              password: process.env.NACOS_PASS,
             }),
           })
           if (!loginResponse.ok) {
@@ -81,6 +89,17 @@ jobs:
           }
 
           await writeFile('.env.production.local', envFile, { mode: 0o600 })
+
+          // Nginx 上游属于环境配置，从同一份 R-Nacos 配置传给后续部署步骤。
+          const productionEnv = parseEnv(envFile)
+          const backendUpstream = productionEnv.BACKEND_UPSTREAM?.trim()
+          if (backendUpstream) {
+            if (!/^https?:\/\/[A-Za-z0-9._:/-]+$/.test(backendUpstream)) {
+              throw new Error('R-Nacos BACKEND_UPSTREAM must be an HTTP(S) origin without a path')
+            }
+            await appendFile(process.env.GITHUB_ENV, `BACKEND_UPSTREAM=${backendUpstream}\n`)
+          }
+
           console.log(`Loaded production environment from R-Nacos config ${namespaceId}/${group}/${dataId}`)
           EOF
 
@@ -95,3 +114,96 @@ jobs:
           test -f dist/index.html
           echo "Production bundle created successfully:"
           du -sh dist
+
+      - name: Package release
+        run: |
+          set -eu
+          release_id="${GITHUB_SHA:0:12}-${GITHUB_RUN_NUMBER:-0}-${GITHUB_RUN_ATTEMPT:-1}"
+          archive="pmo_frontend-${release_id}.tar.gz"
+          mkdir -p .deploy
+          tar --create --gzip --file ".deploy/$archive" --directory dist .
+          cp deploy/install-release.sh deploy/install-nginx.sh deploy/nginx/pmo_frontend.conf.template .deploy/
+          chmod 0755 .deploy/install-release.sh .deploy/install-nginx.sh
+          printf 'RELEASE_ID=%s\nRELEASE_ARCHIVE=%s\n' "$release_id" "$archive" >> "$GITHUB_ENV"
+          echo "Packaged .deploy/$archive"
+          du -h ".deploy/$archive"
+
+      - name: Configure SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOYKNOWNHOSTS }}
+        run: |
+          set -eu
+          : "${DEPLOY_HOST:?Actions variable DEPLOYHOST is required}"
+          : "${DEPLOY_SSH_KEY:?Actions secret DEPLOY_PRIVATE_KEY is required}"
+          deploy_port="${DEPLOY_PORT:-22}"
+          case "$DEPLOY_HOST" in *[!A-Za-z0-9._-]*) echo "Invalid DEPLOYHOST" >&2; exit 2;; esac
+          case "$deploy_port" in ''|*[!0-9]*) echo "Invalid DEPLOYPORT" >&2; exit 2;; esac
+
+          if ! command -v ssh >/dev/null || ! command -v scp >/dev/null; then
+            apt-get update
+            apt-get install --yes --no-install-recommends openssh-client
+          fi
+
+          install -d -m 0700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 0600 "$HOME/.ssh/deploy_key"
+          if [ -n "$DEPLOY_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          else
+            ssh-keyscan -p "$deploy_port" -H "$DEPLOY_HOST" > "$HOME/.ssh/known_hosts"
+          fi
+          chmod 0600 "$HOME/.ssh/known_hosts"
+
+      - name: Upload, activate, and verify release
+        run: |
+          set -Eeuo pipefail
+          deploy_port="${DEPLOY_PORT:-22}"
+          deploy_root="${DEPLOY_ROOT:-/apps/pmo_frontend}"
+          backend_upstream="${BACKEND_UPSTREAM:-http://127.0.0.1:4000}"
+          keep_releases=5
+
+          case "$deploy_root" in /*) ;; *) echo "DEPLOYROOT must be an absolute path" >&2; exit 2;; esac
+          case "$deploy_root" in *[!A-Za-z0-9._/-]*) echo "Invalid DEPLOYROOT" >&2; exit 2;; esac
+          if [[ ! $backend_upstream =~ ^https?://[A-Za-z0-9._:/-]+$ ]]; then
+            echo "Invalid BACKEND_UPSTREAM from R-Nacos" >&2
+            exit 2
+          fi
+
+          deploy_target="deploy@${DEPLOY_HOST}"
+          root_target="root@${DEPLOY_HOST}"
+          deploy_remote_dir="/tmp/pmo_frontend-${RELEASE_ID}-deploy"
+          root_remote_dir="/tmp/pmo_frontend-${RELEASE_ID}-root"
+          ssh_options=(-i "$HOME/.ssh/deploy_key" -p "$deploy_port" -o BatchMode=yes -o StrictHostKeyChecking=yes)
+          scp_options=(-i "$HOME/.ssh/deploy_key" -P "$deploy_port" -o BatchMode=yes -o StrictHostKeyChecking=yes)
+
+          cleanup() {
+            ssh "${ssh_options[@]}" "$deploy_target" "rm -rf '$deploy_remote_dir'" || true
+            ssh "${ssh_options[@]}" "$root_target" "rm -rf '$root_remote_dir'" || true
+          }
+          trap cleanup EXIT
+
+          # deploy 与 root 各自接收并执行自己拥有的脚本，避免 root 执行 deploy 可修改的文件。
+          ssh "${ssh_options[@]}" "$deploy_target" "install -d -m 0700 '$deploy_remote_dir'"
+          scp "${scp_options[@]}" \
+            ".deploy/$RELEASE_ARCHIVE" \
+            .deploy/install-release.sh \
+            "$deploy_target:$deploy_remote_dir/"
+
+          ssh "${ssh_options[@]}" "$root_target" "install -d -m 0700 '$root_remote_dir'"
+          scp "${scp_options[@]}" \
+            .deploy/install-nginx.sh \
+            .deploy/pmo_frontend.conf.template \
+            "$root_target:$root_remote_dir/"
+
+          # 应用文件始终由 deploy 用户创建；先暂存版本，但暂不切换 current。
+          ssh "${ssh_options[@]}" "$deploy_target" \
+            "bash '$deploy_remote_dir/install-release.sh' stage '$RELEASE_ID' '$deploy_remote_dir/$RELEASE_ARCHIVE' '$deploy_root' '$keep_releases'"
+
+          # Debian 上的 Nginx 安装、配置及 reload 只通过 root 登录完成。
+          ssh "${ssh_options[@]}" "$root_target" \
+            "bash '$root_remote_dir/install-nginx.sh' '$root_remote_dir/pmo_frontend.conf.template' '$deploy_root' '$backend_upstream'"
+
+          # Nginx 准备成功后，由 deploy 用户切换版本并通过本机 Nginx 执行健康检查；失败自动回滚。
+          ssh "${ssh_options[@]}" "$deploy_target" \
+            "bash '$deploy_remote_dir/install-release.sh' activate '$RELEASE_ID' - '$deploy_root' '$keep_releases'"

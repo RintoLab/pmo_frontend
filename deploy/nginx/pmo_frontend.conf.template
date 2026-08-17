@@ -1,0 +1,66 @@
+# 前置反向代理负责公网域名与 TLS；这里仅提供内部 HTTP origin。
+# 保留前置代理传入的协议，未传入时回退到当前连接协议。
+map $http_x_forwarded_proto $pmo_frontend_forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+map $http_upgrade $pmo_frontend_connection_upgrade {
+    default upgrade;
+    ""      close;
+}
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    root __DEPLOY_ROOT__/current;
+    index index.html;
+
+    # Vite 产物使用带 hash 的文件名，可以长期缓存。
+    location /assets/ {
+        try_files $uri =404;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # Phoenix REST API：保留完整的 /api/... 路径转发到后端。
+    location /api/ {
+        proxy_pass __BACKEND_UPSTREAM__;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_set_header Host $proxy_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $pmo_frontend_forwarded_proto;
+    }
+
+    # Phoenix Channel websocket（同时兼容 websocket 握手前的 HTTP 请求）。
+    location /socket {
+        proxy_pass __BACKEND_UPSTREAM__;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $pmo_frontend_connection_upgrade;
+        proxy_set_header Host $proxy_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $pmo_frontend_forwarded_proto;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+
+    # React Router history fallback。runtime-config.js 禁止缓存，以便配置更新立即生效。
+    location = /runtime-config.js {
+        try_files $uri =404;
+        add_header Cache-Control "no-store";
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}
