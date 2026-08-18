@@ -77,7 +77,18 @@ Namespace 显示名称、Group 和 Data ID 已在构建工作流中固定。工�
 
 ### 自动部署
 
-`main` 构建成功后，工作流会将 `dist` 打成 `tar.gz`，通过 SSH 上传至目标服务器，并以版本目录 + `current` 符号链接原子切换。默认发布到 `/apps/pmo_frontend`。随后安装 `deploy/nginx/pmo_frontend.conf.template` 生成的内部 HTTP origin 配置、校验并 reload。切换后会通过目标服务器本机 Nginx 检查首页、`runtime-config.js`、`/api/v1` 和 `/socket/websocket`；连续 10 次检查失败会恢复上一个前端版本并让 Actions 失败。服务器默认保留最近 5 个版本。
+工作流由 `main`、任意 tag 或手动执行触发。本地发布版本读取仓库根目录的 `VERSION`，并强制校验它与 `package.json` 的 `version` 一致；版本不一致时工作流直接失败。因此 bump version 时需要同时更新这两个文件。最近一次成功发布的版本和 commit 记录在 R-Nacos 的 `HOME/PMO_FE/.deployment`（`properties` 类型）中。只有应用切换和健康检查成功后才更新该记录，发布失败不会提前写入成功状态。
+
+| 触发方式 | 版本相同 | commit 相同 | 行为 |
+|---|---|---|---|
+| `main` | 是 | 任意 | 跳过 |
+| `main` | 否 | 任意 | 发布 |
+| tag | 是 | 是 | 跳过，避免同一 commit 二次发布 |
+| tag | 是 | 否 | 强制发布 |
+| tag | 否 | 任意 | 强制发布 |
+| 手动 | 任意 | 任意 | 无条件强制发布 |
+
+需要发布时，工作流会将 `dist` 打成 `tar.gz`，通过 SSH 上传至目标服务器，并以版本目录 + `current` 符号链接原子切换。默认发布到 `/apps/pmo_frontend`。随后安装 `deploy/nginx/pmo_frontend.conf.template` 生成的内部 HTTP origin 配置、校验并 reload。切换后会通过目标服务器本机 Nginx 检查首页、`runtime-config.js`、`/api/v1` 和 `/socket/websocket`；连续 10 次检查失败会恢复上一个前端版本并让 Actions 失败。服务器默认保留最近 5 个版本。
 
 需要配置：
 
@@ -88,6 +99,13 @@ Namespace 显示名称、Group 和 Data ID 已在构建工作流中固定。工�
 | Variable | `DEPLOYROOT` | 否 | 发布目录，默认 `/apps/pmo_frontend` |
 | Secret | `DEPLOY_PRIVATE_KEY` | 是 | `deploy` 与 `root` 共用的 SSH 私钥；对应公钥需加入两个用户的 `authorized_keys` |
 | Secret | `DEPLOYKNOWNHOSTS` | 否 | 可不配置；未配置时工作流自动使用 `ssh-keyscan` 获取，配置后则可校验预先信任的主机公钥 |
+| Secret | `LARK_APP_ID` | 是 | 飞书企业自建应用的 App ID |
+| Secret | `LARK_APP_SECRET` | 是 | 飞书企业自建应用的 App Secret |
+| Variable | `LARK_CHAT_ID` | 是 | 接收部署通知的飞书群 `chat_id` |
+
+工作流在部署开始时通过企业自建应用机器人发送一张卡片，并在任务结束时将同一张卡片更新为成功、失败或取消状态，同时展示耗时、发布版本和 Actions 详情链接。通知步骤设置为非阻塞，飞书接口异常不会改变部署结果。应用机器人需要加入目标群，并开通发送消息和更新卡片所需权限。
+
+飞书自定义机器人 Webhook 只能发送一次性卡片，无法更新原消息，因此同卡片更新方案不使用 `LARK_WEBHOOK_URL` 和 `LARK_SIGNING_SECRET`；这两个已有 Secret 可以保留，但不会被当前工作流读取。
 
 `BACKEND_UPSTREAM` 是目标服务器上内部 Nginx 代理的后端地址；当前后端域名可配置为 `https://pmo-api.kenton.wang`。它从 R-Nacos 的 `PMO_FE/.env` 读取；未配置时默认使用 `http://127.0.0.1:4000`，无需再创建同名 Actions Variable。内部 Nginx 会携带正确的 upstream Host 与 TLS SNI。
 

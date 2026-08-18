@@ -4,10 +4,48 @@ on:
   push:
     branches:
       - main
+    tags:
+      - '**'
   workflow_dispatch:
 
+concurrency:
+  group: pmo-frontend-production-deployment
+  cancel-in-progress: false
+
 jobs:
+  deployment_check:
+    name: Check deployment trigger
+    runs-on: amd64
+    container:
+      image: node:24.10.0-bookworm
+    timeout-minutes: 5
+    outputs:
+      should_deploy: ${{ steps.decision.outputs.should_deploy }}
+      trigger: ${{ steps.decision.outputs.trigger }}
+      version: ${{ steps.decision.outputs.version }}
+      commit: ${{ steps.decision.outputs.commit }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Decide whether deployment is required
+        id: decision
+        env:
+          NACOS_URL: ${{ vars.NACOSURL }}
+          NACOS_USER: ${{ vars.NACOSUSER }}
+          NACOS_NAMESPACE: ${{ vars.NACOSNAMESPACE }}
+          NACOS_PASS: ${{ secrets.NACOSPASS }}
+        run: |
+          export DEPLOY_COMMIT="$(git rev-parse 'HEAD^{commit}')"
+          node scripts/r-nacos-deployment.mjs check
+
   build:
+    needs: deployment_check
+    if: ${{ needs.deployment_check.outputs.should_deploy == 'true' }}
     name: Build and deploy production bundle
     runs-on: amd64
     container:
@@ -24,6 +62,14 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Send Feishu deployment card
+        continue-on-error: true
+        env:
+          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
+          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
+          LARK_CHAT_ID: ${{ vars.LARK_CHAT_ID }}
+        run: node scripts/lark-deploy-notification.mjs start
 
       - name: Enable pnpm with Corepack
         run: |
@@ -135,6 +181,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Run tests
+        run: pnpm test
+
       - name: Build production bundle
         run: pnpm build
 
@@ -236,3 +285,22 @@ jobs:
           # Nginx 准备成功后，由 deploy 用户切换版本并通过本机 Nginx 执行健康检查；失败自动回滚。
           ssh "${ssh_options[@]}" "$deploy_target" \
             "bash '$deploy_remote_dir/install-release.sh' activate '$RELEASE_ID' - '$deploy_root' '$keep_releases'"
+
+      - name: Record deployed version in R-Nacos
+        env:
+          NACOS_URL: ${{ vars.NACOSURL }}
+          NACOS_USER: ${{ vars.NACOSUSER }}
+          NACOS_NAMESPACE: ${{ vars.NACOSNAMESPACE }}
+          NACOS_PASS: ${{ secrets.NACOSPASS }}
+        run: |
+          export DEPLOY_COMMIT="$(git rev-parse 'HEAD^{commit}')"
+          node scripts/r-nacos-deployment.mjs record
+
+      - name: Update Feishu deployment card
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
+          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
+          DEPLOY_JOB_STATUS: ${{ job.status }}
+        run: node scripts/lark-deploy-notification.mjs end
