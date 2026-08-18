@@ -17,13 +17,13 @@ function requiredEnv(name) {
 function normalizeStatus(value) {
   switch (value?.trim().toLowerCase()) {
     case 'success':
-      return { label: '部署成功', icon: '✅', template: 'green' }
+      return { label: '✅ 部署成功', template: 'green', reason: '生产部署任务已完成' }
     case 'failure':
-      return { label: '部署失败', icon: '❌', template: 'red' }
+      return { label: '❌ 部署失败', template: 'red', reason: '生产部署任务执行失败，请查看运行日志' }
     case 'cancelled':
-      return { label: '部署已取消', icon: '⚪', template: 'grey' }
+      return { label: '⚪ 部署已取消', template: 'grey', reason: '生产部署任务已取消' }
     default:
-      return { label: '部署结果未知', icon: '⚠️', template: 'orange' }
+      return { label: '⚠️ 部署结果未知', template: 'orange', reason: '未能确定生产部署结果' }
   }
 }
 
@@ -45,51 +45,41 @@ function runUrl() {
   return `${serverUrl}/${repository}/actions/runs/${runId}`
 }
 
-function markdownDetails(lines) {
-  return lines
-    .filter(([, value]) => value)
-    .map(([label, value]) => `**${label}：** ${value}`)
-    .join('\n')
-}
-
 export function buildCard({ phase, status, startedAt, finishedAt = new Date() }) {
-  const repository = process.env.GITHUB_REPOSITORY?.trim() || 'rinto_pmo_frontend'
-  const branch = process.env.GITHUB_REF_NAME?.trim() || process.env.GITHUB_REF?.trim() || 'main'
-  const actor = process.env.GITHUB_ACTOR?.trim()
-  const commit = process.env.GITHUB_SHA?.trim()?.slice(0, 12)
-  const releaseId = process.env.RELEASE_ID?.trim()
-  const details = [
-    ['仓库', repository],
-    ['分支', branch],
-    ['提交', commit],
-    ['触发人', actor],
-  ]
+  const keyword = 'Rinto PMO'
+  const component = '前端'
+  const version = process.env.DEPLOY_VERSION?.trim() || 'unknown'
+  const ref = process.env.GITHUB_REF_NAME?.trim() || process.env.GITHUB_REF?.trim() || 'unknown'
+  const commit = process.env.GITHUB_SHA?.trim()?.slice(0, 12) || 'unknown'
 
-  let title
+  let label
   let template
-  let summary
+  let reason
   if (phase === 'start') {
-    title = '🚀 Rinto PMO 前端开始部署'
+    label = '🟡 部署中'
     template = 'blue'
-    summary = '**状态：** 🟡 部署中'
+    reason = '生产部署任务已开始'
   } else {
     const result = normalizeStatus(status)
-    title = `${result.icon} Rinto PMO 前端${result.label}`
+    label = result.label
     template = result.template
-    summary = markdownDetails([
-      ['状态', `${result.icon} ${result.label}`],
-      ['耗时', formatDuration(startedAt, finishedAt)],
-      ['发布版本', releaseId],
-    ])
+    reason = `${result.reason}，耗时 ${formatDuration(startedAt, finishedAt)}`
   }
+  reason = process.env.DEPLOY_REASON?.trim() || reason
 
   const elements = [
     {
       tag: 'div',
-      text: {
-        tag: 'lark_md',
-        content: `${summary}\n${markdownDetails(details)}`,
-      },
+      fields: [
+        { is_short: true, text: { tag: 'lark_md', content: `**状态：** ${label}` } },
+        { is_short: true, text: { tag: 'lark_md', content: `**版本：** ${version}` } },
+        { is_short: true, text: { tag: 'lark_md', content: `**Ref：** ${ref}` } },
+        { is_short: true, text: { tag: 'lark_md', content: `**Commit：** ${commit}` } },
+      ],
+    },
+    {
+      tag: 'div',
+      text: { tag: 'lark_md', content: `**说明：** ${reason}` },
     },
   ]
   const url = runUrl()
@@ -99,8 +89,8 @@ export function buildCard({ phase, status, startedAt, finishedAt = new Date() })
       actions: [
         {
           tag: 'button',
-          text: { tag: 'plain_text', content: '查看部署详情' },
-          type: phase === 'end' && status === 'failure' ? 'danger' : 'primary',
+          type: 'primary',
+          text: { tag: 'plain_text', content: '查看 Gitea 运行' },
           url,
         },
       ],
@@ -111,7 +101,7 @@ export function buildCard({ phase, status, startedAt, finishedAt = new Date() })
     config: { wide_screen_mode: true, update_multi: true },
     header: {
       template,
-      title: { tag: 'plain_text', content: title },
+      title: { tag: 'plain_text', content: `${keyword} · ${component} · ${label}` },
     },
     elements,
   }

@@ -101,7 +101,7 @@ Namespace 显示名称、Group 和 Data ID 已在构建工作流中固定。工�
 | Secret | `DEPLOYKNOWNHOSTS` | 否 | 可不配置；未配置时工作流自动使用 `ssh-keyscan` 获取，配置后则可校验预先信任的主机公钥 |
 | Secret | `LARK_APP_ID` | 是 | 飞书企业自建应用的 App ID |
 | Secret | `LARK_APP_SECRET` | 是 | 飞书企业自建应用的 App Secret |
-| Variable | `LARK_CHAT_ID` | 是 | 接收部署通知的飞书群 `chat_id` |
+| Secret | `LARK_CHAT_ID` | 是 | 接收部署通知的飞书群 `chat_id` |
 
 工作流在部署开始时通过企业自建应用机器人发送一张卡片，并在任务结束时将同一张卡片更新为成功、失败或取消状态，同时展示耗时、发布版本和 Actions 详情链接。通知步骤设置为非阻塞，飞书接口异常不会改变部署结果。应用机器人需要加入目标群，并开通发送消息和更新卡片所需权限。
 
