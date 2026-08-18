@@ -33,21 +33,21 @@ export function decideDeployment({ trigger, localVersion, localCommit, remoteVer
   const commitSame = localCommit.toLowerCase() === remoteCommit?.toLowerCase()
 
   if (trigger === 'manual') {
-    return { shouldDeploy: true, reason: 'manual deployment always forces a release' }
+    return { shouldDeploy: true, reason: '手动触发，无条件发布' }
   }
   if (trigger === 'main') {
     return versionSame
-      ? { shouldDeploy: false, reason: `version ${localVersion} is already deployed` }
-      : { shouldDeploy: true, reason: `version changed from ${remoteVersion || '(none)'} to ${localVersion}` }
+      ? { shouldDeploy: false, reason: `版本 ${localVersion} 已发布` }
+      : { shouldDeploy: true, reason: `版本从 ${remoteVersion || '(无)'} 更新为 ${localVersion}` }
   }
   if (trigger === 'tag') {
     return versionSame && commitSame
-      ? { shouldDeploy: false, reason: `version ${localVersion} and commit ${localCommit} are already deployed` }
+      ? { shouldDeploy: false, reason: `版本 ${localVersion} 和当前 Commit 均已发布` }
       : {
           shouldDeploy: true,
           reason: versionSame
-            ? `tag forces deployment because commit changed from ${remoteCommit || '(none)'} to ${localCommit}`
-            : `tag forces deployment because version changed from ${remoteVersion || '(none)'} to ${localVersion}`,
+            ? `Tag 强制发布：Commit 从 ${remoteCommit || '(无)'} 更新为 ${localCommit}`
+            : `Tag 强制发布：版本从 ${remoteVersion || '(无)'} 更新为 ${localVersion}`,
         }
   }
   throw new Error(`Unsupported deployment trigger: ${trigger}`)
@@ -231,6 +231,7 @@ async function check() {
     trigger,
     version,
     commit,
+    reason: decision.reason,
   })
   console.log(`${decision.shouldDeploy ? 'Deploy' : 'Skip deployment'}: ${decision.reason}`)
 }

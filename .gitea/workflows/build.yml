@@ -24,6 +24,9 @@ jobs:
       trigger: ${{ steps.decision.outputs.trigger }}
       version: ${{ steps.decision.outputs.version }}
       commit: ${{ steps.decision.outputs.commit }}
+      reason: ${{ steps.decision.outputs.reason }}
+      lark_message_id: ${{ steps.notification.outputs.message_id }}
+      lark_started_at: ${{ steps.notification.outputs.started_at }}
     defaults:
       run:
         shell: bash
@@ -31,6 +34,17 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Create Feishu release card
+        id: notification
+        continue-on-error: true
+        env:
+          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
+          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
+          LARK_CHAT_ID: ${{ secrets.LARK_CHAT_ID }}
+        run: |
+          export DEPLOY_VERSION="$(tr -d '[:space:]' < VERSION)"
+          node scripts/lark-deploy-notification.mjs start
 
       - name: Decide whether deployment is required
         id: decision
@@ -42,6 +56,29 @@ jobs:
         run: |
           export DEPLOY_COMMIT="$(git rev-parse 'HEAD^{commit}')"
           node scripts/r-nacos-deployment.mjs check
+
+      - name: Mark Feishu release card as skipped
+        if: ${{ steps.notification.outcome == 'success' && steps.decision.outputs.should_deploy == 'false' }}
+        continue-on-error: true
+        env:
+          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
+          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
+          DEPLOY_VERSION: ${{ steps.decision.outputs.version }}
+          DEPLOY_CARD_STATUS: skipped
+          DEPLOY_REASON: ${{ steps.decision.outputs.reason }}
+        run: node scripts/lark-deploy-notification.mjs end
+
+      - name: Mark Feishu release card as failed
+        if: ${{ failure() && steps.notification.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
+          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
+          DEPLOY_CARD_STATUS: failure
+          DEPLOY_REASON: 发布条件检查失败，请查看运行日志
+        run: |
+          export DEPLOY_VERSION="$(tr -d '[:space:]' < VERSION)"
+          node scripts/lark-deploy-notification.mjs end
 
   build:
     needs: deployment_check
@@ -63,14 +100,6 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Send Feishu deployment card
-        continue-on-error: true
-        env:
-          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
-          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
-          LARK_CHAT_ID: ${{ secrets.LARK_CHAT_ID }}
-        run: node scripts/lark-deploy-notification.mjs start
 
       - name: Enable pnpm with Corepack
         run: |
@@ -303,5 +332,7 @@ jobs:
         env:
           LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
           LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
+          LARK_MESSAGE_ID: ${{ needs.deployment_check.outputs.lark_message_id }}
+          LARK_DEPLOY_STARTED_AT: ${{ needs.deployment_check.outputs.lark_started_at }}
           DEPLOY_JOB_STATUS: ${{ job.status }}
         run: node scripts/lark-deploy-notification.mjs end

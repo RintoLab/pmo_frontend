@@ -24,7 +24,7 @@ describe('buildCard', () => {
       config: { wide_screen_mode: true, update_multi: true },
       header: {
         template: 'blue',
-        title: { tag: 'plain_text', content: 'Rinto PMO · 前端 · 🟡 部署中' },
+        title: { tag: 'plain_text', content: 'Rinto 发布 · Client · 检查中' },
       },
       elements: [
         {
@@ -32,7 +32,7 @@ describe('buildCard', () => {
           fields: [
             {
               is_short: true,
-              text: { tag: 'lark_md', content: '**状态：** 🟡 部署中' },
+              text: { tag: 'lark_md', content: '**状态：** 检查中' },
             },
             {
               is_short: true,
@@ -50,7 +50,7 @@ describe('buildCard', () => {
         },
         {
           tag: 'div',
-          text: { tag: 'lark_md', content: '**说明：** 生产部署任务已开始' },
+          text: { tag: 'lark_md', content: '**说明：** 正在检查生产发布条件' },
         },
         {
           tag: 'action',
@@ -77,10 +77,10 @@ describe('buildCard', () => {
 
     expect(card.header).toEqual({
       template: 'green',
-      title: { tag: 'plain_text', content: 'Rinto PMO · 前端 · ✅ 部署成功' },
+      title: { tag: 'plain_text', content: 'Rinto 发布 · Client · 发布成功' },
     })
-    expect(card.elements[0].fields[0].text.content).toBe('**状态：** ✅ 部署成功')
-    expect(card.elements[1].text.content).toBe('**说明：** 生产部署任务已完成，耗时 2 分 5 秒')
+    expect(card.elements[0].fields[0].text.content).toBe('**状态：** 发布成功')
+    expect(card.elements[1].text.content).toBe('**说明：** 生产发布任务已完成，耗时 2 分 5 秒')
     expect(card.elements[2].actions[0].type).toBe('primary')
   })
 
@@ -89,10 +89,22 @@ describe('buildCard', () => {
 
     expect(card.header).toEqual({
       template: 'red',
-      title: { tag: 'plain_text', content: 'Rinto PMO · 前端 · ❌ 部署失败' },
+      title: { tag: 'plain_text', content: 'Rinto 发布 · Client · 发布失败' },
     })
     expect(card.elements[0].fields).toHaveLength(4)
-    expect(card.elements[1].text.content).toContain('**说明：** 生产部署任务执行失败')
+    expect(card.elements[1].text.content).toContain('**说明：** 生产发布任务执行失败')
     expect(card.elements[2].actions[0].text.content).toBe('查看 Gitea 运行')
+  })
+
+  it('builds a skipped card with the decision reason', () => {
+    vi.stubEnv('DEPLOY_REASON', '版本 1.2.3 已发布')
+    const card = buildCard({ phase: 'end', status: 'skipped', startedAt })
+
+    expect(card.header).toEqual({
+      template: 'grey',
+      title: { tag: 'plain_text', content: 'Rinto 发布 · Client · 已跳过' },
+    })
+    expect(card.elements[0].fields[0].text.content).toBe('**状态：** 已跳过')
+    expect(card.elements[1].text.content).toBe('**说明：** 版本 1.2.3 已发布')
   })
 })

@@ -16,14 +16,16 @@ function requiredEnv(name) {
 
 function normalizeStatus(value) {
   switch (value?.trim().toLowerCase()) {
+    case 'skipped':
+      return { label: '已跳过', template: 'grey', reason: '当前提交不满足发布条件' }
     case 'success':
-      return { label: '✅ 部署成功', template: 'green', reason: '生产部署任务已完成' }
+      return { label: '发布成功', template: 'green', reason: '生产发布任务已完成' }
     case 'failure':
-      return { label: '❌ 部署失败', template: 'red', reason: '生产部署任务执行失败，请查看运行日志' }
+      return { label: '发布失败', template: 'red', reason: '生产发布任务执行失败，请查看运行日志' }
     case 'cancelled':
-      return { label: '⚪ 部署已取消', template: 'grey', reason: '生产部署任务已取消' }
+      return { label: '已取消', template: 'grey', reason: '生产发布任务已取消' }
     default:
-      return { label: '⚠️ 部署结果未知', template: 'orange', reason: '未能确定生产部署结果' }
+      return { label: '状态未知', template: 'orange', reason: '未能确定生产发布结果' }
   }
 }
 
@@ -46,8 +48,8 @@ function runUrl() {
 }
 
 export function buildCard({ phase, status, startedAt, finishedAt = new Date() }) {
-  const keyword = 'Rinto PMO'
-  const component = '前端'
+  const keyword = 'Rinto 发布'
+  const component = 'Client'
   const version = process.env.DEPLOY_VERSION?.trim() || 'unknown'
   const ref = process.env.GITHUB_REF_NAME?.trim() || process.env.GITHUB_REF?.trim() || 'unknown'
   const commit = process.env.GITHUB_SHA?.trim()?.slice(0, 12) || 'unknown'
@@ -56,9 +58,9 @@ export function buildCard({ phase, status, startedAt, finishedAt = new Date() })
   let template
   let reason
   if (phase === 'start') {
-    label = '🟡 部署中'
+    label = '检查中'
     template = 'blue'
-    reason = '生产部署任务已开始'
+    reason = '正在检查生产发布条件'
   } else {
     const result = normalizeStatus(status)
     label = result.label
@@ -164,7 +166,10 @@ async function sendStartCard(token, startedAt) {
 async function updateResultCard(token) {
   const messageId = requiredEnv('LARK_MESSAGE_ID')
   const startedAt = requiredEnv('LARK_DEPLOY_STARTED_AT')
-  const status = process.env.DEPLOY_JOB_STATUS?.trim().toLowerCase() || 'unknown'
+  const status =
+    process.env.DEPLOY_CARD_STATUS?.trim().toLowerCase() ||
+    process.env.DEPLOY_JOB_STATUS?.trim().toLowerCase() ||
+    'unknown'
   await requestJson(`${FEISHU_API_BASE_URL}/im/v1/messages/${encodeURIComponent(messageId)}`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}` },
@@ -189,6 +194,12 @@ async function main() {
     await appendFile(
       githubEnv,
       `LARK_MESSAGE_ID=${messageId}\nLARK_DEPLOY_STARTED_AT=${startedAt}\n`,
+      { encoding: 'utf8' },
+    )
+    const githubOutput = requiredEnv('GITHUB_OUTPUT')
+    await appendFile(
+      githubOutput,
+      `message_id=${messageId}\nstarted_at=${startedAt}\n`,
       { encoding: 'utf8' },
     )
     console.log(`Feishu deployment card sent: ${messageId}`)
