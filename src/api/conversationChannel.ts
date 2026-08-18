@@ -40,8 +40,8 @@ export type JoinResult = { ok: true } | { ok: false; reason: string }
 
 export type PromptPayload = {
   message: string
-  /** 带上则自动落库用户消息 */
-  actor_id?: string
+  /** 持久化用户消息；署名由 channel token 决定。 */
+  record: true
   /** 与 REST message refs 同构；任一解析失败整条 prompt 被拒 */
   refs?: MessageRefInput[]
   images?: Array<{ type: 'image'; data: string; mimeType: string }>

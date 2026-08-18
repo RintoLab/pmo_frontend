@@ -34,7 +34,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import {
   finalizeStreamingTurns,
-  mergeTurnsPreservingThinking,
+  mergeTurnsAfterHistoryRefresh,
   messageRefsFromInputs,
   messagesToTurns,
   resolveActors,
@@ -427,8 +427,8 @@ export const ConversationChatPanel = forwardRef<
     if (activeIdRef.current !== id) return
     const thinkingSnapshot = lastThinkingRef.current
     setTurns((previous) =>
-      mergeTurnsPreservingThinking(
-        finalizeStreamingTurns(previous),
+      mergeTurnsAfterHistoryRefresh(
+        previous,
         messagesToTurns(messagesResult.data),
         thinkingSnapshot,
       ),
@@ -615,8 +615,7 @@ export const ConversationChatPanel = forwardRef<
   async function sendMessage(body: string, refs: MessageRefInput[] = []) {
     const id = activeIdRef.current
     const client = channelRef.current
-    const selected = requireActors()
-    if (!id || !client?.isJoined || !selected) {
+    if (!id || !client?.isJoined) {
       const message = t('conv.notConnected')
       setChannelError(message)
       throw new Error(message)
@@ -638,7 +637,7 @@ export const ConversationChatPanel = forwardRef<
 
     const result = await client.prompt({
       message: body,
-      actor_id: selected.human.id,
+      record: true,
       refs: refs.length > 0 ? refs : undefined,
     })
     if (!result.ok) {

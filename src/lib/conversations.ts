@@ -198,6 +198,53 @@ export function finalizeStreamingTurns(turns: ConversationTurn[]): ConversationT
   return changed ? next : turns
 }
 
+/**
+ * 回合结束时，message_end/turn_end 事件可能早于 Recorder 的 REST 提交可见。
+ * 若热态里已有当前问题的 AI 回复，而 REST 快照还停在用户消息，就保留热态，
+ * 避免完整的流式回复被较旧快照擦掉。后续刷新拿到 assistant 后仍以 REST 为准。
+ */
+export function mergeTurnsAfterHistoryRefresh(
+  prev: ConversationTurn[],
+  next: ConversationTurn[],
+  fallbackThinking?: string,
+): ConversationTurn[] {
+  const finalized = finalizeStreamingTurns(prev)
+  const localUserCount = finalized.reduce(
+    (count, turn) => count + (turn.role === 'user' ? 1 : 0),
+    0,
+  )
+  const serverUserCount = next.reduce(
+    (count, turn) => count + (turn.role === 'user' ? 1 : 0),
+    0,
+  )
+  let localLastUserIndex = -1
+  let serverLastUserIndex = -1
+  for (let index = finalized.length - 1; index >= 0; index -= 1) {
+    if (finalized[index]?.role === 'user') {
+      localLastUserIndex = index
+      break
+    }
+  }
+  for (let index = next.length - 1; index >= 0; index -= 1) {
+    if (next[index]?.role === 'user') {
+      serverLastUserIndex = index
+      break
+    }
+  }
+  const localHasReply = localLastUserIndex >= 0 && finalized
+    .slice(localLastUserIndex + 1)
+    .some((turn) => turn.role === 'ai')
+  const serverHasReply = serverLastUserIndex >= 0 && next
+    .slice(serverLastUserIndex + 1)
+    .some((turn) => turn.role === 'ai')
+
+  if (localHasReply && (serverUserCount < localUserCount || !serverHasReply)) {
+    return finalized
+  }
+
+  return mergeTurnsPreservingThinking(finalized, next, fallbackThinking)
+}
+
 export function conversationTitle(conv: Conversation, fallback = '未命名话题'): string {
   const t = conv.title?.trim()
   return t && t.length > 0 ? t : fallback

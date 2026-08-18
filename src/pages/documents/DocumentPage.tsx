@@ -96,7 +96,7 @@ import {
   conversationTitle,
   finalizeStreamingTurns,
   mergeAnnotationIdMaps,
-  mergeTurnsPreservingThinking,
+  mergeTurnsAfterHistoryRefresh,
   messageRefsFromInputs,
   messagesToTurns,
   missingRefsFromDetails,
@@ -1150,8 +1150,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
               .then((res) => {
                 if (activeConvIdRef.current !== id) return
                 setActiveTurns((prev) =>
-                  mergeTurnsPreservingThinking(
-                    finalizeStreamingTurns(prev),
+                  mergeTurnsAfterHistoryRefresh(
+                    prev,
                     messagesToTurns(res.data),
                     thinkingSnapshot || lastHotThinkingRef.current,
                   ),
@@ -1587,7 +1587,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   async function promptOnChannel(opts: {
     conversationId: string
     body: string
-    actorId: string
     refs?: MessageRefInput[]
     onMissingRefs?: 'skip'
     localId: string
@@ -1600,7 +1599,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
     const result = await client.prompt({
       message: opts.body,
-      actor_id: opts.actorId,
+      record: true,
       refs: opts.refs && opts.refs.length > 0 ? opts.refs : undefined,
       on_missing_refs: opts.onMissingRefs,
     })
@@ -1667,10 +1666,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   async function handleSendMessage(body: string, droppedRefs: MessageRefInput[] = []) {
     const sendingDraft = Boolean(draftConversation)
     let conversationId = activeConvIdRef.current
-    const actors = await requireActors()
-    if (!actors) throw new Error(t('conv.needActors'))
 
     if (sendingDraft) {
+      const actors = await requireActors()
+      if (!actors) throw new Error(t('conv.needActors'))
       let conversation = draftCreatedRef.current
       if (!conversation) {
         try {
@@ -1739,7 +1738,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     await promptOnChannel({
       conversationId,
       body: messageBody,
-      actorId: actors.humanId,
       refs,
       localId,
     })
@@ -1748,8 +1746,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   async function handleSkipMissingRefsAndResend() {
     if (!missingRefsPrompt || !activeConvId) return
-    const actors = await requireActors()
-    if (!actors) return
 
     const { message, refs } = missingRefsPrompt
     const localId = `local-${Date.now()}`
@@ -1771,7 +1767,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       await promptOnChannel({
         conversationId: activeConvId,
         body: message,
-        actorId: actors.humanId,
         refs,
         onMissingRefs: 'skip',
         localId,

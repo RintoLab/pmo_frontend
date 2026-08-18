@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { mergeTurnsPreservingThinking } from '@/lib/conversations'
+import {
+  mergeTurnsAfterHistoryRefresh,
+  mergeTurnsPreservingThinking,
+} from '@/lib/conversations'
 import type { ConversationTurn } from '@/types/conversations'
 import {
   applyAssistantMessageEvent,
@@ -57,6 +60,48 @@ describe('mergeTurnsPreservingThinking', () => {
     // 尾部对齐先拿到 draft（无 thinking），再靠 fallback 贴回
     const merged = mergeTurnsPreservingThinking(prev, next, 'plan')
     expect(merged[0]?.thinking).toBe('plan')
+  })
+})
+
+describe('mergeTurnsAfterHistoryRefresh', () => {
+  it('keeps the completed streaming reply while REST still ends at the user turn', () => {
+    const prev = [
+      turn({ id: 'local-u1', role: 'user', body: 'hello' }),
+      turn({
+        id: 'ws-a1',
+        role: 'ai',
+        body: 'hello back',
+        thinking: 'greeting plan',
+        streaming: true,
+      }),
+    ]
+    const stale = [turn({ id: 'db-u1', role: 'user', body: 'hello' })]
+
+    expect(mergeTurnsAfterHistoryRefresh(prev, stale)).toEqual([
+      prev[0],
+      { ...prev[1], streaming: false },
+    ])
+  })
+
+  it('uses stable REST turns once the assistant record is visible', () => {
+    const prev = [
+      turn({ id: 'local-u1', role: 'user', body: 'hello' }),
+      turn({
+        id: 'ws-a1',
+        role: 'ai',
+        body: 'partial',
+        thinking: 'greeting plan',
+      }),
+    ]
+    const complete = [
+      turn({ id: 'db-u1', role: 'user', body: 'hello' }),
+      turn({ id: 'db-a1', role: 'ai', body: 'hello back' }),
+    ]
+
+    expect(mergeTurnsAfterHistoryRefresh(prev, complete)).toEqual([
+      complete[0],
+      { ...complete[1], thinking: 'greeting plan' },
+    ])
   })
 })
 
