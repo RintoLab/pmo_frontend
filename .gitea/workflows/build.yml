@@ -15,9 +15,7 @@ concurrency:
 jobs:
   deployment_check:
     name: Check deployment trigger
-    runs-on: amd64
-    container:
-      image: node:24.10.0-bookworm
+    runs-on: node-24.10
     timeout-minutes: 5
     outputs:
       should_deploy: ${{ steps.decision.outputs.should_deploy }}
@@ -84,9 +82,7 @@ jobs:
     needs: deployment_check
     if: ${{ needs.deployment_check.outputs.should_deploy == 'true' }}
     name: Build and deploy production bundle
-    runs-on: amd64
-    container:
-      image: node:24.10.0-bookworm
+    runs-on: node-24.10
     timeout-minutes: 20
     env:
       DEPLOY_VERSION: ${{ needs.deployment_check.outputs.version }}
