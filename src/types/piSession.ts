@@ -197,6 +197,34 @@ export function preferNonEmpty(next: string | undefined, prev: string | undefine
   return prev?.trim() ? prev : ''
 }
 
+/**
+ * 同 turn 内多段 thinking 合并。
+ * 覆盖：同一 message 快照变长、message_end 后再来新的 assistant thinking、thinking_end 兜底全文。
+ */
+export function mergeThinkingSegments(
+  prev: string | undefined,
+  next: string | undefined,
+): string {
+  const p = prev?.trim() ? prev : ''
+  const n = next?.trim() ? next : ''
+  if (!n) return p
+  if (!p) return n
+  if (p === n) return p
+  if (n.startsWith(p)) return n
+  if (p.startsWith(n)) return p
+  if (p.includes(n)) return p
+  if (n.includes(p)) return n
+
+  const sep = '\n\n'
+  const lastSegStart = p.lastIndexOf(sep)
+  const head = lastSegStart >= 0 ? p.slice(0, lastSegStart + sep.length) : ''
+  const last = lastSegStart >= 0 ? p.slice(lastSegStart + sep.length) : p
+  if (n.startsWith(last)) return head + n
+  if (last.startsWith(n)) return p
+
+  return `${p}${sep}${n}`
+}
+
 /** 流式 assistant 气泡的可累加字段（RPC wire 上 message_update 常只有 delta） */
 export type AssistantStreamParts = {
   text: string
@@ -240,8 +268,8 @@ export function applyAssistantMessageEvent(
     }
     case 'thinking_end': {
       const content = eventContent(event)
-      if (!content || parts.thinking.includes(content)) return parts
-      return { ...parts, thinking: parts.thinking ? parts.thinking : content }
+      if (!content) return parts
+      return { ...parts, thinking: mergeThinkingSegments(parts.thinking, content) }
     }
     default:
       return parts

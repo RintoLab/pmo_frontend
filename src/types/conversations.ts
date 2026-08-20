@@ -119,6 +119,8 @@ export type ConversationMessage = {
 /** 详情区渲染用的一轮发言（含流式中间态） */
 export type ConversationTurn = {
   id: string
+  /** 持久化消息的位置；流式与 optimistic turn 尚未分配。 */
+  position?: number
   role: 'user' | 'ai'
   body: string
   /**

@@ -732,6 +732,7 @@ export default {
   'chat.reconnect': '重新连接',
   'chat.send': '发送',
   'chat.followLatest': '回到最新消息',
+  'chat.thinkingFollowLatest': '回到最新思考',
   'chat.placeholder': '问点什么…',
   'chat.placeholderBusy': '助手正在处理，仍可继续输入…',
   'chat.hint': 'Enter 发送 · Shift+Enter 换行',

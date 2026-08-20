@@ -67,6 +67,34 @@ export function listMessages(
   )
 }
 
+/**
+ * turn_end 可能略早于 Recorder 的 assistant 提交可见；只轮询当前游标之后的增量，
+ * 不重新下载整段历史。complete=false 时调用方应保留本地流式结果。
+ */
+export async function listCompletedTurnMessages(
+  conversationId: string,
+  afterPosition: number,
+): Promise<{ data: ConversationMessage[]; complete: boolean }> {
+  const retryDelays = [0, 40, 80, 160, 320]
+  let messages: ConversationMessage[] = []
+
+  for (const delay of retryDelays) {
+    if (delay > 0) {
+      await new Promise((resolve) => globalThis.setTimeout(resolve, delay))
+    }
+    const result = await listMessages(conversationId, {
+      after_position: afterPosition >= 0 ? afterPosition : undefined,
+      limit: 200,
+    })
+    messages = result.data
+    if (messages.at(-1)?.role === 'assistant') {
+      return { data: messages, complete: true }
+    }
+  }
+
+  return { data: messages, complete: false }
+}
+
 export function getMessage(conversationId: string, id: string, signal?: AbortSignal) {
   return api.get<DataResponse<ConversationMessage>>(
     `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(id)}`,

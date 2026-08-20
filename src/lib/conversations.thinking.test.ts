@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
-  mergeTurnsAfterHistoryRefresh,
+  coalesceAdjacentAiTurns,
+  mergeTurnsFromHistoryDelta,
   mergeTurnsPreservingThinking,
+  patchTrailingAiTurn,
 } from '@/lib/conversations'
 import type { ConversationTurn } from '@/types/conversations'
 import {
   applyAssistantMessageEvent,
   extractThinkingContent,
+  mergeThinkingSegments,
   preferNonEmpty,
 } from '@/types/piSession'
 
@@ -63,45 +66,138 @@ describe('mergeTurnsPreservingThinking', () => {
   })
 })
 
-describe('mergeTurnsAfterHistoryRefresh', () => {
-  it('keeps the completed streaming reply while REST still ends at the user turn', () => {
+describe('mergeTurnsFromHistoryDelta', () => {
+  it('keeps the stable prefix and replaces only the optimistic current turn', () => {
     const prev = [
-      turn({ id: 'local-u1', role: 'user', body: 'hello' }),
-      turn({
-        id: 'ws-a1',
-        role: 'ai',
-        body: 'hello back',
-        thinking: 'greeting plan',
-        streaming: true,
-      }),
-    ]
-    const stale = [turn({ id: 'db-u1', role: 'user', body: 'hello' })]
-
-    expect(mergeTurnsAfterHistoryRefresh(prev, stale)).toEqual([
-      prev[0],
-      { ...prev[1], streaming: false },
-    ])
-  })
-
-  it('uses stable REST turns once the assistant record is visible', () => {
-    const prev = [
+      turn({ id: 'db-u0', position: 0, role: 'user', body: 'first' }),
+      turn({ id: 'db-a0', position: 1, role: 'ai', body: 'first answer' }),
       turn({ id: 'local-u1', role: 'user', body: 'hello' }),
       turn({
         id: 'ws-a1',
         role: 'ai',
         body: 'partial',
         thinking: 'greeting plan',
+        streaming: true,
       }),
     ]
-    const complete = [
-      turn({ id: 'db-u1', role: 'user', body: 'hello' }),
-      turn({ id: 'db-a1', role: 'ai', body: 'hello back' }),
+    const delta = [
+      turn({ id: 'db-u1', position: 2, role: 'user', body: 'hello' }),
+      turn({ id: 'db-a1', position: 3, role: 'ai', body: 'hello back' }),
     ]
 
-    expect(mergeTurnsAfterHistoryRefresh(prev, complete)).toEqual([
-      complete[0],
-      { ...complete[1], thinking: 'greeting plan' },
+    expect(mergeTurnsFromHistoryDelta(prev, delta, 1)).toEqual([
+      prev[0],
+      prev[1],
+      delta[0],
+      { ...delta[1], thinking: 'greeting plan' },
     ])
+  })
+
+  it('coalesces tool-loop assistant rows and keeps progressive thinking once', () => {
+    const prev = [
+      turn({ id: 'u1', role: 'user', body: 'q' }),
+      turn({
+        id: 'ws-a',
+        role: 'ai',
+        body: 'final',
+        thinking:
+          'The user is asking me to write a document.\n\nThe CLI is not in PATH.',
+        streaming: true,
+      }),
+    ]
+    const delta = [
+      turn({ id: 'db-u', position: 0, role: 'user', body: 'q' }),
+      turn({
+        id: 'db-a1',
+        position: 1,
+        role: 'ai',
+        body: '',
+      }),
+      turn({
+        id: 'db-a2',
+        position: 2,
+        role: 'ai',
+        body: '',
+      }),
+      turn({
+        id: 'db-a3',
+        position: 3,
+        role: 'ai',
+        body: 'final',
+      }),
+    ]
+
+    const merged = mergeTurnsFromHistoryDelta(prev, delta, -1, prev[1]?.thinking)
+    expect(merged).toHaveLength(2)
+    expect(merged[1]).toMatchObject({
+      role: 'ai',
+      body: 'final',
+      thinking:
+        'The user is asking me to write a document.\n\nThe CLI is not in PATH.',
+    })
+  })
+})
+
+describe('coalesceAdjacentAiTurns', () => {
+  it('merges progressive snapshots of the same thinking into one bubble', () => {
+    const turns = [
+      turn({ id: 'u1', role: 'user', body: 'q' }),
+      turn({
+        id: 'a1',
+        role: 'ai',
+        body: '',
+        thinking: 'The user is asking me to write a document.',
+      }),
+      turn({
+        id: 'a2',
+        role: 'ai',
+        body: '',
+        thinking:
+          'The user is asking me to write a document. Let me check the skill.',
+      }),
+      turn({
+        id: 'a3',
+        role: 'ai',
+        body: '',
+        thinking: 'The CLI is not in PATH.',
+      }),
+      turn({
+        id: 'a4',
+        role: 'ai',
+        body: '',
+        thinking: 'The CLI is not in PATH.',
+      }),
+      turn({ id: 'a5', role: 'ai', body: 'done' }),
+    ]
+
+    const coalesced = coalesceAdjacentAiTurns(turns)
+    expect(coalesced).toHaveLength(2)
+    expect(coalesced[1]?.body).toBe('done')
+    expect(coalesced[1]?.thinking).toBe(
+      'The user is asking me to write a document. Let me check the skill.\n\nThe CLI is not in PATH.',
+    )
+  })
+})
+
+describe('patchTrailingAiTurn', () => {
+  it('reuses the trailing AI bubble when streaming id is missing', () => {
+    const prev = [
+      turn({ id: 'u1', role: 'user', body: 'q' }),
+      turn({ id: 'a1', role: 'ai', body: '', thinking: 'plan' }),
+    ]
+    const result = patchTrailingAiTurn(
+      prev,
+      null,
+      (t) => ({ ...t, body: 'answer', thinking: 'plan\n\nmore' }),
+      () => turn({ id: 'new', role: 'ai', body: 'nope' }),
+    )
+    expect(result.id).toBe('a1')
+    expect(result.turns).toHaveLength(2)
+    expect(result.turns[1]).toMatchObject({
+      id: 'a1',
+      body: 'answer',
+      thinking: 'plan\n\nmore',
+    })
   })
 })
 
@@ -129,6 +225,24 @@ describe('preferNonEmpty', () => {
     expect(preferNonEmpty('', 'cached thinking')).toBe('cached thinking')
     expect(preferNonEmpty('  ', 'cached')).toBe('cached')
     expect(preferNonEmpty('new', 'old')).toBe('new')
+  })
+})
+
+describe('mergeThinkingSegments', () => {
+  it('joins distinct segments and extends the latest one', () => {
+    expect(mergeThinkingSegments('plan A', 'plan B')).toBe('plan A\n\nplan B')
+    expect(mergeThinkingSegments('plan A\n\nhel', 'hello')).toBe('plan A\n\nhello')
+    expect(mergeThinkingSegments('hello', 'hel')).toBe('hello')
+    expect(mergeThinkingSegments('', 'only')).toBe('only')
+  })
+
+  it('uses thinking_end full content as a new segment when needed', () => {
+    let parts = { text: '', thinking: 'first' }
+    parts = applyAssistantMessageEvent(parts, {
+      type: 'thinking_end',
+      content: 'second block',
+    })
+    expect(parts.thinking).toBe('first\n\nsecond block')
   })
 })
 

@@ -61,6 +61,7 @@ import {
 import type { AnnCollabVisual } from '@/lib/annCollab'
 import {
   attachmentIdsFromRefs,
+  coalesceAdjacentAiTurns,
   conversationTitle,
   groupConversationsByDate,
   sortConversations,
@@ -473,6 +474,8 @@ export function ConversationDetail({
   const dismissedMentionStartRef = useRef<number | null>(null)
   const [dragOverPanel, setDragOverPanel] = useState(false)
   const [resourcesExpanded, setResourcesExpanded] = useState(false)
+  // 防御：即使上游偶发拆出多个 AI 碎片，展示层也合成一个回复块
+  const displayTurns = useMemo(() => coalesceAdjacentAiTurns(turns), [turns])
   const {
     scrollRef,
     contentRef,
@@ -480,9 +483,9 @@ export function ConversationDetail({
     onScroll,
     onWheel,
     followLatest,
-  } = useFollowLatest(turns)
+  } = useFollowLatest(displayTurns)
 
-  const isEmpty = turns.length === 0
+  const isEmpty = displayTurns.length === 0
   const resources = useMemo(() => {
     const out: TopicResourceRef[] = []
     const seen = new Set<string>()
@@ -916,7 +919,7 @@ export function ConversationDetail({
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                {turns.map((m) => (
+                {displayTurns.map((m) => (
                   <MessageBubble key={m.id} msg={m} locale={locale} />
                 ))}
               </div>

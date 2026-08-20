@@ -1,4 +1,10 @@
-import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useState,
+} from 'react'
 import { Bot, ChevronDown, ChevronRight, Loader2, Wrench } from 'lucide-react'
 import { FollowLatestButton } from '@/components/chat/FollowLatestButton'
 import { useFollowLatest } from '@/hooks/useFollowLatest'
@@ -17,14 +23,27 @@ export function ThinkingBlock({
 }) {
   const t = useT()
   const [open, setOpen] = useState(streaming)
+  const {
+    scrollRef,
+    contentRef,
+    isFollowingLatest,
+    onScroll,
+    onWheel,
+    followLatest,
+  } = useFollowLatest(text)
 
   useEffect(() => {
+    // 流式开始强制展开；结束自动折叠。传输过程中用户手动收起则尊重（仅 streaming 边沿同步）。
     setOpen(streaming)
   }, [streaming])
 
+  useLayoutEffect(() => {
+    if (open && streaming) followLatest()
+  }, [open, streaming, followLatest])
+
   if (!text.trim()) return null
   return (
-    <div className="mb-1.5 rounded-md border border-border/70 bg-muted/40 text-[0.82rem]">
+    <div className="relative mb-1.5 rounded-md border border-border/70 bg-muted/40 text-[0.82rem]">
       <button
         type="button"
         className="flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left text-muted-foreground hover:text-card-foreground"
@@ -32,11 +51,34 @@ export function ThinkingBlock({
       >
         {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
         <span>{t('chat.thinking')}</span>
+        {streaming ? (
+          <Loader2 className="ml-auto size-3 shrink-0 animate-spin text-primary" />
+        ) : null}
       </button>
       {open ? (
-        <pre className="max-h-48 overflow-auto border-t border-border/70 px-2.5 py-2 whitespace-pre-wrap text-muted-foreground">
-          {text}
-        </pre>
+        <div className="relative border-t border-border/70">
+          <div
+            ref={scrollRef}
+            className="max-h-48 overflow-auto px-2.5 py-2"
+            onScroll={onScroll}
+            onWheel={onWheel}
+          >
+            <div
+              ref={contentRef}
+              className="whitespace-pre-wrap text-muted-foreground"
+            >
+              {text}
+            </div>
+          </div>
+          {streaming ? (
+            <FollowLatestButton
+              compact
+              visible={!isFollowingLatest}
+              onClick={followLatest}
+              label={t('chat.thinkingFollowLatest')}
+            />
+          ) : null}
+        </div>
       ) : null}
     </div>
   )

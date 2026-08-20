@@ -40,6 +40,7 @@ import {
   extractThinkingContent,
   extractToolCalls,
   getAssistantMessageEvent,
+  mergeThinkingSegments,
   preferNonEmpty,
 } from '@/types/piSession'
 
@@ -79,9 +80,31 @@ function loadPanelOpen(): boolean {
   }
 }
 
+function mergeToolCalls(
+  prev: Array<{ id: string; name: string; arguments: Record<string, unknown> }>,
+  next: Array<{ id: string; name: string; arguments: Record<string, unknown> }>,
+) {
+  if (next.length === 0) return prev
+  if (prev.length === 0) return next
+  const seen = new Set(prev.map((call) => call.id))
+  const merged = prev.slice()
+  for (const call of next) {
+    if (seen.has(call.id)) {
+      const idx = merged.findIndex((item) => item.id === call.id)
+      if (idx >= 0) merged[idx] = call
+      continue
+    }
+    seen.add(call.id)
+    merged.push(call)
+  }
+  return merged
+}
+
 export function PiChatProvider({ children }: { children: ReactNode }) {
   const clientRef = useRef<PiSessionClient | null>(null)
   const streamingIdRef = useRef<string | null>(null)
+  const committedThinkingRef = useRef('')
+  const thinkingSegmentSepRef = useRef(false)
   const unmountedRef = useRef(false)
   /** 当前 client 绑定的 sessionId，避免异步回调写错会话 */
   const boundSessionRef = useRef<string | null>(null)
@@ -186,9 +209,50 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
       }
 
       if (message.role === 'assistant') {
+        const bodyFromMsg = extractTextContent(message.content)
+        const thinkingFromMsg = extractThinkingContent(message.content)
+        const toolCallsFromMsg = extractToolCalls(message.content)
+
         if (phase === 'start') {
+          const existingId = streamingIdRef.current
+          if (existingId) {
+            // 同 turn 复用一个 assistant 气泡；若中间插入了 tool 结果，挪到末尾
+            syncItems(sessionId, (prev) => {
+              const idx = prev.findIndex(
+                (item) => item.id === existingId && item.kind === 'assistant',
+              )
+              if (idx < 0) {
+                const item = assistantFromMessage(message, true)
+                streamingIdRef.current = item.id
+                committedThinkingRef.current = ''
+                thinkingSegmentSepRef.current = false
+                return [...prev, item]
+              }
+              const existing = prev[idx]
+              if (existing.kind !== 'assistant') return prev
+              const committed = existing.thinking || ''
+              committedThinkingRef.current = committed
+              thinkingSegmentSepRef.current = Boolean(committed.trim())
+              const updated = {
+                ...existing,
+                text: preferNonEmpty(bodyFromMsg, existing.text),
+                thinking: mergeThinkingSegments(committed, thinkingFromMsg),
+                toolCalls: mergeToolCalls(existing.toolCalls, toolCallsFromMsg),
+                streaming: true,
+                error: message.errorMessage,
+              }
+              if (idx === prev.length - 1) {
+                return prev.map((item, i) => (i === idx ? updated : item))
+              }
+              return [...prev.filter((_, i) => i !== idx), updated]
+            })
+            return
+          }
+
           const item = assistantFromMessage(message, true)
           streamingIdRef.current = item.id
+          committedThinkingRef.current = ''
+          thinkingSegmentSepRef.current = false
           syncItems(sessionId, (prev) => [...prev, item])
           return
         }
@@ -198,16 +262,16 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
           if (streamingId) {
             return prev.map((item) => {
               if (item.id !== streamingId || item.kind !== 'assistant') return item
-              const toolCalls = extractToolCalls(message.content)
+              const thinking = thinkingFromMsg.trim()
+                ? mergeThinkingSegments(committedThinkingRef.current, thinkingFromMsg)
+                : item.thinking
               return {
                 ...item,
-                text: preferNonEmpty(extractTextContent(message.content), item.text),
-                thinking: preferNonEmpty(
-                  extractThinkingContent(message.content),
-                  item.thinking,
-                ),
-                toolCalls: toolCalls.length > 0 ? toolCalls : item.toolCalls,
-                streaming: phase !== 'end',
+                text: preferNonEmpty(bodyFromMsg, item.text),
+                thinking,
+                toolCalls: mergeToolCalls(item.toolCalls, toolCallsFromMsg),
+                // message 结束不收起，整 turn 结束再折叠
+                streaming: true,
                 error: message.errorMessage,
               }
             })
@@ -217,7 +281,17 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
           return [...prev, item]
         })
 
-        if (phase === 'end') streamingIdRef.current = null
+        if (phase === 'end') {
+          const streamingId = streamingIdRef.current
+          if (streamingId) {
+            // 从当前 items 取不到时，至少用本段 snapshot 提交
+            committedThinkingRef.current = mergeThinkingSegments(
+              committedThinkingRef.current,
+              thinkingFromMsg,
+            )
+          }
+          thinkingSegmentSepRef.current = Boolean(committedThinkingRef.current.trim())
+        }
       }
     },
     [syncItems],
@@ -233,6 +307,8 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
         const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
         const id = newItemId()
         streamingIdRef.current = id
+        committedThinkingRef.current = ''
+        thinkingSegmentSepRef.current = false
         syncItems(sessionId, (prev) => [
           ...prev,
           {
@@ -251,8 +327,19 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
       syncItems(sessionId, (prev) =>
         prev.map((item) => {
           if (item.id !== streamingId || item.kind !== 'assistant') return item
+          let baseThinking = item.thinking || ''
+          if (
+            thinkingSegmentSepRef.current &&
+            event.type === 'thinking_delta' &&
+            baseThinking.trim()
+          ) {
+            baseThinking = baseThinking + '\n\n'
+            thinkingSegmentSepRef.current = false
+          } else if (event.type === 'thinking_delta') {
+            thinkingSegmentSepRef.current = false
+          }
           const parts = applyAssistantMessageEvent(
-            { text: item.text, thinking: item.thinking },
+            { text: item.text, thinking: baseThinking },
             event,
           )
           return {
@@ -284,16 +371,32 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
           if (frame.message && streamingIdRef.current) {
             applyAgentMessage(sessionId, frame.message, 'end')
           }
+          // 整轮结束：折叠 thinking / 去掉 streaming 标记
+          if (streamingIdRef.current) {
+            const doneId = streamingIdRef.current
+            syncItems(sessionId, (prev) =>
+              prev.map((item) =>
+                item.id === doneId && item.kind === 'assistant'
+                  ? { ...item, streaming: false }
+                  : item,
+              ),
+            )
+          }
+          streamingIdRef.current = null
+          thinkingSegmentSepRef.current = false
           if (boundSessionRef.current === sessionId) setBusy(false)
           break
         case 'turn_start':
+          streamingIdRef.current = null
+          committedThinkingRef.current = ''
+          thinkingSegmentSepRef.current = false
           if (boundSessionRef.current === sessionId) setBusy(true)
           break
         default:
           break
       }
     },
-    [applyAgentMessage, applyAssistantDelta],
+    [applyAgentMessage, applyAssistantDelta, syncItems],
   )
 
   const detachCurrent = useCallback(() => {
@@ -304,6 +407,8 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
     }
     boundSessionRef.current = null
     streamingIdRef.current = null
+    committedThinkingRef.current = ''
+    thinkingSegmentSepRef.current = false
   }, [])
 
   const loadHistory = useCallback(

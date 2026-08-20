@@ -15,6 +15,7 @@ import { ConversationChannelClient } from '@/api/conversationChannel'
 import {
   createConversation,
   getConversation,
+  listCompletedTurnMessages,
   listConversations,
   listMessages,
   updateConversation,
@@ -34,9 +35,11 @@ import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import {
   finalizeStreamingTurns,
-  mergeTurnsAfterHistoryRefresh,
+  latestMessagePosition,
+  mergeTurnsFromHistoryDelta,
   messageRefsFromInputs,
   messagesToTurns,
+  patchTrailingAiTurn,
   resolveActors,
   resourceRefsFromTurns,
   saveActorPrefs,
@@ -63,6 +66,7 @@ import {
   extractTextContent,
   extractThinkingContent,
   getAssistantMessageEvent,
+  mergeThinkingSegments,
   preferNonEmpty,
 } from '@/types/piSession'
 
@@ -138,6 +142,9 @@ export const ConversationChatPanel = forwardRef<
   const draftStartedAtRef = useRef(new Date().toISOString())
   const streamingTurnIdRef = useRef<string | null>(null)
   const lastThinkingRef = useRef('')
+  const committedThinkingRef = useRef('')
+  const thinkingSegmentSepRef = useRef(false)
+  const lastMessagePositionRef = useRef(-1)
   activeIdRef.current = activeId
 
   const actors = useMemo(
@@ -284,6 +291,8 @@ export const ConversationChatPanel = forwardRef<
     channelRef.current = null
     streamingTurnIdRef.current = null
     lastThinkingRef.current = ''
+    committedThinkingRef.current = ''
+    thinkingSegmentSepRef.current = false
     setConnecting(false)
     setStreaming(false)
     setPendingUi([])
@@ -301,69 +310,124 @@ export const ConversationChatPanel = forwardRef<
 
       const bodyFromMessage = extractTextContent(message.content)
       const thinkingFromMessage = extractThinkingContent(message.content)
-      if (thinkingFromMessage) rememberThinking(thinkingFromMessage)
       const rawTimestamp = message.timestamp ?? Date.now()
       const timestamp = rawTimestamp < 1_000_000_000_000 ? rawTimestamp * 1000 : rawTimestamp
       const insertedAt = new Date(timestamp).toISOString()
+      const preferredId = streamingTurnIdRef.current
 
       if (phase === 'start') {
-        const id = `ws-ai-${rawTimestamp}`
-        streamingTurnIdRef.current = id
         setStreaming(true)
-        setTurns((previous) => [
-          ...previous,
-          {
-            id,
-            role: 'ai',
-            body: bodyFromMessage,
-            thinking: thinkingFromMessage || undefined,
-            inserted_at: insertedAt,
-            streaming: true,
-          },
-        ])
+        setTurns((previous) => {
+          if (preferredId) {
+            const existing = previous.find((turn) => turn.id === preferredId && turn.role === 'ai')
+            if (existing) {
+              const committed = existing.thinking || lastThinkingRef.current || ''
+              committedThinkingRef.current = committed
+              thinkingSegmentSepRef.current = Boolean(committed.trim())
+            }
+          } else {
+            let trailingAi: ConversationTurn | undefined
+            for (let i = previous.length - 1; i >= 0; i -= 1) {
+              const turn = previous[i]!
+              if (turn.role === 'user') break
+              if (turn.role === 'ai') {
+                trailingAi = turn
+                break
+              }
+            }
+            if (trailingAi) {
+              const committed = trailingAi.thinking || lastThinkingRef.current || ''
+              committedThinkingRef.current = committed
+              thinkingSegmentSepRef.current = Boolean(committed.trim())
+            } else {
+              committedThinkingRef.current = ''
+              thinkingSegmentSepRef.current = false
+            }
+          }
+
+          const result = patchTrailingAiTurn(
+            previous,
+            preferredId,
+            (turn) => {
+              const thinking = mergeThinkingSegments(
+                mergeThinkingSegments(
+                  committedThinkingRef.current,
+                  turn.thinking || lastThinkingRef.current,
+                ),
+                thinkingFromMessage,
+              )
+              if (thinking) rememberThinking(thinking)
+              return {
+                ...turn,
+                body: preferNonEmpty(bodyFromMessage, turn.body),
+                thinking: thinking || undefined,
+                streaming: true,
+              }
+            },
+            () => {
+              if (thinkingFromMessage) rememberThinking(thinkingFromMessage)
+              return {
+                id: `ws-ai-${rawTimestamp}`,
+                role: 'ai' as const,
+                body: bodyFromMessage,
+                thinking: thinkingFromMessage || undefined,
+                inserted_at: insertedAt,
+                streaming: true,
+              }
+            },
+          )
+          streamingTurnIdRef.current = result.id
+          return result.turns
+        })
         return
       }
 
-      const streamingId = streamingTurnIdRef.current
       setTurns((previous) => {
-        if (streamingId) {
-          return previous.map((turn) => {
-            if (turn.id !== streamingId) return turn
-            const thinking = preferNonEmpty(
+        const result = patchTrailingAiTurn(
+          previous,
+          preferredId,
+          (turn) => {
+            const thinking = mergeThinkingSegments(
+              mergeThinkingSegments(
+                committedThinkingRef.current,
+                turn.thinking || lastThinkingRef.current,
+              ),
               thinkingFromMessage,
-              turn.thinking ?? lastThinkingRef.current,
             )
             if (thinking) rememberThinking(thinking)
             return {
               ...turn,
               body: preferNonEmpty(bodyFromMessage, turn.body),
               thinking: thinking || undefined,
+              streaming: true,
+              incomplete: Boolean(message.errorMessage),
+            }
+          },
+          () => {
+            const thinking = preferNonEmpty(thinkingFromMessage, lastThinkingRef.current)
+            if (thinking) rememberThinking(thinking)
+            return {
+              id: `ws-ai-${rawTimestamp}`,
+              role: 'ai' as const,
+              body: bodyFromMessage,
+              thinking: thinking || undefined,
+              inserted_at: insertedAt,
               streaming: phase !== 'end',
               incomplete: Boolean(message.errorMessage),
             }
-          })
-        }
-
-        const id = `ws-ai-${rawTimestamp}`
-        if (phase !== 'end') streamingTurnIdRef.current = id
-        const thinking = preferNonEmpty(thinkingFromMessage, lastThinkingRef.current)
-        return [
-          ...previous,
-          {
-            id,
-            role: 'ai',
-            body: bodyFromMessage,
-            thinking: thinking || undefined,
-            inserted_at: insertedAt,
-            streaming: phase !== 'end',
-            incomplete: Boolean(message.errorMessage),
           },
-        ]
+        )
+        if (phase !== 'end' || !streamingTurnIdRef.current) {
+          streamingTurnIdRef.current = result.id
+        }
+        return result.turns
       })
 
       if (phase === 'end') {
-        streamingTurnIdRef.current = null
-        setStreaming(false)
+        if (lastThinkingRef.current) {
+          committedThinkingRef.current = lastThinkingRef.current
+        }
+        thinkingSegmentSepRef.current = Boolean(committedThinkingRef.current.trim())
       }
     },
     [rememberThinking],
@@ -374,68 +438,87 @@ export const ConversationChatPanel = forwardRef<
       const event = getAssistantMessageEvent(frame)
       if (!event) return
 
-      let streamingId = streamingTurnIdRef.current
-      if (!streamingId) {
-        streamingId = `ws-ai-${Date.now()}`
-        streamingTurnIdRef.current = streamingId
-        const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
-        if (parts.thinking) rememberThinking(parts.thinking)
-        setTurns((previous) => [
-          ...previous,
-          {
-            id: streamingId!,
-            role: 'ai',
-            body: parts.text,
-            thinking: parts.thinking || undefined,
-            inserted_at: new Date().toISOString(),
-            streaming: true,
-          },
-        ])
-        setStreaming(true)
-        return
-      }
-
-      setTurns((previous) =>
-        previous.map((turn) => {
-          if (turn.id !== streamingId) return turn
-          const parts = applyAssistantMessageEvent(
-            {
-              text: turn.body,
-              thinking: turn.thinking || lastThinkingRef.current,
-            },
-            event,
-          )
-          if (parts.thinking) rememberThinking(parts.thinking)
-          return {
-            ...turn,
-            body: parts.text,
-            thinking: parts.thinking || undefined,
-            streaming: true,
-          }
-        }),
-      )
       setStreaming(true)
+      setTurns((previous) => {
+        const preferredId = streamingTurnIdRef.current
+        const result = patchTrailingAiTurn(
+          previous,
+          preferredId,
+          (turn) => {
+            let baseThinking = turn.thinking || lastThinkingRef.current || ''
+            if (
+              thinkingSegmentSepRef.current &&
+              event.type === 'thinking_delta' &&
+              baseThinking.trim()
+            ) {
+              baseThinking = baseThinking + '\n\n'
+              thinkingSegmentSepRef.current = false
+            } else if (event.type === 'thinking_delta') {
+              thinkingSegmentSepRef.current = false
+            }
+            const parts = applyAssistantMessageEvent(
+              {
+                text: turn.body,
+                thinking: baseThinking,
+              },
+              event,
+            )
+            if (parts.thinking) rememberThinking(parts.thinking)
+            return {
+              ...turn,
+              body: parts.text,
+              thinking: parts.thinking || undefined,
+              streaming: true,
+            }
+          },
+          () => {
+            committedThinkingRef.current = ''
+            thinkingSegmentSepRef.current = false
+            const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
+            if (parts.thinking) rememberThinking(parts.thinking)
+            return {
+              id: `ws-ai-${Date.now()}`,
+              role: 'ai' as const,
+              body: parts.text,
+              thinking: parts.thinking || undefined,
+              inserted_at: new Date().toISOString(),
+              streaming: true,
+            }
+          },
+        )
+        streamingTurnIdRef.current = result.id
+        return result.turns
+      })
     },
     [rememberThinking],
   )
 
-  const refreshActive = useCallback(async (id: string) => {
-    const [messagesResult, conversationResult] = await Promise.all([
-      listMessages(id),
-      getConversation(id),
-    ])
+  const refreshActiveMeta = useCallback(async (id: string) => {
+    const conversationResult = await getConversation(id)
     if (activeIdRef.current !== id) return
-    const thinkingSnapshot = lastThinkingRef.current
-    setTurns((previous) =>
-      mergeTurnsAfterHistoryRefresh(
-        previous,
-        messagesToTurns(messagesResult.data),
-        thinkingSnapshot,
-      ),
-    )
     setActiveMeta(conversationResult.data)
     await reloadConversations()
   }, [reloadConversations])
+
+  const syncCompletedTurn = useCallback(async (id: string) => {
+    const afterPosition = lastMessagePositionRef.current
+    const thinkingSnapshot = lastThinkingRef.current
+    const result = await listCompletedTurnMessages(id, afterPosition)
+    if (activeIdRef.current !== id || !result.complete) return
+
+    setTurns((previous) =>
+      mergeTurnsFromHistoryDelta(
+        previous,
+        messagesToTurns(result.data),
+        afterPosition,
+        thinkingSnapshot,
+      ),
+    )
+    lastMessagePositionRef.current = latestMessagePosition(
+      result.data,
+      afterPosition,
+    )
+  }, [])
 
   const handleChannelEvent = useCallback(
     (frame: PiEventFrame) => {
@@ -452,25 +535,31 @@ export const ConversationChatPanel = forwardRef<
           break
         case 'turn_start':
           lastThinkingRef.current = ''
+          committedThinkingRef.current = ''
+          thinkingSegmentSepRef.current = false
+          streamingTurnIdRef.current = null
           setStreaming(true)
           break
         case 'turn_end': {
           if (frame.message && streamingTurnIdRef.current) {
             applyAgentMessage(frame.message, 'end')
-          } else {
-            streamingTurnIdRef.current = null
-            setStreaming(false)
-            setTurns((previous) => finalizeStreamingTurns(previous))
           }
+          streamingTurnIdRef.current = null
+          thinkingSegmentSepRef.current = false
+          setStreaming(false)
+          setTurns((previous) => finalizeStreamingTurns(previous))
           const id = activeIdRef.current
-          if (id) void refreshActive(id).catch(() => undefined)
+          if (id) {
+            void syncCompletedTurn(id).catch(() => undefined)
+            void refreshActiveMeta(id).catch(() => undefined)
+          }
           break
         }
         default:
           break
       }
     },
-    [applyAgentMessage, applyAssistantDelta, refreshActive],
+    [applyAgentMessage, applyAssistantDelta, refreshActiveMeta, syncCompletedTurn],
   )
 
   const connectConversation = useCallback(
@@ -510,7 +599,7 @@ export const ConversationChatPanel = forwardRef<
           if (activeIdRef.current !== id) return
           streamingTurnIdRef.current = null
           setStreaming(false)
-          void refreshActive(id).catch(() => undefined)
+          void refreshActiveMeta(id).catch(() => undefined)
         },
         onError: (reason) => {
           if (activeIdRef.current === id) {
@@ -534,13 +623,14 @@ export const ConversationChatPanel = forwardRef<
       if (activeIdRef.current === id) setPendingUi(requests)
       return true
     },
-    [detachChannel, handleChannelEvent, refreshActive, reloadConversations, t],
+    [detachChannel, handleChannelEvent, refreshActiveMeta, reloadConversations, t],
   )
 
   async function openConversation(id: string, seed?: Conversation) {
     activeIdRef.current = id
     setActiveId(id)
     setActiveMeta(seed ?? null)
+    lastMessagePositionRef.current = -1
     setTurns([])
     setPendingUi([])
     setChannelError(null)
@@ -553,6 +643,7 @@ export const ConversationChatPanel = forwardRef<
       ])
       if (activeIdRef.current !== id) return
       setActiveMeta(meta)
+      lastMessagePositionRef.current = latestMessagePosition(messages)
       setTurns(messagesToTurns(messages))
       await connectConversation(id)
     } catch (error) {
@@ -586,6 +677,7 @@ export const ConversationChatPanel = forwardRef<
       draftCreatedRef.current = null
       setActiveId(null)
       setActiveMeta(null)
+      lastMessagePositionRef.current = -1
       setTurns([])
       setPendingUi([])
       setChannelError(null)
@@ -647,7 +739,7 @@ export const ConversationChatPanel = forwardRef<
       setChannelError(message)
       throw new Error(message)
     }
-    void refreshActive(id).catch(() => undefined)
+    void refreshActiveMeta(id).catch(() => undefined)
   }
 
   async function sendDraftMessage(body: string, refs: MessageRefInput[] = []) {
@@ -752,6 +844,7 @@ export const ConversationChatPanel = forwardRef<
     draftCreatedRef.current = null
     setActiveId(null)
     setActiveMeta(null)
+    lastMessagePositionRef.current = -1
     setTurns([])
     setChannelError(null)
     setView('list')

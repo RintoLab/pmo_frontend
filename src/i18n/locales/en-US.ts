@@ -767,6 +767,7 @@ const dict: Record<MessageKey, string> = {
   'chat.reconnect': 'Reconnect',
   'chat.send': 'Send',
   'chat.followLatest': 'Jump to latest',
+  'chat.thinkingFollowLatest': 'Jump to latest thinking',
   'chat.placeholder': 'Ask anything…',
   'chat.placeholderBusy': 'Assistant is working — you can still type…',
   'chat.hint': 'Enter to send · Shift+Enter for newline',

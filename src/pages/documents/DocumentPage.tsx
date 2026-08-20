@@ -31,6 +31,7 @@ import {
   createConversation,
   getConversation,
   listAnnotationConversations,
+  listCompletedTurnMessages,
   listConversations,
   listMessages,
   updateConversation,
@@ -95,11 +96,13 @@ import {
   buildConvAnnotationMap,
   conversationTitle,
   finalizeStreamingTurns,
+  latestMessagePosition,
   mergeAnnotationIdMaps,
-  mergeTurnsAfterHistoryRefresh,
+  mergeTurnsFromHistoryDelta,
   messageRefsFromInputs,
   messagesToTurns,
   missingRefsFromDetails,
+  patchTrailingAiTurn,
   resolveActors,
   saveActorPrefs,
   toListItem,
@@ -127,6 +130,7 @@ import {
   extractTextContent,
   extractThinkingContent,
   getAssistantMessageEvent,
+  mergeThinkingSegments,
   preferNonEmpty,
   type PiAgentMessage,
 } from '@/types/piSession'
@@ -290,6 +294,14 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const streamingTurnIdRef = useRef<string | null>(null)
   /** 当前打开话题里，最近一次非空 thinking（不按 id，避免 REST 换 id / 轮次错位） */
   const lastHotThinkingRef = useRef<string>('')
+  /**
+   * 同 turn 内已完成的 assistant 段 thinking。
+   * 一轮里可能有多条 assistant（tool 前后），UI 合成一个气泡，thinking 用这个分段拼。
+   */
+  const committedThinkingRef = useRef<string>('')
+  /** 下一段 thinking_delta 前是否需要插入分段分隔 */
+  const thinkingSegmentSepRef = useRef(false)
+  const lastMessagePositionRef = useRef(-1)
   const activeConvIdRef = useRef<string | null>(null)
   activeConvIdRef.current = activeConvId
   const [selectionRect, setSelectionRect] = useState<DOMRect | null>(null)
@@ -964,6 +976,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     }
     streamingTurnIdRef.current = null
     lastHotThinkingRef.current = ''
+    committedThinkingRef.current = ''
+    thinkingSegmentSepRef.current = false
     setStreamingConv(false)
     setPendingUi([])
     setChannelError(null)
@@ -987,71 +1001,123 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
       const bodyFromMsg = extractTextContent(message.content)
       const thinkingFromMsg = extractThinkingContent(message.content)
-      if (thinkingFromMsg) rememberThinking(thinkingFromMsg)
       const insertedAt = new Date(message.timestamp ?? Date.now()).toISOString()
+      const preferredId = streamingTurnIdRef.current
 
       if (phase === 'start') {
-        const id = `ws-ai-${message.timestamp ?? Date.now()}`
-        streamingTurnIdRef.current = id
         setStreamingConv(true)
-        // 同一 turn 内可能有多条 assistant（先 thinking/工具，再正文）。
-        // 新气泡只用本条自带的 thinking，但不要清空 lastHotThinkingRef。
-        if (thinkingFromMsg) rememberThinking(thinkingFromMsg)
-        setActiveTurns((prev) => [
-          ...prev,
-          {
-            id,
-            role: 'ai',
-            body: bodyFromMsg,
-            thinking: thinkingFromMsg || undefined,
-            inserted_at: insertedAt,
-            streaming: true,
-          },
-        ])
+        setActiveTurns((prev) => {
+          const existing = preferredId
+            ? prev.find((t) => t.id === preferredId && t.role === 'ai')
+            : [...prev].reverse().find((t) => t.role === 'ai')
+          // 同 turn 复用：先把已有 thinking 收成 committed，再拼本段
+          if (existing && existing.role === 'ai' && preferredId) {
+            const committed = existing.thinking || lastHotThinkingRef.current || ''
+            committedThinkingRef.current = committed
+            thinkingSegmentSepRef.current = Boolean(committed.trim())
+          } else if (!preferredId) {
+            // 真正的新气泡才清空 committed
+            const trailingAi = [...prev].reverse().find((t) => t.role === 'ai')
+            const trailingUser = [...prev].reverse().find((t) => t.role === 'user')
+            const canReuseTrailing =
+              trailingAi &&
+              (!trailingUser ||
+                prev.lastIndexOf(trailingAi) > prev.lastIndexOf(trailingUser))
+            if (!canReuseTrailing) {
+              committedThinkingRef.current = ''
+              thinkingSegmentSepRef.current = false
+            } else {
+              const committed = trailingAi.thinking || lastHotThinkingRef.current || ''
+              committedThinkingRef.current = committed
+              thinkingSegmentSepRef.current = Boolean(committed.trim())
+            }
+          }
+
+          const result = patchTrailingAiTurn(
+            prev,
+            preferredId,
+            (t) => {
+              const thinking = mergeThinkingSegments(
+                mergeThinkingSegments(
+                  committedThinkingRef.current,
+                  t.thinking || lastHotThinkingRef.current,
+                ),
+                thinkingFromMsg,
+              )
+              if (thinking) rememberThinking(thinking)
+              return {
+                ...t,
+                body: preferNonEmpty(bodyFromMsg, t.body),
+                thinking: thinking || undefined,
+                streaming: true,
+              }
+            },
+            () => {
+              if (thinkingFromMsg) rememberThinking(thinkingFromMsg)
+              return {
+                id: `ws-ai-${message.timestamp ?? Date.now()}`,
+                role: 'ai' as const,
+                body: bodyFromMsg,
+                thinking: thinkingFromMsg || undefined,
+                inserted_at: insertedAt,
+                streaming: true,
+              }
+            },
+          )
+          streamingTurnIdRef.current = result.id
+          return result.turns
+        })
         return
       }
 
-      const streamingId = streamingTurnIdRef.current
       setActiveTurns((prev) => {
-        if (streamingId) {
-          return prev.map((t) => {
-            if (t.id !== streamingId) return t
-            const thinking = preferNonEmpty(
+        const result = patchTrailingAiTurn(
+          prev,
+          preferredId,
+          (t) => {
+            const thinking = mergeThinkingSegments(
+              mergeThinkingSegments(
+                committedThinkingRef.current,
+                t.thinking || lastHotThinkingRef.current,
+              ),
               thinkingFromMsg,
-              t.thinking ?? lastHotThinkingRef.current,
             )
             if (thinking) rememberThinking(thinking)
-            const body = preferNonEmpty(bodyFromMsg, t.body)
             return {
               ...t,
-              body,
+              body: preferNonEmpty(bodyFromMsg, t.body),
               thinking: thinking || undefined,
+              // message 结束不收起：整 turn 结束才折叠 thinking
+              streaming: true,
+              incomplete: Boolean(message.errorMessage),
+            }
+          },
+          () => {
+            const thinking = preferNonEmpty(thinkingFromMsg, lastHotThinkingRef.current)
+            if (thinking) rememberThinking(thinking)
+            return {
+              id: `ws-ai-${message.timestamp ?? Date.now()}`,
+              role: 'ai' as const,
+              body: bodyFromMsg,
+              thinking: thinking || undefined,
+              inserted_at: insertedAt,
               streaming: phase !== 'end',
               incomplete: Boolean(message.errorMessage),
             }
-          })
-        }
-        const id = `ws-ai-${message.timestamp ?? Date.now()}`
-        if (phase !== 'end') streamingTurnIdRef.current = id
-        const thinking = preferNonEmpty(thinkingFromMsg, lastHotThinkingRef.current)
-        if (thinking) rememberThinking(thinking)
-        return [
-          ...prev,
-          {
-            id,
-            role: 'ai',
-            body: bodyFromMsg,
-            thinking: thinking || undefined,
-            inserted_at: insertedAt,
-            streaming: phase !== 'end',
-            incomplete: Boolean(message.errorMessage),
           },
-        ]
+        )
+        if (phase !== 'end' || !streamingTurnIdRef.current) {
+          streamingTurnIdRef.current = result.id
+        }
+        return result.turns
       })
 
       if (phase === 'end') {
-        streamingTurnIdRef.current = null
-        setStreamingConv(false)
+        // 提交本段 thinking，保留 streaming id 供同 turn 下一条 assistant 复用
+        if (lastHotThinkingRef.current) {
+          committedThinkingRef.current = lastHotThinkingRef.current
+        }
+        thinkingSegmentSepRef.current = Boolean(committedThinkingRef.current.trim())
       }
     },
     [rememberThinking],
@@ -1063,48 +1129,54 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       const event = getAssistantMessageEvent(frame)
       if (!event) return
 
-      const streamingId = streamingTurnIdRef.current
-      if (!streamingId) {
-        // 尚未 start：开一个空气泡再累加
-        const id = `ws-ai-${Date.now()}`
-        streamingTurnIdRef.current = id
-        setStreamingConv(true)
-        const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
-        if (parts.thinking) rememberThinking(parts.thinking)
-        setActiveTurns((prev) => [
-          ...prev,
-          {
-            id,
-            role: 'ai',
-            body: parts.text,
-            thinking: parts.thinking || undefined,
-            inserted_at: new Date().toISOString(),
-            streaming: true,
-          },
-        ])
-        return
-      }
-
-      setActiveTurns((prev) =>
-        prev.map((t) => {
-          if (t.id !== streamingId) return t
-          const parts = applyAssistantMessageEvent(
-            {
-              text: t.body,
-              thinking: t.thinking || lastHotThinkingRef.current || '',
-            },
-            event,
-          )
-          if (parts.thinking) rememberThinking(parts.thinking)
-          return {
-            ...t,
-            body: parts.text,
-            thinking: parts.thinking || undefined,
-            streaming: true,
-          }
-        }),
-      )
       setStreamingConv(true)
+      setActiveTurns((prev) => {
+        const preferredId = streamingTurnIdRef.current
+        const result = patchTrailingAiTurn(
+          prev,
+          preferredId,
+          (t) => {
+            let baseThinking = t.thinking || lastHotThinkingRef.current || ''
+            if (
+              thinkingSegmentSepRef.current &&
+              event.type === 'thinking_delta' &&
+              baseThinking.trim()
+            ) {
+              baseThinking = baseThinking + '\n\n'
+              thinkingSegmentSepRef.current = false
+            } else if (event.type === 'thinking_delta') {
+              thinkingSegmentSepRef.current = false
+            }
+            const parts = applyAssistantMessageEvent(
+              { text: t.body, thinking: baseThinking },
+              event,
+            )
+            if (parts.thinking) rememberThinking(parts.thinking)
+            return {
+              ...t,
+              body: parts.text,
+              thinking: parts.thinking || undefined,
+              streaming: true,
+            }
+          },
+          () => {
+            committedThinkingRef.current = ''
+            thinkingSegmentSepRef.current = false
+            const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
+            if (parts.thinking) rememberThinking(parts.thinking)
+            return {
+              id: `ws-ai-${Date.now()}`,
+              role: 'ai' as const,
+              body: parts.text,
+              thinking: parts.thinking || undefined,
+              inserted_at: new Date().toISOString(),
+              streaming: true,
+            }
+          },
+        )
+        streamingTurnIdRef.current = result.id
+        return result.turns
+      })
     },
     [rememberThinking],
   )
@@ -1124,8 +1196,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           if (frame.message) applyAgentMessage(frame.message, 'end')
           break
         case 'turn_start':
-          // 新的一轮才清空热态 thinking；同轮多条 assistant 要续着
+          // 新的一轮才清空热态 thinking；同轮多条 assistant 合成一个气泡
           lastHotThinkingRef.current = ''
+          committedThinkingRef.current = ''
+          thinkingSegmentSepRef.current = false
+          streamingTurnIdRef.current = null
           setStreamingConv(true)
           break
         case 'turn_end': {
@@ -1135,28 +1210,34 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
           if (frame.message && streamingTurnIdRef.current) {
             applyAgentMessage(frame.message, 'end')
-          } else {
-            // 即使没有 message，也先本地收尾，避免只靠 REST 重画
-            streamingTurnIdRef.current = null
-            setStreamingConv(false)
-            setActiveTurns((prev) => finalizeStreamingTurns(prev))
           }
+          // 整轮结束：收起 streaming / thinking 展开态
+          streamingTurnIdRef.current = null
+          thinkingSegmentSepRef.current = false
+          setStreamingConv(false)
+          setActiveTurns((prev) => finalizeStreamingTurns(prev))
 
-          // REST 只负责换成稳定 id / 最终正文；thinking 用热态兜底，绝不因空快照清空。
+          // 只拉当前游标之后的持久化增量；Recorder 尚未写完时保留本地流式结果。
           if (activeConvIdRef.current) {
             const id = activeConvIdRef.current
+            const afterPosition = lastMessagePositionRef.current
             const thinkingSnapshot = lastHotThinkingRef.current
-            void listMessages(id)
-              .then((res) => {
-                if (activeConvIdRef.current !== id) return
+            void listCompletedTurnMessages(id, afterPosition)
+              .then((result) => {
+                if (activeConvIdRef.current !== id || !result.complete) return
                 setActiveTurns((prev) =>
-                  mergeTurnsAfterHistoryRefresh(
+                  mergeTurnsFromHistoryDelta(
                     prev,
-                    messagesToTurns(res.data),
+                    messagesToTurns(result.data),
+                    afterPosition,
                     thinkingSnapshot || lastHotThinkingRef.current,
                   ),
                 )
-                const fromMsgs = annotationIdsFromMessages(res.data)
+                lastMessagePositionRef.current = latestMessagePosition(
+                  result.data,
+                  afterPosition,
+                )
+                const fromMsgs = annotationIdsFromMessages(result.data)
                 if (fromMsgs.length > 0) {
                   setContextAnnotationIds(fromMsgs)
                   setLocalAnnIdsByConv((prev) => {
@@ -1327,6 +1408,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     // 正文批注痕迹继续保留，方便直接拖进话题作为 ref。
     clearFocusedAnnotation()
     setChannelError(null)
+    lastMessagePositionRef.current = -1
     setActiveTurns([])
     setPendingUi([])
     setMissingRefsPrompt(null)
@@ -1345,6 +1427,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
       const msgs = await listMessages(id)
       if (activeConvIdRef.current !== id) return
+      lastMessagePositionRef.current = latestMessagePosition(msgs.data)
       setActiveTurns(messagesToTurns(msgs.data))
 
       const fromMsgs = annotationIdsFromMessages(msgs.data)
@@ -1460,6 +1543,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     activeConvIdRef.current = null
     setActiveConvId(null)
     setActiveConvMeta(null)
+    lastMessagePositionRef.current = -1
     setActiveTurns([])
     setPendingUi([])
     setChannelError(null)
@@ -1803,6 +1887,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       setDraftConversation(null)
       setDraftAssistantId(null)
       draftCreatedRef.current = null
+      lastMessagePositionRef.current = -1
       setActiveTurns([])
       setContextAnnotationIds([])
       setPendingTopicRefs([])

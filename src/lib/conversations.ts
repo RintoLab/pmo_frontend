@@ -14,6 +14,7 @@ import type {
   MessageRef,
   MessageRefInput,
 } from '@/types/conversations'
+import { mergeThinkingSegments } from '@/types/piSession'
 
 const STATUS_SORT: Record<ConversationUiStatus, number> = {
   waiting: 0,
@@ -120,6 +121,7 @@ export function messageRefsFromInputs(inputs: readonly MessageRefInput[]): Messa
 export function messageToTurn(msg: ConversationMessage): ConversationTurn {
   return {
     id: msg.id,
+    position: msg.position,
     role: msg.role === 'assistant' ? 'ai' : 'user',
     body: msg.content,
     refs: msg.refs?.length ? msg.refs : undefined,
@@ -128,14 +130,93 @@ export function messageToTurn(msg: ConversationMessage): ConversationTurn {
 }
 
 export function messagesToTurns(messages: ConversationMessage[]): ConversationTurn[] {
-  return [...messages]
-    .sort((a, b) => a.position - b.position)
-    .map(messageToTurn)
+  return coalesceAdjacentAiTurns(
+    [...messages].sort((a, b) => a.position - b.position).map(messageToTurn),
+  )
 }
 
 function nonEmptyThinking(value: string | undefined): string | undefined {
   const t = value?.trim()
   return t ? value : undefined
+}
+
+function mergeRefs(
+  prev: ConversationTurn['refs'],
+  next: ConversationTurn['refs'],
+): ConversationTurn['refs'] {
+  if (!prev?.length) return next?.length ? next : undefined
+  if (!next?.length) return prev
+  const seen = new Set(prev.map((ref) => `${ref.ref_type}:${ref.ref_id ?? ''}:${ref.id}`))
+  const merged = prev.slice()
+  for (const ref of next) {
+    const key = `${ref.ref_type}:${ref.ref_id ?? ''}:${ref.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push(ref)
+  }
+  return merged
+}
+
+/**
+ * 将同一次用户提问下、连续的多条 assistant 合成一个气泡。
+ *
+ * 后端 tool loop 会落多条 assistant；流式若短暂丢了 streaming id 也会误拆。
+ * 截图里「同一段 thinking 复制成多个块」就是这类碎片。
+ */
+export function coalesceAdjacentAiTurns(turns: ConversationTurn[]): ConversationTurn[] {
+  if (turns.length <= 1) return turns
+  const out: ConversationTurn[] = []
+  for (const turn of turns) {
+    const prev = out[out.length - 1]
+    if (!prev || prev.role !== 'ai' || turn.role !== 'ai') {
+      out.push(turn)
+      continue
+    }
+    out[out.length - 1] = {
+      ...prev,
+      // 流式中保住首个本地 id，避免 React 重挂；REST 落库后采用带 position 的 id。
+      id: turn.position != null ? turn.id : prev.id,
+      position: turn.position ?? prev.position,
+      body: mergeThinkingSegments(prev.body, turn.body),
+      thinking: mergeThinkingSegments(prev.thinking, turn.thinking) || undefined,
+      refs: mergeRefs(prev.refs, turn.refs),
+      streaming: Boolean(prev.streaming || turn.streaming),
+      incomplete: Boolean(prev.incomplete || turn.incomplete),
+      inserted_at: prev.inserted_at,
+    }
+  }
+  return out
+}
+
+/**
+ * 更新当前 turn 的 AI 气泡：优先 preferredId，否则复用尾部连续 AI，避免同段 thinking 被拆成多气泡。
+ */
+export function patchTrailingAiTurn(
+  turns: ConversationTurn[],
+  preferredId: string | null | undefined,
+  patch: (turn: ConversationTurn) => ConversationTurn,
+  create: () => ConversationTurn,
+): { turns: ConversationTurn[]; id: string } {
+  if (preferredId) {
+    const idx = turns.findIndex((turn) => turn.id === preferredId && turn.role === 'ai')
+    if (idx >= 0) {
+      const next = turns.slice()
+      next[idx] = patch(turns[idx]!)
+      return { turns: coalesceAdjacentAiTurns(next), id: preferredId }
+    }
+  }
+
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    const turn = turns[i]!
+    if (turn.role === 'user') break
+    if (turn.role !== 'ai') continue
+    const next = turns.slice()
+    next[i] = patch(turn)
+    return { turns: coalesceAdjacentAiTurns(next), id: turn.id }
+  }
+
+  const created = create()
+  return { turns: coalesceAdjacentAiTurns([...turns, created]), id: created.id }
 }
 
 /**
@@ -145,6 +226,7 @@ function nonEmptyThinking(value: string | undefined): string | undefined {
  * 1. 先按 AI 气泡顺序一对一（prev[i] → next[i]）
  * 2. 若 next 更短（中间 tool 轮次未落库），从尾部对齐
  * 3. 仍空时用 fallbackThinking（本轮最后一次看到的 thinking）贴到最后一条 AI
+ * 4. 最后把连续 AI 合成一个气泡（tool loop 多条 assistant → 一个回复块）
  */
 export function mergeTurnsPreservingThinking(
   prev: ConversationTurn[],
@@ -153,14 +235,16 @@ export function mergeTurnsPreservingThinking(
 ): ConversationTurn[] {
   const prevAi = prev.filter((t) => t.role === 'ai')
   const nextAiCount = next.reduce((n, t) => (t.role === 'ai' ? n + 1 : n), 0)
-  const lastPrevThinking = [...prevAi]
-    .reverse()
-    .map((t) => nonEmptyThinking(t.thinking))
-    .find(Boolean)
+  const combinedPrevThinking = prevAi.reduce(
+    (acc, t) => mergeThinkingSegments(acc, t.thinking),
+    '',
+  )
   const fallback =
-    nonEmptyThinking(fallbackThinking) ?? lastPrevThinking ?? undefined
+    nonEmptyThinking(fallbackThinking) ??
+    nonEmptyThinking(combinedPrevThinking) ??
+    undefined
 
-  if (prevAi.length === 0 && !fallback) return next
+  if (prevAi.length === 0 && !fallback) return coalesceAdjacentAiTurns(next)
 
   const offset = Math.max(0, prevAi.length - nextAiCount)
   let aiIdx = 0
@@ -173,18 +257,21 @@ export function mergeTurnsPreservingThinking(
     return thinking ? { ...t, thinking } : t
   })
 
-  if (!fallback) return merged
-
-  // 若对齐后最后一条 AI 仍无 thinking，把本轮热态 / prev 里最后一次 thinking 贴上去
-  for (let i = merged.length - 1; i >= 0; i -= 1) {
-    const t = merged[i]
-    if (t.role !== 'ai') continue
-    if (nonEmptyThinking(t.thinking)) return merged
-    const copy = merged.slice()
-    copy[i] = { ...t, thinking: fallback }
-    return copy
+  let withFallback = merged
+  if (fallback) {
+    // 若对齐后最后一条 AI 仍无 thinking，把本轮热态 / prev 里汇总 thinking 贴上去
+    for (let i = merged.length - 1; i >= 0; i -= 1) {
+      const t = merged[i]
+      if (t.role !== 'ai') continue
+      if (nonEmptyThinking(t.thinking)) break
+      const copy = merged.slice()
+      copy[i] = { ...t, thinking: fallback }
+      withFallback = copy
+      break
+    }
   }
-  return merged
+
+  return coalesceAdjacentAiTurns(withFallback)
 }
 
 /** 仅结束流式标记，不改 body / thinking */
@@ -198,51 +285,36 @@ export function finalizeStreamingTurns(turns: ConversationTurn[]): ConversationT
   return changed ? next : turns
 }
 
+/** 返回一批持久化消息中的最大 position；空列表保持传入游标。 */
+export function latestMessagePosition(
+  messages: readonly ConversationMessage[],
+  fallback = -1,
+): number {
+  return messages.reduce(
+    (latest, message) => Math.max(latest, message.position),
+    fallback,
+  )
+}
+
 /**
- * 回合结束时，message_end/turn_end 事件可能早于 Recorder 的 REST 提交可见。
- * 若热态里已有当前问题的 AI 回复，而 REST 快照还停在用户消息，就保留热态，
- * 避免完整的流式回复被较旧快照擦掉。后续刷新拿到 assistant 后仍以 REST 为准。
+ * 将 afterPosition 之后的 REST 增量替换进热态列表。
+ * 已确认的前缀保留，optimistic/streaming 尾部由持久化消息取代；thinking 仍从热态回填。
  */
-export function mergeTurnsAfterHistoryRefresh(
+export function mergeTurnsFromHistoryDelta(
   prev: ConversationTurn[],
-  next: ConversationTurn[],
+  delta: ConversationTurn[],
+  afterPosition: number,
   fallbackThinking?: string,
 ): ConversationTurn[] {
   const finalized = finalizeStreamingTurns(prev)
-  const localUserCount = finalized.reduce(
-    (count, turn) => count + (turn.role === 'user' ? 1 : 0),
-    0,
+  const stablePrefix = finalized.filter(
+    (turn) => turn.position != null && turn.position <= afterPosition,
   )
-  const serverUserCount = next.reduce(
-    (count, turn) => count + (turn.role === 'user' ? 1 : 0),
-    0,
+  return mergeTurnsPreservingThinking(
+    finalized,
+    [...stablePrefix, ...delta],
+    fallbackThinking,
   )
-  let localLastUserIndex = -1
-  let serverLastUserIndex = -1
-  for (let index = finalized.length - 1; index >= 0; index -= 1) {
-    if (finalized[index]?.role === 'user') {
-      localLastUserIndex = index
-      break
-    }
-  }
-  for (let index = next.length - 1; index >= 0; index -= 1) {
-    if (next[index]?.role === 'user') {
-      serverLastUserIndex = index
-      break
-    }
-  }
-  const localHasReply = localLastUserIndex >= 0 && finalized
-    .slice(localLastUserIndex + 1)
-    .some((turn) => turn.role === 'ai')
-  const serverHasReply = serverLastUserIndex >= 0 && next
-    .slice(serverLastUserIndex + 1)
-    .some((turn) => turn.role === 'ai')
-
-  if (localHasReply && (serverUserCount < localUserCount || !serverHasReply)) {
-    return finalized
-  }
-
-  return mergeTurnsPreservingThinking(finalized, next, fallbackThinking)
 }
 
 export function conversationTitle(conv: Conversation, fallback = '未命名话题'): string {
