@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   ChevronLeft,
   Circle,
@@ -12,7 +12,10 @@ import {
   X,
 } from 'lucide-react'
 import { ChatComposer } from '@/components/chat/ChatComposer'
-import { ChatMessages } from '@/components/chat/ChatMessages'
+import {
+  ChatMessages,
+  type ChatMessagesHandle,
+} from '@/components/chat/ChatMessages'
 import { UiRequestPanel } from '@/components/chat/UiRequestPanel'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -127,6 +130,7 @@ export function ChatPanel({
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [switchingId, setSwitchingId] = useState<string | null>(null)
+  const messagesRef = useRef<ChatMessagesHandle>(null)
 
   const {
     status,
@@ -185,6 +189,11 @@ export function ChatPanel({
     } finally {
       setDeleting(false)
     }
+  }
+
+  async function submitPrompt(message: string) {
+    messagesRef.current?.followLatest()
+    await sendPrompt(message)
   }
 
   return (
@@ -368,7 +377,11 @@ export function ChatPanel({
               <span className="text-sm">{t('chat.status.connecting')}</span>
             </div>
           ) : (
-            <ChatMessages items={items} />
+            <ChatMessages
+              key={activeSessionId ?? 'no-session'}
+              ref={messagesRef}
+              items={items}
+            />
           )}
 
           <UiRequestPanel requests={pendingUi} onAnswer={answer} />
@@ -392,7 +405,7 @@ export function ChatPanel({
               </Button>
             </div>
           ) : (
-            <ChatComposer disabled={!canCompose} busy={busy} onSend={sendPrompt} />
+            <ChatComposer disabled={!canCompose} busy={busy} onSend={submitPrompt} />
           )}
         </>
       )}

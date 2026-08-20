@@ -25,6 +25,7 @@ import {
 import { deleteAttachment, uploadAttachment } from '@/api/attachments'
 import { AttachmentPreview } from '@/components/chat/AttachmentPreview'
 import { ThinkingBlock } from '@/components/chat/ChatMessages'
+import { FollowLatestButton } from '@/components/chat/FollowLatestButton'
 import {
   InlineReferenceEditor,
   type InlineReferenceEditorHandle,
@@ -50,6 +51,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { useFollowLatest } from '@/hooks/useFollowLatest'
 import { useI18n } from '@/i18n/context'
 import {
   hasAnnotationDrag,
@@ -471,6 +473,14 @@ export function ConversationDetail({
   const dismissedMentionStartRef = useRef<number | null>(null)
   const [dragOverPanel, setDragOverPanel] = useState(false)
   const [resourcesExpanded, setResourcesExpanded] = useState(false)
+  const {
+    scrollRef,
+    contentRef,
+    isFollowingLatest,
+    onScroll,
+    onWheel,
+    followLatest,
+  } = useFollowLatest(turns)
 
   const isEmpty = turns.length === 0
   const resources = useMemo(() => {
@@ -525,6 +535,7 @@ export function ConversationDetail({
   }
 
   useEffect(() => {
+    followLatest()
     setComposer('')
     setComposerRefs([])
     const abandonedAttachments = composerAttachmentsRef.current
@@ -537,7 +548,7 @@ export function ConversationDetail({
     setResourcesExpanded(false)
     setRenameOpen(false)
     setRenameValue('')
-  }, [conversation.id])
+  }, [conversation.id, followLatest])
 
   useEffect(
     () => () => {
@@ -668,6 +679,7 @@ export function ConversationDetail({
     const attachmentRefs: MessageRefInput[] = composerAttachments.flatMap((item) =>
       item.attachment ? [{ type: 'attachment', id: item.attachment.id }] : [],
     )
+    followLatest()
     setSending(true)
     try {
       await onSend(
@@ -869,48 +881,61 @@ export function ConversationDetail({
       ) : null}
 
       {/* messages */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-        {connecting ? (
-          <div className="mb-3 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[0.8rem] text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" />
-            {t('conv.connectingHint')}
-          </div>
-        ) : null}
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          className="h-full overflow-y-auto px-3 py-3"
+          onScroll={onScroll}
+          onWheel={onWheel}
+        >
+          <div ref={contentRef}>
+            {connecting ? (
+              <div className="mb-3 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[0.8rem] text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" />
+                {t('conv.connectingHint')}
+              </div>
+            ) : null}
 
-        {channelError ? (
-          <div className="mb-3 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-[0.8rem] text-destructive">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-            <span>{channelError}</span>
-          </div>
-        ) : null}
+            {channelError ? (
+              <div className="mb-3 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-[0.8rem] text-destructive">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <span>{channelError}</span>
+              </div>
+            ) : null}
 
-        {isEmpty ? (
-          <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
-            <h3 className="text-[0.9rem] font-semibold text-heading">
-              {t('conv.emptyTopic.title')}
-            </h3>
-            <p className="mt-1 text-[0.82rem] text-muted-foreground">
-              {hasTopicRefs
-                ? t('conv.emptyTopic.desc')
-                : t('conv.emptyTopic.descPlain')}
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {turns.map((m) => (
-              <MessageBubble key={m.id} msg={m} locale={locale} />
-            ))}
-          </div>
-        )}
+            {isEmpty ? (
+              <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
+                <h3 className="text-[0.9rem] font-semibold text-heading">
+                  {t('conv.emptyTopic.title')}
+                </h3>
+                <p className="mt-1 text-[0.82rem] text-muted-foreground">
+                  {hasTopicRefs
+                    ? t('conv.emptyTopic.desc')
+                    : t('conv.emptyTopic.descPlain')}
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {turns.map((m) => (
+                  <MessageBubble key={m.id} msg={m} locale={locale} />
+                ))}
+              </div>
+            )}
 
-        {pendingUi.length > 0 && !isEmpty ? (
-          <div className="sticky bottom-1 flex justify-center pt-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-info/40 bg-info-soft px-2.5 py-1 text-[0.75rem] font-medium text-info">
-              <HelpCircle className="size-3.5" />
-              {t('conv.pendingQuestion')}
-            </span>
+            {pendingUi.length > 0 && !isEmpty ? (
+              <div className="sticky bottom-1 flex justify-center pt-2">
+                <span className="inline-flex items-center gap-1 rounded-full border border-info/40 bg-info-soft px-2.5 py-1 text-[0.75rem] font-medium text-info">
+                  <HelpCircle className="size-3.5" />
+                  {t('conv.pendingQuestion')}
+                </span>
+              </div>
+            ) : null}
           </div>
-        ) : null}
+        </div>
+        <FollowLatestButton
+          visible={!isFollowingLatest}
+          onClick={followLatest}
+        />
       </div>
 
       {pendingUi.length > 0 ? (

@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import { Bot, ChevronDown, ChevronRight, Loader2, Wrench } from 'lucide-react'
+import { FollowLatestButton } from '@/components/chat/FollowLatestButton'
+import { useFollowLatest } from '@/hooks/useFollowLatest'
 import { useI18n, useT } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -186,31 +188,50 @@ function MessageBubble({ item }: { item: ChatItem }) {
   )
 }
 
-export function ChatMessages({ items }: { items: ChatItem[] }) {
-  const t = useT()
-  const bottomRef = useRef<HTMLDivElement>(null)
+export type ChatMessagesHandle = {
+  followLatest: () => void
+}
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [items])
+export const ChatMessages = forwardRef<ChatMessagesHandle, { items: ChatItem[] }>(
+  function ChatMessages({ items }, ref) {
+    const t = useT()
+    const {
+      scrollRef,
+      contentRef,
+      isFollowingLatest,
+      onScroll,
+      onWheel,
+      followLatest,
+    } = useFollowLatest(items)
 
-  if (items.length === 0) {
+    useImperativeHandle(ref, () => ({ followLatest }), [followLatest])
+
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-        <p className="font-serif text-lg text-heading">{t('chat.emptyTitle')}</p>
-        <p className="max-w-[32ch] text-[0.9rem] leading-relaxed text-muted-foreground">
-          {t('chat.emptyDesc')}
-        </p>
+      <div className="relative flex min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3"
+          onScroll={onScroll}
+          onWheel={onWheel}
+        >
+          <div ref={contentRef} className="flex min-h-full flex-col gap-3">
+            {items.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+                <p className="font-serif text-lg text-heading">{t('chat.emptyTitle')}</p>
+                <p className="max-w-[32ch] text-[0.9rem] leading-relaxed text-muted-foreground">
+                  {t('chat.emptyDesc')}
+                </p>
+              </div>
+            ) : (
+              items.map((item) => <MessageBubble key={item.id} item={item} />)
+            )}
+          </div>
+        </div>
+        <FollowLatestButton
+          visible={!isFollowingLatest}
+          onClick={followLatest}
+        />
       </div>
     )
-  }
-
-  return (
-    <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-3">
-      {items.map((item) => (
-        <MessageBubble key={item.id} item={item} />
-      ))}
-      <div ref={bottomRef} />
-    </div>
-  )
-}
+  },
+)
