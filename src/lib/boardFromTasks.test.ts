@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { tasksToBoard } from '@/lib/boardFromTasks'
+import type { Task } from '@/types/tasks'
+
+function task(partial: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
+  return {
+    project_id: 'p1',
+    parent_id: null,
+    document_id: 'doc-source',
+    description: null,
+    kind: 'work',
+    status: 'open',
+    assignee_id: null,
+    estimate: null,
+    unestimated_tasks: null,
+    due_on: null,
+    started_at: null,
+    completed_at: null,
+    assigned_at: null,
+    inserted_at: null,
+    updated_at: null,
+    ...partial,
+  }
+}
+
+describe('tasksToBoard', () => {
+  it('puts only work leaves on the board and keeps summary as parent', () => {
+    const board = tasksToBoard([
+      task({ id: 'be', title: '后端', kind: 'summary' }),
+      task({
+        id: 'api',
+        title: '写接口',
+        parent_id: 'be',
+        description: '按 `document\\_id` 落字段',
+      }),
+      task({ id: 'solo', title: '发版', status: 'done' }),
+    ])
+
+    expect(board.ungrouped).toBe(true)
+    expect(board.sample).toBe(false)
+    expect(board.cards.map((c) => c.id)).toEqual(['api', 'solo'])
+    expect(board.cards[0].status).toBe('todo')
+    expect(board.cards[0].parent).toEqual({
+      id: 'be',
+      title: '后端',
+      status: 'todo',
+    })
+    expect(board.cards[0].documentId).toBe('doc-source')
+    expect(board.cards[0].body).toBe('按 `document\\_id` 落字段')
+    expect(board.cards[1].status).toBe('done')
+    expect(board.cards[1].parent).toBeNull()
+  })
+
+  it('keeps cancelled cards for the optional column and ignores them in progress', () => {
+    const board = tasksToBoard([
+      task({ id: 'a', title: 'A', status: 'done' }),
+      task({ id: 'b', title: 'B', status: 'cancelled' }),
+    ])
+    expect(board.cards).toHaveLength(2)
+    expect(board.progress).toBe(1)
+  })
+
+  it('converts estimate minutes to hours', () => {
+    const board = tasksToBoard([
+      task({
+        id: 'a',
+        title: 'A',
+        estimate: { optimistic: 60, likely: 120, pessimistic: 180, expected: 120 },
+      }),
+    ])
+    expect(board.cards[0].estimateHours).toBe(2)
+    expect(board.cards[0].estimateConfirmed).toBe(true)
+  })
+})

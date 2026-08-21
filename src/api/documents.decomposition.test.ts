@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   decomposeDocument,
+  fileBreakdownDocument,
   formalizeDocument,
   getDecomposition,
   listDocuments,
@@ -90,6 +91,38 @@ describe('document decomposition API', () => {
     expect(res.data.status).toBe('formal')
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/documents/doc%2F1/formalize',
+      expect.objectContaining({ method: 'POST' }),
+    )
+  })
+
+  it('files a formal document as tasks (201)', async () => {
+    const tasks = [
+      {
+        id: 't1',
+        project_id: 'p1',
+        parent_id: null,
+        document_id: 'doc-source',
+        title: '后端',
+        description: null,
+        kind: 'summary',
+        status: 'open',
+        assignee_id: null,
+        estimate: null,
+        unestimated_tasks: 1,
+        due_on: null,
+        started_at: null,
+        completed_at: null,
+        assigned_at: null,
+        inserted_at: '2026-08-21T13:00:00Z',
+        updated_at: '2026-08-21T13:00:00Z',
+      },
+    ]
+    const fetchMock = vi.fn(async () => jsonResponse({ data: tasks }, 201))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(fileBreakdownDocument('doc/1')).resolves.toEqual({ data: tasks })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/documents/doc%2F1/file_breakdown',
       expect.objectContaining({ method: 'POST' }),
     )
   })

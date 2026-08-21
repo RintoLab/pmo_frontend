@@ -22,6 +22,8 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   decomposition_exists: 'error.code.decomposition_exists',
   no_decomposition_actor: 'error.code.no_decomposition_actor',
   decomposition_in_flight: 'error.code.decomposition_in_flight',
+  no_chunks: 'error.code.no_chunks',
+  task_before_chunk: 'error.code.task_before_chunk',
 }
 
 function t(key: MessageKey, params?: Record<string, string | number>): string {

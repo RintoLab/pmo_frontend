@@ -36,6 +36,7 @@ export function MiniGantt({
 }) {
   const { t, locale } = useI18n()
   const { horizonDays, boundaryDay, bars, startsOn } = schedule
+  const ungrouped = Boolean(schedule.ungrouped)
 
   const tickDays = useMemo(() => {
     const step = horizonDays <= 10 ? 2 : horizonDays <= 20 ? 3 : 5
@@ -57,7 +58,7 @@ export function MiniGantt({
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate font-serif text-[1.05rem] text-heading">
-            {schedule.iterationName}
+            {ungrouped ? t('gantt.liveTitle') : schedule.iterationName}
           </span>
           <span className="text-[0.8rem] text-muted-foreground">
             {schedule.startsOn} → {schedule.endsOn}
@@ -68,20 +69,31 @@ export function MiniGantt({
             </span>
           ) : null}
         </div>
-        <Legend />
+        <Legend live={ungrouped} />
       </div>
 
+      {bars.length === 0 ? (
+        <p className="px-4 py-6 text-center text-[0.88rem] text-muted-foreground">
+          {t('gantt.empty')}
+        </p>
+      ) : (
       <div
         className="overflow-x-auto focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary focus-visible:outline-none"
         tabIndex={0}
         role="region"
-        aria-label={t('gantt.aria', { name: schedule.iterationName })}
+        aria-label={
+          ungrouped ? t('gantt.ariaAll') : t('gantt.aria', { name: schedule.iterationName })
+        }
       >
         <div
           className="relative min-w-[560px]"
           style={{ height: chartH }}
           role="img"
-          aria-label={t('gantt.aria', { name: schedule.iterationName })}
+          aria-label={
+            ungrouped
+              ? t('gantt.ariaAll')
+              : t('gantt.aria', { name: schedule.iterationName })
+          }
         >
           {/* 左侧任务名 */}
           <div
@@ -147,18 +159,21 @@ export function MiniGantt({
                   style={{ left: `${pct(d, horizonDays)}%` }}
                 />
               ))}
-              {/* 迭代边界 */}
-              <div
-                className="absolute top-0 bottom-0 z-[1] w-0 border-l-2 border-dashed border-destructive/70"
-                style={{ left: `${pct(boundaryDay, horizonDays)}%` }}
-                title={t('gantt.boundary')}
-              />
-              <div
-                className="pointer-events-none absolute top-1 z-[1] -translate-x-1/2 rounded bg-destructive-soft px-1.5 py-0.5 text-[0.65rem] font-semibold text-destructive"
-                style={{ left: `${pct(boundaryDay, horizonDays)}%` }}
-              >
-                {t('gantt.boundary')}
-              </div>
+              {ungrouped ? null : (
+                <>
+                  <div
+                    className="absolute top-0 bottom-0 z-[1] w-0 border-l-2 border-dashed border-destructive/70"
+                    style={{ left: `${pct(boundaryDay, horizonDays)}%` }}
+                    title={t('gantt.boundary')}
+                  />
+                  <div
+                    className="pointer-events-none absolute top-1 z-[1] -translate-x-1/2 rounded bg-destructive-soft px-1.5 py-0.5 text-[0.65rem] font-semibold text-destructive"
+                    style={{ left: `${pct(boundaryDay, horizonDays)}%` }}
+                  >
+                    {t('gantt.boundary')}
+                  </div>
+                </>
+              )}
             </div>
 
             {/* 任务行 */}
@@ -174,9 +189,10 @@ export function MiniGantt({
           </div>
         </div>
       </div>
+      )}
 
       <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
-        {t('gantt.disclaimer')}
+        {ungrouped ? t('gantt.disclaimerLive') : t('gantt.disclaimer')}
       </p>
     </div>
   )
@@ -193,16 +209,18 @@ function GanttRow({
   boundary: number
   top: number
 }) {
-  const planLeft = pct(bar.planStart, horizon)
-  const planWidth = Math.max(pct(bar.planEnd, horizon) - planLeft, 0.8)
+  const hasPlan = bar.planStart != null && bar.planEnd != null
+  const planLeft = hasPlan ? pct(bar.planStart!, horizon) : 0
+  const planWidth = hasPlan
+    ? Math.max(pct(bar.planEnd!, horizon) - planLeft, 0.8)
+    : 0
   const sigmaWidth = pct(bar.sigma, horizon)
 
-  // 超期：计划条落在边界右侧的部分
-  const overdueStart = Math.max(bar.planStart, boundary)
-  const hasOverdue = bar.planEnd > boundary
+  const overdueStart = hasPlan ? Math.max(bar.planStart!, boundary) : 0
+  const hasOverdue = hasPlan && bar.planEnd! > boundary
   const overdueLeft = pct(overdueStart, horizon)
   const overdueWidth = hasOverdue
-    ? Math.max(pct(bar.planEnd, horizon) - overdueLeft, 0)
+    ? Math.max(pct(bar.planEnd!, horizon) - overdueLeft, 0)
     : 0
 
   const hasActual = bar.actualStart != null && bar.actualEnd != null
@@ -217,7 +235,7 @@ function GanttRow({
       style={{ top, height: ROW_H }}
     >
       {/* σ 误差范围（计划条尾部浅影） */}
-      {bar.sigma > 0 ? (
+      {hasPlan && bar.sigma > 0 ? (
         <div
           className="absolute top-1/2 h-3 -translate-y-1/2 rounded-sm bg-muted-foreground/15"
           style={{
@@ -227,18 +245,18 @@ function GanttRow({
         />
       ) : null}
 
-      {/* 计划条 */}
-      <div
-        className={cn(
-          'absolute top-[8px] h-[10px] rounded-sm',
-          bar.critical
-            ? 'bg-primary/55 ring-1 ring-primary/40'
-            : 'bg-muted-foreground/35',
-        )}
-        style={{ left: `${planLeft}%`, width: `${planWidth}%` }}
-      />
+      {hasPlan ? (
+        <div
+          className={cn(
+            'absolute top-[8px] h-[10px] rounded-sm',
+            bar.critical
+              ? 'bg-primary/55 ring-1 ring-primary/40'
+              : 'bg-muted-foreground/35',
+          )}
+          style={{ left: `${planLeft}%`, width: `${planWidth}%` }}
+        />
+      ) : null}
 
-      {/* 超期段（盖在计划条上） */}
       {hasOverdue && overdueWidth > 0 ? (
         <div
           className="absolute top-[8px] h-[10px] rounded-r-sm bg-destructive/70"
@@ -260,11 +278,13 @@ function GanttRow({
   )
 }
 
-function Legend() {
+function Legend({ live = false }: { live?: boolean }) {
   const { t } = useI18n()
   const items: { label: string; className: string }[] = [
     { label: t('gantt.legend.plan'), className: 'bg-muted-foreground/40' },
-    { label: t('gantt.legend.critical'), className: 'bg-primary/70' },
+    ...(live
+      ? []
+      : [{ label: t('gantt.legend.critical'), className: 'bg-primary/70' }]),
     { label: t('gantt.legend.actual'), className: 'bg-info' },
     { label: t('gantt.legend.overdue'), className: 'bg-destructive/70' },
   ]

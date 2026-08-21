@@ -2,7 +2,8 @@
  * 甘特图展示模型（design/05 §9）。
  *
  * 日期由 CPM 从迭代起点 + 依赖 + 估时推导，任务本身没有 planned_start/end。
- * schedule API 就绪前，首页（按人）与项目 Board（按项目）用 mock 驱动同一套组件。
+ * 项目排期由扁平 Task[] 经 tasksToGantt 拼出（无迭代时 ungrouped）。
+ * 首页个人橱窗仍用 mock。
  */
 
 export type GanttTaskStatus =
@@ -18,9 +19,9 @@ export interface GanttBar {
   /** WBS 缩进层级，0 为顶层 */
   depth: number
   status: GanttTaskStatus
-  /** 计划条：CPM ES → EF，相对迭代起点的天数（可含小数） */
-  planStart: number
-  planEnd: number
+  /** 计划条：有 due_on 才有。相对 startsOn 的天数。 */
+  planStart: number | null
+  planEnd: number | null
   /**
    * 实际条：started_at → completed_at|now。
    * null = 尚未开始。
@@ -47,6 +48,8 @@ export interface GanttSchedule {
   /** 迭代边界在时间轴上的位置（天） */
   boundaryDay: number
   bars: GanttBar[]
-  /** 是否为示例数据（API 未就绪时） */
+  /** 是否为示例数据（首页橱窗仍用 mock） */
   sample?: boolean
+  /** 无迭代：不画迭代边界，计划条仅来自 due_on */
+  ungrouped?: boolean
 }

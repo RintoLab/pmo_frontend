@@ -6,7 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
   BookOpenText,
@@ -15,6 +15,7 @@ import {
   History,
   ListTree,
   MessagesSquare,
+  PackageCheck,
   Stamp,
 } from 'lucide-react'
 import {
@@ -40,6 +41,7 @@ import {
 } from '@/api/conversations'
 import {
   decomposeDocument,
+  fileBreakdownDocument,
   formalizeDocument,
   getDecomposition,
   getDocument,
@@ -165,6 +167,12 @@ function refInputKey(ref: MessageRefInput): string {
     : JSON.stringify(ref)
 }
 
+function detailString(details: unknown, key: string): string | null {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return null
+  const value = (details as Record<string, unknown>)[key]
+  return typeof value === 'string' ? value : null
+}
+
 function uniqueRefInputs(refs: readonly MessageRefInput[]): MessageRefInput[] {
   const out: MessageRefInput[] = []
   const seen = new Set<string>()
@@ -183,6 +191,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const isDemo = isDemoAnnotationDoc(docId)
   const { t, locale } = useI18n()
   const flash = useFlash()
+  const navigate = useNavigate()
 
   const docQuery = useAsync(
     async (signal) => (await getDocument(docId, signal)).data,
@@ -350,6 +359,16 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   /** decomposition_exists 时 details.document_id 指向已有任务文档 */
   const [existingResultDocId, setExistingResultDocId] = useState<string | null>(null)
   const [missingDecompositionActor, setMissingDecompositionActor] = useState(false)
+  const [fileBusy, setFileBusy] = useState(false)
+  const [fileConfirmOpen, setFileConfirmOpen] = useState(false)
+  const [fileError, setFileError] = useState<
+    | 'not_formal'
+    | 'already_applied'
+    | 'no_chunks'
+    | 'task_before_chunk'
+    | { code: 'validation_error'; chunk: string | null }
+    | null
+  >(null)
   const decomposeOutputRef = useRef('')
   const activeDecompositionIdRef = useRef<string | null>(null)
 
@@ -447,14 +466,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         return
       }
       if (err.code === 'decomposition_exists') {
-        const details = err.details
-        const resultId =
-          details &&
-          typeof details === 'object' &&
-          !Array.isArray(details) &&
-          typeof (details as Record<string, unknown>).document_id === 'string'
-            ? ((details as Record<string, unknown>).document_id as string)
-            : null
+        const resultId = detailString(err.details, 'document_id')
         setExistingResultDocId(resultId)
         flash.warning(err.summary || t('docs.decompose.exists'))
         return
@@ -486,6 +498,64 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       setFormalizeBusy(false)
     }
   }, [docId, formalizeBusy, isDemo, docQuery, flash, t])
+
+  const handleFileBreakdown = useCallback(async () => {
+    if (!docId || fileBusy || isDemo) return
+    setFileBusy(true)
+    setFileError(null)
+    const knownProjectId = docQuery.data?.project_id ?? null
+    try {
+      const res = await fileBreakdownDocument(docId)
+      setFileConfirmOpen(false)
+      flash.success(t('docs.file.success', { n: res.data.length }))
+      await docQuery.reload()
+      const projectId = knownProjectId ?? res.data[0]?.project_id ?? null
+      const slug = projectId
+        ? (projectsQuery.data ?? []).find((p) => p.id === projectId)?.slug
+        : null
+      if (slug) navigate(`/projects/${slug}?tab=wbs`)
+    } catch (err) {
+      if (!(err instanceof ApiError)) {
+        flash.error(t('docs.file.failed'))
+        return
+      }
+      if (err.code === 'document_not_formal') {
+        const status = detailString(err.details, 'status')
+        if (status === 'applied') {
+          setFileError('already_applied')
+          flash.warning(t('docs.file.alreadyApplied'))
+          await docQuery.reload()
+        } else {
+          setFileError('not_formal')
+          flash.warning(t('docs.file.notFormal'))
+        }
+        return
+      }
+      if (err.code === 'no_chunks') {
+        setFileError('no_chunks')
+        flash.warning(t('docs.file.noChunks'))
+        return
+      }
+      if (err.code === 'task_before_chunk') {
+        setFileError('task_before_chunk')
+        flash.warning(t('docs.file.taskBeforeChunk'))
+        return
+      }
+      if (err.code === 'validation_error') {
+        const chunk = detailString(err.details, 'chunk')
+        setFileError({ code: 'validation_error', chunk })
+        flash.warning(
+          chunk
+            ? t('docs.file.validation', { chunk })
+            : t('docs.file.validationNoChunk'),
+        )
+        return
+      }
+      flash.error(err.summary || t('docs.file.failed'))
+    } finally {
+      setFileBusy(false)
+    }
+  }, [docId, fileBusy, isDemo, docQuery, projectsQuery.data, flash, t, navigate])
 
   // 本会话内刚成功时，给一个温和提示（不强制跳转，面板上有链接）
   const prevDecompStatusRef = useRef<string | null>(null)
@@ -2261,6 +2331,18 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 {t('docs.decompose.action')}
               </Button>
             ) : null}
+            {!isDemo && !archived && doc.status === 'formal' ? (
+              <Button
+                variant="primary"
+                size="sm"
+                loading={fileBusy}
+                title={t('docs.file.hint')}
+                onClick={() => setFileConfirmOpen(true)}
+              >
+                <PackageCheck className="size-3.5" />
+                {t('docs.file.action')}
+              </Button>
+            ) : null}
             <ReaderSettings value={settings} onChange={updateSettings} />
           </div>
         }
@@ -2289,6 +2371,33 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
               <Link to="/settings/actors" className="underline">
                 {t('docs.decompose.noActorLink')}
               </Link>
+            </Alert>
+          ) : null}
+          {fileError === 'not_formal' ? (
+            <Alert variant="warning" title={t('docs.file.notFormal')}>
+              {t('docs.formalize.hint')}
+            </Alert>
+          ) : null}
+          {fileError === 'already_applied' ? (
+            <Alert variant="info" title={t('docs.status.applied')}>
+              {t('docs.file.alreadyApplied')}
+            </Alert>
+          ) : null}
+          {fileError === 'no_chunks' ? (
+            <Alert variant="warning" title={t('docs.file.failed')}>
+              {t('docs.file.noChunks')}
+            </Alert>
+          ) : null}
+          {fileError === 'task_before_chunk' ? (
+            <Alert variant="warning" title={t('docs.file.failed')}>
+              {t('docs.file.taskBeforeChunk')}
+            </Alert>
+          ) : null}
+          {fileError && typeof fileError === 'object' ? (
+            <Alert variant="warning" title={t('docs.file.failed')}>
+              {fileError.chunk
+                ? t('docs.file.validation', { chunk: fileError.chunk })
+                : t('docs.file.validationNoChunk')}
             </Alert>
           ) : null}
           {decomposition ? (
@@ -2758,6 +2867,20 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         onSubmit={handleInlineCreate}
         onClear={clearComposeSelection}
       />
+
+      <ConfirmDialog
+        open={fileConfirmOpen}
+        title={t('docs.file.confirmTitle')}
+        confirmLabel={t('docs.file.confirmAction')}
+        danger={false}
+        loading={fileBusy}
+        onCancel={() => {
+          if (!fileBusy) setFileConfirmOpen(false)
+        }}
+        onConfirm={() => void handleFileBreakdown()}
+      >
+        {t('docs.file.confirmBody')}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={formalizeConfirmOpen}

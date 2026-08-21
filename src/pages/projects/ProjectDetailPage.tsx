@@ -11,10 +11,11 @@ import {
   updateProjectRepo,
 } from '@/api/repos'
 import { listDocuments } from '@/api/documents'
-import { mockProjectBoard } from '@/api/mock/board'
-import { mockProjectGanttSchedule } from '@/api/mock/gantt'
-import { mockProjectWbs } from '@/api/mock/wbs'
+import { listProjectTasks } from '@/api/tasks'
 import { documentTitle } from '@/types/docs'
+import { tasksToBoard } from '@/lib/boardFromTasks'
+import { tasksToGantt } from '@/lib/ganttFromTasks'
+import { tasksToWbsForest } from '@/lib/wbsFromTasks'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
 import { BOARD_TASK_PARAM, TaskBoard } from '@/components/board/TaskBoard'
@@ -120,6 +121,23 @@ export function ProjectDetailPage() {
       return (await listDocuments({ scope: 'project', projectId: project.id }, signal)).data
     },
     [projectQuery.data?.id],
+  )
+
+  const tasksQuery = useAsync(
+    async (signal) => (await listProjectTasks(slug, {}, signal)).data,
+    [slug],
+  )
+  const wbsForest = useMemo(
+    () => tasksToWbsForest(tasksQuery.data ?? []),
+    [tasksQuery.data],
+  )
+  const taskBoard = useMemo(
+    () => tasksToBoard(tasksQuery.data ?? []),
+    [tasksQuery.data],
+  )
+  const ganttSchedule = useMemo(
+    () => tasksToGantt(tasksQuery.data ?? []),
+    [tasksQuery.data],
   )
 
   const [importOpen, setImportOpen] = useState(false)
@@ -367,7 +385,7 @@ export function ProjectDetailPage() {
         ) : null}
       </header>
 
-      {/* 多视图：看板 / WBS / 甘特 / 文档。任务相关 API 未就绪前用示例数据占位 */}
+      {/* 多视图：看板 / WBS / 甘特 / 文档。任务三视图接同一份 GET /projects/{slug}/tasks */}
       <Tabs
         className="gap-3"
         value={activeTab}
@@ -403,19 +421,60 @@ export function ProjectDetailPage() {
         </TabsList>
 
         <TabsContent value="board" className="flex flex-col gap-3">
-          <TaskBoard board={mockProjectBoard(project.slug)} />
+          {tasksQuery.status === 'loading' && !tasksQuery.data ? (
+            <Spinner />
+          ) : tasksQuery.error && !tasksQuery.data ? (
+            <Alert variant="error" title={t('wbs.loadFailed')}>
+              {tasksQuery.error.summary}
+              <div className="mt-2">
+                <Button size="sm" onClick={() => void tasksQuery.reload()}>
+                  {t('common.retry')}
+                </Button>
+              </div>
+            </Alert>
+          ) : (
+            <TaskBoard key={project.slug} board={taskBoard} />
+          )}
         </TabsContent>
 
         <TabsContent value="wbs" className="flex flex-col gap-3">
-          <p className="text-[0.9rem] text-muted-foreground">{t('wbs.pageSubtitle')}</p>
-          <WbsTree forest={mockProjectWbs(project.slug)} />
+          <p className="text-[0.9rem] text-muted-foreground">
+            {t('wbs.pageSubtitleLive')}
+          </p>
+          {tasksQuery.status === 'loading' && !tasksQuery.data ? (
+            <Spinner />
+          ) : tasksQuery.error && !tasksQuery.data ? (
+            <Alert variant="error" title={t('wbs.loadFailed')}>
+              {tasksQuery.error.summary}
+              <div className="mt-2">
+                <Button size="sm" onClick={() => void tasksQuery.reload()}>
+                  {t('common.retry')}
+                </Button>
+              </div>
+            </Alert>
+          ) : (
+            <WbsTree key={project.slug} forest={wbsForest} />
+          )}
         </TabsContent>
 
         <TabsContent value="gantt" className="flex flex-col gap-3">
           <p className="text-[0.9rem] text-muted-foreground">
-            {t('board.gantt.subtitle')}
+            {t('gantt.pageSubtitleLive')}
           </p>
-          <MiniGantt schedule={mockProjectGanttSchedule(project.slug)} />
+          {tasksQuery.status === 'loading' && !tasksQuery.data ? (
+            <Spinner />
+          ) : tasksQuery.error && !tasksQuery.data ? (
+            <Alert variant="error" title={t('wbs.loadFailed')}>
+              {tasksQuery.error.summary}
+              <div className="mt-2">
+                <Button size="sm" onClick={() => void tasksQuery.reload()}>
+                  {t('common.retry')}
+                </Button>
+              </div>
+            </Alert>
+          ) : (
+            <MiniGantt key={project.slug} schedule={ganttSchedule} />
+          )}
         </TabsContent>
 
         <TabsContent value="docs">

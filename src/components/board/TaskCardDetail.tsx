@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { AlertTriangle, Lock } from 'lucide-react'
+import { TaskMarkdown } from '@/components/board/TaskMarkdown'
 import { Badge } from '@/components/ui/badge'
 import { Modal } from '@/components/ui/modal'
 import { useI18n } from '@/i18n/context'
@@ -20,11 +22,13 @@ import {
 export function TaskCardDetail({
   card,
   cardsById,
+  live = false,
   onClose,
   onOpenCard,
 }: {
   card: BoardCard | null
   cardsById: Map<string, BoardCard>
+  live?: boolean
   onClose: () => void
   onOpenCard: (id: string) => void
 }) {
@@ -32,6 +36,7 @@ export function TaskCardDetail({
   if (!card) return null
 
   const isCancelled = card.status === 'cancelled'
+  const hasEstimate = card.estimateConfirmed || card.estimateHours > 0
 
   return (
     <Modal
@@ -73,41 +78,59 @@ export function TaskCardDetail({
         {/* 正文 */}
         <section className="flex flex-col gap-1.5">
           <SectionLabel>{t('board.detail.body')}</SectionLabel>
-          <p className="whitespace-pre-wrap text-[0.95rem] leading-relaxed text-card-foreground">
-            {card.body || t('board.detail.bodyEmpty')}
-          </p>
+          {card.body ? (
+            live ? (
+              <TaskMarkdown text={card.body} />
+            ) : (
+              <p className="whitespace-pre-wrap text-[0.95rem] leading-relaxed text-card-foreground">
+                {card.body}
+              </p>
+            )
+          ) : (
+            <p className="text-[0.95rem] text-muted-foreground">
+              {t('board.detail.bodyEmpty')}
+            </p>
+          )}
         </section>
 
         {/* 三点估时 */}
         <section className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <SectionLabel>{t('board.detail.estimate')}</SectionLabel>
-            {!card.estimateConfirmed ? (
+            {hasEstimate && !card.estimateConfirmed ? (
               <Badge variant="warning">{t('board.estimateUnconfirmed')}</Badge>
             ) : null}
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <EstimateCell
-              label={t('board.detail.estimateO')}
-              value={formatHours(card.estimateOptimistic)}
-            />
-            <EstimateCell
-              label={t('board.detail.estimateM')}
-              value={formatHours(card.estimateLikely)}
-            />
-            <EstimateCell
-              label={t('board.detail.estimateP')}
-              value={formatHours(card.estimatePessimistic)}
-            />
-            <EstimateCell
-              label={t('board.detail.estimateE')}
-              value={formatEstimate(card.estimateHours, card.estimateConfirmed)}
-              emphasize
-            />
-          </div>
-          <p className="text-[0.78rem] text-muted-foreground">
-            {t('board.detail.estimateHint')}
-          </p>
+          {hasEstimate ? (
+            <>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <EstimateCell
+                  label={t('board.detail.estimateO')}
+                  value={formatHours(card.estimateOptimistic)}
+                />
+                <EstimateCell
+                  label={t('board.detail.estimateM')}
+                  value={formatHours(card.estimateLikely)}
+                />
+                <EstimateCell
+                  label={t('board.detail.estimateP')}
+                  value={formatHours(card.estimatePessimistic)}
+                />
+                <EstimateCell
+                  label={t('board.detail.estimateE')}
+                  value={formatEstimate(card.estimateHours, card.estimateConfirmed)}
+                  emphasize
+                />
+              </div>
+              <p className="text-[0.78rem] text-muted-foreground">
+                {t('board.detail.estimateHint')}
+              </p>
+            </>
+          ) : (
+            <p className="text-[0.88rem] text-muted-foreground">
+              {t('board.detail.estimateEmpty')}
+            </p>
+          )}
         </section>
 
         {/* 层级 */}
@@ -155,29 +178,38 @@ export function TaskCardDetail({
           </div>
         </section>
 
-        {/* 依赖 */}
-        <section className="grid gap-3 sm:grid-cols-2">
-          <DepList
-            title={t('board.detail.dependsOn')}
-            empty={t('board.detail.noDependsOn')}
-            items={card.dependsOn}
-            cardsById={cardsById}
-            onOpenCard={onOpenCard}
-            highlightBlocked
-          />
-          <DepList
-            title={t('board.detail.dependents')}
-            empty={t('board.detail.noDependents')}
-            items={card.dependents}
-            cardsById={cardsById}
-            onOpenCard={onOpenCard}
-          />
-        </section>
+        {/* 依赖：API 还没有平级前置，真实数据不展示空壳 */}
+        {live ? null : (
+          <section className="grid gap-3 sm:grid-cols-2">
+            <DepList
+              title={t('board.detail.dependsOn')}
+              empty={t('board.detail.noDependsOn')}
+              items={card.dependsOn}
+              cardsById={cardsById}
+              onOpenCard={onOpenCard}
+              highlightBlocked
+            />
+            <DepList
+              title={t('board.detail.dependents')}
+              empty={t('board.detail.noDependents')}
+              items={card.dependents}
+              cardsById={cardsById}
+              onOpenCard={onOpenCard}
+            />
+          </section>
+        )}
 
         {/* 来源 */}
         <section className="flex flex-col gap-2">
           <SectionLabel>{t('board.detail.sources')}</SectionLabel>
-          {card.sources.length === 0 ? (
+          {card.documentId ? (
+            <Link
+              to={`/documents/${encodeURIComponent(card.documentId)}`}
+              className="text-[0.88rem] text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary"
+            >
+              {t('board.detail.openSourceDoc')}
+            </Link>
+          ) : card.sources.length === 0 ? (
             <p className="text-[0.88rem] text-muted-foreground">
               {t('board.detail.noSources')}
             </p>
@@ -233,7 +265,7 @@ export function TaskCardDetail({
         </section>
 
         <p className="text-[0.78rem] text-muted-foreground">
-          {t('board.detail.readonlyHint')}
+          {live ? t('board.detail.readonlyHintLive') : t('board.detail.readonlyHint')}
         </p>
       </div>
     </Modal>

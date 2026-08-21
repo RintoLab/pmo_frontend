@@ -10,6 +10,7 @@ import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import {
   BOARD_COLUMN_ORDER,
+  BOARD_LIVE_COLUMN_ORDER,
   type BoardCard,
   type BoardTaskStatus,
   type TaskBoard as TaskBoardData,
@@ -56,7 +57,8 @@ export function TaskBoard({
     for (const card of board.cards) {
       buckets[card.status].push(card)
     }
-    const base = BOARD_COLUMN_ORDER.map((status) => ({
+    const order = board.ungrouped ? BOARD_LIVE_COLUMN_ORDER : BOARD_COLUMN_ORDER
+    const base = order.map((status) => ({
       status,
       cards: buckets[status],
     }))
@@ -69,9 +71,10 @@ export function TaskBoard({
           ]
         : base,
     }
-  }, [board.cards, showCancelled])
+  }, [board.cards, board.ungrouped, showCancelled])
 
   const progressPct = Math.round(Math.min(1, Math.max(0, board.progress)) * 100)
+  const ungrouped = Boolean(board.ungrouped)
 
   return (
     <div
@@ -80,25 +83,33 @@ export function TaskBoard({
         className,
       )}
       role="region"
-      aria-label={t('board.aria', { name: board.iterationName })}
+      aria-label={
+        ungrouped ? t('board.ariaAll') : t('board.aria', { name: board.iterationName })
+      }
     >
       {/* 顶栏：迭代信息 + 进度 + 已取消开关 */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-serif text-[1.1rem] text-heading">
-              {board.iterationName}
+              {ungrouped ? t('board.liveTitle') : board.iterationName}
             </span>
-            <span className="text-[0.8rem] text-muted-foreground tabular-nums">
-              {board.startsOn} → {board.endsOn}
-            </span>
+            {ungrouped ? null : (
+              <span className="text-[0.8rem] text-muted-foreground tabular-nums">
+                {board.startsOn} → {board.endsOn}
+              </span>
+            )}
             {board.sample ? (
               <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.72rem] font-semibold text-warning">
                 {t('board.sample')}
               </span>
             ) : null}
           </div>
-          {board.goal ? (
+          {ungrouped ? (
+            <p className="max-w-[62ch] text-[0.88rem] text-muted-foreground">
+              {t('board.liveSubtitle')}
+            </p>
+          ) : board.goal ? (
             <p className="max-w-[62ch] text-[0.88rem] text-muted-foreground">
               {board.goal}
             </p>
@@ -121,7 +132,11 @@ export function TaskBoard({
               aria-valuenow={progressPct}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-label={t('board.progressAria', { pct: progressPct })}
+              aria-label={
+                ungrouped
+                  ? t('board.progressAriaLive', { pct: progressPct })
+                  : t('board.progressAria', { pct: progressPct })
+              }
             >
               <div
                 className="h-full rounded-full bg-primary transition-[width]"
@@ -172,12 +187,13 @@ export function TaskBoard({
       </div>
 
       <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
-        {t('board.disclaimer')}
+        {ungrouped ? t('board.disclaimerLive') : t('board.disclaimer')}
       </p>
 
       <TaskCardDetail
         card={selectedCard}
         cardsById={cardsById}
+        live={ungrouped}
         onClose={closeCard}
         onOpenCard={openCard}
       />
@@ -250,6 +266,7 @@ function BoardCardView({
   onOpen: () => void
 }) {
   const { t } = useI18n()
+  const showEstimate = card.estimateConfirmed || card.estimateHours > 0
   const estimateLabel = formatEstimate(card.estimateHours, card.estimateConfirmed)
   const isCancelled = card.status === 'cancelled'
 
@@ -280,21 +297,23 @@ function BoardCardView({
         </p>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <span
-            className={cn(
-              'rounded bg-muted px-1.5 py-0.5 font-mono text-[0.72rem] tabular-nums text-muted-foreground',
-              !isCancelled &&
-                !card.estimateConfirmed &&
-                'bg-warning-soft text-warning',
-            )}
-            title={
-              card.estimateConfirmed
-                ? t('board.estimate')
-                : t('board.estimateUnconfirmed')
-            }
-          >
-            {estimateLabel}
-          </span>
+          {showEstimate ? (
+            <span
+              className={cn(
+                'rounded bg-muted px-1.5 py-0.5 font-mono text-[0.72rem] tabular-nums text-muted-foreground',
+                !isCancelled &&
+                  !card.estimateConfirmed &&
+                  'bg-warning-soft text-warning',
+              )}
+              title={
+                card.estimateConfirmed
+                  ? t('board.estimate')
+                  : t('board.estimateUnconfirmed')
+              }
+            >
+              {estimateLabel}
+            </span>
+          ) : null}
 
           {!isCancelled && card.blocked ? (
             <span

@@ -3,7 +3,7 @@
  *
  * 看板是状态泳道：默认列 = 状态机四态，卡片 = 迭代内叶子任务（扁平）。
  * 容器不上板；:cancelled 默认不上板，可由筛选打开第五列查看。
- * blocked 是推导展示态。任务 API 就绪前用 mock 数据驱动同一套组件。
+ * blocked 是推导展示态。真实数据经 tasksToBoard；无迭代时 ungrouped，列不含 pending_review。
  */
 
 /** 任务状态（含 cancelled；板视图默认过滤掉 cancelled） */
@@ -21,6 +21,13 @@ export const BOARD_COLUMN_ORDER: BoardColumnStatus[] = [
   'todo',
   'in_progress',
   'pending_review',
+  'done',
+]
+
+/** 真实任务状态机没有 pending_review */
+export const BOARD_LIVE_COLUMN_ORDER: BoardColumnStatus[] = [
+  'todo',
+  'in_progress',
   'done',
 ]
 
@@ -82,6 +89,8 @@ export interface BoardCard {
   completedAt: string | null
   /** 迭代内全局优先序；列内按此排 */
   position: number
+  /** 落库任务指向方案文档；手写为 null */
+  documentId?: string | null
 }
 
 export interface TaskBoard {
@@ -97,6 +106,8 @@ export interface TaskBoard {
   progress: number
   /** 该迭代叶子任务卡片（扁平，已按 position 排序；可含 cancelled） */
   cards: BoardCard[]
-  /** 是否为示例数据（API 未就绪时） */
+  /** 是否为示例数据（甘特仍用 mock） */
   sample?: boolean
+  /** 无迭代：列对齐 API，不展示迭代条 */
+  ungrouped?: boolean
 }

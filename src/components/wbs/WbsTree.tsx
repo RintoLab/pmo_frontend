@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -30,14 +30,21 @@ export function WbsTree({
 }) {
   const { t } = useI18n()
 
+  const ungrouped = Boolean(forest.ungrouped)
   const allIds = useMemo(
     () => collectIds([...forest.scheduled, ...forest.unscheduled]),
     [forest.scheduled, forest.unscheduled],
   )
-  // 默认全部展开
+  // 默认全部展开；任务列表到达后补齐
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(allIds))
+  const allIdsKey = allIds.join('\0')
+  useEffect(() => {
+    setExpanded(new Set(allIds))
+    // allIds 由 allIdsKey 代表
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allIdsKey])
 
-  const allExpanded = allIds.every((id) => expanded.has(id))
+  const allExpanded = allIds.length > 0 && allIds.every((id) => expanded.has(id))
 
   function toggle(id: string) {
     setExpanded((prev) => {
@@ -59,7 +66,9 @@ export function WbsTree({
         className,
       )}
       role="region"
-      aria-label={t('wbs.aria', { name: forest.iterationName })}
+      aria-label={
+        ungrouped ? t('wbs.ariaAll') : t('wbs.aria', { name: forest.iterationName })
+      }
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
@@ -74,7 +83,7 @@ export function WbsTree({
             ) : null}
           </div>
           <p className="max-w-[64ch] text-[0.88rem] text-muted-foreground">
-            {t('wbs.subtitle')}
+            {ungrouped ? t('wbs.subtitleLive') : t('wbs.subtitle')}
           </p>
         </div>
 
@@ -102,27 +111,40 @@ export function WbsTree({
       </div>
 
       <div className="flex flex-col divide-y divide-border">
-        <WbsSection
-          title={t('wbs.section.scheduled')}
-          meta={`${forest.iterationName} · ${forest.startsOn} → ${forest.endsOn}`}
-          nodes={forest.scheduled}
-          expanded={expanded}
-          onToggle={toggle}
-          emptyLabel={t('wbs.empty.scheduled')}
-        />
-        <WbsSection
-          title={t('wbs.section.unscheduled')}
-          meta={t('wbs.section.unscheduledMeta')}
-          nodes={forest.unscheduled}
-          expanded={expanded}
-          onToggle={toggle}
-          emptyLabel={t('wbs.empty.unscheduled')}
-          emphasize
-        />
+        {ungrouped ? (
+          <WbsSection
+            title={t('wbs.section.all')}
+            meta=""
+            nodes={forest.unscheduled}
+            expanded={expanded}
+            onToggle={toggle}
+            emptyLabel={t('wbs.empty.all')}
+          />
+        ) : (
+          <>
+            <WbsSection
+              title={t('wbs.section.scheduled')}
+              meta={`${forest.iterationName} · ${forest.startsOn} → ${forest.endsOn}`}
+              nodes={forest.scheduled}
+              expanded={expanded}
+              onToggle={toggle}
+              emptyLabel={t('wbs.empty.scheduled')}
+            />
+            <WbsSection
+              title={t('wbs.section.unscheduled')}
+              meta={t('wbs.section.unscheduledMeta')}
+              nodes={forest.unscheduled}
+              expanded={expanded}
+              onToggle={toggle}
+              emptyLabel={t('wbs.empty.unscheduled')}
+              emphasize
+            />
+          </>
+        )}
       </div>
 
       <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
-        {t('wbs.disclaimer')}
+        {ungrouped ? t('wbs.disclaimerLive') : t('wbs.disclaimer')}
       </p>
     </div>
   )

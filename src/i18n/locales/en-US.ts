@@ -45,12 +45,16 @@ const dict: Record<MessageKey, string> = {
   'error.code.task_not_splittable': 'The task cannot be split in its current state',
   'error.code.unauthorized': 'Unauthorized; check the deployment token configuration',
   'error.code.forbidden': 'You do not have permission to perform this action',
-  'error.code.document_not_formal': 'Adopt this document before breaking it into tasks',
+  'error.code.document_not_formal':
+    'This document cannot take that action yet (not adopted, or already filed)',
   'error.code.decomposition_exists':
     'A breakdown already exists; archive that task document to try again',
   'error.code.no_decomposition_actor':
     'No one is assigned to run breakdowns — pick one in Settings',
   'error.code.decomposition_in_flight': 'A breakdown is already in progress',
+  'error.code.no_chunks': 'This document has no headings, so there is nothing to file',
+  'error.code.task_before_chunk':
+    'A level-3 heading appears before the first level-2 heading, so it belongs to no group',
   'error.http.401': 'Unauthorized; check the deployment token configuration',
   'error.http.403': 'You do not have permission to perform this action',
   'error.http.404': 'Resource not found',
@@ -128,12 +132,19 @@ const dict: Record<MessageKey, string> = {
     'Body, annotations, and topics live in browser memory. Select text → agree / comment / disagree; multi-select notes → start a topic; use the Topics tab for concurrent chats and AI questions. Refresh restores the starter sample.',
   // Shared gantt labels (home personal showcase / project board)
   'gantt.sample': 'Sample data',
+  'gantt.liveTitle': 'Task schedule',
   'gantt.task': 'Task',
   'gantt.boundary': 'Iteration end',
   'gantt.unconfirmed': 'Estimate unconfirmed',
   'gantt.disclaimer':
     'Plan bars are derived from estimates and dependencies; actual bars from start/finish times. Larger σ means less certainty. Real data lands with the schedule API.',
+  'gantt.disclaimerLive':
+    'No iteration or dependencies, so there is no critical path. Due dates become plan bars; started work becomes actual bars. Filed tasks usually have neither.',
   'gantt.aria': 'Gantt chart for iteration {name}',
+  'gantt.ariaAll': 'Project task Gantt chart',
+  'gantt.empty': 'This project has no tasks yet.',
+  'gantt.pageSubtitleLive':
+    'Shown as a task tree. Rows without a due date or start time stay empty.',
   'gantt.legend.plan': 'Plan',
   'gantt.legend.critical': 'Critical path',
   'gantt.legend.actual': 'Actual',
@@ -245,8 +256,12 @@ const dict: Record<MessageKey, string> = {
   'board.gantt.subtitle':
     "Gantt for this project's current iteration. Project-scoped; sparser than the personal home schedule is normal for a single-person setup.",
   'board.sample': 'Sample data',
+  'board.liveTitle': 'Task board',
+  'board.liveSubtitle':
+    'Leaf tasks only. Summary nodes live on the WBS. Tasks filed from a document have empty estimates.',
   'board.progress': 'Progress',
   'board.progressAria': 'Weighted iteration progress {pct}%',
+  'board.progressAriaLive': 'Weighted task progress {pct}%',
   'board.column.todo': 'To do',
   'board.column.in_progress': 'In progress',
   'board.column.pending_review': 'In review',
@@ -262,7 +277,10 @@ const dict: Record<MessageKey, string> = {
   'board.sourceChanged': 'Source document changed; may need review',
   'board.disclaimer':
     'Read-only lanes: click a card for details. Leaf tasks only, flat; containers stay off the board; cancelled tasks are hidden by default. Drag-to-move lands with the task API.',
+  'board.disclaimerLive':
+    'Read-only lanes: click a card for details. Containers stay off the board; cancelled tasks are hidden by default. Status changes come later.',
   'board.aria': 'Task board for iteration {name}',
+  'board.ariaAll': 'Project task board',
   'board.detail.body': 'Description',
   'board.detail.bodyEmpty': 'No description',
   'board.detail.estimate': 'Three-point estimate',
@@ -272,6 +290,8 @@ const dict: Record<MessageKey, string> = {
   'board.detail.estimateE': 'Expected E',
   'board.detail.estimateHint':
     'E = (O + P + 4M) / 6. Unconfirmed estimates still count toward progress and schedule; they are only flagged.',
+  'board.detail.estimateEmpty':
+    'No estimate yet. Tasks filed from a document leave three-point estimates empty for people to fill in.',
   'board.detail.hierarchy': 'Hierarchy',
   'board.detail.parent': 'Parent',
   'board.detail.noParent': 'None (top-level)',
@@ -283,6 +303,7 @@ const dict: Record<MessageKey, string> = {
   'board.detail.noDependents': 'No downstream dependents',
   'board.detail.sources': 'Source documents',
   'board.detail.noSources': 'No source records',
+  'board.detail.openSourceDoc': 'Open source document',
   'board.detail.sourceChangedBadge': 'Source changed',
   'board.detail.timestamps': 'Timestamps',
   'board.detail.startedAt': 'Started',
@@ -291,20 +312,29 @@ const dict: Record<MessageKey, string> = {
   'board.detail.notCompleted': 'Not completed',
   'board.detail.readonlyHint':
     'Read-only for now. Claim, edit estimates, split, and edit dependencies land with the task API.',
+  'board.detail.readonlyHintLive':
+    'Read-only for now. Claim, change status, and fill estimates will land here later.',
 
   // WBS (design/05 §8, read-only structure view; sample data until task API is ready)
   'wbs.title': 'WBS',
   'wbs.pageSubtitle':
     'Full project task tree. Includes containers and unscheduled work (backlog); Gantt cannot draw unscheduled tasks, and the board only shows current-iteration leaves.',
+  'wbs.pageSubtitleLive':
+    'Full project task tree. Tasks created from a document have empty estimates until people fill them in.',
   'wbs.heading': 'Work breakdown',
   'wbs.subtitle':
     'See how work is decomposed and what is still outside an iteration. Read-only; change tasks on the board.',
+  'wbs.subtitleLive':
+    'Shown as a parent/child tree. Tasks filed from a document have empty estimates.',
   'wbs.sample': 'Sample data',
   'wbs.section.scheduled': 'Scheduled',
   'wbs.section.unscheduled': 'Unscheduled',
+  'wbs.section.all': 'All tasks',
   'wbs.section.unscheduledMeta': 'Backlog · not in an iteration yet',
   'wbs.empty.scheduled': 'No tasks in the current iteration.',
   'wbs.empty.unscheduled': 'No unscheduled tasks.',
+  'wbs.empty.all': 'This project has no tasks yet.',
+  'wbs.loadFailed': 'Could not load tasks',
   'wbs.container': 'Container',
   'wbs.estimateSum': 'Sum of child estimates',
   'wbs.blocked': 'Blocked by upstream work',
@@ -315,7 +345,10 @@ const dict: Record<MessageKey, string> = {
   'wbs.collapseNode': 'Collapse',
   'wbs.disclaimer':
     'Read-only structure view: containers and unscheduled work included. Hierarchy and rolled-up progress only; schedule or change status on the board once the task API lands.',
+  'wbs.disclaimerLive':
+    'Read-only structure view. The board and Gantt are still placeholders; status changes come later.',
   'wbs.aria': 'Project WBS (current iteration {name})',
+  'wbs.ariaAll': 'Project task WBS',
 
   // Document browse (T9.2, top-level)
   'docs.title': 'Documents',
@@ -381,11 +414,11 @@ const dict: Record<MessageKey, string> = {
   'docs.formalize.success': 'Document adopted as formal',
   'docs.formalize.failed': 'Could not adopt document',
   'docs.formalize.hint':
-    'Adoption means you stand behind this text. Only then can it be broken into a task list.',
+    'Adoption means you stand behind this text. Only a formal document can be decomposed or filed as tasks.',
   'docs.formalize.confirmTitle': 'Adopt as a formal document?',
   'docs.formalize.confirmAction': 'Adopt',
   'docs.formalize.confirmBody':
-    'Adoption means you stand behind this text. The document will change from draft to formal, and only then can it be broken into a task list. This cannot be undone back to draft.',
+    'Adoption means you stand behind this text. The document will change from draft to formal. This cannot be undone back to draft.',
   'docs.decompose.title': 'Break down into tasks',
   'docs.decompose.action': 'Decompose',
   'docs.decompose.hint':
@@ -407,6 +440,25 @@ const dict: Record<MessageKey, string> = {
   'docs.decompose.noActor': 'No one is assigned to run breakdowns',
   'docs.decompose.noActorLink': 'Open settings',
   'docs.decompose.failedStart': 'Could not start breakdown',
+  'docs.file.action': 'File as tasks',
+  'docs.file.hint':
+    'Create project tasks from the heading structure. This can only run once; later edits to the document will not change the tasks.',
+  'docs.file.confirmTitle': 'File this list as tasks?',
+  'docs.file.confirmAction': 'File tasks',
+  'docs.file.confirmBody':
+    'Tasks are created from level-2 / level-3 headings. This can only run once; later edits to the document will not sync. Estimates and dependencies are left empty for people to fill in.',
+  'docs.file.success': 'Filed {n} tasks',
+  'docs.file.failed': 'Could not file tasks',
+  'docs.file.notFormal': 'Adopt this document before filing it as tasks',
+  'docs.file.alreadyApplied': 'Already filed; editing the document will not change the tasks',
+  'docs.file.noChunks':
+    'This document has no headings. Add level-2 or level-3 headings, then file again — do not retry as-is.',
+  'docs.file.taskBeforeChunk':
+    'A level-3 heading appears before the first level-2 heading. Move it under a group or promote it.',
+  'docs.file.validation':
+    'The group “{chunk}” was rejected. Edit that section in the document; do not retry as-is.',
+  'docs.file.validationNoChunk':
+    'A task was rejected. Edit the document headings and body, then file again.',
 
   // Document reader & diff (T9.3)
   'doc.status.draft': 'Draft',

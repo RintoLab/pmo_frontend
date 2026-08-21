@@ -8,6 +8,7 @@
  *   POST   /documents/:id/formalize             → draft → formal
  *   POST   /documents/:id/decompose             → 202 attempt
  *   GET    /documents/:id/decomposition         → 最近一次 attempt | null
+ *   POST   /documents/:id/file_breakdown        → 201 扁平任务列表
  *   GET    /documents/:id/revisions
  *   GET    /documents/:id/revisions/:revId
  *
@@ -19,6 +20,7 @@ import {
   mockGetDocumentDetail,
   mockListDocumentRevisions,
 } from '@/api/mock/documents'
+import { parseTask } from '@/api/tasks'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type {
   Decomposition,
@@ -29,6 +31,7 @@ import type {
   DocRevision,
   DocRevisionSummary,
 } from '@/types/docs'
+import type { Task } from '@/types/tasks'
 
 function listPath(filter: DocumentListFilter = { scope: 'all' }): string {
   const params = new URLSearchParams()
@@ -135,6 +138,28 @@ export async function getDecomposition(
     `/documents/${encodeURIComponent(docId)}/decomposition`,
     signal,
   )
+}
+
+/**
+ * 把正式的任务文档落成任务。只能一次；文档随后变 applied。
+ * 答 201 + 扁平任务列表（与 GET /projects/{slug}/tasks 同构）。
+ */
+export async function fileBreakdownDocument(
+  docId: string,
+  signal?: AbortSignal,
+): Promise<ListResponse<Task>> {
+  const res = await api.post<ListResponse<unknown>>(
+    `/documents/${encodeURIComponent(docId)}/file_breakdown`,
+    undefined,
+    signal,
+  )
+  const rows = Array.isArray(res.data) ? res.data : []
+  return {
+    data: rows.flatMap((row) => {
+      const task = parseTask(row)
+      return task ? [task] : []
+    }),
+  }
 }
 
 export async function listRevisions(

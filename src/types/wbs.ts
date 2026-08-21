@@ -3,7 +3,7 @@
  *
  * 项目全部任务的只读结构视图：含容器、含未排期（backlog）。
  * 看板只看迭代内叶子；甘特只看排得进时间轴的任务——WBS 是唯一能通览全量的视图。
- * 任务 API 就绪前用 mock 驱动同一套组件。
+ * 真实数据由扁平 Task[] 经 tasksToWbsForest 拼出；无迭代时 ungrouped。
  */
 
 export type WbsTaskStatus =
@@ -58,6 +58,8 @@ export interface WbsForest {
    * 甘特画不出来、看板默认也不展示的那批。
    */
   unscheduled: WbsNode[]
-  /** 是否为示例数据（API 未就绪时） */
+  /** 是否为示例数据（看板 / 甘特仍用 mock） */
   sample?: boolean
+  /** 无迭代分组：只渲染一棵树 */
+  ungrouped?: boolean
 }
