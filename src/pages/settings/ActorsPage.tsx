@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { ListTree, Sparkles } from 'lucide-react'
 import { listAiModels } from '@/api/aiModels'
 import { createActor, listActors, updateActor } from '@/api/actors'
-import { getSettings, updateTitleActor } from '@/api/settings'
+import {
+  getSettings,
+  updateDecompositionActor,
+  updateTitleActor,
+} from '@/api/settings'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
@@ -116,6 +120,7 @@ export function ActorsPage() {
 
   const [settings, setSettings] = useState<SystemSettings | null>(null)
   const [titleActorBusy, setTitleActorBusy] = useState(false)
+  const [decompositionActorBusy, setDecompositionActorBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Actor | null>(null)
   const [form, setForm] = useState<AiFormState>(emptyAiForm())
@@ -124,23 +129,33 @@ export function ActorsPage() {
 
   const ais = (data ?? []).filter((a) => a.kind === 'ai')
   const titleActor = settings?.title_actor ?? null
-  const titleActorCandidates = ais.filter((actor) => actor.enabled)
-  if (
-    titleActor &&
-    !titleActorCandidates.some((actor) => actor.id === titleActor.id)
-  ) {
-    titleActorCandidates.unshift(titleActor)
+  const decompositionActor = settings?.decomposition_actor ?? null
+
+  function actorOptions(
+    selected: Actor | null,
+    emptyLabel: string,
+  ): Array<{ value: string; label: string }> {
+    const candidates = ais.filter((actor) => actor.enabled)
+    if (selected && !candidates.some((actor) => actor.id === selected.id)) {
+      candidates.unshift(selected)
+    }
+    return [
+      { value: '', label: emptyLabel },
+      ...candidates.map((actor) => ({
+        value: actor.id,
+        label:
+          actor.provider || actor.model
+            ? `${actor.name} · ${[actor.provider, actor.model].filter(Boolean).join(' / ')}`
+            : actor.name,
+      })),
+    ]
   }
-  const titleActorOptions = [
-    { value: '', label: t('actors.titleActorFallback') },
-    ...titleActorCandidates.map((actor) => ({
-      value: actor.id,
-      label:
-        actor.provider || actor.model
-          ? `${actor.name} · ${[actor.provider, actor.model].filter(Boolean).join(' / ')}`
-          : actor.name,
-    })),
-  ]
+
+  const titleActorOptions = actorOptions(titleActor, t('actors.titleActorFallback'))
+  const decompositionActorOptions = actorOptions(
+    decompositionActor,
+    t('actors.decompositionActorFallback'),
+  )
   const catalog = modelsCatalog ?? EMPTY_CATALOG
 
   const providerModels = useMemo(
@@ -329,6 +344,27 @@ export function ActorsPage() {
     }
   }
 
+  async function changeDecompositionActor(actorId: string) {
+    const nextId = actorId || null
+    if (
+      !settings ||
+      decompositionActorBusy ||
+      nextId === (decompositionActor?.id ?? null)
+    ) {
+      return
+    }
+    setDecompositionActorBusy(true)
+    try {
+      const result = await updateDecompositionActor(nextId)
+      setSettings(result.data)
+      flash.success(t('actors.decompositionActorUpdated'))
+    } catch (err) {
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    } finally {
+      setDecompositionActorBusy(false)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -383,6 +419,59 @@ export function ActorsPage() {
                 </Field>
               ) : null}
               {titleActorBusy ? (
+                <p className="mt-2 text-[0.8rem] text-muted-foreground">
+                  {t('common.processing')}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <ListTree className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2>{t('actors.decompositionActor')}</h2>
+            <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
+              {t('actors.decompositionActorDesc')}
+            </p>
+
+            <div className="mt-4 max-w-xl">
+              {settingsError ? (
+                <Alert variant="error" title={t('actors.decompositionActorLoadFailed')}>
+                  {settingsError.summary}
+                  <div className="mt-2">
+                    <Button size="sm" onClick={() => void reloadSettings()}>
+                      {t('common.retry')}
+                    </Button>
+                  </div>
+                </Alert>
+              ) : settingsStatus === 'loading' && !settings ? (
+                <Spinner />
+              ) : settings ? (
+                <Field
+                  label={t('actors.decompositionActorSelect')}
+                  hint={
+                    decompositionActor
+                      ? t('actors.decompositionActorSelectedHint', {
+                          name: decompositionActor.name,
+                        })
+                      : t('actors.decompositionActorFallbackHint')
+                  }
+                >
+                  <Select
+                    value={decompositionActor?.id ?? ''}
+                    onValueChange={(value) => void changeDecompositionActor(value)}
+                    options={decompositionActorOptions}
+                    disabled={decompositionActorBusy}
+                    aria-label={t('actors.decompositionActorSelect')}
+                  />
+                </Field>
+              ) : null}
+              {decompositionActorBusy ? (
                 <p className="mt-2 text-[0.8rem] text-muted-foreground">
                   {t('common.processing')}
                 </p>

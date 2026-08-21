@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest'
+import {
+  decompositionFromPayload,
+  decompositionOutputFromPayload,
+  parseDecomposition,
+} from '@/api/documentChannel'
+import type { Decomposition } from '@/types/docs'
+
+const attempt: Decomposition = {
+  id: '019f0000-0000-7000-8000-000000000001',
+  source_document_id: '019f0000-0000-7000-8000-0000000000aa',
+  result_document_id: null,
+  status: 'running',
+  error: null,
+  inserted_at: '2026-08-20T13:05:04.123456Z',
+  updated_at: '2026-08-20T13:05:10.123456Z',
+}
+
+describe('parseDecomposition', () => {
+  it('accepts a valid attempt row', () => {
+    expect(parseDecomposition(attempt)).toEqual(attempt)
+  })
+
+  it('rejects malformed rows', () => {
+    expect(parseDecomposition(null)).toBeNull()
+    expect(parseDecomposition({ id: 'x' })).toBeNull()
+    expect(parseDecomposition({ ...attempt, status: 'nope' })).toBeNull()
+  })
+})
+
+describe('decompositionFromPayload', () => {
+  it('reads the channel envelope, including null', () => {
+    expect(decompositionFromPayload({ decomposition: attempt })).toEqual(attempt)
+    expect(decompositionFromPayload({ decomposition: null })).toBeNull()
+  })
+
+  it('also accepts a bare attempt', () => {
+    expect(decompositionFromPayload(attempt)).toEqual(attempt)
+  })
+
+  it('returns undefined for garbage so callers can ignore it', () => {
+    expect(decompositionFromPayload(undefined)).toBeUndefined()
+    expect(decompositionFromPayload({ decomposition: { title: 'no' } })).toBeUndefined()
+  })
+})
+
+describe('decompositionOutputFromPayload', () => {
+  it('reads chunk frames', () => {
+    expect(
+      decompositionOutputFromPayload({
+        decomposition_id: attempt.id,
+        chunk: '## 任务',
+      }),
+    ).toEqual({ decomposition_id: attempt.id, chunk: '## 任务' })
+  })
+
+  it('ignores incomplete frames', () => {
+    expect(decompositionOutputFromPayload({ chunk: 'x' })).toBeNull()
+    expect(decompositionOutputFromPayload({ decomposition_id: attempt.id })).toBeNull()
+  })
+})

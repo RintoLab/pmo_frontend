@@ -465,8 +465,11 @@ export function ProjectDetailPage() {
                       className="flex items-center gap-3 py-2.5 text-inherit no-underline hover:no-underline"
                     >
                       <span className="font-medium text-heading">{documentTitle(doc)}</span>
-                      {doc.fleeting ? (
-                        <Badge variant="warning">{t('docs.fleeting.badge')}</Badge>
+                      {doc.status === 'draft' ? (
+                        <Badge variant="warning">{t('docs.status.draft')}</Badge>
+                      ) : null}
+                      {doc.status === 'formal' ? (
+                        <Badge variant="accent">{t('docs.status.formal')}</Badge>
                       ) : null}
                       <span className="ml-auto text-[0.85rem] text-muted-foreground">
                         {doc.latest_revision.inserted_at

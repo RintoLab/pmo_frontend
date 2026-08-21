@@ -1,15 +1,17 @@
 /**
  * 文档域 API（顶层资源，不挂在 /projects/:slug 下）。
  *
- *   GET    /documents[?project_id=<uuid>|none]  → listDocuments
- *   POST   /documents                           → createDocument
- *   GET    /documents/:id                       → getDocument
- *   DELETE /documents/:id                       → archiveDocument（软归档）
- *   GET    /documents/:id/revisions             → listRevisions
- *   GET    /documents/:id/revisions/:revId      → getRevision
+ *   GET    /documents[?project_id=<uuid>|none][&status=draft|formal|applied]
+ *   POST   /documents
+ *   GET    /documents/:id
+ *   DELETE /documents/:id                       → 软归档
+ *   POST   /documents/:id/formalize             → draft → formal
+ *   POST   /documents/:id/decompose             → 202 attempt
+ *   GET    /documents/:id/decomposition         → 最近一次 attempt | null
+ *   GET    /documents/:id/revisions
+ *   GET    /documents/:id/revisions/:revId
  *
- * 尚未就绪：PATCH（改归属/父节点）、backlinks、versions/diff 编号接口、取消归档。
- * 批注仍走 annotations.ts（mock）。
+ * 批注仍走 annotations.ts；提案/提交走 proposals.ts。
  */
 import { api } from '@/api/client'
 import {
@@ -19,6 +21,7 @@ import {
 } from '@/api/mock/documents'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type {
+  Decomposition,
   Document,
   DocumentCreateInput,
   DocumentDetail,
@@ -34,8 +37,8 @@ function listPath(filter: DocumentListFilter = { scope: 'all' }): string {
   } else if (filter.scope === 'unassigned') {
     params.set('project_id', 'none')
   }
-  if (typeof filter.fleeting === 'boolean') {
-    params.set('fleeting', String(filter.fleeting))
+  if (filter.status) {
+    params.set('status', filter.status)
   }
   const qs = params.toString()
   return qs ? `/documents?${qs}` : '/documents'
@@ -88,6 +91,50 @@ export async function archiveDocument(
   signal?: AbortSignal,
 ): Promise<void> {
   await api.delete(`/documents/${encodeURIComponent(docId)}`, signal)
+}
+
+/**
+ * 人采纳文档：draft → formal（幂等）。
+ * applied 会被 422 拒绝。
+ */
+export async function formalizeDocument(
+  docId: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<DocumentDetail>> {
+  return api.post<DataResponse<DocumentDetail>>(
+    `/documents/${encodeURIComponent(docId)}/formalize`,
+    undefined,
+    signal,
+  )
+}
+
+/**
+ * 发起拆解。答 202 + attempt，不是拆解结果。
+ * 模型调用在后台跑；前端应 join `document:{id}` 看进度。
+ */
+export async function decomposeDocument(
+  docId: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Decomposition>> {
+  return api.post<DataResponse<Decomposition>>(
+    `/documents/${encodeURIComponent(docId)}/decompose`,
+    undefined,
+    signal,
+  )
+}
+
+/**
+ * 最近一次拆解 attempt；从未拆过则为 null。
+ * 只回答行，不回放过程输出。
+ */
+export async function getDecomposition(
+  docId: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Decomposition | null>> {
+  return api.get<DataResponse<Decomposition | null>>(
+    `/documents/${encodeURIComponent(docId)}/decomposition`,
+    signal,
+  )
 }
 
 export async function listRevisions(

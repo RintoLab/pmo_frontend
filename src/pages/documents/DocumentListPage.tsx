@@ -23,7 +23,7 @@ import { Archive, FileText, Upload } from 'lucide-react'
 
 type Scope = 'all' | 'unassigned' | string // string = project slug
 
-type Stage = 'all' | 'fleeting' | 'settled'
+type Stage = 'all' | 'draft' | 'formal'
 
 function scopeFromSearch(raw: string | null): Scope {
   if (!raw) return 'all'
@@ -32,8 +32,9 @@ function scopeFromSearch(raw: string | null): Scope {
 }
 
 function stageFromSearch(raw: string | null): Stage {
-  if (raw === '1' || raw === 'true') return 'fleeting'
-  if (raw === '0' || raw === 'false') return 'settled'
+  // 兼容旧 ?fleeting=1/0
+  if (raw === 'draft' || raw === '1' || raw === 'true') return 'draft'
+  if (raw === 'formal' || raw === '0' || raw === 'false') return 'formal'
   return 'all'
 }
 
@@ -54,7 +55,9 @@ export function DocumentListPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const scope = scopeFromSearch(searchParams.get('project'))
-  const stage = stageFromSearch(searchParams.get('fleeting'))
+  const stage = stageFromSearch(
+    searchParams.get('status') ?? searchParams.get('fleeting'),
+  )
 
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
@@ -68,8 +71,8 @@ export function DocumentListPage() {
   const listFilter = useMemo<DocumentListFilter | null>(() => {
     const base = filterFromScope(scope, projects)
     if (!base) return null
-    if (stage === 'fleeting') return { ...base, fleeting: true }
-    if (stage === 'settled') return { ...base, fleeting: false }
+    if (stage === 'draft') return { ...base, status: 'draft' as const }
+    if (stage === 'formal') return { ...base, status: 'formal' as const }
     return base
   }, [scope, projects, stage])
 
@@ -111,10 +114,10 @@ export function DocumentListPage() {
     } else if (nextScope !== 'all') {
       params.project = nextScope
     }
-    if (nextStage === 'fleeting') {
-      params.fleeting = '1'
-    } else if (nextStage === 'settled') {
-      params.fleeting = '0'
+    if (nextStage === 'draft') {
+      params.status = 'draft'
+    } else if (nextStage === 'formal') {
+      params.status = 'formal'
     }
     setSearchParams(params, { replace: true })
   }
@@ -233,8 +236,8 @@ export function DocumentListPage() {
           {(
             [
               { id: 'all' as const, label: t('docs.filter.stage.all') },
-              { id: 'fleeting' as const, label: t('docs.filter.stage.fleeting') },
-              { id: 'settled' as const, label: t('docs.filter.stage.settled') },
+              { id: 'draft' as const, label: t('docs.filter.stage.draft') },
+              { id: 'formal' as const, label: t('docs.filter.stage.formal') },
             ] as const
           ).map((item) => (
             <button
@@ -290,9 +293,9 @@ export function DocumentListPage() {
         <EmptyState
           title={t('docs.emptyTitle')}
           description={
-            stage === 'fleeting'
+            stage === 'draft'
               ? t('docs.emptyFleeting')
-              : stage === 'settled'
+              : stage === 'formal'
                 ? t('docs.emptySettled')
                 : scope === 'unassigned'
                   ? t('docs.emptyUnassigned')
@@ -328,8 +331,14 @@ export function DocumentListPage() {
                       {documentTitle(doc)}
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-[0.82rem] text-muted-foreground">
-                      {doc.fleeting ? (
-                        <Badge variant="warning">{t('docs.fleeting.badge')}</Badge>
+                      {doc.status === 'draft' ? (
+                        <Badge variant="warning">{t('docs.status.draft')}</Badge>
+                      ) : null}
+                      {doc.status === 'formal' ? (
+                        <Badge variant="accent">{t('docs.status.formal')}</Badge>
+                      ) : null}
+                      {doc.status === 'applied' ? (
+                        <Badge variant="muted">{t('docs.status.applied')}</Badge>
                       ) : null}
                       {project ? (
                         <Badge variant="accent">{project.name}</Badge>

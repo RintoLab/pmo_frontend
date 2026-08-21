@@ -18,6 +18,10 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   task_not_splittable: 'error.code.task_not_splittable',
   unauthorized: 'error.code.unauthorized',
   forbidden: 'error.code.forbidden',
+  document_not_formal: 'error.code.document_not_formal',
+  decomposition_exists: 'error.code.decomposition_exists',
+  no_decomposition_actor: 'error.code.no_decomposition_actor',
+  decomposition_in_flight: 'error.code.decomposition_in_flight',
 }
 
 function t(key: MessageKey, params?: Record<string, string | number>): string {

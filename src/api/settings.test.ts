@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getSettings, updateTitleActor } from '@/api/settings'
+import {
+  getSettings,
+  updateDecompositionActor,
+  updateTitleActor,
+} from '@/api/settings'
 import type { Actor } from '@/types/api'
 
 const actor: Actor = {
@@ -29,11 +33,15 @@ afterEach(() => {
 })
 
 describe('settings API', () => {
-  it('loads the complete title actor', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: { title_actor: actor } }))
+  it('loads title and decomposition actors', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ data: { title_actor: actor, decomposition_actor: null } }),
+    )
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(getSettings()).resolves.toEqual({ data: { title_actor: actor } })
+    await expect(getSettings()).resolves.toEqual({
+      data: { title_actor: actor, decomposition_actor: null },
+    })
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/settings',
       expect.objectContaining({ method: 'GET' }),
@@ -41,15 +49,37 @@ describe('settings API', () => {
   })
 
   it('replaces the title actor and supports clearing it', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: { title_actor: null } }))
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ data: { title_actor: null, decomposition_actor: null } }),
+    )
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(updateTitleActor(null)).resolves.toEqual({ data: { title_actor: null } })
+    await expect(updateTitleActor(null)).resolves.toEqual({
+      data: { title_actor: null, decomposition_actor: null },
+    })
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/settings/title_actor',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ actor_id: null }),
+      }),
+    )
+  })
+
+  it('replaces the decomposition actor', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ data: { title_actor: null, decomposition_actor: actor } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(updateDecompositionActor(actor.id)).resolves.toEqual({
+      data: { title_actor: null, decomposition_actor: actor },
+    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/settings/decomposition_actor',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ actor_id: actor.id }),
       }),
     )
   })

@@ -4,8 +4,19 @@ import type { Actor } from '@/types/api'
 export type SystemSettings = {
   /** 为空时，自动命名回退到 Conversation 自己的 assistant actor。 */
   title_actor: Actor | null
+  /**
+   * 负责把正式文档拆成任务文档的 AI。
+   * 为空时拆解会被拒绝（没有回退）。
+   */
+  decomposition_actor: Actor | null
 }
 
-export type TitleActorUpdateInput = {
+/** 系统角色 key；PUT /settings/:key */
+export type SettingActorKey = 'title_actor' | 'decomposition_actor'
+
+export type SettingActorUpdateInput = {
   actor_id: string | null
 }
+
+/** @deprecated 使用 SettingActorUpdateInput */
+export type TitleActorUpdateInput = SettingActorUpdateInput

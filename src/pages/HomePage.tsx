@@ -401,8 +401,11 @@ function ProjectGallery({
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <FileText className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
-                    {document.fleeting ? (
-                      <Badge variant="warning">{t('docs.fleeting.badge')}</Badge>
+                    {document.status === 'draft' ? (
+                      <Badge variant="warning">{t('docs.status.draft')}</Badge>
+                    ) : null}
+                    {document.status === 'formal' ? (
+                      <Badge variant="accent">{t('docs.status.formal')}</Badge>
                     ) : null}
                   </div>
                   <h4 className="mt-3 line-clamp-3 font-serif text-[1rem] leading-snug text-heading">

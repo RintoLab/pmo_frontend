@@ -59,16 +59,45 @@ export interface DocRevision extends DocRevisionSummary {
   blocks: DocBlock[]
 }
 
+/**
+ * 文档生命周期。
+ * - draft：创建时的默认态，人还没背书
+ * - formal：人已采纳；可拆解成任务文档
+ * - applied：已被下游消费（落库）；此前端版本通常遇不到
+ */
+export type DocumentLifecycleStatus = 'draft' | 'formal' | 'applied'
+
 /** 文档列表项 / 详情共用骨架 */
 export interface Document {
   id: string
   project_id: string | null
-  /** 是否处于草稿阶段（fleeting note）；false = 已固化。列表与详情均返回 */
-  fleeting: boolean
+  /** 文档被认到什么程度（勿与拆解 attempt 的 status 混淆） */
+  status: DocumentLifecycleStatus
   archived_at: string | null
   inserted_at: string | null
   updated_at: string | null
   latest_revision: DocRevisionSummary | DocRevision
+}
+
+// ---- 拆解任务（formal 文档 → 任务文档 draft） --------------------------------
+
+/** 一次拆解作业的状态；终态不会再变，重试 = 新 attempt */
+export type DecompositionStatus = 'pending' | 'running' | 'succeeded' | 'failed'
+
+/**
+ * 一次拆解 attempt。
+ * 派生关系记在这里（source → result），不记在文档自身字段上。
+ */
+export interface Decomposition {
+  id: string
+  source_document_id: string
+  /** 成功后才有；指向一篇普通 draft 文档 */
+  result_document_id: string | null
+  status: DecompositionStatus
+  /** failed 时原样转述模型/供应商错误 */
+  error: string | null
+  inserted_at: string
+  updated_at: string
 }
 
 export interface DocumentDetail extends Document {
@@ -137,14 +166,14 @@ export type DocumentCommitInput = {
   change_summary?: string | null
 }
 
-/** 列表筛选：全部 / 某项目 / 未归属；可选按草稿阶段过滤 */
+/** 列表筛选：全部 / 某项目 / 未归属；可选按生命周期 status 过滤 */
 export type DocumentListFilter = (
   | { scope: 'all' }
   | { scope: 'project'; projectId: string }
   | { scope: 'unassigned' }
 ) & {
-  /** true = 只看草稿；false = 只看已固化；缺省 = 不过滤 */
-  fleeting?: boolean
+  /** 缺省 = 不过滤；与 project_id 可组合 */
+  status?: DocumentLifecycleStatus
 }
 
 // ---- 兼容旧阅读器 mock 的版本 / diff 类型（T9.3） ---------------------------

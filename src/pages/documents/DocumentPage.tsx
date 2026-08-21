@@ -13,7 +13,9 @@ import {
   GitCommitHorizontal,
   Highlighter,
   History,
+  ListTree,
   MessagesSquare,
+  Stamp,
 } from 'lucide-react'
 import {
   createAnnotation,
@@ -36,7 +38,14 @@ import {
   listMessages,
   updateConversation,
 } from '@/api/conversations'
-import { getDocument, listRevisions } from '@/api/documents'
+import {
+  decomposeDocument,
+  formalizeDocument,
+  getDecomposition,
+  getDocument,
+  listRevisions,
+} from '@/api/documents'
+import { DocumentChannelClient } from '@/api/documentChannel'
 import { ApiError } from '@/api/errors'
 import {
   commitDocument,
@@ -50,6 +59,7 @@ import {
   AnnotationSidebar,
   type SidebarView,
 } from '@/components/docs/AnnotationSidebar'
+import { DecompositionPanel } from '@/components/docs/DecompositionPanel'
 import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
 import {
   ConversationDetail,
@@ -70,6 +80,7 @@ import { TextHighlight } from '@/components/docs/TextHighlight'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
@@ -123,6 +134,7 @@ import type {
   Annotation,
   AnnotationKind,
   BlockProposal,
+  Decomposition,
 } from '@/types/docs'
 import type { PiAnswerPayload, PiEventFrame, PiUiRequest } from '@/types/piSession'
 import {
@@ -326,6 +338,170 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const title = doc ? documentTitle(doc) : ''
   const blocks = useMemo(() => (doc ? documentBlocks(doc) : []), [doc])
   const hasContent = blocks.length > 0
+
+  // ---- 拆解任务（formal → 任务文档 draft） ------------------------------------
+  const [decomposition, setDecomposition] = useState<Decomposition | null>(null)
+  const [decompositionReady, setDecompositionReady] = useState(false)
+  const [decomposeOutput, setDecomposeOutput] = useState('')
+  const [decomposeReceivedOutput, setDecomposeReceivedOutput] = useState(false)
+  const [decomposeBusy, setDecomposeBusy] = useState(false)
+  const [formalizeBusy, setFormalizeBusy] = useState(false)
+  const [formalizeConfirmOpen, setFormalizeConfirmOpen] = useState(false)
+  /** decomposition_exists 时 details.document_id 指向已有任务文档 */
+  const [existingResultDocId, setExistingResultDocId] = useState<string | null>(null)
+  const [missingDecompositionActor, setMissingDecompositionActor] = useState(false)
+  const decomposeOutputRef = useRef('')
+  const activeDecompositionIdRef = useRef<string | null>(null)
+
+  const applyDecomposition = useCallback((next: Decomposition | null) => {
+    setDecomposition((prev) => {
+      const prevId = prev?.id ?? null
+      const nextId = next?.id ?? null
+      // 新 attempt：清空过程缓冲（过程流不回放，也不跨 attempt 拼接）
+      if (prevId !== nextId) {
+        decomposeOutputRef.current = ''
+        setDecomposeOutput('')
+        setDecomposeReceivedOutput(false)
+      }
+      activeDecompositionIdRef.current = nextId
+      return next
+    })
+  }, [])
+
+  // 进页拉一次最近 attempt；pending/running 直接进进度态
+  useEffect(() => {
+    if (!docId || isDemo) {
+      setDecomposition(null)
+      setDecompositionReady(true)
+      return
+    }
+    let cancelled = false
+    setDecompositionReady(false)
+    void getDecomposition(docId)
+      .then((res) => {
+        if (cancelled) return
+        applyDecomposition(res.data)
+        setDecompositionReady(true)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setDecompositionReady(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [docId, isDemo, applyDecomposition])
+
+  // join document 频道：状态推送 + 实时输出
+  useEffect(() => {
+    if (!docId || isDemo) return
+
+    const client = new DocumentChannelClient(docId, {
+      onDecomposition: (row) => {
+        applyDecomposition(row)
+      },
+      onDecompositionOutput: ({ decomposition_id, chunk }) => {
+        // 只拼当前 attempt 的 chunk，避免旧流串入
+        if (
+          activeDecompositionIdRef.current &&
+          decomposition_id !== activeDecompositionIdRef.current
+        ) {
+          return
+        }
+        decomposeOutputRef.current += chunk
+        setDecomposeOutput(decomposeOutputRef.current)
+        setDecomposeReceivedOutput(true)
+      },
+    })
+
+    void client.join()
+    return () => {
+      client.detach()
+    }
+  }, [docId, isDemo, applyDecomposition])
+
+  const decompositionInFlight =
+    decomposition?.status === 'pending' || decomposition?.status === 'running'
+
+  const startDecomposition = useCallback(async () => {
+    if (!docId || decomposeBusy || isDemo) return
+    setDecomposeBusy(true)
+    setExistingResultDocId(null)
+    setMissingDecompositionActor(false)
+    try {
+      const res = await decomposeDocument(docId)
+      applyDecomposition(res.data)
+    } catch (err) {
+      if (!(err instanceof ApiError)) {
+        flash.error(t('docs.decompose.failedStart'))
+        return
+      }
+      // 连点：静默切到进度态（频道会推最新行；这里也主动再拉一次）
+      if (err.code === 'decomposition_in_flight') {
+        try {
+          const latest = await getDecomposition(docId)
+          applyDecomposition(latest.data)
+        } catch {
+          /* 频道仍会补 */
+        }
+        return
+      }
+      if (err.code === 'decomposition_exists') {
+        const details = err.details
+        const resultId =
+          details &&
+          typeof details === 'object' &&
+          !Array.isArray(details) &&
+          typeof (details as Record<string, unknown>).document_id === 'string'
+            ? ((details as Record<string, unknown>).document_id as string)
+            : null
+        setExistingResultDocId(resultId)
+        flash.warning(err.summary || t('docs.decompose.exists'))
+        return
+      }
+      if (err.code === 'no_decomposition_actor') {
+        setMissingDecompositionActor(true)
+        flash.warning(err.summary || t('docs.decompose.noActor'))
+        return
+      }
+      flash.error(err.summary || t('docs.decompose.failedStart'))
+    } finally {
+      setDecomposeBusy(false)
+    }
+  }, [docId, decomposeBusy, isDemo, applyDecomposition, flash, t])
+
+  const handleFormalize = useCallback(async () => {
+    if (!docId || formalizeBusy || isDemo) return
+    setFormalizeBusy(true)
+    try {
+      await formalizeDocument(docId)
+      setFormalizeConfirmOpen(false)
+      flash.success(t('docs.formalize.success'))
+      await docQuery.reload()
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError ? err.summary : t('docs.formalize.failed'),
+      )
+    } finally {
+      setFormalizeBusy(false)
+    }
+  }, [docId, formalizeBusy, isDemo, docQuery, flash, t])
+
+  // 本会话内刚成功时，给一个温和提示（不强制跳转，面板上有链接）
+  const prevDecompStatusRef = useRef<string | null>(null)
+  useEffect(() => {
+    const status = decomposition?.status ?? null
+    const prev = prevDecompStatusRef.current
+    prevDecompStatusRef.current = status
+    if (
+      prev &&
+      (prev === 'pending' || prev === 'running') &&
+      status === 'succeeded' &&
+      decomposition?.result_document_id
+    ) {
+      flash.success(t('docs.decompose.succeeded'))
+    }
+  }, [decomposition?.status, decomposition?.result_document_id, flash, t])
   const liveProposals = useMemo(
     () => proposalsQuery.data ?? [],
     [proposalsQuery.data],
@@ -1974,8 +2150,14 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         description={
           <div className="flex flex-wrap items-center gap-2">
             {isDemo ? <Badge variant="accent">{t('demo.ann.badge')}</Badge> : null}
-            {doc.fleeting ? (
-              <Badge variant="warning">{t('docs.fleeting.badge')}</Badge>
+            {doc.status === 'draft' ? (
+              <Badge variant="warning">{t('docs.status.draft')}</Badge>
+            ) : null}
+            {doc.status === 'formal' ? (
+              <Badge variant="accent">{t('docs.status.formal')}</Badge>
+            ) : null}
+            {doc.status === 'applied' ? (
+              <Badge variant="muted">{t('docs.status.applied')}</Badge>
             ) : null}
             {archived ? (
               <Badge variant="muted">{t('docs.reader.archived')}</Badge>
@@ -2053,6 +2235,32 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 </button>
               </>
             ) : null}
+            {!isDemo && !archived && doc.status === 'draft' ? (
+              <Button
+                variant="primary"
+                size="sm"
+                title={t('docs.formalize.hint')}
+                onClick={() => setFormalizeConfirmOpen(true)}
+              >
+                <Stamp className="size-3.5" />
+                {t('docs.formalize.action')}
+              </Button>
+            ) : null}
+            {!isDemo &&
+            !archived &&
+            doc.status === 'formal' &&
+            !decompositionInFlight ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={decomposeBusy}
+                title={t('docs.decompose.hint')}
+                onClick={() => void startDecomposition()}
+              >
+                <ListTree className="size-3.5" />
+                {t('docs.decompose.action')}
+              </Button>
+            ) : null}
             <ReaderSettings value={settings} onChange={updateSettings} />
           </div>
         }
@@ -2062,6 +2270,37 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         <Alert variant="info" title={t('demo.ann.bannerTitle')}>
           {t('demo.ann.bannerDesc')}
         </Alert>
+      ) : null}
+
+      {!isDemo && !archived && doc.status === 'formal' && decompositionReady ? (
+        <div className="space-y-2">
+          {existingResultDocId ? (
+            <Alert variant="warning" title={t('docs.decompose.exists')}>
+              <Link
+                to={`/documents/${existingResultDocId}`}
+                className="underline"
+              >
+                {t('docs.decompose.existsLink')}
+              </Link>
+            </Alert>
+          ) : null}
+          {missingDecompositionActor ? (
+            <Alert variant="warning" title={t('docs.decompose.noActor')}>
+              <Link to="/settings/actors" className="underline">
+                {t('docs.decompose.noActorLink')}
+              </Link>
+            </Alert>
+          ) : null}
+          {decomposition ? (
+            <DecompositionPanel
+              decomposition={decomposition}
+              output={decomposeOutput}
+              receivedOutput={decomposeReceivedOutput}
+              busy={decomposeBusy}
+              onRetry={() => void startDecomposition()}
+            />
+          ) : null}
+        </div>
       ) : null}
       </div>
 
@@ -2519,6 +2758,20 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         onSubmit={handleInlineCreate}
         onClear={clearComposeSelection}
       />
+
+      <ConfirmDialog
+        open={formalizeConfirmOpen}
+        title={t('docs.formalize.confirmTitle')}
+        confirmLabel={t('docs.formalize.confirmAction')}
+        danger={false}
+        loading={formalizeBusy}
+        onCancel={() => {
+          if (!formalizeBusy) setFormalizeConfirmOpen(false)
+        }}
+        onConfirm={() => void handleFormalize()}
+      >
+        {t('docs.formalize.confirmBody')}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={missingRefsPrompt != null}
