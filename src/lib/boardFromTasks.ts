@@ -7,6 +7,10 @@
 import type { BoardCard, BoardTaskStatus, TaskBoard } from '@/types/board'
 import type { Task, TaskStatus } from '@/types/tasks'
 
+function minutes(value: number | null | undefined): number {
+  return value ?? 0
+}
+
 export function tasksToBoard(tasks: readonly Task[]): TaskBoard {
   const byId = new Map(tasks.map((task) => [task.id, task]))
   const work = tasks.filter((task) => task.kind === 'work')
@@ -19,11 +23,14 @@ export function tasksToBoard(tasks: readonly Task[]): TaskBoard {
       title: task.title,
       status: mapStatus(task.status),
       body: task.description ?? '',
-      estimateOptimistic: minutesToHours(estimate?.optimistic ?? null),
-      estimateLikely: minutesToHours(estimate?.likely ?? null),
-      estimatePessimistic: minutesToHours(estimate?.pessimistic ?? null),
-      estimateHours: minutesToHours(estimate?.expected ?? null),
+      kind: 'work',
+      assigneeId: task.assignee_id,
+      estimateOptimistic: minutes(estimate?.optimistic),
+      estimateLikely: minutes(estimate?.likely),
+      estimatePessimistic: minutes(estimate?.pessimistic),
+      estimateHours: minutes(estimate?.expected),
       estimateConfirmed: estimate != null,
+      ...taskMetrics(task),
       blocked: false,
       blockedBy: [],
       dependsOn: [],
@@ -57,13 +64,65 @@ export function tasksToBoard(tasks: readonly Task[]): TaskBoard {
   }
 }
 
-function mapStatus(status: TaskStatus): BoardTaskStatus {
-  return status === 'open' ? 'todo' : status
+/** 看板或 WBS 点开详情用：summary 也转成卡片，带子任务。 */
+export function taskDetailCard(
+  task: Task,
+  tasks: readonly Task[],
+): BoardCard {
+  const byId = new Map(tasks.map((row) => [row.id, row]))
+  const parent = task.parent_id ? byId.get(task.parent_id) : undefined
+  const children = tasks.filter((row) => row.parent_id === task.id)
+  const estimate = task.estimate
+  return {
+    id: task.id,
+    title: task.title,
+    status: mapStatus(task.status),
+    body: task.description ?? '',
+    kind: task.kind,
+    assigneeId: task.assignee_id,
+    estimateOptimistic: minutes(estimate?.optimistic),
+    estimateLikely: minutes(estimate?.likely),
+    estimatePessimistic: minutes(estimate?.pessimistic),
+    estimateHours: minutes(estimate?.expected),
+    estimateConfirmed: estimate != null,
+    ...taskMetrics(task),
+    blocked: false,
+    blockedBy: [],
+    dependsOn: [],
+    dependents: [],
+    parent: parent
+      ? {
+          id: parent.id,
+          title: parent.title,
+          status: mapStatus(parent.status),
+        }
+      : null,
+    children: children.map((child) => ({
+      id: child.id,
+      title: child.title,
+      status: mapStatus(child.status),
+    })),
+    sources: [],
+    sourceChanged: false,
+    startedAt: task.started_at,
+    completedAt: task.completed_at,
+    position: 0,
+    documentId: task.document_id,
+  }
 }
 
-function minutesToHours(minutes: number | null): number {
-  if (minutes == null) return 0
-  return minutes / 60
+function taskMetrics(task: Task) {
+  return {
+    difficulty: task.difficulty,
+    unratedTasks: task.unrated_tasks,
+    unestimatedTasks: task.unestimated_tasks,
+    actualMinutes: task.actual_minutes,
+    unmeasuredTasks: task.unmeasured_tasks,
+  }
+}
+
+function mapStatus(status: TaskStatus): BoardTaskStatus {
+  return status === 'open' ? 'todo' : status
 }
 
 function boardProgress(cards: BoardCard[]): number {

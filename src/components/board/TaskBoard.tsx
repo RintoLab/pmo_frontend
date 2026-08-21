@@ -1,11 +1,10 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Eye, EyeOff, Lock } from 'lucide-react'
-import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import {
-  formatEstimate,
+  formatMinutes,
+  formatThreePointPreview,
   STATUS_LABEL_KEY,
 } from '@/components/board/format'
-import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import {
@@ -16,35 +15,24 @@ import {
   type TaskBoard as TaskBoardData,
 } from '@/types/board'
 
-/** 看板任务详情在 URL 中的 key：?task=<cardId>，支持前进后退开合 */
+/** 看板 / WBS 任务详情在 URL 中的 key：?task=<id> */
 export const BOARD_TASK_PARAM = 'task'
 
 /**
- * 项目详情用的只读 Trello 式状态泳道。
- * 默认四列；cancelled 默认隐藏；点击卡片打开只读详情（写入 URL，可后退关闭）。
+ * 项目详情用的 Trello 式状态泳道。
+ * 默认四列；cancelled 默认隐藏；点击卡片打开详情。
  */
 export function TaskBoard({
   board,
   className,
+  onOpenCard,
 }: {
   board: TaskBoardData
   className?: string
+  onOpenCard: (id: string) => void
 }) {
   const { t } = useI18n()
   const [showCancelled, setShowCancelled] = useState(false)
-  const {
-    value: selectedId,
-    open: openCard,
-    close: closeCard,
-  } = useSearchParamOverlay(BOARD_TASK_PARAM)
-
-  const cardsById = useMemo(() => {
-    const map = new Map<string, BoardCard>()
-    for (const card of board.cards) map.set(card.id, card)
-    return map
-  }, [board.cards])
-
-  const selectedCard = selectedId ? (cardsById.get(selectedId) ?? null) : null
 
   const { columns, cancelledCount } = useMemo(() => {
     const buckets: Record<BoardTaskStatus, BoardCard[]> = {
@@ -87,7 +75,6 @@ export function TaskBoard({
         ungrouped ? t('board.ariaAll') : t('board.aria', { name: board.iterationName })
       }
     >
-      {/* 顶栏：迭代信息 + 进度 + 已取消开关 */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -171,7 +158,6 @@ export function TaskBoard({
         </div>
       </div>
 
-      {/* 泳道 */}
       <div className="overflow-x-auto">
         <div className="flex min-w-max items-start gap-3 p-3 sm:min-w-0 sm:gap-3.5">
           {columns.map((col) => (
@@ -180,7 +166,7 @@ export function TaskBoard({
               status={col.status}
               title={t(STATUS_LABEL_KEY[col.status])}
               cards={col.cards}
-              onOpenCard={openCard}
+              onOpenCard={onOpenCard}
             />
           ))}
         </div>
@@ -189,14 +175,6 @@ export function TaskBoard({
       <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
         {ungrouped ? t('board.disclaimerLive') : t('board.disclaimer')}
       </p>
-
-      <TaskCardDetail
-        card={selectedCard}
-        cardsById={cardsById}
-        live={ungrouped}
-        onClose={closeCard}
-        onOpenCard={openCard}
-      />
     </div>
   )
 }
@@ -266,8 +244,7 @@ function BoardCardView({
   onOpen: () => void
 }) {
   const { t } = useI18n()
-  const showEstimate = card.estimateConfirmed || card.estimateHours > 0
-  const estimateLabel = formatEstimate(card.estimateHours, card.estimateConfirmed)
+  const hasEstimate = card.estimateConfirmed || card.estimateHours > 0
   const isCancelled = card.status === 'cancelled'
 
   return (
@@ -296,25 +273,48 @@ function BoardCardView({
           {card.title}
         </p>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {showEstimate ? (
-            <span
-              className={cn(
-                'rounded bg-muted px-1.5 py-0.5 font-mono text-[0.72rem] tabular-nums text-muted-foreground',
-                !isCancelled &&
-                  !card.estimateConfirmed &&
-                  'bg-warning-soft text-warning',
-              )}
-              title={
-                card.estimateConfirmed
-                  ? t('board.estimate')
-                  : t('board.estimateUnconfirmed')
-              }
-            >
-              {estimateLabel}
-            </span>
-          ) : null}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span
+            className={cn(
+              'font-mono text-[0.75rem] tabular-nums',
+              card.difficulty != null ? 'text-heading' : 'text-muted-foreground',
+            )}
+            title={t('task.difficulty')}
+          >
+            {card.difficulty != null ? card.difficulty : t('task.difficultyNone')}
+          </span>
+        </div>
 
+        <div className="flex flex-col gap-0.5">
+          {hasEstimate ? (
+            <>
+              <span
+                className={cn(
+                  'font-mono text-[0.78rem] tabular-nums text-heading',
+                  !isCancelled && !card.estimateConfirmed && 'text-warning',
+                )}
+              >
+                {formatMinutes(card.estimateHours)}
+              </span>
+              <span
+                className="font-mono text-[0.7rem] tabular-nums text-muted-foreground"
+                title={t('board.detail.estimate')}
+              >
+                {formatThreePointPreview(
+                  card.estimateOptimistic,
+                  card.estimateLikely,
+                  card.estimatePessimistic,
+                )}
+              </span>
+            </>
+          ) : (
+            <span className="text-[0.75rem] text-muted-foreground">
+              {t('board.estimateNone')}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
           {!isCancelled && card.blocked ? (
             <span
               className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-warning"

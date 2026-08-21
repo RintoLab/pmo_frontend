@@ -5,6 +5,7 @@
  * 容器不上板；:cancelled 默认不上板，可由筛选打开第五列查看。
  * blocked 是推导展示态。真实数据经 tasksToBoard；无迭代时 ungrouped，列不含 pending_review。
  */
+import type { TaskDifficulty } from '@/types/tasks'
 
 /** 任务状态（含 cancelled；板视图默认过滤掉 cancelled） */
 export type BoardTaskStatus =
@@ -52,17 +53,24 @@ export interface BoardCard {
   status: BoardTaskStatus
   /** 完整正文 */
   body: string
-  /** 三点估时 O / M / P（小时） */
+  /** 看板叶子是 work；WBS 详情也可能是 summary */
+  kind?: 'work' | 'summary'
+  assigneeId: string | null
+  /** 三点估时 O / M / P（分钟） */
   estimateOptimistic: number
   estimateLikely: number
   estimatePessimistic: number
   /**
-   * 期望估时（小时），PERT：(O+P+4M)/6。
-   * UI 以 `8h` / `~8h?`（未确认）呈现。
+   * 期望估时（分钟），PERT：(O+P+4M)/6。
    */
   estimateHours: number
   /** estimate_confirmed == false */
   estimateConfirmed: boolean
+  difficulty: TaskDifficulty | null
+  unratedTasks: number | null
+  unestimatedTasks: number | null
+  actualMinutes: number | null
+  unmeasuredTasks: number | null
   /**
    * 推导：status==todo 且存在未完成上游依赖。
    * 不写进 status 字段。

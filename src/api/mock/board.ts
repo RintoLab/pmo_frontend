@@ -33,6 +33,12 @@ type Seed = Omit<
   | 'dependents'
   | 'parent'
   | 'children'
+  | 'assigneeId'
+  | 'difficulty'
+  | 'unratedTasks'
+  | 'unestimatedTasks'
+  | 'actualMinutes'
+  | 'unmeasuredTasks'
 > & {
   parentId?: string | null
   /** 上游依赖 id 列表 */
@@ -407,6 +413,12 @@ function buildCards(): BoardCard[] {
         seed.estimatePessimistic,
       ),
       estimateConfirmed: seed.estimateConfirmed,
+      difficulty: null,
+      unratedTasks: null,
+      unestimatedTasks: null,
+      actualMinutes: null,
+      unmeasuredTasks: null,
+      assigneeId: null,
       blocked,
       blockedBy,
       dependsOn,

@@ -5,6 +5,7 @@
  * 看板只看迭代内叶子；甘特只看排得进时间轴的任务——WBS 是唯一能通览全量的视图。
  * 真实数据由扁平 Task[] 经 tasksToWbsForest 拼出；无迭代时 ungrouped。
  */
+import type { TaskDifficulty } from '@/types/tasks'
 
 export type WbsTaskStatus =
   | 'todo'
@@ -23,8 +24,13 @@ export interface WbsNode {
   status: WbsTaskStatus
   /** 有子任务 → 容器；估时为叶子合计，进度为子树上卷 */
   isContainer: boolean
+  /** 后端是否给了三点估时。0 小时和「没填」不是一回事。 */
+  hasEstimate: boolean
+  estimateOptimistic: number
+  estimateLikely: number
+  estimatePessimistic: number
   /**
-   * 期望估时（小时）。
+   * 期望估时（分钟）。
    * 容器 = Σ 非 cancelled 叶子后代；叶子 = PERT 期望值。
    */
   estimateHours: number
@@ -33,6 +39,11 @@ export interface WbsNode {
    * 容器：全部计入估时的叶子后代均已确认。
    */
   estimateConfirmed: boolean
+  difficulty: TaskDifficulty | null
+  unratedTasks: number | null
+  unestimatedTasks: number | null
+  actualMinutes: number | null
+  unmeasuredTasks: number | null
   /** 子树加权进度 0–1（design/05 §10）；cancelled 不计入分母 */
   progress: number
   /**

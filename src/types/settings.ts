@@ -9,10 +9,18 @@ export type SystemSettings = {
    * 为空时拆解会被拒绝（没有回退）。
    */
   decomposition_actor: Actor | null
+  /**
+   * 负责给任务打难度 / 补估时的 AI。
+   * 为空时估算会被拒绝（没有回退）。
+   */
+  estimation_actor: Actor | null
 }
 
 /** 系统角色 key；PUT /settings/:key */
-export type SettingActorKey = 'title_actor' | 'decomposition_actor'
+export type SettingActorKey =
+  | 'title_actor'
+  | 'decomposition_actor'
+  | 'estimation_actor'
 
 export type SettingActorUpdateInput = {
   actor_id: string | null

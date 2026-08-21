@@ -7,8 +7,8 @@ import {
   Lock,
 } from 'lucide-react'
 import {
-  formatEstimate,
-  formatHours,
+  formatMinutes,
+  formatThreePointPreview,
   STATUS_LABEL_KEY,
   statusBadgeVariant,
 } from '@/components/board/format'
@@ -18,15 +18,17 @@ import { cn } from '@/lib/utils'
 import type { WbsForest, WbsNode } from '@/types/wbs'
 
 /**
- * 项目详情用的只读 WBS 树（design/05 §8）。
- * 已排期 + 未排期（backlog）两组；可折叠；容器显示合计估时与子树进度。
+ * 项目详情用的 WBS 树（design/05 §8）。
+ * 点任务打开详情；容器显示合计估时与子树进度。
  */
 export function WbsTree({
   forest,
   className,
+  onOpenNode,
 }: {
   forest: WbsForest
   className?: string
+  onOpenNode?: (id: string) => void
 }) {
   const { t } = useI18n()
 
@@ -118,6 +120,7 @@ export function WbsTree({
             nodes={forest.unscheduled}
             expanded={expanded}
             onToggle={toggle}
+            onOpenNode={onOpenNode}
             emptyLabel={t('wbs.empty.all')}
           />
         ) : (
@@ -128,6 +131,7 @@ export function WbsTree({
               nodes={forest.scheduled}
               expanded={expanded}
               onToggle={toggle}
+              onOpenNode={onOpenNode}
               emptyLabel={t('wbs.empty.scheduled')}
             />
             <WbsSection
@@ -136,6 +140,7 @@ export function WbsTree({
               nodes={forest.unscheduled}
               expanded={expanded}
               onToggle={toggle}
+              onOpenNode={onOpenNode}
               emptyLabel={t('wbs.empty.unscheduled')}
               emphasize
             />
@@ -156,6 +161,7 @@ function WbsSection({
   nodes,
   expanded,
   onToggle,
+  onOpenNode,
   emptyLabel,
   emphasize = false,
 }: {
@@ -164,6 +170,7 @@ function WbsSection({
   nodes: WbsNode[]
   expanded: Set<string>
   onToggle: (id: string) => void
+  onOpenNode?: (id: string) => void
   emptyLabel: string
   emphasize?: boolean
 }) {
@@ -194,6 +201,7 @@ function WbsSection({
               depth={0}
               expanded={expanded}
               onToggle={onToggle}
+              onOpenNode={onOpenNode}
             />
           ))}
         </ul>
@@ -207,11 +215,13 @@ function WbsRow({
   depth,
   expanded,
   onToggle,
+  onOpenNode,
 }: {
   node: WbsNode
   depth: number
   expanded: Set<string>
   onToggle: (id: string) => void
+  onOpenNode?: (id: string) => void
 }) {
   const { t } = useI18n()
   const isOpen = expanded.has(node.id)
@@ -219,9 +229,18 @@ function WbsRow({
   const progressPct = Math.round(
     Math.min(1, Math.max(0, node.progress)) * 100,
   )
-  const estimateLabel = node.isContainer
-    ? `Σ ${formatHours(node.estimateHours)}`
-    : formatEstimate(node.estimateHours, node.estimateConfirmed)
+  const estimateLabel = !node.hasEstimate
+    ? t('board.estimateNone')
+    : node.isContainer
+      ? `Σ ${formatMinutes(node.estimateHours)}`
+      : formatMinutes(node.estimateHours)
+  const estimateTitle = node.hasEstimate
+    ? formatThreePointPreview(
+        node.estimateOptimistic,
+        node.estimateLikely,
+        node.estimatePessimistic,
+      )
+    : t('board.estimateNone')
   const isCancelled = node.status === 'cancelled'
 
   return (
@@ -257,10 +276,15 @@ function WbsRow({
           <span className="inline-flex size-6 shrink-0" aria-hidden />
         )}
 
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
+          onClick={() => onOpenNode?.(node.id)}
+        >
           <span
             className={cn(
               'truncate text-[0.92rem] font-medium text-heading',
+              onOpenNode && 'hover:underline',
               isCancelled &&
                 'text-muted-foreground line-through decoration-muted-foreground/50',
             )}
@@ -277,6 +301,26 @@ function WbsRow({
             {t(STATUS_LABEL_KEY[node.status])}
           </Badge>
 
+          <span
+            className={cn(
+              'font-mono text-[0.75rem] tabular-nums',
+              node.isContainer
+                ? 'text-muted-foreground'
+                : node.difficulty != null
+                  ? 'text-heading'
+                  : 'text-muted-foreground',
+            )}
+            title={t('task.difficulty')}
+          >
+            {node.isContainer
+              ? (node.unratedTasks ?? 0) > 0
+                ? t('task.unrated', { n: node.unratedTasks ?? 0 })
+                : t('task.difficultyNone')
+              : node.difficulty != null
+                ? node.difficulty
+                : t('task.difficultyNone')}
+          </span>
+
           {node.blocked ? (
             <span
               className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-warning"
@@ -286,27 +330,32 @@ function WbsRow({
               <span className="sr-only">{t('wbs.blocked')}</span>
             </span>
           ) : null}
-        </div>
+        </button>
 
         <div className="ml-auto flex shrink-0 items-center gap-2.5 sm:gap-3">
-          <span
+          <button
+            type="button"
             className={cn(
-              'min-w-[3.2rem] text-right font-mono text-[0.75rem] tabular-nums text-muted-foreground',
-              !node.estimateConfirmed &&
-                !isCancelled &&
-                'text-warning',
-              node.isContainer && 'font-semibold',
+              'min-w-[3.2rem] text-right font-mono text-[0.75rem] tabular-nums outline-none',
+              node.hasEstimate
+                ? 'text-heading'
+                : 'text-muted-foreground',
+              node.isContainer && node.hasEstimate && 'font-semibold',
             )}
-            title={
-              node.isContainer
-                ? t('wbs.estimateSum')
-                : node.estimateConfirmed
-                  ? t('board.estimate')
-                  : t('board.estimateUnconfirmed')
-            }
+            title={estimateTitle}
+            onClick={() => onOpenNode?.(node.id)}
           >
-            {estimateLabel}
-          </span>
+            <span className="block">{estimateLabel}</span>
+            {node.hasEstimate ? (
+              <span className="block text-[0.65rem] font-normal text-muted-foreground">
+                {formatThreePointPreview(
+                  node.estimateOptimistic,
+                  node.estimateLikely,
+                  node.estimatePessimistic,
+                )}
+              </span>
+            ) : null}
+          </button>
 
           <div
             className="hidden w-20 flex-col gap-0.5 sm:flex"
@@ -345,6 +394,7 @@ function WbsRow({
               depth={depth + 1}
               expanded={expanded}
               onToggle={onToggle}
+              onOpenNode={onOpenNode}
             />
           ))}
         </ul>

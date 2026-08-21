@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ListTree, Sparkles } from 'lucide-react'
+import { Gauge, ListTree, Sparkles } from 'lucide-react'
 import { listAiModels } from '@/api/aiModels'
 import { createActor, listActors, updateActor } from '@/api/actors'
 import {
   getSettings,
   updateDecompositionActor,
+  updateEstimationActor,
   updateTitleActor,
 } from '@/api/settings'
 import { ApiError } from '@/api/errors'
@@ -121,6 +122,7 @@ export function ActorsPage() {
   const [settings, setSettings] = useState<SystemSettings | null>(null)
   const [titleActorBusy, setTitleActorBusy] = useState(false)
   const [decompositionActorBusy, setDecompositionActorBusy] = useState(false)
+  const [estimationActorBusy, setEstimationActorBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Actor | null>(null)
   const [form, setForm] = useState<AiFormState>(emptyAiForm())
@@ -130,6 +132,7 @@ export function ActorsPage() {
   const ais = (data ?? []).filter((a) => a.kind === 'ai')
   const titleActor = settings?.title_actor ?? null
   const decompositionActor = settings?.decomposition_actor ?? null
+  const estimationActor = settings?.estimation_actor ?? null
 
   function actorOptions(
     selected: Actor | null,
@@ -155,6 +158,10 @@ export function ActorsPage() {
   const decompositionActorOptions = actorOptions(
     decompositionActor,
     t('actors.decompositionActorFallback'),
+  )
+  const estimationActorOptions = actorOptions(
+    estimationActor,
+    t('actors.estimationActorFallback'),
   )
   const catalog = modelsCatalog ?? EMPTY_CATALOG
 
@@ -365,6 +372,23 @@ export function ActorsPage() {
     }
   }
 
+  async function changeEstimationActor(actorId: string) {
+    const nextId = actorId || null
+    if (!settings || estimationActorBusy || nextId === (estimationActor?.id ?? null)) {
+      return
+    }
+    setEstimationActorBusy(true)
+    try {
+      const result = await updateEstimationActor(nextId)
+      setSettings(result.data)
+      flash.success(t('actors.estimationActorUpdated'))
+    } catch (err) {
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    } finally {
+      setEstimationActorBusy(false)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -472,6 +496,59 @@ export function ActorsPage() {
                 </Field>
               ) : null}
               {decompositionActorBusy ? (
+                <p className="mt-2 text-[0.8rem] text-muted-foreground">
+                  {t('common.processing')}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <Gauge className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2>{t('actors.estimationActor')}</h2>
+            <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
+              {t('actors.estimationActorDesc')}
+            </p>
+
+            <div className="mt-4 max-w-xl">
+              {settingsError ? (
+                <Alert variant="error" title={t('actors.estimationActorLoadFailed')}>
+                  {settingsError.summary}
+                  <div className="mt-2">
+                    <Button size="sm" onClick={() => void reloadSettings()}>
+                      {t('common.retry')}
+                    </Button>
+                  </div>
+                </Alert>
+              ) : settingsStatus === 'loading' && !settings ? (
+                <Spinner />
+              ) : settings ? (
+                <Field
+                  label={t('actors.estimationActorSelect')}
+                  hint={
+                    estimationActor
+                      ? t('actors.estimationActorSelectedHint', {
+                          name: estimationActor.name,
+                        })
+                      : t('actors.estimationActorFallbackHint')
+                  }
+                >
+                  <Select
+                    value={estimationActor?.id ?? ''}
+                    onValueChange={(value) => void changeEstimationActor(value)}
+                    options={estimationActorOptions}
+                    disabled={estimationActorBusy}
+                    aria-label={t('actors.estimationActorSelect')}
+                  />
+                </Field>
+              ) : null}
+              {estimationActorBusy ? (
                 <p className="mt-2 text-[0.8rem] text-muted-foreground">
                   {t('common.processing')}
                 </p>

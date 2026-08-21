@@ -1,17 +1,26 @@
 /**
- * 任务列表。落库走 documents.fileBreakdownDocument，形状相同。
+ * 任务列表与写入。落库走 documents.fileBreakdownDocument，形状相同。
  *
- *   GET /projects/{slug}/tasks
+ *   GET    /projects/{slug}/tasks
+ *   PATCH  /tasks/{id}                 局部更新（含 estimate；不含 status / kind）
+ *   POST   /tasks/{id}/assign|claim    {actor_id}
+ *   POST   /tasks/{id}/release
+ *   POST   /tasks/{id}/start|complete|cancel|reopen
  */
 import { api } from '@/api/client'
+import { ApiError } from '@/api/errors'
 import { asRecord } from '@/api/phoenixSocket'
-import type { ListResponse } from '@/types/api'
-import type {
-  Task,
-  TaskEstimate,
-  TaskKind,
-  TaskListFilter,
-  TaskStatus,
+import { getActiveLocale, translate } from '@/i18n'
+import type { DataResponse, ListResponse } from '@/types/api'
+import {
+  TASK_DIFFICULTIES,
+  type Task,
+  type TaskDifficulty,
+  type TaskEstimate,
+  type TaskKind,
+  type TaskListFilter,
+  type TaskStatus,
+  type TaskUpdateInput,
 } from '@/types/tasks'
 
 const TASK_KINDS = new Set<TaskKind>(['work', 'summary'])
@@ -21,6 +30,7 @@ const TASK_STATUSES = new Set<TaskStatus>([
   'done',
   'cancelled',
 ])
+const DIFFICULTIES = new Set<TaskDifficulty>(TASK_DIFFICULTIES)
 
 function listPath(slug: string, filter: TaskListFilter = {}): string {
   const params = new URLSearchParams()
@@ -36,6 +46,10 @@ function listPath(slug: string, filter: TaskListFilter = {}): string {
   return qs ? `${base}?${qs}` : base
 }
 
+function taskPath(id: string): string {
+  return `/tasks/${encodeURIComponent(id)}`
+}
+
 export async function listProjectTasks(
   slug: string,
   filter: TaskListFilter = {},
@@ -47,6 +61,91 @@ export async function listProjectTasks(
     const task = parseTask(row)
     return task ? [task] : []
   }) }
+}
+
+export function patchTask(
+  id: string,
+  input: TaskUpdateInput,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  return mutateTask(taskPath(id), 'PATCH', input, signal)
+}
+
+export function assignTask(
+  id: string,
+  actorId: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  return mutateTask(`${taskPath(id)}/assign`, 'POST', { actor_id: actorId }, signal)
+}
+
+export function claimTask(
+  id: string,
+  actorId: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  return mutateTask(`${taskPath(id)}/claim`, 'POST', { actor_id: actorId }, signal)
+}
+
+export function releaseTask(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  return mutateTask(`${taskPath(id)}/release`, 'POST', undefined, signal)
+}
+
+export function startTask(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  return mutateTask(`${taskPath(id)}/start`, 'POST', undefined, signal)
+}
+
+export function completeTask(
+  id: string,
+  input?: { actual_minutes?: number } | null,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  return mutateTask(`${taskPath(id)}/complete`, 'POST', input ?? undefined, signal)
+}
+
+export function cancelTask(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  return mutateTask(`${taskPath(id)}/cancel`, 'POST', undefined, signal)
+}
+
+export function reopenTask(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  return mutateTask(`${taskPath(id)}/reopen`, 'POST', undefined, signal)
+}
+
+export function deleteTask(id: string, signal?: AbortSignal): Promise<void> {
+  return api.delete(taskPath(id), signal)
+}
+
+async function mutateTask(
+  path: string,
+  method: 'POST' | 'PATCH',
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  const res =
+    method === 'PATCH'
+      ? await api.patch<DataResponse<unknown>>(path, body, signal)
+      : await api.post<DataResponse<unknown>>(path, body, signal)
+  const task = parseTask(res.data)
+  if (!task) {
+    throw new ApiError({
+      status: 0,
+      code: 'invalid_response',
+      message: translate(getActiveLocale(), 'error.network.invalidJson'),
+    })
+  }
+  return { data: task }
 }
 
 export function parseTask(raw: unknown): Task | null {
@@ -88,12 +187,10 @@ export function parseTask(raw: unknown): Task | null {
       : typeof rec.assignee_id === 'string'
         ? rec.assignee_id
         : null
-  const unestimated_tasks =
-    rec.unestimated_tasks === null || rec.unestimated_tasks === undefined
-      ? null
-      : typeof rec.unestimated_tasks === 'number'
-        ? rec.unestimated_tasks
-        : null
+  const unrated_tasks = parseCount(rec.unrated_tasks)
+  const unestimated_tasks = parseCount(rec.unestimated_tasks)
+  const actual_minutes = parseCount(rec.actual_minutes)
+  const unmeasured_tasks = parseCount(rec.unmeasured_tasks)
   const due_on = optionalString(rec.due_on)
   const started_at = optionalString(rec.started_at)
   const completed_at = optionalString(rec.completed_at)
@@ -112,7 +209,11 @@ export function parseTask(raw: unknown): Task | null {
     status,
     assignee_id,
     estimate: parseEstimate(rec.estimate),
+    difficulty: parseDifficulty(rec.difficulty),
+    unrated_tasks,
     unestimated_tasks,
+    actual_minutes,
+    unmeasured_tasks,
     due_on,
     started_at,
     completed_at,
@@ -143,4 +244,15 @@ function parseEstimate(raw: unknown): TaskEstimate | null {
     return null
   }
   return { optimistic, likely, pessimistic, expected }
+}
+
+function parseDifficulty(raw: unknown): TaskDifficulty | null {
+  return typeof raw === 'number' && DIFFICULTIES.has(raw as TaskDifficulty)
+    ? (raw as TaskDifficulty)
+    : null
+}
+
+function parseCount(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : null
 }

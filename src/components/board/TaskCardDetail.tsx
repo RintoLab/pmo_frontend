@@ -1,23 +1,44 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, Lock } from 'lucide-react'
+import { cancelTask, deleteTask, patchTask, reopenTask } from '@/api/tasks'
+import { ApiError } from '@/api/errors'
+import { TaskEstimationPanel } from '@/components/board/TaskEstimationPanel'
 import { TaskMarkdown } from '@/components/board/TaskMarkdown'
+import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Field, TextInput } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
+import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
+import {
+  estimateInputFromMinutes,
+  hourInputFromHours,
+  hoursToMinutes,
+  minutesToHours,
+  parseHourInput,
+  pertHours,
+} from '@/lib/taskEstimate'
+import {
+  boardCanEstimateDifficulty,
+  boardCanEstimateTime,
+} from '@/lib/taskEstimation'
 import { cn } from '@/lib/utils'
+import { TASK_DIFFICULTIES } from '@/types/tasks'
 import type { BoardCard, BoardTaskRef } from '@/types/board'
 import {
-  formatEstimate,
   formatHours,
+  formatMinutes,
   STATUS_LABEL_KEY,
   statusBadgeVariant,
 } from '@/components/board/format'
 
 /**
- * 卡片详情（design/05 §7）：只读。
- * 依赖 / 父任务引用可点，在已加载的看板卡片间跳转。
+ * 任务详情。网页侧：补三点估时、取消、重开、删除。
+ * 领取 / 开工由客户端做。示例数据仍只读。
  */
 export function TaskCardDetail({
   card,
@@ -25,20 +46,147 @@ export function TaskCardDetail({
   live = false,
   onClose,
   onOpenCard,
+  onMutated,
 }: {
   card: BoardCard | null
   cardsById: Map<string, BoardCard>
   live?: boolean
   onClose: () => void
   onOpenCard: (id: string) => void
+  onMutated?: () => void | Promise<void>
 }) {
   const { t, locale } = useI18n()
-  if (!card) return null
+  const flash = useFlash()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [optimistic, setOptimistic] = useState('')
+  const [likely, setLikely] = useState('')
+  const [pessimistic, setPessimistic] = useState('')
+  const [actualHours, setActualHours] = useState('')
 
-  const isCancelled = card.status === 'cancelled'
-  const hasEstimate = card.estimateConfirmed || card.estimateHours > 0
+  const hasEstimate = Boolean(card && (card.estimateConfirmed || card.estimateHours > 0))
+  const cardRef = useRef(card)
+  cardRef.current = card
+  const estimateSignature = card
+    ? [
+        card.id,
+        card.estimateOptimistic,
+        card.estimateLikely,
+        card.estimatePessimistic,
+        card.estimateConfirmed,
+        card.estimateHours,
+        card.actualMinutes,
+      ].join(':')
+    : ''
+
+  useEffect(() => {
+    const currentCard = cardRef.current
+    if (!currentCard) return
+    const filled = currentCard.estimateConfirmed || currentCard.estimateHours > 0
+    setOptimistic(hourInputFromHours(currentCard.estimateOptimistic, filled))
+    setLikely(hourInputFromHours(currentCard.estimateLikely, filled))
+    setPessimistic(hourInputFromHours(currentCard.estimatePessimistic, filled))
+    setActualHours(
+      hourInputFromHours(
+        minutesToHours(currentCard.actualMinutes),
+        currentCard.actualMinutes != null,
+      ),
+    )
+    setActionError(null)
+  }, [estimateSignature])
+
+  const [deleteOpen, setDeleteOpen] = useState(false)
+
+  if (!card) return null
+  const current = card
+
+  const isCancelled = current.status === 'cancelled'
+  const isSummary = current.kind === 'summary'
+  const canEditEstimate = live && !isSummary
+  const canMutateWork = live && !isSummary
+  const oHours = parseHourInput(optimistic)
+  const mHours = parseHourInput(likely)
+  const pHours = parseHourInput(pessimistic)
+  const previewE =
+    oHours != null && mHours != null && pHours != null
+      ? pertHours(oHours, mHours, pHours)
+      : null
+
+  async function run(key: string, action: () => Promise<unknown>) {
+    setBusy(key)
+    setActionError(null)
+    try {
+      await action()
+      await onMutated?.()
+    } catch (error) {
+      const apiError =
+        error instanceof ApiError
+          ? error
+          : new ApiError({
+              status: 0,
+              code: 'unknown',
+              message: t('common.unknownError'),
+            })
+      setActionError(apiError.summary)
+      flash.error(apiError.summary)
+      await onMutated?.()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function saveEstimate(event: React.FormEvent) {
+    event.preventDefault()
+    const parsed = estimateInputFromMinutes(optimistic, likely, pessimistic)
+    if (!parsed.ok) {
+      setActionError(
+        parsed.reason === 'incomplete'
+          ? t('board.detail.estimateIncomplete')
+          : t('board.detail.estimateInvalid'),
+      )
+      return
+    }
+    await run('estimate', () => patchTask(current.id, { estimate: parsed.estimate }))
+  }
+
+  async function saveActual(event: React.FormEvent) {
+    event.preventDefault()
+    const hours = parseHourInput(actualHours)
+    if (hours == null) {
+      setActionError(t('task.actualInvalid'))
+      return
+    }
+    await run('actual', () =>
+      patchTask(current.id, { actual_minutes: hoursToMinutes(hours) }),
+    )
+  }
+
+  async function confirmDelete() {
+    setBusy('delete')
+    setActionError(null)
+    try {
+      await deleteTask(current.id)
+      setDeleteOpen(false)
+      onClose()
+      await onMutated?.()
+    } catch (error) {
+      const apiError =
+        error instanceof ApiError
+          ? error
+          : new ApiError({
+              status: 0,
+              code: 'unknown',
+              message: t('common.unknownError'),
+            })
+      setActionError(apiError.summary)
+      flash.error(apiError.summary)
+    } finally {
+      setBusy(null)
+    }
+  }
 
   return (
+    <>
     <Modal
       open
       wide
@@ -75,7 +223,10 @@ export function TaskCardDetail({
       onClose={onClose}
     >
       <div className="flex flex-col gap-5">
-        {/* 正文 */}
+        {actionError ? (
+          <Alert variant="error">{actionError}</Alert>
+        ) : null}
+
         <section className="flex flex-col gap-1.5">
           <SectionLabel>{t('board.detail.body')}</SectionLabel>
           {card.body ? (
@@ -93,7 +244,108 @@ export function TaskCardDetail({
           )}
         </section>
 
-        {/* 三点估时 */}
+        {live ? (
+          <section className="flex flex-col gap-2">
+            <SectionLabel>{t('task.difficulty')}</SectionLabel>
+            {isSummary ? (
+              <p className="text-[0.88rem] text-muted-foreground">
+                {(card.unratedTasks ?? 0) > 0
+                  ? t('task.unrated', { n: card.unratedTasks ?? 0 })
+                  : t('task.difficultyNone')}
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {TASK_DIFFICULTIES.map((point) => {
+                    const selected = card.difficulty === point
+                    return (
+                      <button
+                        key={point}
+                        type="button"
+                        disabled={busy != null}
+                        onClick={() =>
+                          void run('difficulty', () =>
+                            patchTask(card.id, { difficulty: point }),
+                          )
+                        }
+                        className={cn(
+                          'min-w-9 rounded-md border px-2 py-1 font-mono text-[0.88rem] tabular-nums',
+                          'outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
+                          selected
+                            ? 'border-primary bg-primary-soft font-semibold text-heading'
+                            : 'border-border text-muted-foreground hover:border-primary/40 hover:text-heading',
+                          busy != null && 'opacity-55',
+                        )}
+                      >
+                        {point}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="text-[0.78rem] text-muted-foreground">
+                  {t('task.difficultyHint')}
+                </p>
+              </>
+            )}
+          </section>
+        ) : null}
+
+        {live ? (
+          <TaskEstimationPanel
+            key={card.id}
+            taskId={card.id}
+            canDifficulty={boardCanEstimateDifficulty({
+              kind: card.kind,
+              difficulty: card.difficulty ?? null,
+              unratedTasks: card.unratedTasks ?? null,
+            })}
+            canTime={boardCanEstimateTime({
+              kind: card.kind,
+              estimateConfirmed: card.estimateConfirmed,
+              unestimatedTasks: card.unestimatedTasks ?? null,
+            })}
+            enabled={live}
+            onSucceeded={() => onMutated?.()}
+          />
+        ) : null}
+
+        {canMutateWork ? (
+          <section className="flex flex-col gap-3">
+            <SectionLabel>{t('board.detail.actions')}</SectionLabel>
+            <div className="flex flex-wrap gap-2">
+              {card.status === 'done' || card.status === 'cancelled' ? (
+                <Button
+                  size="sm"
+                  loading={busy === 'reopen'}
+                  disabled={busy != null}
+                  onClick={() => void run('reopen', () => reopenTask(card.id))}
+                >
+                  {t('board.reopen')}
+                </Button>
+              ) : null}
+              {card.status === 'todo' || card.status === 'in_progress' ? (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  loading={busy === 'cancel'}
+                  disabled={busy != null}
+                  onClick={() => void run('cancel', () => cancelTask(card.id))}
+                >
+                  {t('board.cancelTask')}
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={busy != null}
+                onClick={() => setDeleteOpen(true)}
+              >
+                {t('board.detail.delete')}
+              </Button>
+            </div>
+          </section>
+        ) : null}
+
         <section className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <SectionLabel>{t('board.detail.estimate')}</SectionLabel>
@@ -101,24 +353,115 @@ export function TaskCardDetail({
               <Badge variant="warning">{t('board.estimateUnconfirmed')}</Badge>
             ) : null}
           </div>
-          {hasEstimate ? (
+          {canEditEstimate ? (
+            <form className="flex flex-col gap-3" onSubmit={(event) => void saveEstimate(event)}>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Field label={t('board.detail.estimateO')}>
+                  <TextInput
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    value={optimistic}
+                    disabled={busy != null}
+                    onChange={(event) => setOptimistic(event.target.value)}
+                  />
+                </Field>
+                <Field label={t('board.detail.estimateM')}>
+                  <TextInput
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    value={likely}
+                    disabled={busy != null}
+                    onChange={(event) => setLikely(event.target.value)}
+                  />
+                </Field>
+                <Field label={t('board.detail.estimateP')}>
+                  <TextInput
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    value={pessimistic}
+                    disabled={busy != null}
+                    onChange={(event) => setPessimistic(event.target.value)}
+                  />
+                </Field>
+                <EstimateCell
+                  label={t('board.detail.estimateE')}
+                  value={previewE != null ? formatMinutes(previewE) : '—'}
+                  emphasize
+                />
+              </div>
+              <p className="text-[0.78rem] text-muted-foreground">
+                {t('board.detail.estimateHintLive')}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="primary"
+                  loading={busy === 'estimate'}
+                  disabled={busy != null}
+                >
+                  {t('board.detail.estimateSave')}
+                </Button>
+              </div>
+            </form>
+          ) : live && isSummary ? (
+            <>
+              {hasEstimate ? (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <EstimateCell
+                    label={t('board.detail.estimateO')}
+                    value={formatMinutes(card.estimateOptimistic)}
+                  />
+                  <EstimateCell
+                    label={t('board.detail.estimateM')}
+                    value={formatMinutes(card.estimateLikely)}
+                  />
+                  <EstimateCell
+                    label={t('board.detail.estimateP')}
+                    value={formatMinutes(card.estimatePessimistic)}
+                  />
+                  <EstimateCell
+                    label={t('board.detail.estimateE')}
+                    value={formatMinutes(card.estimateHours)}
+                    emphasize
+                  />
+                </div>
+              ) : (
+                <p className="text-[0.88rem] text-muted-foreground">
+                  {t('board.detail.estimateEmpty')}
+                </p>
+              )}
+              <p className="text-[0.78rem] text-muted-foreground">
+                {t('board.detail.summaryEstimate')}
+                {(card.unestimatedTasks ?? 0) > 0
+                  ? ` ${t('task.unestimated', { n: card.unestimatedTasks ?? 0 })}`
+                  : ''}
+              </p>
+            </>
+          ) : hasEstimate ? (
             <>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <EstimateCell
                   label={t('board.detail.estimateO')}
-                  value={formatHours(card.estimateOptimistic)}
+                  value={formatMinutes(card.estimateOptimistic)}
                 />
                 <EstimateCell
                   label={t('board.detail.estimateM')}
-                  value={formatHours(card.estimateLikely)}
+                  value={formatMinutes(card.estimateLikely)}
                 />
                 <EstimateCell
                   label={t('board.detail.estimateP')}
-                  value={formatHours(card.estimatePessimistic)}
+                  value={formatMinutes(card.estimatePessimistic)}
                 />
                 <EstimateCell
                   label={t('board.detail.estimateE')}
-                  value={formatEstimate(card.estimateHours, card.estimateConfirmed)}
+                  value={formatMinutes(card.estimateHours)}
                   emphasize
                 />
               </div>
@@ -133,7 +476,50 @@ export function TaskCardDetail({
           )}
         </section>
 
-        {/* 层级 */}
+        {live ? (
+          <section className="flex flex-col gap-2">
+            <SectionLabel>{t('task.actual')}</SectionLabel>
+            {isSummary ? (
+              <>
+                <p className="font-mono text-[0.95rem] tabular-nums text-heading">
+                  {card.actualMinutes != null
+                    ? formatHours(minutesToHours(card.actualMinutes))
+                    : t('task.actualNone')}
+                </p>
+                <p className="text-[0.78rem] text-muted-foreground">
+                  {t('task.summaryActual')}
+                  {(card.unmeasuredTasks ?? 0) > 0
+                    ? ` ${t('task.unmeasured', { n: card.unmeasuredTasks ?? 0 })}`
+                    : ''}
+                </p>
+              </>
+            ) : (
+              <form className="flex flex-col gap-3" onSubmit={(event) => void saveActual(event)}>
+                <Field label={t('task.actual')} hint={t('task.actualHint')}>
+                  <TextInput
+                    type="number"
+                    min="0"
+                    step="0.25"
+                    inputMode="decimal"
+                    value={actualHours}
+                    disabled={busy != null}
+                    onChange={(event) => setActualHours(event.target.value)}
+                  />
+                </Field>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="primary"
+                  loading={busy === 'actual'}
+                  disabled={busy != null}
+                >
+                  {t('task.actualSave')}
+                </Button>
+              </form>
+            )}
+          </section>
+        ) : null}
+
         <section className="flex flex-col gap-2">
           <SectionLabel>{t('board.detail.hierarchy')}</SectionLabel>
           <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5">
@@ -178,7 +564,6 @@ export function TaskCardDetail({
           </div>
         </section>
 
-        {/* 依赖：API 还没有平级前置，真实数据不展示空壳 */}
         {live ? null : (
           <section className="grid gap-3 sm:grid-cols-2">
             <DepList
@@ -199,7 +584,6 @@ export function TaskCardDetail({
           </section>
         )}
 
-        {/* 来源 */}
         <section className="flex flex-col gap-2">
           <SectionLabel>{t('board.detail.sources')}</SectionLabel>
           {card.documentId ? (
@@ -237,7 +621,6 @@ export function TaskCardDetail({
           ) : null}
         </section>
 
-        {/* 时间 */}
         <section className="flex flex-col gap-2">
           <SectionLabel>{t('board.detail.timestamps')}</SectionLabel>
           <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -269,6 +652,17 @@ export function TaskCardDetail({
         </p>
       </div>
     </Modal>
+    <ConfirmDialog
+      open={deleteOpen}
+      title={t('board.detail.delete')}
+      confirmLabel={t('common.delete')}
+      loading={busy === 'delete'}
+      onCancel={() => setDeleteOpen(false)}
+      onConfirm={() => void confirmDelete()}
+    >
+      {t('board.detail.deleteConfirm')}
+    </ConfirmDialog>
+    </>
   )
 }
 
@@ -381,7 +775,6 @@ function TaskRefButton({
   const onBoard = cardsById.has(refItem.id)
 
   if (!onBoard) {
-    // 容器或未上板任务：只展示，不可跳转
     return (
       <span className="min-w-0 text-[0.88rem] text-heading">
         <span className="font-medium">{refItem.title}</span>

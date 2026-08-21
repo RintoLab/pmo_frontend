@@ -12,7 +12,11 @@ function task(partial: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
     status: 'open',
     assignee_id: null,
     estimate: null,
+    difficulty: null,
+    unrated_tasks: null,
     unestimated_tasks: null,
+    actual_minutes: null,
+    unmeasured_tasks: null,
     due_on: null,
     started_at: null,
     completed_at: null,
@@ -46,6 +50,7 @@ describe('tasksToWbsForest', () => {
     const solo = forest.unscheduled[1]
     expect(solo.isContainer).toBe(false)
     expect(solo.estimateConfirmed).toBe(false)
+    expect(solo.hasEstimate).toBe(false)
   })
 
   it('maps open → todo and treats missing parents as roots', () => {
@@ -57,7 +62,7 @@ describe('tasksToWbsForest', () => {
     expect(forest.unscheduled[0].id).toBe('orphan')
   })
 
-  it('converts estimate minutes to hours and rolls up progress', () => {
+  it('keeps estimate minutes and rolls up progress', () => {
     const forest = tasksToWbsForest([
       task({
         id: 'sum',
@@ -81,10 +86,11 @@ describe('tasksToWbsForest', () => {
       }),
     ])
     const group = forest.unscheduled[0]
-    expect(group.estimateHours).toBe(2)
+    expect(group.estimateHours).toBe(120)
+    expect(group.hasEstimate).toBe(true)
     expect(group.estimateConfirmed).toBe(true)
     expect(group.progress).toBe(0.5)
-    expect(group.children[0].estimateHours).toBe(1)
+    expect(group.children[0].estimateHours).toBe(60)
     expect(group.children[0].estimateConfirmed).toBe(true)
   })
 })

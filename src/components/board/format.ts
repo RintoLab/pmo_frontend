@@ -15,6 +15,19 @@ export function formatHours(hours: number): string {
   return Number.isInteger(rounded) ? `${rounded}h` : `${rounded}h`
 }
 
+export function formatMinutes(minutes: number): string {
+  return `${Math.round(minutes)}m`
+}
+
+/** 列表预览：`30m / 60m / 120m` */
+export function formatThreePointPreview(
+  optimistic: number,
+  likely: number,
+  pessimistic: number,
+): string {
+  return `${formatMinutes(optimistic)} / ${formatMinutes(likely)} / ${formatMinutes(pessimistic)}`
+}
+
 export const STATUS_LABEL_KEY: Record<BoardTaskStatus, MessageKey> = {
   todo: 'board.column.todo',
   in_progress: 'board.column.in_progress',

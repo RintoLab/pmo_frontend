@@ -49,8 +49,17 @@ function toNode(task: Task, childrenOf: Map<string, Task[]>): WbsNode {
     title: task.title,
     status,
     isContainer,
+    hasEstimate: task.estimate != null,
+    estimateOptimistic: task.estimate?.optimistic ?? 0,
+    estimateLikely: task.estimate?.likely ?? 0,
+    estimatePessimistic: task.estimate?.pessimistic ?? 0,
     estimateHours,
     estimateConfirmed,
+    difficulty: task.difficulty,
+    unratedTasks: task.unrated_tasks,
+    unestimatedTasks: task.unestimated_tasks,
+    actualMinutes: task.actual_minutes,
+    unmeasuredTasks: task.unmeasured_tasks,
     progress,
     blocked: false,
     children,
@@ -67,15 +76,15 @@ function rollup(
   isContainer: boolean,
 ): { progress: number; estimateHours: number; estimateConfirmed: boolean } {
   if (!isContainer) {
-    const hours = minutesToHours(task.estimate?.expected ?? null)
+    const minutes = task.estimate?.expected ?? 0
     return {
       progress: leafProgress(mapStatus(task.status)),
-      estimateHours: hours,
+      estimateHours: minutes,
       estimateConfirmed: task.estimate != null,
     }
   }
 
-  const hours = minutesToHours(task.estimate?.expected ?? null)
+  const minutes = task.estimate?.expected ?? 0
   const confirmed =
     task.unestimated_tasks === 0 && (task.estimate != null || children.length === 0)
 
@@ -89,7 +98,7 @@ function rollup(
 
   return {
     progress: weight > 0 ? contribution / weight : 0,
-    estimateHours: hours,
+    estimateHours: minutes,
     estimateConfirmed: confirmed,
   }
 }
@@ -125,7 +134,4 @@ function leafWeight(node: WbsNode): { weight: number; contribution: number } {
   return { weight, contribution }
 }
 
-function minutesToHours(minutes: number | null): number {
-  if (minutes == null) return 0
-  return minutes / 60
-}
+

@@ -37,11 +37,16 @@ const dict: Record<MessageKey, string> = {
   'error.code.annotation_not_found':
     'A selected annotation is missing or belongs to another document.',
   'error.code.task_state_conflict': 'The task state has changed; refresh and try again',
+  'error.code.task_already_claimed': 'This task was already claimed; pick another',
   'error.code.dependency_cycle': 'Task dependencies form a cycle; check the dependency graph',
   'error.code.task_blocked': 'The task is blocked by upstream work and cannot be claimed yet',
   'error.code.review_round_open': 'A review round is already in progress',
   'error.code.invalid_block_op': 'Invalid document operation',
   'error.code.invalid_estimate': 'Invalid three-point estimate (must satisfy O ≤ M ≤ P)',
+  'error.code.invalid_difficulty': 'Difficulty must be 1, 2, 3, 5, 8, 13, or 21',
+  'error.code.nothing_to_estimate': 'There is nothing left to estimate',
+  'error.code.no_estimation_actor':
+    'No one is assigned to run estimates — pick one in Settings',
   'error.code.task_not_splittable': 'The task cannot be split in its current state',
   'error.code.unauthorized': 'Unauthorized; check the deployment token configuration',
   'error.code.forbidden': 'You do not have permission to perform this action',
@@ -83,6 +88,12 @@ const dict: Record<MessageKey, string> = {
   'error.field.title': 'Title',
   'error.field.project_id': 'Project',
   'error.field.actor_id': 'AI actor',
+  'error.field.estimate': 'Estimate',
+  'error.field.optimistic': 'Optimistic estimate',
+  'error.field.likely': 'Likely estimate',
+  'error.field.pessimistic': 'Pessimistic estimate',
+  'error.field.difficulty': 'Difficulty',
+  'error.field.actual_minutes': 'Actual time',
   'error.field.base': 'Overall',
 
   // Navigation
@@ -278,7 +289,30 @@ const dict: Record<MessageKey, string> = {
   'board.disclaimer':
     'Read-only lanes: click a card for details. Leaf tasks only, flat; containers stay off the board; cancelled tasks are hidden by default. Drag-to-move lands with the task API.',
   'board.disclaimerLive':
-    'Read-only lanes: click a card for details. Containers stay off the board; cancelled tasks are hidden by default. Status changes come later.',
+    'Click a card for details, fill estimates, cancel, or reopen. Claiming and starting are done by the client. Containers stay off the board.',
+  'board.estimateNone': 'No estimate',
+  'task.difficulty': 'Difficulty',
+  'task.difficultyHint': 'Story points, not duration.',
+  'task.difficultyNone': 'Unrated',
+  'task.unrated': '{n} unrated',
+  'task.unestimated': '{n} unestimated',
+  'task.actual': 'Actual time',
+  'task.actualHint':
+    'How long the work took, not wall-clock. Enter hours; they are saved as minutes.',
+  'task.actualNone': 'Not recorded',
+  'task.unmeasured': '{n} unmeasured',
+  'task.actualSave': 'Save actual time',
+  'task.actualInvalid': 'Actual time must be non-negative.',
+  'task.summaryActual':
+    'A summary node takes actual time from its children and cannot be edited.',
+  'task.estimateAi': 'Estimate time',
+  'task.difficultyAi': 'Estimate difficulty',
+  'task.estimation.running': 'Estimating…',
+  'task.estimation.retry': 'Retry',
+  'task.estimation.openSettings': 'Open settings',
+  'task.estimation.alreadyDone': 'Already estimated',
+  'board.reopen': 'Reopen',
+  'board.cancelTask': 'Cancel task',
   'board.aria': 'Task board for iteration {name}',
   'board.ariaAll': 'Project task board',
   'board.detail.body': 'Description',
@@ -290,8 +324,18 @@ const dict: Record<MessageKey, string> = {
   'board.detail.estimateE': 'Expected E',
   'board.detail.estimateHint':
     'E = (O + P + 4M) / 6. Unconfirmed estimates still count toward progress and schedule; they are only flagged.',
+  'board.detail.estimateHintLive': 'E = (O + P + 4M) / 6. Values are minutes.',
   'board.detail.estimateEmpty':
     'No estimate yet. Tasks filed from a document leave three-point estimates empty for people to fill in.',
+  'board.detail.estimateSave': 'Save estimate',
+  'board.detail.estimateIncomplete': 'All three points are required, in minutes.',
+  'board.detail.estimateInvalid': 'Estimates must be non-negative and satisfy O ≤ M ≤ P.',
+  'board.detail.actions': 'Actions',
+  'board.detail.delete': 'Delete task',
+  'board.detail.deleteConfirm':
+    'Deletion cannot be undone. Delete if this row should not exist; use Cancel if the work is simply dropped.',
+  'board.detail.summaryEstimate':
+    'A summary node takes its estimate from its children and cannot be edited.',
   'board.detail.hierarchy': 'Hierarchy',
   'board.detail.parent': 'Parent',
   'board.detail.noParent': 'None (top-level)',
@@ -313,7 +357,7 @@ const dict: Record<MessageKey, string> = {
   'board.detail.readonlyHint':
     'Read-only for now. Claim, edit estimates, split, and edit dependencies land with the task API.',
   'board.detail.readonlyHintLive':
-    'Read-only for now. Claim, change status, and fill estimates will land here later.',
+    'Claiming and starting are done by the client. Split and dependency edits come later.',
 
   // WBS (design/05 §8, read-only structure view; sample data until task API is ready)
   'wbs.title': 'WBS',
@@ -324,8 +368,7 @@ const dict: Record<MessageKey, string> = {
   'wbs.heading': 'Work breakdown',
   'wbs.subtitle':
     'See how work is decomposed and what is still outside an iteration. Read-only; change tasks on the board.',
-  'wbs.subtitleLive':
-    'Shown as a parent/child tree. Tasks filed from a document have empty estimates.',
+  'wbs.subtitleLive': 'Shown as a parent/child tree. Click a task to open details.',
   'wbs.sample': 'Sample data',
   'wbs.section.scheduled': 'Scheduled',
   'wbs.section.unscheduled': 'Unscheduled',
@@ -346,7 +389,7 @@ const dict: Record<MessageKey, string> = {
   'wbs.disclaimer':
     'Read-only structure view: containers and unscheduled work included. Hierarchy and rolled-up progress only; schedule or change status on the board once the task API lands.',
   'wbs.disclaimerLive':
-    'Read-only structure view. The board and Gantt are still placeholders; status changes come later.',
+    'Click a task for details. Claiming and starting are done by the client; the page can fill estimates, cancel, reopen, or delete.',
   'wbs.aria': 'Project WBS (current iteration {name})',
   'wbs.ariaAll': 'Project task WBS',
 
@@ -809,6 +852,17 @@ const dict: Record<MessageKey, string> = {
     '“{name}” currently breaks down formal documents.',
   'actors.decompositionActorUpdated': 'Document breakdown AI updated',
   'actors.decompositionActorLoadFailed': 'Could not load breakdown role settings',
+  'actors.estimationActor': 'Task estimation AI',
+  'actors.estimationActorDesc':
+    'Choose the AI that rates task difficulty and fills three-point estimates. With none selected, estimation is refused.',
+  'actors.estimationActorSelect': 'AI responsible for estimation',
+  'actors.estimationActorFallback': '(None)',
+  'actors.estimationActorFallbackHint':
+    'None selected; starting an estimate will be refused.',
+  'actors.estimationActorSelectedHint':
+    '“{name}” currently estimates task difficulty and duration.',
+  'actors.estimationActorUpdated': 'Task estimation AI updated',
+  'actors.estimationActorLoadFailed': 'Could not load estimation role settings',
   'actors.note':
     'LLM credentials are not configured here — they are managed by pi on the server. No API key inputs appear in settings.',
   'actors.created': 'AI persona created',

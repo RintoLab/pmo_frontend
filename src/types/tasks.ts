@@ -17,6 +17,41 @@ export interface TaskEstimate {
   expected: number
 }
 
+/** 写估时不传 `expected`，服务端按 PERT 算。 */
+export type TaskEstimateInput = {
+  optimistic: number
+  likely: number
+  pessimistic: number
+}
+
+export type TaskUpdateInput = {
+  title?: string
+  description?: string | null
+  parent_id?: string | null
+  document_id?: string | null
+  due_on?: string | null
+  estimate?: TaskEstimateInput | null
+  difficulty?: TaskDifficulty | null
+  actual_minutes?: number | null
+}
+
+/**
+ * 任务难度（Fibonacci 故事点）。不是时长。
+ * work 手填；summary 永远是 null，只看 unrated_tasks。
+ */
+export const TASK_DIFFICULTIES = [1, 2, 3, 5, 8, 13, 21] as const
+export type TaskDifficulty = (typeof TASK_DIFFICULTIES)[number]
+
+export type EstimationKind = 'difficulty' | 'time'
+
+/** 频道 `estimation` 终态。数字不在消息里，succeeded 之后要重新拉任务。 */
+export interface EstimationEvent {
+  job_id: number
+  kind: EstimationKind
+  status: 'succeeded' | 'failed'
+  error: string | null
+}
+
 export interface Task {
   id: string
   project_id: string
@@ -34,11 +69,19 @@ export interface Task {
   status: TaskStatus
   assignee_id: string | null
   estimate: TaskEstimate | null
+  /** work：1/2/3/5/8/13/21 或 null。summary：永远 null。 */
+  difficulty: TaskDifficulty | null
+  /** summary：底下还有几条 work 没打点。work：永远 null。 */
+  unrated_tasks: number | null
   /**
    * 汇总节点：底下有几条 work 后代没填估时。work 行为 null。
    * 和 estimate 一起读：estimate 为 null 不是 0。
    */
   unestimated_tasks: number | null
+  /** work：记下的分钟。summary：有值后代求和，全空则 null。 */
+  actual_minutes: number | null
+  /** summary：底下还有几条 work 没记实际耗时。work：永远 null。 */
+  unmeasured_tasks: number | null
   due_on: string | null
   started_at: string | null
   completed_at: string | null

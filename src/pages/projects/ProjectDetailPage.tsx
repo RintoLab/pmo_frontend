@@ -13,11 +13,12 @@ import {
 import { listDocuments } from '@/api/documents'
 import { listProjectTasks } from '@/api/tasks'
 import { documentTitle } from '@/types/docs'
-import { tasksToBoard } from '@/lib/boardFromTasks'
+import { taskDetailCard, tasksToBoard } from '@/lib/boardFromTasks'
 import { tasksToGantt } from '@/lib/ganttFromTasks'
 import { tasksToWbsForest } from '@/lib/wbsFromTasks'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
+import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import { BOARD_TASK_PARAM, TaskBoard } from '@/components/board/TaskBoard'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { MiniGantt } from '@/components/gantt/MiniGantt'
@@ -63,6 +64,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAsync } from '@/hooks/useAsync'
+import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import type {
@@ -127,18 +129,22 @@ export function ProjectDetailPage() {
     async (signal) => (await listProjectTasks(slug, {}, signal)).data,
     [slug],
   )
-  const wbsForest = useMemo(
-    () => tasksToWbsForest(tasksQuery.data ?? []),
-    [tasksQuery.data],
-  )
-  const taskBoard = useMemo(
-    () => tasksToBoard(tasksQuery.data ?? []),
-    [tasksQuery.data],
-  )
-  const ganttSchedule = useMemo(
-    () => tasksToGantt(tasksQuery.data ?? []),
-    [tasksQuery.data],
-  )
+  const tasks = tasksQuery.data
+  const wbsForest = useMemo(() => tasksToWbsForest(tasks ?? []), [tasks])
+  const taskBoard = useMemo(() => tasksToBoard(tasks ?? []), [tasks])
+  const ganttSchedule = useMemo(() => tasksToGantt(tasks ?? []), [tasks])
+  const {
+    value: selectedTaskId,
+    open: openTask,
+    close: closeTask,
+  } = useSearchParamOverlay(BOARD_TASK_PARAM)
+  const taskCardsById = useMemo(() => {
+    const list = tasks ?? []
+    return new Map(list.map((task) => [task.id, taskDetailCard(task, list)] as const))
+  }, [tasks])
+  const selectedTaskCard = selectedTaskId
+    ? (taskCardsById.get(selectedTaskId) ?? null)
+    : null
 
   const [importOpen, setImportOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
@@ -396,7 +402,6 @@ export function ProjectDetailPage() {
             const next = new URLSearchParams(prev)
             if (tab === 'board') next.delete('tab')
             else next.set('tab', tab)
-            if (tab !== 'board') next.delete(BOARD_TASK_PARAM)
             return next
           })
         }}
@@ -433,7 +438,11 @@ export function ProjectDetailPage() {
               </div>
             </Alert>
           ) : (
-            <TaskBoard key={project.slug} board={taskBoard} />
+            <TaskBoard
+              key={project.slug}
+              board={taskBoard}
+              onOpenCard={openTask}
+            />
           )}
         </TabsContent>
 
@@ -453,7 +462,11 @@ export function ProjectDetailPage() {
               </div>
             </Alert>
           ) : (
-            <WbsTree key={project.slug} forest={wbsForest} />
+            <WbsTree
+              key={project.slug}
+              forest={wbsForest}
+              onOpenNode={openTask}
+            />
           )}
         </TabsContent>
 
@@ -543,6 +556,15 @@ export function ProjectDetailPage() {
           </section>
         </TabsContent>
       </Tabs>
+
+      <TaskCardDetail
+        card={selectedTaskCard}
+        cardsById={taskCardsById}
+        live
+        onClose={closeTask}
+        onOpenCard={openTask}
+        onMutated={() => void tasksQuery.reload()}
+      />
 
       <DocumentImportModal
         open={importOpen}

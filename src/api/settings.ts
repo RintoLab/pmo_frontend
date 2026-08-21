@@ -39,3 +39,11 @@ export function updateDecompositionActor(
 ) {
   return updateSettingActor('decomposition_actor', actorId, signal)
 }
+
+/** 指定给任务打难度 / 补估时的 AI。传 null 表示清空；清空后估算会被拒绝。 */
+export function updateEstimationActor(
+  actorId: string | null,
+  signal?: AbortSignal,
+) {
+  return updateSettingActor('estimation_actor', actorId, signal)
+}
