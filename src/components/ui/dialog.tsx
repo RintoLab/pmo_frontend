@@ -41,12 +41,14 @@ export function DialogOverlay({
   )
 }
 
-/** 下拉菜单 portal 在 dialog 外，避免点击选项被当成 outside 关掉弹层 */
+/** 下拉菜单 / 气泡 portal 在 dialog 外，避免点击选项被当成 outside 关掉弹层 */
 function keepOpenForPortaledOverlay(event: Event) {
   const target = event.target
   if (
     target instanceof Element &&
-    target.closest('[data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"]')
+    target.closest(
+      '[data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="popover-content"]',
+    )
   ) {
     event.preventDefault()
   }
@@ -67,7 +69,7 @@ export function DialogContent({
         <DialogPrimitive.Content
           data-slot="dialog-content"
           className={cn(
-            'flex max-h-[min(84vh,900px)] w-full max-w-[480px] flex-col rounded-2xl border border-border bg-card shadow-card outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+            'relative flex max-h-[min(84vh,900px)] w-full max-w-[480px] flex-col rounded-2xl border border-border bg-card shadow-card outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
             className,
           )}
           {...props}

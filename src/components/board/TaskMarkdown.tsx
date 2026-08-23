@@ -3,11 +3,23 @@ import { parseMarkdownSegments, type MarkdownSegment } from '@/lib/markdownSegme
 import { cn } from '@/lib/utils'
 
 /** 任务 description 是 Markdown；字面下划线会写成 `document\_id`。 */
-export function TaskMarkdown({ text }: { text: string }) {
+export function TaskMarkdown({
+  text,
+  className,
+}: {
+  text: string
+  /** 覆盖根容器样式（如放大字号）；段落会继承根字号 */
+  className?: string
+}) {
   const segments = parseMarkdownSegments(text)
   if (segments.length === 0) return null
   return (
-    <div className="flex flex-col text-[0.95rem] leading-relaxed text-card-foreground">
+    <div
+      className={cn(
+        'flex flex-col text-[0.95rem] leading-relaxed text-card-foreground',
+        className,
+      )}
+    >
       {segments.map((segment, i) => (
         <Segment key={i} segment={segment} />
       ))}

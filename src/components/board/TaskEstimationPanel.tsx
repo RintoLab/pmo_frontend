@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Sparkles } from 'lucide-react'
 import { estimateTask } from '@/api/estimations'
 import { ApiError } from '@/api/errors'
 import { lookupJob } from '@/api/jobs'
@@ -150,9 +150,13 @@ export function TaskEstimationPanel({
   if (!showDifficulty && !showTime && !missingActor) return null
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-wrap items-center gap-x-3 gap-y-2">
       {missingActor ? (
-        <Alert variant="warning" title={t('error.code.no_estimation_actor')}>
+        <Alert
+          variant="warning"
+          className="w-full"
+          title={t('error.code.no_estimation_actor')}
+        >
           <Link to="/settings/actors" className="underline">
             {t('task.estimation.openSettings')}
           </Link>
@@ -197,26 +201,26 @@ function EstimationRow({
 
   if (slot.running) {
     return (
-      <div className="flex items-center gap-2 text-[0.88rem] text-muted-foreground">
-        <Loader2 aria-hidden className="size-4 animate-spin" />
+      <span className="inline-flex items-center gap-2 text-[0.84rem] text-muted-foreground">
+        <Loader2 aria-hidden className="size-3.5 animate-spin" />
         <span>
           {t('task.estimation.running')}
-          <span className="ml-1.5 text-heading">{label}</span>
+          <span className="ml-1 text-heading">{label}</span>
         </span>
-      </div>
+      </span>
     )
   }
 
   if (slot.failed) {
     return (
-      <div className="flex flex-col gap-2">
-        <p className="whitespace-pre-wrap text-[0.88rem] text-destructive">
+      <span className="inline-flex flex-wrap items-center gap-2 text-[0.84rem]">
+        <span className="whitespace-pre-wrap text-destructive">
           {slot.error || t('common.unknownError')}
-        </p>
+        </span>
         <Button size="sm" loading={busy} onClick={onStart}>
           {t('task.estimation.retry')}
         </Button>
-      </div>
+      </span>
     )
   }
 
@@ -224,6 +228,7 @@ function EstimationRow({
 
   return (
     <Button size="sm" loading={busy} onClick={onStart}>
+      <Sparkles aria-hidden className="size-3.5" />
       {label}
     </Button>
   )

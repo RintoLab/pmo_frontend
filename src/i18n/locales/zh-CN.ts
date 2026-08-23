@@ -294,6 +294,8 @@ export default {
   'board.ariaAll': '项目任务看板',
   'board.detail.body': '说明',
   'board.detail.bodyEmpty': '暂无说明',
+  'board.detail.zoomIn': '放大',
+  'board.detail.zoomOut': '缩小',
   'board.detail.estimate': '三点估时',
   'board.detail.estimateO': '乐观 O',
   'board.detail.estimateM': '最可能 M',

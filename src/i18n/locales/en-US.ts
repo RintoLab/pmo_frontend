@@ -317,6 +317,8 @@ const dict: Record<MessageKey, string> = {
   'board.ariaAll': 'Project task board',
   'board.detail.body': 'Description',
   'board.detail.bodyEmpty': 'No description',
+  'board.detail.zoomIn': 'Zoom in',
+  'board.detail.zoomOut': 'Zoom out',
   'board.detail.estimate': 'Three-point estimate',
   'board.detail.estimateO': 'Optimistic O',
   'board.detail.estimateM': 'Likely M',

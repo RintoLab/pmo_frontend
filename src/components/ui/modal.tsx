@@ -15,17 +15,26 @@ import {
 export function Modal({
   open,
   title,
+  headerExtra,
+  headerActions,
   children,
   onClose,
   footer,
   wide = false,
+  zoomed = false,
 }: {
   open: boolean
   title: ReactNode
+  /** 标题下方的附加区（如元信息条），随头部固定不滚动 */
+  headerExtra?: ReactNode
+  /** 标题行右侧的操作图标（与标题平级，不进 DialogTitle 可访问名） */
+  headerActions?: ReactNode
   children: ReactNode
   onClose: () => void
   footer?: ReactNode
   wide?: boolean
+  /** 放大阅读：用更宽的版心铺开整张卡片 */
+  zoomed?: boolean
 }) {
   return (
     <Dialog
@@ -34,9 +43,25 @@ export function Modal({
         if (!next) onClose()
       }}
     >
-      <DialogContent className={wide ? 'sm:max-w-[640px]' : undefined}>
+      <DialogContent
+        className={
+          zoomed
+            ? 'sm:max-w-[1200px] max-h-[88vh]'
+            : wide
+              ? 'sm:max-w-[640px]'
+              : undefined
+        }
+      >
+        {headerActions ? (
+          <div data-slot="dialog-header-actions" className="absolute top-3 right-[46px] z-10 flex items-center gap-1">
+            {headerActions}
+          </div>
+        ) : null}
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className={headerActions ? 'pr-[92px]' : undefined}>
+            {title}
+          </DialogTitle>
+          {headerExtra}
         </DialogHeader>
         <DialogBody>{children}</DialogBody>
         {footer ? <DialogFooter>{footer}</DialogFooter> : null}
