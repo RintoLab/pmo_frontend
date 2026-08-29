@@ -175,7 +175,7 @@ export function AnnotationCard({
                     variant="ghost"
                     onClick={() => onConfirm(annotation)}
                     disabled={busy}
-                    className="size-7 hover:text-success"
+                    className="size-7 bg-success-soft/60 text-success hover:bg-success-soft"
                     aria-label={t('ann.confirm')}
                     title={t('ann.confirm')}
                   >
@@ -189,7 +189,7 @@ export function AnnotationCard({
                     variant="ghost"
                     onClick={() => onUnconfirm(annotation)}
                     disabled={busy}
-                    className="size-7"
+                    className="size-7 bg-warning-soft/60 text-warning hover:bg-warning-soft"
                     aria-label={t('ann.unconfirm')}
                     title={t('ann.unconfirm')}
                   >
@@ -203,7 +203,7 @@ export function AnnotationCard({
                     variant="ghost"
                     onClick={() => onDelete(annotation)}
                     disabled={busy}
-                    className="size-7 hover:bg-destructive-soft hover:text-destructive"
+                    className="size-7 bg-destructive-soft/50 text-destructive hover:bg-destructive-soft"
                     aria-label={t('ann.delete')}
                     title={t('ann.delete')}
                   >
@@ -262,11 +262,16 @@ export function AnnotationCard({
               ) : null}
 
               {annotation.replies.length > 0 ? (
-                <ul className="mt-2 flex flex-col gap-1.5 border-l-2 border-border pl-2.5">
+                <ul className="mt-2 flex flex-col gap-2">
                   {annotation.replies.map((r) => (
                     <li
                       key={r.id}
-                      className="group/reply text-[0.84rem] leading-snug"
+                      className={cn(
+                        'group/reply rounded-md border px-2 py-1.5 text-[0.84rem] leading-snug',
+                        r.actor_kind === 'ai'
+                          ? 'border-info/20 bg-info-soft/25'
+                          : 'border-border/70 bg-muted/35',
+                      )}
                     >
                       <div className="flex items-start gap-1">
                         <div className="min-w-0 flex-1">
@@ -316,7 +321,7 @@ export function AnnotationCard({
                     variant="ghost"
                     onClick={() => setReplyOpen((v) => !v)}
                     disabled={busy}
-                    className="size-8"
+                    className="size-8 bg-primary-soft/60 text-primary hover:bg-primary-soft"
                     aria-label={t('ann.reply')}
                     title={t('ann.reply')}
                   >
@@ -330,7 +335,7 @@ export function AnnotationCard({
                     variant="ghost"
                     onClick={() => onRequestAiReply(annotation)}
                     disabled={aiReplyLoading}
-                    className="size-8"
+                    className="size-8 bg-info-soft/60 text-info hover:bg-info-soft"
                     aria-label={t('ann.aiReply.action')}
                     title={t('ann.aiReply.action')}
                     aria-busy={aiReplyLoading}
