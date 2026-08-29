@@ -647,7 +647,7 @@ export default {
   'ann.toolbar.label': '选区批注',
   'ann.toolbar.annotate': '批注 {n} 段',
   'ann.reader.hint': '默认可正常划选文字并继续批注。正文淡色标记可点击定位；按住 Shift 再拖动，可把鼠标所在的最小范围批注拖进聊天作为引用。',
-  'ann.drag': '按住 Shift 拖拽批注作为引用',
+  'ann.drag': '拖拽批注作为引用',
   'ann.marks.label': '批注痕迹',
   'ann.marks.toggle': '显示/隐藏正文中的批注痕迹',
   'ann.reader.toggleBlock': '选中/取消该段',

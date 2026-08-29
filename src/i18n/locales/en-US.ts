@@ -695,7 +695,7 @@ const dict: Record<MessageKey, string> = {
   'ann.toolbar.annotate': 'Annotate {n}',
   'ann.reader.hint':
     'Text stays selectable for new annotations. Click a mark to open it, or hold Shift and drag the smallest annotation under the pointer into chat.',
-  'ann.drag': 'Hold Shift and drag annotation as a reference',
+  'ann.drag': 'Drag annotation as a reference',
   'ann.marks.label': 'Marks',
   'ann.marks.toggle': 'Show or hide annotation marks in the document',
   'ann.reader.toggleBlock': 'Toggle block selection',

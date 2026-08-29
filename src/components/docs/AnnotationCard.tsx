@@ -105,7 +105,13 @@ export function AnnotationCard({
       onMouseLeave={() => onHover?.(null)}
       onClick={(event) => {
         if (!(event.target instanceof Element)) return
-        if (event.target.closest('button, a, input, textarea, select')) return
+        if (
+          event.target.closest(
+            'button, a, input, textarea, select, [data-ann-drag-handle]',
+          )
+        ) {
+          return
+        }
         onFocus?.(annotation)
       }}
     >
@@ -136,16 +142,14 @@ export function AnnotationCard({
             ) : null}
             <span
               draggable
-              className="inline-flex cursor-default items-center text-muted-foreground/70 hover:text-primary active:cursor-grabbing"
+              data-ann-drag-handle
+              className="inline-flex cursor-grab items-center text-muted-foreground/70 hover:text-primary active:cursor-grabbing"
               role="img"
               aria-label={t('ann.drag')}
               title={t('ann.drag')}
+              onClick={(event) => event.stopPropagation()}
               onDragStart={(event) => {
                 event.stopPropagation()
-                if (!event.shiftKey) {
-                  event.preventDefault()
-                  return
-                }
                 writeAnnotationDrag(event.dataTransfer, [
                   {
                     type: 'annotation',
