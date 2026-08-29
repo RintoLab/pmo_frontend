@@ -179,14 +179,14 @@ export function ConversationList({
   const yesterdayKey = calendarDateKey(yesterday)
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 py-2">
         {showDraftItem ? (
           <button
             type="button"
             onClick={onNew}
             className={cn(
-              'mb-2 flex w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
+              'mb-2 flex min-w-0 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl border px-3 py-2.5 text-left transition-colors',
               draftActive
                 ? 'border-primary/40 bg-primary-soft text-primary'
                 : 'border-border bg-card text-heading hover:border-input hover:bg-muted/40',
@@ -195,7 +195,7 @@ export function ConversationList({
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
               <MessageSquarePlus className="size-3.5" />
             </span>
-            <span className="min-w-0 flex-1 font-semibold">{t('conv.new')}</span>
+            <span className="min-w-0 flex-1 truncate font-semibold">{t('conv.new')}</span>
           </button>
         ) : null}
         {groups.map((group, groupIndex) => {
@@ -211,7 +211,7 @@ export function ConversationList({
           const collapsed = collapsible && collapsedGroups.has(group.key)
 
           return (
-            <section key={group.key} aria-label={heading}>
+            <section key={group.key} className="min-w-0 overflow-hidden" aria-label={heading}>
               <h3
                 className={cn(
                   'pb-1.5 pt-2 text-xs font-semibold text-muted-foreground',
@@ -230,15 +230,15 @@ export function ConversationList({
                         return next
                       })
                     }
-                    className="flex w-full cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-left hover:bg-muted/60 hover:text-heading"
+                    className="flex min-w-0 w-full cursor-pointer items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left hover:bg-muted/60 hover:text-heading"
                   >
                     {collapsed ? (
                       <ChevronRight className="size-3.5" />
                     ) : (
                       <ChevronDown className="size-3.5" />
                     )}
-                    <span>{heading}</span>
-                    <span className="ml-auto font-normal tabular-nums">
+                    <span className="min-w-0 flex-1 truncate">{heading}</span>
+                    <span className="shrink-0 font-normal tabular-nums">
                       {group.items.length}
                     </span>
                   </button>
@@ -252,29 +252,30 @@ export function ConversationList({
                   type="button"
                   onClick={() => onOpen(c.id)}
                   className={cn(
-                    'mb-1.5 flex w-full cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-input hover:bg-muted/40',
+                    'mb-1.5 flex min-w-0 w-full cursor-pointer items-start gap-2.5 overflow-hidden rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-input hover:bg-muted/40',
                     c.status === 'waiting' && 'border-info/40 bg-info-soft/20',
                     c.id === activeId && 'border-primary/40 bg-primary-soft/60',
                   )}
                 >
                   <StatusIcon status={c.status} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate font-semibold text-heading">
+                  <span className="min-w-0 flex-1 overflow-hidden">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="block min-w-0 flex-1 truncate font-semibold text-heading">
                         {conversationTitle(c, t('conv.untitled'))}
                       </span>
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1.5 text-[0.75rem] text-muted-foreground">
-                      <span>{c.hot ? t('conv.hot') : t('conv.cold')}</span>
-                      {c.annotation_ids.length > 0 ? (
-                        <>
-                          <span>·</span>
-                          <span>{t('conv.annCount', { n: c.annotation_ids.length })}</span>
-                        </>
-                      ) : null}
-                      <span>·</span>
-                      <span>{formatRelativeTime(c.updated_at, locale)}</span>
-                      <span className="ml-auto">{t(`conv.status.${c.status}`)}</span>
+                    <span className="mt-0.5 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 overflow-hidden text-[0.75rem] text-muted-foreground">
+                      <span className="truncate">
+                        {c.hot ? t('conv.hot') : t('conv.cold')}
+                        {c.annotation_ids.length > 0
+                          ? ` · ${t('conv.annCount', { n: c.annotation_ids.length })}`
+                          : ''}
+                        {' · '}
+                        {formatRelativeTime(c.updated_at, locale)}
+                      </span>
+                      <span className="whitespace-nowrap">
+                        {t(`conv.status.${c.status}`)}
+                      </span>
                     </span>
                   </span>
                 </button>
@@ -766,7 +767,16 @@ export function ConversationDetail({
           {t('conv.dropRef')}
         </div>
       ) : null}
-      <header className="flex shrink-0 flex-col gap-1 border-b border-border px-1.5 py-1.5">
+      <header
+        className={cn(
+          'flex shrink-0 flex-col justify-center gap-1 border-b border-border bg-card',
+          backToAnnotation
+            ? 'min-h-12 px-1.5 py-1.5'
+            : showBackAction
+              ? 'h-12 px-1.5'
+              : 'h-12 px-3.5',
+        )}
+      >
         {backToAnnotation ? (
           <button
             type="button"

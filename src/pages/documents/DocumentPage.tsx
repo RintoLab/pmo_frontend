@@ -2995,7 +2995,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
-              <header className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2.5">
+              <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3.5">
                 <MessagesSquare className="size-4 text-primary" />
                 <h2 className="text-[0.95rem] font-semibold text-heading">
                   {t('conv.tab')}

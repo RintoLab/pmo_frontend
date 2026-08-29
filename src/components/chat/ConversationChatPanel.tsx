@@ -857,8 +857,8 @@ export const ConversationChatPanel = forwardRef<
   const isDraft = view === 'draft'
 
   const listPanel = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2.5">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3.5">
         <MessagesSquare className="size-4 text-primary" />
         <h2 className="text-[0.95rem] font-semibold text-heading">
           {t('conv.tab')}
@@ -930,12 +930,12 @@ export const ConversationChatPanel = forwardRef<
     return (
       <section
         className={cn(
-          'flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-card',
+          'flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-card',
           className,
         )}
         aria-label={t('conv.tab')}
       >
-        <aside className="flex w-72 shrink-0 border-r border-border bg-muted/20 lg:w-80">
+        <aside className="flex min-w-0 w-72 shrink-0 overflow-hidden border-r border-border bg-muted/20 lg:w-80">
           {listPanel}
         </aside>
         <div className="flex min-w-0 flex-1 bg-card">
