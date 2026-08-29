@@ -195,7 +195,6 @@ export default {
   'projects.form.namePlaceholder': '例如：PMO 系统',
   'projects.form.slug': '标识 (slug)',
   'projects.form.slugHint': '用于 URL 与 CLI，字母、数字与连字符',
-  'projects.form.slugChangeHint': '修改后 URL 会变',
   'projects.form.description': '描述',
   'projects.form.descriptionHint': '会作为 AI 上下文的一部分注入',
   'projects.form.descriptionPlaceholder': '这个项目要解决什么问题？',

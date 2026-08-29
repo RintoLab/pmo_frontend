@@ -173,7 +173,6 @@ export function ProjectDetailPage() {
     if (!projectQuery.data) return
     setEditForm({
       name: projectQuery.data.name,
-      slug: projectQuery.data.slug,
       description: projectQuery.data.description,
     })
     setEditError(null)
@@ -186,17 +185,12 @@ export function ProjectDetailPage() {
     setEditSubmitting(true)
     setEditError(null)
     try {
-      const { data } = await updateProject(projectQuery.data.slug, {
+      await updateProject(projectQuery.data.slug, {
         name: editForm.name?.trim(),
-        slug: editForm.slug?.trim(),
         description: editForm.description?.trim(),
       })
       setEditOpen(false)
-      if (data.slug !== slug) {
-        navigate(`/projects/${data.slug}`, { replace: true })
-      } else {
-        await projectQuery.reload()
-      }
+      await projectQuery.reload()
       flash.success(t('project.updated'))
     } catch (err) {
       setEditError(asApiError(err, t('project.updateFailed')))
@@ -702,18 +696,6 @@ export function ProjectDetailPage() {
             <TextInput
               value={editForm.name ?? ''}
               onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))}
-              required
-            />
-          </Field>
-          <Field
-            label={t('projects.form.slug')}
-            hint={t('projects.form.slugChangeHint')}
-            error={editError?.fieldErrors.slug}
-          >
-            <TextInput
-              value={editForm.slug ?? ''}
-              onChange={(e) => setEditForm((p) => ({ ...p, slug: e.target.value }))}
-              pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$"
               required
             />
           </Field>
