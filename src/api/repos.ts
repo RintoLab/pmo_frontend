@@ -6,6 +6,7 @@ import type {
   ProjectRepoCreateInput,
   ProjectRepoUpdateInput,
 } from '@/types/api'
+import type { Job } from '@/types/jobs'
 
 function base(slug: string) {
   return `/projects/${encodeURIComponent(slug)}/repos`
@@ -38,4 +39,12 @@ export function updateProjectRepo(
 
 export function deleteProjectRepo(slug: string, id: string, signal?: AbortSignal) {
   return api.delete(`${base(slug)}/${id}`, signal)
+}
+
+export function syncProjectRepo(slug: string, id: string, signal?: AbortSignal) {
+  return api.post<DataResponse<Job>>(
+    `${base(slug)}/${encodeURIComponent(id)}/sync`,
+    undefined,
+    signal,
+  )
 }

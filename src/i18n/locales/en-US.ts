@@ -62,6 +62,8 @@ const dict: Record<MessageKey, string> = {
   'error.code.no_chunks': 'This document has no headings, so there is nothing to file',
   'error.code.task_before_chunk':
     'A level-3 heading appears before the first level-2 heading, so it belongs to no group',
+  'error.code.workspace_not_configured':
+    'Repository workspace sync is not enabled on this server',
   'error.http.401': 'Unauthorized; check the deployment token configuration',
   'error.http.403': 'You do not have permission to perform this action',
   'error.http.404': 'Resource not found',
@@ -229,7 +231,7 @@ const dict: Record<MessageKey, string> = {
   'project.loadFailed': 'Unable to load project',
   'project.repos': 'Repositories',
   'project.reposHint':
-    'Mounted read-only so AI can read the real code. Until sync is wired up, this page only manages configuration.',
+    'Repositories are synced as read-only server copies for AI to inspect; this page shows whether each copy is usable.',
   'project.addRepo': 'Add repository',
   'project.editRepo': 'Edit repository',
   'project.reposEmptyTitle': 'No repositories configured',
@@ -241,13 +243,37 @@ const dict: Record<MessageKey, string> = {
   'project.repoSaveFailed': 'Failed to save repository',
   'project.repoDeleteConfirm': 'Delete repository "{name}"?',
   'project.repoDeleteConfirmTitle': 'Delete repository',
-  'project.repoColName': 'Directory',
+  'project.repoColName': 'Name',
   'project.repoColUrl': 'Git URL',
-  'project.repoColBranch': 'Branch',
   'project.repoColCredential': 'Credential',
-  'project.repoColSync': 'Last synced',
+  'project.repoColSync': 'Sync status',
   'project.syncFailed': 'Failed',
-  'project.repoNameHint': 'Directory name when mounted into the agent workspace',
+  'project.repoNameHint':
+    'Prefills from the Git URL and can be edited. Start with a letter or digit and use only letters, digits, . _ -',
+  'project.repoNameInvalid':
+    'Start with a letter or digit and use only letters, digits, . _ -',
+  'project.repoSync.waiting': 'Waiting to sync',
+  'project.repoSync.syncedAt': 'Synced · {time}',
+  'project.repoSync.failed': 'Sync failed',
+  'project.repoSync.staleAt': 'Current copy is from {time}',
+  'project.repoSync.unavailable': 'Unable to clone',
+  'project.repoSync.syncing': 'Syncing…',
+  'project.repoSync.retry': 'Sync again',
+  'project.repoSync.showError': 'Show original error',
+  'project.repoSync.errorDetail': 'Original Git error',
+  'project.repoSync.succeeded': 'Repository sync completed',
+  'project.repoSync.failedNotice':
+    'Sync failed; the server will continue using the last successful copy',
+  'project.repoSync.unavailableNotice':
+    'This repository has never cloned successfully and is unavailable to AI',
+  'project.repoSync.finishedUnknown':
+    'The sync job ended while repository status is still refreshing',
+  'project.repoSync.startFailed': 'Could not start repository sync',
+  'project.repoSync.timeout':
+    'Sync is still running. Automatic waiting stopped; check again or retry later.',
+  'project.repoSync.notConfiguredTitle': 'Repository sync is not enabled',
+  'project.repoSync.notConfiguredDesc':
+    'This server has no workspace configured. Repository settings remain editable, but no code copy is stored for AI.',
   'project.repoUrlHint': 'HTTPS is required when a credential is configured',
   'project.repoCredentialHint': 'Leave empty for public repositories',
   'project.noCredential': '(No credential)',
