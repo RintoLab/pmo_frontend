@@ -30,11 +30,9 @@ import { TextInput } from '@/components/ui/field'
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Modal } from '@/components/ui/modal'
@@ -318,78 +316,49 @@ export function TaskCardDetail({
           <div className="-ml-1.5 flex flex-wrap items-center gap-x-1 gap-y-1 text-[0.85rem]">
             {!isSummary ? (
               editable ? (
-                <DropdownMenu modal={false}>
-                  <DropdownMenuTrigger asChild disabled={busy != null}>
-                    <MetaButton
-                      icon={Gauge}
-                      label={t('task.difficulty')}
-                      status={
-                        <EstimationIndicator
-                          slot={estimation.difficulty}
-                          available={canEstimateDifficulty}
-                          busy={estimation.busyKind === 'difficulty'}
-                        />
-                      }
-                    >
-                      {current.difficulty ?? (
-                        <span className="font-sans font-normal text-muted-foreground">
-                          {t('task.difficultyNone')}
-                        </span>
-                      )}
-                    </MetaButton>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start">
-                    <DropdownMenuLabel>{t('task.difficultyHint')}</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={String(current.difficulty ?? '')}
-                      onValueChange={(value) =>
-                        void run('difficulty', () =>
-                          patchTask(current.id, {
-                            difficulty: Number(value) as TaskDifficulty,
-                          }),
-                        )
-                      }
-                    >
-                      {TASK_DIFFICULTIES.map((point) => (
-                        <DropdownMenuRadioItem key={point} value={String(point)}>
-                          <span className="font-mono tabular-nums">{point}</span>
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                    {canEstimateDifficulty ||
-                    estimation.difficulty.running ||
-                    estimation.difficulty.failed ? (
-                      <>
-                        <DropdownMenuSeparator />
-                        {estimation.difficulty.failed ? (
-                          <p className="max-w-56 whitespace-pre-wrap px-2.5 py-1 text-[0.78rem] text-destructive">
-                            {estimation.difficulty.error || t('common.unknownError')}
-                          </p>
-                        ) : null}
-                        <DropdownMenuItem
-                          disabled={
-                            estimation.difficulty.running ||
-                            estimation.busyKind === 'difficulty'
-                          }
-                          onSelect={() => estimation.start('difficulty')}
-                        >
-                          {estimation.difficulty.running ||
-                          estimation.busyKind === 'difficulty' ? (
-                            <Loader2 aria-hidden className="size-4 animate-spin" />
-                          ) : (
-                            <Sparkles aria-hidden className="size-4" />
-                          )}
-                          {estimation.difficulty.running ||
-                          estimation.busyKind === 'difficulty'
-                            ? t('task.estimation.running')
-                            : estimation.difficulty.failed
-                              ? t('task.estimation.retry')
-                              : t('task.difficultyAi')}
-                        </DropdownMenuItem>
-                      </>
-                    ) : null}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <span className="inline-flex items-center gap-0.5">
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild disabled={busy != null}>
+                      <MetaButton icon={Gauge} label={t('task.difficulty')}>
+                        {current.difficulty ?? (
+                          <span className="font-sans font-normal text-muted-foreground">
+                            {t('task.difficultyNone')}
+                          </span>
+                        )}
+                      </MetaButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      <DropdownMenuLabel>{t('task.difficultyHint')}</DropdownMenuLabel>
+                      <DropdownMenuRadioGroup
+                        value={String(current.difficulty ?? '')}
+                        onValueChange={(value) =>
+                          void run('difficulty', () =>
+                            patchTask(current.id, {
+                              difficulty: Number(value) as TaskDifficulty,
+                            }),
+                          )
+                        }
+                      >
+                        {TASK_DIFFICULTIES.map((point) => (
+                          <DropdownMenuRadioItem key={point} value={String(point)}>
+                            <span className="font-mono tabular-nums">{point}</span>
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  {canEstimateDifficulty ||
+                  estimation.difficulty.running ||
+                  estimation.difficulty.failed ? (
+                    <EstimationIconButton
+                      slot={estimation.difficulty}
+                      label={t('task.difficultyAi')}
+                      busy={estimation.busyKind === 'difficulty'}
+                      disabled={busy != null}
+                      onStart={() => estimation.start('difficulty')}
+                    />
+                  ) : null}
+                </span>
               ) : (
                 <MetaItem icon={Gauge} label={t('task.difficulty')}>
                   {current.difficulty ?? (
@@ -402,24 +371,18 @@ export function TaskCardDetail({
             ) : null}
 
             {editable ? (
-              <Popover onOpenChange={(next) => { if (!next) commitEstimate() }}>
-                <PopoverTrigger asChild disabled={busy != null}>
-                  <MetaButton
-                    icon={Timer}
-                    label={t('board.detail.estimateE')}
-                    status={
-                      <EstimationIndicator
-                        slot={estimation.time}
-                        available={canEstimateTime}
-                        busy={estimation.busyKind === 'time'}
-                      />
-                    }
-                    title={
-                      hasEstimate && !current.estimateConfirmed
-                        ? t('board.estimateUnconfirmed')
-                        : undefined
-                    }
-                  >
+              <span className="inline-flex items-center gap-0.5">
+                <Popover onOpenChange={(next) => { if (!next) commitEstimate() }}>
+                  <PopoverTrigger asChild disabled={busy != null}>
+                    <MetaButton
+                      icon={Timer}
+                      label={t('board.detail.estimateE')}
+                      title={
+                        hasEstimate && !current.estimateConfirmed
+                          ? t('board.estimateUnconfirmed')
+                          : undefined
+                      }
+                    >
                     {hasEstimate ? (
                       <>
                         {current.estimateConfirmed ? '' : '~'}
@@ -466,19 +429,21 @@ export function TaskCardDetail({
                     <p className="text-[0.72rem] leading-snug text-muted-foreground">
                       {t('board.detail.estimateHintLive')}
                     </p>
-                    {canEstimateTime ||
-                    estimation.time.running ||
-                    estimation.time.failed ? (
-                      <EstimationPopoverAction
-                        slot={estimation.time}
-                        label={t('task.estimateAi')}
-                        busy={estimation.busyKind === 'time'}
-                        onStart={() => estimation.start('time')}
-                      />
-                    ) : null}
                   </div>
                 </PopoverContent>
-              </Popover>
+                </Popover>
+                {canEstimateTime ||
+                estimation.time.running ||
+                estimation.time.failed ? (
+                  <EstimationIconButton
+                    slot={estimation.time}
+                    label={t('task.estimateAi')}
+                    busy={estimation.busyKind === 'time'}
+                    disabled={busy != null}
+                    onStart={() => estimation.start('time')}
+                  />
+                ) : null}
+              </span>
             ) : (
               <MetaItem icon={Timer} label={t('board.detail.estimateE')}>
                 {hasEstimate ? (
@@ -804,13 +769,11 @@ function MetaButton({
   icon: Icon,
   label,
   children,
-  status,
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
   icon: LucideIcon
   label: string
   children: ReactNode
-  status?: ReactNode
 }) {
   return (
     <button
@@ -826,69 +789,46 @@ function MetaButton({
       <span className="font-mono font-medium tabular-nums text-heading">
         {children}
       </span>
-      {status}
     </button>
   )
 }
 
-function EstimationIndicator({
-  slot,
-  available,
-  busy,
-}: {
-  slot: EstimationSlot
-  available: boolean
-  busy: boolean
-}) {
-  if (slot.running || busy) {
-    return (
-      <Loader2
-        aria-hidden
-        className="size-3.5 animate-spin text-primary"
-      />
-    )
-  }
-  if (slot.failed) {
-    return <Sparkles aria-hidden className="size-3.5 text-destructive" />
-  }
-  if (available) {
-    return <Sparkles aria-hidden className="size-3.5 text-primary" />
-  }
-  return null
-}
-
-function EstimationPopoverAction({
+/** 元信息条旁的 AI 估算小按钮：点击直接触发，失败后点同一按钮重试 */
+function EstimationIconButton({
   slot,
   label,
   busy,
+  disabled,
   onStart,
 }: {
   slot: EstimationSlot
   label: string
   busy: boolean
+  disabled?: boolean
   onStart: () => void
 }) {
   const { t } = useI18n()
+  const running = slot.running || busy
+  const failed = slot.failed
 
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-2.5">
-      {slot.failed ? (
-        <p className="whitespace-pre-wrap text-[0.78rem] text-destructive">
-          {slot.error || t('common.unknownError')}
-        </p>
-      ) : null}
-      {slot.running ? (
-        <span className="inline-flex items-center justify-center gap-2 py-1 text-[0.82rem] text-muted-foreground">
-          <Loader2 aria-hidden className="size-3.5 animate-spin" />
-          {t('task.estimation.running')}
-        </span>
+    <button
+      type="button"
+      title={failed ? slot.error || t('common.unknownError') : label}
+      aria-label={label}
+      disabled={disabled || running}
+      onClick={onStart}
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-55"
+    >
+      {running ? (
+        <Loader2 aria-hidden className="size-3.5 animate-spin text-primary" />
       ) : (
-        <Button size="sm" className="w-full" loading={busy} onClick={onStart}>
-          <Sparkles aria-hidden className="size-3.5" />
-          {slot.failed ? t('task.estimation.retry') : label}
-        </Button>
+        <Sparkles
+          aria-hidden
+          className={cn('size-3.5', failed ? 'text-destructive' : 'text-primary')}
+        />
       )}
-    </div>
+    </button>
   )
 }
 
