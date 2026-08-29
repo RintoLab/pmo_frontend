@@ -5,12 +5,11 @@ import { listDocuments } from '@/api/documents'
 import { listProjectTasks } from '@/api/tasks'
 import { documentTitle } from '@/types/docs'
 import { taskDetailCard, tasksToBoard } from '@/lib/boardFromTasks'
-import { tasksToGantt } from '@/lib/ganttFromTasks'
 import { tasksToWbsForest } from '@/lib/wbsFromTasks'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import { BOARD_TASK_PARAM, TaskBoard } from '@/components/board/TaskBoard'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
-import { MiniGantt } from '@/components/gantt/MiniGantt'
+import { PlanningGanttPanel } from '@/components/planning/PlanningGanttPanel'
 import { WbsTree } from '@/components/wbs/WbsTree'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -70,7 +69,6 @@ export function ProjectDetailPage() {
   const tasks = tasksQuery.data
   const wbsForest = useMemo(() => tasksToWbsForest(tasks ?? []), [tasks])
   const taskBoard = useMemo(() => tasksToBoard(tasks ?? []), [tasks])
-  const ganttSchedule = useMemo(() => tasksToGantt(tasks ?? []), [tasks])
   const {
     value: selectedTaskId,
     open: openTask,
@@ -236,20 +234,7 @@ export function ProjectDetailPage() {
           <p className="text-[0.9rem] text-muted-foreground">
             {t('gantt.pageSubtitleLive')}
           </p>
-          {tasksQuery.status === 'loading' && !tasksQuery.data ? (
-            <Spinner />
-          ) : tasksQuery.error && !tasksQuery.data ? (
-            <Alert variant="error" title={t('wbs.loadFailed')}>
-              {tasksQuery.error.summary}
-              <div className="mt-2">
-                <Button size="sm" onClick={() => void tasksQuery.reload()}>
-                  {t('common.retry')}
-                </Button>
-              </div>
-            </Alert>
-          ) : (
-            <MiniGantt key={project.slug} schedule={ganttSchedule} />
-          )}
+          <PlanningGanttPanel key={project.id} projectId={project.id} />
         </TabsContent>
 
         <TabsContent value="docs">

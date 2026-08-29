@@ -10,6 +10,7 @@ import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
 import { ConversationsPage } from '@/pages/conversations/ConversationsPage'
+import { PlanningPage } from '@/pages/planning/PlanningPage'
 
 export default function App() {
   return (
@@ -24,6 +25,7 @@ export default function App() {
         <Route path="documents/:docId" element={<DocumentPage />} />
         <Route path="projects" element={<Navigate to="/" replace />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />
+        <Route path="planning" element={<PlanningPage />} />
         <Route path="conversations" element={<ConversationsPage />} />
         <Route path="sessions" element={<Navigate to="/conversations" replace />} />
         {/* 旧路径兼容：项目下的文档阅读 → 顶层文档 */}

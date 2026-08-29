@@ -118,6 +118,10 @@ function taskMetrics(task: Task) {
     unestimatedTasks: task.unestimated_tasks,
     actualMinutes: task.actual_minutes,
     unmeasuredTasks: task.unmeasured_tasks,
+    plannedStartOn: task.planned_start_on,
+    firstPlannedOn: task.first_planned_on,
+    unscheduledTasks: task.unscheduled_tasks,
+    priority: task.priority,
   }
 }
 
@@ -131,7 +135,11 @@ function boardProgress(cards: BoardCard[]): number {
   let contribution = 0
   for (const card of cards) {
     // backlog / cancelled 都未纳入计划，不计入进度分母
-    if (card.status === 'cancelled' || card.status === 'backlog') continue
+    if (
+      card.status === 'cancelled' ||
+      card.status === 'backlog' ||
+      card.plannedStartOn === null
+    ) continue
     const w = card.estimateHours > 0 ? card.estimateHours : 1
     weight += w
     contribution += w * leafProgress(card.status)

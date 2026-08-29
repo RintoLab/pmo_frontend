@@ -34,6 +34,10 @@ describe('taskEstimate', () => {
       ok: false,
       reason: 'invalid',
     })
+    expect(estimateInputFromMinutes('60', '240', '481')).toEqual({
+      ok: false,
+      reason: 'too_large',
+    })
   })
 
   it('computes PERT in the same unit as the inputs', () => {

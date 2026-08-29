@@ -9,6 +9,11 @@
 export type TaskKind = 'work' | 'summary'
 export type TaskStatus = 'open' | 'in_progress' | 'done' | 'cancelled'
 
+/** 排期优先级：1 最高，3 普通，永不为空。 */
+export const TASK_PRIORITIES = [1, 2, 3, 4, 5] as const
+export type TaskPriority = (typeof TASK_PRIORITIES)[number]
+export type TaskSort = 'oldest' | 'plan'
+
 /** 三点估时，单位分钟。`expected` 是 PERT 加权，只读。 */
 export interface TaskEstimate {
   optimistic: number
@@ -33,6 +38,9 @@ export type TaskUpdateInput = {
   estimate?: TaskEstimateInput | null
   difficulty?: TaskDifficulty | null
   actual_minutes?: number | null
+  /** 选入该日期所在周；null = Backlog。 */
+  planned_start_on?: string | null
+  priority?: TaskPriority
 }
 
 /**
@@ -41,6 +49,11 @@ export type TaskUpdateInput = {
  */
 export const TASK_DIFFICULTIES = [1, 2, 3, 5, 8, 13, 21] as const
 export type TaskDifficulty = (typeof TASK_DIFFICULTIES)[number]
+
+export interface TaskDependencies {
+  depends_on: Task[]
+  dependents: Task[]
+}
 
 export type EstimationKind = 'difficulty' | 'time'
 
@@ -82,6 +95,14 @@ export interface Task {
   actual_minutes: number | null
   /** summary：底下还有几条 work 没记实际耗时。work：永远 null。 */
   unmeasured_tasks: number | null
+  /** 不早于该日；null = Backlog。summary 上是后代最早值。 */
+  planned_start_on: string | null
+  /** 第一次被选入任何一周的日期，只读且不会随改期移动。 */
+  first_planned_on: string | null
+  /** summary：后代中仍在 Backlog 的 work 数；work 为 null。 */
+  unscheduled_tasks: number | null
+  /** 1 最高，3 普通；服务端保证永不为 null。 */
+  priority: TaskPriority
   due_on: string | null
   started_at: string | null
   completed_at: string | null
@@ -98,4 +119,7 @@ export type TaskListFilter = {
   document_id?: string
   live?: boolean
   overdue?: boolean
+  priority?: TaskPriority
+  scheduled?: boolean
+  sort?: TaskSort
 }

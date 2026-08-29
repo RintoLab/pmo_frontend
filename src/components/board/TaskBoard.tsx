@@ -7,6 +7,7 @@ import {
 } from '@/components/board/format'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
+import { formatIsoDay } from '@/lib/date'
 import {
   BOARD_COLUMN_ORDER,
   BOARD_LIVE_COLUMN_ORDER,
@@ -161,29 +162,31 @@ export function TaskBoard({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowBacklog((v) => !v)}
-            aria-pressed={showBacklog}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
-              'outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
-              showBacklog
-                ? 'border-border bg-muted text-heading'
-                : 'border-transparent text-muted-foreground hover:bg-muted hover:text-heading',
-            )}
-          >
-            {showBacklog ? (
-              <EyeOff className="size-3.5" aria-hidden />
-            ) : (
-              <Eye className="size-3.5" aria-hidden />
-            )}
-            {showBacklog
-              ? t('board.hideBacklog')
-              : backlogCount > 0
-                ? t('board.showBacklog', { n: backlogCount })
-                : t('board.showBacklogEmpty')}
-          </button>
+          {ungrouped ? null : (
+            <button
+              type="button"
+              onClick={() => setShowBacklog((v) => !v)}
+              aria-pressed={showBacklog}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
+                'outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
+                showBacklog
+                  ? 'border-border bg-muted text-heading'
+                  : 'border-transparent text-muted-foreground hover:bg-muted hover:text-heading',
+              )}
+            >
+              {showBacklog ? (
+                <EyeOff className="size-3.5" aria-hidden />
+              ) : (
+                <Eye className="size-3.5" aria-hidden />
+              )}
+              {showBacklog
+                ? t('board.hideBacklog')
+                : backlogCount > 0
+                  ? t('board.showBacklog', { n: backlogCount })
+                  : t('board.showBacklogEmpty')}
+            </button>
+          )}
 
           {cancelledCount > 0 ? (
             <button
@@ -299,7 +302,7 @@ function BoardCardView({
   card: BoardCard
   onOpen: () => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const hasEstimate = card.estimateConfirmed || card.estimateHours > 0
   const isCancelled = card.status === 'cancelled'
   const isBacklog = card.status === 'backlog'
@@ -335,7 +338,15 @@ function BoardCardView({
           {card.title}
         </p>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.72rem] text-muted-foreground">
+          <span className="rounded bg-muted px-1.5 py-0.5 font-mono font-semibold tabular-nums text-heading">
+            P{card.priority}
+          </span>
+          <span>
+            {card.plannedStartOn
+              ? formatIsoDay(card.plannedStartOn, locale)
+              : t('task.backlog')}
+          </span>
           <span
             className={cn(
               'font-mono text-[0.75rem] tabular-nums',

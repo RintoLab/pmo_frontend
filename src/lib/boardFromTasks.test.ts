@@ -17,6 +17,10 @@ function task(partial: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
     unestimated_tasks: null,
     actual_minutes: null,
     unmeasured_tasks: null,
+    planned_start_on: null,
+    first_planned_on: null,
+    unscheduled_tasks: null,
+    priority: 3,
     due_on: null,
     started_at: null,
     completed_at: null,
@@ -58,8 +62,8 @@ describe('tasksToBoard', () => {
 
   it('keeps cancelled cards for the optional column and ignores them in progress', () => {
     const board = tasksToBoard([
-      task({ id: 'a', title: 'A', status: 'done' }),
-      task({ id: 'b', title: 'B', status: 'cancelled' }),
+      task({ id: 'a', title: 'A', status: 'done', planned_start_on: '2026-09-01' }),
+      task({ id: 'b', title: 'B', status: 'cancelled', planned_start_on: '2026-09-01' }),
     ])
     expect(board.cards).toHaveLength(2)
     expect(board.progress).toBe(1)

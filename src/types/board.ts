@@ -8,7 +8,7 @@
  * :backlog 是「知道但还没打算做」的任务，排在 todo 左侧，默认隐藏、可切换显示，
  * 可见性持久化到 localStorage。后端状态机尚无此状态，目前只有 mock 数据会产生。
  */
-import type { TaskDifficulty } from '@/types/tasks'
+import type { TaskDifficulty, TaskPriority } from '@/types/tasks'
 
 /** 任务状态（含 cancelled / backlog；板视图默认两者都过滤掉） */
 export type BoardTaskStatus =
@@ -78,6 +78,13 @@ export interface BoardCard {
   unestimatedTasks: number | null
   actualMinutes: number | null
   unmeasuredTasks: number | null
+  /** 当前选择进入的周；null = Backlog。 */
+  plannedStartOn: string | null
+  /** 最早承诺日期，只读。 */
+  firstPlannedOn: string | null
+  /** summary 后代中未排期的 work 数。 */
+  unscheduledTasks: number | null
+  priority: TaskPriority
   /**
    * 推导：status==todo 且存在未完成上游依赖。
    * 不写进 status 字段。

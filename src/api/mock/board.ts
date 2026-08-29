@@ -42,6 +42,10 @@ type Seed = Omit<
   | 'unestimatedTasks'
   | 'actualMinutes'
   | 'unmeasuredTasks'
+  | 'plannedStartOn'
+  | 'firstPlannedOn'
+  | 'unscheduledTasks'
+  | 'priority'
 > & {
   parentId?: string | null
   /** 上游依赖 id 列表 */
@@ -487,6 +491,10 @@ function buildCards(): BoardCard[] {
       unestimatedTasks: null,
       actualMinutes: null,
       unmeasuredTasks: null,
+      plannedStartOn: seed.status === 'backlog' ? null : isoDaysFromToday(-6),
+      firstPlannedOn: seed.status === 'backlog' ? null : isoDaysFromToday(-6),
+      unscheduledTasks: null,
+      priority: 3,
       assigneeId: null,
       blocked,
       blockedBy,

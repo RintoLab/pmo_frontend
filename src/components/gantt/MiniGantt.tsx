@@ -1,10 +1,11 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
+import { formatMinutes } from '@/components/board/format'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { GanttBar, GanttSchedule } from '@/types/gantt'
 
-const LABEL_WIDTH = 148
-const ROW_H = 36
+const LABEL_WIDTH = 224
+const ROW_H = 42
 const HEAD_H = 28
 
 function clamp(n: number, min: number, max: number) {
@@ -24,15 +25,19 @@ function formatDayLabel(startsOn: string, day: number, locale: string): string {
 }
 
 /**
- * 紧凑只读甘特（首页个人橱窗 / 项目 Board 共用）。
- * 计划条 + 实际条 + σ 尾、关键路径、迭代边界、超期段。
+ * 紧凑只读甘特。真实数据画计划条、实际条、滑动量与依赖箭头；
+ * 旧示例模型仍兼容 σ / 关键路径字段，但真实排期不会在前端推导它们。
  */
 export function MiniGantt({
   schedule,
   className,
+  headerActions,
+  showDateRange = true,
 }: {
   schedule: GanttSchedule
   className?: string
+  headerActions?: ReactNode
+  showDateRange?: boolean
 }) {
   const { t, locale } = useI18n()
   const { horizonDays, boundaryDay, bars, startsOn } = schedule
@@ -47,6 +52,29 @@ export function MiniGantt({
   }, [horizonDays])
 
   const chartH = HEAD_H + bars.length * ROW_H
+  const chartMinWidth = Math.max(640, LABEL_WIDTH + horizonDays * 16)
+  const dependencyPaths = useMemo(() => {
+    const rowById = new Map(bars.map((bar, index) => [bar.id, { bar, index }]))
+    return (schedule.edges ?? []).flatMap((edge) => {
+      const prerequisite = rowById.get(edge.dependsOnId)
+      const dependent = rowById.get(edge.taskId)
+      if (!prerequisite || !dependent) return []
+      const fromDay = prerequisite.bar.planEnd ?? prerequisite.bar.actualEnd
+      const toDay = dependent.bar.planStart ?? dependent.bar.actualStart
+      if (fromDay == null || toDay == null) return []
+      const x1 = pct(fromDay, horizonDays)
+      const x2 = pct(toDay, horizonDays)
+      const y1 = prerequisite.index * ROW_H + ROW_H / 2
+      const y2 = dependent.index * ROW_H + ROW_H / 2
+      const bend = Math.max(1.5, Math.abs(x2 - x1) * 0.45)
+      return [{
+        key: `${edge.taskId}:${edge.dependsOnId}`,
+        d: `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`,
+        x: x2,
+        y: y2,
+      }]
+    })
+  }, [bars, horizonDays, schedule.edges])
 
   return (
     <div
@@ -60,16 +88,21 @@ export function MiniGantt({
           <span className="truncate font-serif text-[1.05rem] text-heading">
             {ungrouped ? t('gantt.liveTitle') : schedule.iterationName}
           </span>
-          <span className="text-[0.8rem] text-muted-foreground">
-            {schedule.startsOn} → {schedule.endsOn}
-          </span>
+          {showDateRange ? (
+            <span className="text-[0.8rem] text-muted-foreground">
+              {schedule.startsOn} → {schedule.endsOn}
+            </span>
+          ) : null}
           {schedule.sample ? (
             <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.72rem] font-semibold text-warning">
               {t('gantt.sample')}
             </span>
           ) : null}
         </div>
-        <Legend live={ungrouped} />
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {headerActions}
+          <Legend live={ungrouped} />
+        </div>
       </div>
 
       {bars.length === 0 ? (
@@ -86,8 +119,8 @@ export function MiniGantt({
         }
       >
         <div
-          className="relative min-w-[560px]"
-          style={{ height: chartH }}
+          className="relative"
+          style={{ height: chartH, minWidth: chartMinWidth }}
           role="img"
           aria-label={
             ungrouped
@@ -116,7 +149,23 @@ export function MiniGantt({
                 }}
                 title={bar.title}
               >
-                <span className="truncate">{bar.title}</span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate">{bar.title}</span>
+                  {bar.expectedMinutes !== undefined || bar.actualMinutes !== undefined ? (
+                    <span className="truncate font-mono text-[0.6rem] font-normal tabular-nums text-muted-foreground">
+                      {t('gantt.expectedMinutes', {
+                        value: bar.expectedMinutes == null ? '—' : formatMinutes(bar.expectedMinutes),
+                      })}
+                      {' · '}
+                      {t('gantt.actualMinutes', {
+                        value: bar.actualMinutes == null ? '—' : formatMinutes(bar.actualMinutes),
+                      })}
+                    </span>
+                  ) : null}
+                </span>
+                {bar.slipWeeks !== undefined ? (
+                  <SlipBadge weeks={bar.slipWeeks} />
+                ) : null}
                 {bar.unconfirmed ? (
                   <span
                     className="shrink-0 rounded bg-warning-soft px-1 text-[0.65rem] font-bold text-warning"
@@ -176,6 +225,37 @@ export function MiniGantt({
               )}
             </div>
 
+            {/* 依赖箭头：只画两端都在当前图里的边。 */}
+            {dependencyPaths.length > 0 ? (
+              <svg
+                className="pointer-events-none absolute right-0 left-0 z-[1] overflow-visible"
+                style={{ top: HEAD_H, height: bars.length * ROW_H }}
+                viewBox={`0 0 100 ${bars.length * ROW_H}`}
+                preserveAspectRatio="none"
+                aria-hidden
+              >
+                {dependencyPaths.map((path) => (
+                  <g key={path.key}>
+                    <path
+                      d={path.d}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      vectorEffect="non-scaling-stroke"
+                      className="text-muted-foreground/45"
+                    />
+                    <circle
+                      cx={path.x}
+                      cy={path.y}
+                      r="1.5"
+                      vectorEffect="non-scaling-stroke"
+                      className="fill-muted-foreground/55"
+                    />
+                  </g>
+                ))}
+              </svg>
+            ) : null}
+
             {/* 任务行 */}
             {bars.map((bar, i) => (
               <GanttRow
@@ -183,6 +263,7 @@ export function MiniGantt({
                 bar={bar}
                 horizon={horizonDays}
                 boundary={boundaryDay}
+                showBoundary={!ungrouped}
                 top={HEAD_H + i * ROW_H}
               />
             ))}
@@ -193,6 +274,9 @@ export function MiniGantt({
 
       <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
         {ungrouped ? t('gantt.disclaimerLive') : t('gantt.disclaimer')}
+        {(schedule.externalEdges?.length ?? 0) > 0
+          ? ` ${t('gantt.externalDependencies', { n: schedule.externalEdges?.length ?? 0 })}`
+          : ''}
       </p>
     </div>
   )
@@ -202,11 +286,13 @@ function GanttRow({
   bar,
   horizon,
   boundary,
+  showBoundary,
   top,
 }: {
   bar: GanttBar
   horizon: number
   boundary: number
+  showBoundary: boolean
   top: number
 }) {
   const hasPlan = bar.planStart != null && bar.planEnd != null
@@ -217,7 +303,7 @@ function GanttRow({
   const sigmaWidth = pct(bar.sigma, horizon)
 
   const overdueStart = hasPlan ? Math.max(bar.planStart!, boundary) : 0
-  const hasOverdue = hasPlan && bar.planEnd! > boundary
+  const hasOverdue = showBoundary && hasPlan && bar.planEnd! > boundary
   const overdueLeft = pct(overdueStart, horizon)
   const overdueWidth = hasOverdue
     ? Math.max(pct(bar.planEnd!, horizon) - overdueLeft, 0)
@@ -278,6 +364,35 @@ function GanttRow({
   )
 }
 
+function SlipBadge({ weeks }: { weeks: number | null }) {
+  const { t } = useI18n()
+  const label =
+    weeks === null
+      ? t('gantt.slip.never')
+      : weeks < 0
+        ? t('gantt.slip.early', { n: Math.abs(weeks) })
+        : weeks > 0
+          ? t('gantt.slip.late', { n: weeks })
+          : t('gantt.slip.onTime')
+  return (
+    <span
+      className={cn(
+        'shrink-0 rounded px-1 py-0.5 text-[0.62rem] font-semibold',
+        weeks === null
+          ? 'bg-muted text-muted-foreground'
+          : weeks > 0
+            ? 'bg-destructive-soft text-destructive'
+            : weeks < 0
+              ? 'bg-info-soft text-info'
+              : 'bg-success-soft text-success',
+      )}
+      title={label}
+    >
+      {weeks === null ? '—' : weeks > 0 ? `+${weeks}w` : weeks < 0 ? `${weeks}w` : '0w'}
+    </span>
+  )
+}
+
 function Legend({ live = false }: { live?: boolean }) {
   const { t } = useI18n()
   const items: { label: string; className: string }[] = [
@@ -286,7 +401,9 @@ function Legend({ live = false }: { live?: boolean }) {
       ? []
       : [{ label: t('gantt.legend.critical'), className: 'bg-primary/70' }]),
     { label: t('gantt.legend.actual'), className: 'bg-info' },
-    { label: t('gantt.legend.overdue'), className: 'bg-destructive/70' },
+    ...(live
+      ? [{ label: t('gantt.legend.dependency'), className: 'bg-muted-foreground/50' }]
+      : [{ label: t('gantt.legend.overdue'), className: 'bg-destructive/70' }]),
   ]
   return (
     <ul className="hidden flex-wrap items-center gap-x-3 gap-y-1 sm:flex">

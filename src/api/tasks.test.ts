@@ -6,6 +6,8 @@ import {
   completeTask,
   deleteTask,
   listProjectTasks,
+  listTaskDependencies,
+  listTasks,
   parseTask,
   patchTask,
   releaseTask,
@@ -30,6 +32,10 @@ const work: Task = {
   unestimated_tasks: null,
   actual_minutes: null,
   unmeasured_tasks: null,
+  planned_start_on: null,
+  first_planned_on: null,
+  unscheduled_tasks: null,
+  priority: 3,
   due_on: null,
   started_at: null,
   completed_at: null,
@@ -54,6 +60,10 @@ const summary: Task = {
   unestimated_tasks: 1,
   actual_minutes: null,
   unmeasured_tasks: 1,
+  planned_start_on: null,
+  first_planned_on: null,
+  unscheduled_tasks: 1,
+  priority: 3,
   due_on: null,
   started_at: null,
   completed_at: null,
@@ -90,6 +100,19 @@ describe('parseTask', () => {
     expect(parsed?.status).toBe('open')
   })
 
+  it('reads scheduling fields and defaults a malformed priority to normal', () => {
+    const parsed = parseTask({
+      ...work,
+      planned_start_on: '2026-09-02',
+      first_planned_on: '2026-08-24',
+      priority: 2,
+    })
+    expect(parsed?.planned_start_on).toBe('2026-09-02')
+    expect(parsed?.first_planned_on).toBe('2026-08-24')
+    expect(parsed?.priority).toBe(2)
+    expect(parseTask({ ...work, priority: null })?.priority).toBe(3)
+  })
+
   it('reads fibonacci difficulty and ignores other values', () => {
     expect(parseTask({ ...work, difficulty: 5 })?.difficulty).toBe(5)
     expect(parseTask({ ...work, difficulty: 13 })?.difficulty).toBe(13)
@@ -123,6 +146,16 @@ describe('listProjectTasks', () => {
     await listProjectTasks('p', { parent_id: 'none', live: true, kind: 'work' })
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/projects/p/tasks?kind=work&parent_id=none&live=true',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('lists the global pool with schedule filters and packer order', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await listTasks({ live: true, scheduled: false, priority: 2, sort: 'plan' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/tasks?live=true&priority=2&scheduled=false&sort=plan',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -196,18 +229,15 @@ describe('task writes', () => {
     )
   })
 
-  it('claims with actor_id', async () => {
+  it('claims as the token holder without naming an actor', async () => {
     const claimed = { ...work, assignee_id: 'actor-1' }
     const fetchMock = vi.fn(async () => jsonResponse({ data: claimed }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(claimTask('t-work', 'actor-1')).resolves.toEqual({ data: claimed })
+    await expect(claimTask('t-work')).resolves.toEqual({ data: claimed })
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/tasks/t-work/claim',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ actor_id: 'actor-1' }),
-      }),
+      expect.objectContaining({ method: 'POST', body: undefined }),
     )
   })
 
@@ -245,6 +275,20 @@ describe('task writes', () => {
         expect.objectContaining({ method: 'POST', body: undefined }),
       )
     }
+  })
+
+  it('reads both directions of task dependencies', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      data: { depends_on: [work], dependents: [summary] },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(listTaskDependencies('t-work')).resolves.toEqual({
+      data: { depends_on: [work], dependents: [summary] },
+    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/tasks/t-work/dependencies',
+      expect.objectContaining({ method: 'GET' }),
+    )
   })
 
   it('deletes a task', async () => {

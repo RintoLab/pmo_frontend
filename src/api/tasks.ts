@@ -1,9 +1,10 @@
 /**
  * 任务列表与写入。落库走 documents.fileBreakdownDocument，形状相同。
  *
- *   GET    /projects/{slug}/tasks
- *   PATCH  /tasks/{id}                 局部更新（含 estimate；不含 status / kind）
- *   POST   /tasks/{id}/assign|claim    {actor_id}
+ *   GET    /tasks | /projects/{slug}/tasks
+ *   PATCH  /tasks/{id}                 局部更新（含排期；不含 status / kind）
+ *   POST   /tasks/{id}/assign          {actor_id}
+ *   POST   /tasks/{id}/claim           调用者由 token 决定
  *   POST   /tasks/{id}/release
  *   POST   /tasks/{id}/start|complete|cancel|reopen
  */
@@ -14,11 +15,14 @@ import { getActiveLocale, translate } from '@/i18n'
 import type { DataResponse, ListResponse } from '@/types/api'
 import {
   TASK_DIFFICULTIES,
+  TASK_PRIORITIES,
   type Task,
+  type TaskDependencies,
   type TaskDifficulty,
   type TaskEstimate,
   type TaskKind,
   type TaskListFilter,
+  type TaskPriority,
   type TaskStatus,
   type TaskUpdateInput,
 } from '@/types/tasks'
@@ -31,9 +35,9 @@ const TASK_STATUSES = new Set<TaskStatus>([
   'cancelled',
 ])
 const DIFFICULTIES = new Set<TaskDifficulty>(TASK_DIFFICULTIES)
+const PRIORITIES = new Set<TaskPriority>(TASK_PRIORITIES)
 
-function listPath(slug: string, filter: TaskListFilter = {}): string {
-  const params = new URLSearchParams()
+function appendListParams(params: URLSearchParams, filter: TaskListFilter): void {
   if (filter.kind) params.set('kind', filter.kind)
   if (filter.status) params.set('status', filter.status)
   if (filter.parent_id) params.set('parent_id', filter.parent_id)
@@ -41,6 +45,14 @@ function listPath(slug: string, filter: TaskListFilter = {}): string {
   if (filter.document_id) params.set('document_id', filter.document_id)
   if (filter.live !== undefined) params.set('live', String(filter.live))
   if (filter.overdue !== undefined) params.set('overdue', String(filter.overdue))
+  if (filter.priority !== undefined) params.set('priority', String(filter.priority))
+  if (filter.scheduled !== undefined) params.set('scheduled', String(filter.scheduled))
+  if (filter.sort) params.set('sort', filter.sort)
+}
+
+function listPath(slug: string, filter: TaskListFilter = {}): string {
+  const params = new URLSearchParams()
+  appendListParams(params, filter)
   const qs = params.toString()
   const base = `/projects/${encodeURIComponent(slug)}/tasks`
   return qs ? `${base}?${qs}` : base
@@ -55,12 +67,91 @@ export async function listProjectTasks(
   filter: TaskListFilter = {},
   signal?: AbortSignal,
 ): Promise<ListResponse<Task>> {
-  const res = await api.get<ListResponse<unknown>>(listPath(slug, filter), signal)
+  return listTasksAtPath(listPath(slug, filter), signal)
+}
+
+/** 跨项目任务池；筛选与项目任务列表完全相同。 */
+export async function listTasks(
+  filter: TaskListFilter = {},
+  signal?: AbortSignal,
+): Promise<ListResponse<Task>> {
+  const params = new URLSearchParams()
+  appendListParams(params, filter)
+  const query = params.toString()
+  return listTasksAtPath(query ? `/tasks?${query}` : '/tasks', signal)
+}
+
+export async function getTask(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  const res = await api.get<DataResponse<unknown>>(taskPath(id), signal)
+  const task = parseTask(res.data)
+  if (!task) throw invalidTaskResponse()
+  return { data: task }
+}
+
+export async function listTaskDependencies(
+  id: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<TaskDependencies>> {
+  const res = await api.get<DataResponse<unknown>>(
+    `${taskPath(id)}/dependencies`,
+    signal,
+  )
+  const data = asRecord(res.data)
+  if (!data || !Array.isArray(data.depends_on) || !Array.isArray(data.dependents)) {
+    throw invalidTaskResponse()
+  }
+  const dependsOn = data.depends_on.map(parseTask)
+  const dependents = data.dependents.map(parseTask)
+  if (dependsOn.some((task) => task === null) || dependents.some((task) => task === null)) {
+    throw invalidTaskResponse()
+  }
+  return {
+    data: {
+      depends_on: dependsOn as Task[],
+      dependents: dependents as Task[],
+    },
+  }
+}
+
+export async function addTaskDependency(
+  id: string,
+  dependsOnId: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<TaskDependencies>> {
+  const res = await api.post<DataResponse<unknown>>(
+    `${taskPath(id)}/dependencies`,
+    { depends_on_id: dependsOnId },
+    signal,
+  )
+  return parseDependenciesResponse(res)
+}
+
+export function removeTaskDependency(
+  id: string,
+  dependsOnId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  return api.delete(
+    `${taskPath(id)}/dependencies/${encodeURIComponent(dependsOnId)}`,
+    signal,
+  )
+}
+
+async function listTasksAtPath(
+  path: string,
+  signal?: AbortSignal,
+): Promise<ListResponse<Task>> {
+  const res = await api.get<ListResponse<unknown>>(path, signal)
   const rows = Array.isArray(res.data) ? res.data : []
-  return { data: rows.flatMap((row) => {
-    const task = parseTask(row)
-    return task ? [task] : []
-  }) }
+  return {
+    data: rows.flatMap((row) => {
+      const task = parseTask(row)
+      return task ? [task] : []
+    }),
+  }
 }
 
 export function patchTask(
@@ -81,10 +172,9 @@ export function assignTask(
 
 export function claimTask(
   id: string,
-  actorId: string,
   signal?: AbortSignal,
 ): Promise<DataResponse<Task>> {
-  return mutateTask(`${taskPath(id)}/claim`, 'POST', { actor_id: actorId }, signal)
+  return mutateTask(`${taskPath(id)}/claim`, 'POST', undefined, signal)
 }
 
 export function releaseTask(
@@ -138,13 +228,7 @@ async function mutateTask(
       ? await api.patch<DataResponse<unknown>>(path, body, signal)
       : await api.post<DataResponse<unknown>>(path, body, signal)
   const task = parseTask(res.data)
-  if (!task) {
-    throw new ApiError({
-      status: 0,
-      code: 'invalid_response',
-      message: translate(getActiveLocale(), 'error.network.invalidJson'),
-    })
-  }
+  if (!task) throw invalidTaskResponse()
   return { data: task }
 }
 
@@ -191,6 +275,10 @@ export function parseTask(raw: unknown): Task | null {
   const unestimated_tasks = parseCount(rec.unestimated_tasks)
   const actual_minutes = parseCount(rec.actual_minutes)
   const unmeasured_tasks = parseCount(rec.unmeasured_tasks)
+  const planned_start_on = optionalString(rec.planned_start_on)
+  const first_planned_on = optionalString(rec.first_planned_on)
+  const unscheduled_tasks = parseCount(rec.unscheduled_tasks)
+  const priority = parsePriority(rec.priority)
   const due_on = optionalString(rec.due_on)
   const started_at = optionalString(rec.started_at)
   const completed_at = optionalString(rec.completed_at)
@@ -214,6 +302,10 @@ export function parseTask(raw: unknown): Task | null {
     unestimated_tasks,
     actual_minutes,
     unmeasured_tasks,
+    planned_start_on,
+    first_planned_on,
+    unscheduled_tasks,
+    priority,
     due_on,
     started_at,
     completed_at,
@@ -250,6 +342,40 @@ function parseDifficulty(raw: unknown): TaskDifficulty | null {
   return typeof raw === 'number' && DIFFICULTIES.has(raw as TaskDifficulty)
     ? (raw as TaskDifficulty)
     : null
+}
+
+function parsePriority(raw: unknown): TaskPriority {
+  return typeof raw === 'number' && PRIORITIES.has(raw as TaskPriority)
+    ? (raw as TaskPriority)
+    : 3
+}
+
+function parseDependenciesResponse(
+  res: DataResponse<unknown>,
+): DataResponse<TaskDependencies> {
+  const data = asRecord(res.data)
+  if (!data || !Array.isArray(data.depends_on) || !Array.isArray(data.dependents)) {
+    throw invalidTaskResponse()
+  }
+  const dependsOn = data.depends_on.map(parseTask)
+  const dependents = data.dependents.map(parseTask)
+  if (dependsOn.some((task) => task === null) || dependents.some((task) => task === null)) {
+    throw invalidTaskResponse()
+  }
+  return {
+    data: {
+      depends_on: dependsOn as Task[],
+      dependents: dependents as Task[],
+    },
+  }
+}
+
+function invalidTaskResponse(): ApiError {
+  return new ApiError({
+    status: 0,
+    code: 'invalid_response',
+    message: translate(getActiveLocale(), 'error.network.invalidJson'),
+  })
 }
 
 function parseCount(raw: unknown): number | null {

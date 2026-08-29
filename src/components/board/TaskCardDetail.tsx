@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   Ban,
+  CalendarDays,
   CheckCircle2,
   FileText,
+  Flag,
   Gauge,
   Loader2,
   Lock,
@@ -15,7 +17,13 @@ import {
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
-import { cancelTask, deleteTask, patchTask, reopenTask } from '@/api/tasks'
+import {
+  cancelTask,
+  deleteTask,
+  listTaskDependencies,
+  patchTask,
+  reopenTask,
+} from '@/api/tasks'
 import { ApiError } from '@/api/errors'
 import {
   TaskEstimationController,
@@ -38,8 +46,11 @@ import {
 import { Modal } from '@/components/ui/modal'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useFlash } from '@/components/ui/flashContext'
+import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
+import { formatIsoDay } from '@/lib/date'
+import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import {
   estimateInputFromMinutes,
   hourInputFromHours,
@@ -53,7 +64,12 @@ import {
   boardCanEstimateTime,
 } from '@/lib/taskEstimation'
 import { cn } from '@/lib/utils'
-import { TASK_DIFFICULTIES, type TaskDifficulty } from '@/types/tasks'
+import {
+  TASK_DIFFICULTIES,
+  TASK_PRIORITIES,
+  type TaskDifficulty,
+  type TaskPriority,
+} from '@/types/tasks'
 import type { BoardCard, BoardTaskRef, BoardTaskStatus } from '@/types/board'
 import {
   formatHours,
@@ -103,6 +119,7 @@ export function TaskCardDetail({
   const [likely, setLikely] = useState('')
   const [pessimistic, setPessimistic] = useState('')
   const [actualHours, setActualHours] = useState('')
+  const [plannedDate, setPlannedDate] = useState('')
 
   const hasEstimate = Boolean(card && (card.estimateConfirmed || card.estimateHours > 0))
   const cardRef = useRef(card)
@@ -116,8 +133,25 @@ export function TaskCardDetail({
         card.estimateConfirmed,
         card.estimateHours,
         card.actualMinutes,
+        card.plannedStartOn,
+        card.firstPlannedOn,
+        card.priority,
+        card.unscheduledTasks,
       ].join(':')
     : ''
+
+  const dependenciesQuery = useAsync(
+    async (signal) => {
+      if (!card || !live) {
+        return { taskId: null, data: { depends_on: [], dependents: [] } }
+      }
+      return {
+        taskId: card.id,
+        data: (await listTaskDependencies(card.id, signal)).data,
+      }
+    },
+    [card?.id, live],
+  )
 
   useEffect(() => {
     const currentCard = cardRef.current
@@ -132,6 +166,7 @@ export function TaskCardDetail({
         currentCard.actualMinutes != null,
       ),
     )
+    setPlannedDate(currentCard.plannedStartOn ?? '')
     setActionError(null)
   }, [estimateSignature])
 
@@ -140,6 +175,15 @@ export function TaskCardDetail({
 
   if (!card) return null
   const current = card
+  const dependencyData = dependenciesQuery.data?.taskId === current.id
+    ? dependenciesQuery.data.data
+    : null
+  const dependsOn = live
+    ? (dependencyData?.depends_on ?? []).map(taskDependencyRef)
+    : current.dependsOn
+  const dependents = live
+    ? (dependencyData?.dependents ?? []).map(taskDependencyRef)
+    : current.dependents
 
   const isCancelled = current.status === 'cancelled'
   const isSummary = current.kind === 'summary'
@@ -178,8 +222,12 @@ export function TaskCardDetail({
               code: 'unknown',
               message: t('common.unknownError'),
             })
-      setActionError(apiError.summary)
-      flash.error(apiError.summary)
+      const message = schedulingErrorMessage(
+        apiError,
+        (id) => cardsById.get(id)?.title,
+      )
+      setActionError(message)
+      flash.error(message)
       await onMutated?.()
     } finally {
       setBusy(null)
@@ -198,7 +246,9 @@ export function TaskCardDetail({
       flash.error(
         parsed.reason === 'incomplete'
           ? t('board.detail.estimateIncomplete')
-          : t('board.detail.estimateInvalid'),
+          : parsed.reason === 'too_large'
+            ? t('planning.error.estimateTooLarge')
+            : t('board.detail.estimateInvalid'),
       )
       setOptimistic(origO)
       setLikely(origM)
@@ -230,6 +280,14 @@ export function TaskCardDetail({
     }
     void run('actual', () =>
       patchTask(current.id, { actual_minutes: minutes }),
+    )
+  }
+
+  function commitPlannedDate() {
+    const original = current.plannedStartOn ?? ''
+    if (plannedDate === original) return
+    void run('planned', () =>
+      patchTask(current.id, { planned_start_on: plannedDate || null }),
     )
   }
 
@@ -266,6 +324,8 @@ export function TaskCardDetail({
       summaryNotes.push(t('task.unestimated', { n: current.unestimatedTasks ?? 0 }))
     if ((current.unmeasuredTasks ?? 0) > 0)
       summaryNotes.push(t('task.unmeasured', { n: current.unmeasuredTasks ?? 0 }))
+    if ((current.unscheduledTasks ?? 0) > 0)
+      summaryNotes.push(t('task.unscheduled', { n: current.unscheduledTasks ?? 0 }))
   }
 
   return (
@@ -314,6 +374,80 @@ export function TaskCardDetail({
       headerExtra={
         <div className="flex flex-col gap-1 pt-1.5">
           <div className="-ml-1.5 flex flex-wrap items-center gap-x-1 gap-y-1 text-[0.85rem]">
+            {live ? (
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild disabled={busy != null}>
+                  <MetaButton icon={Flag} label={t('task.priority')}>
+                    {t(`task.priority.${current.priority}`)}
+                  </MetaButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuLabel>{t('task.priorityHint')}</DropdownMenuLabel>
+                  <DropdownMenuRadioGroup
+                    value={String(current.priority)}
+                    onValueChange={(value) =>
+                      void run('priority', () =>
+                        patchTask(current.id, {
+                          priority: Number(value) as TaskPriority,
+                        }),
+                      )
+                    }
+                  >
+                    {TASK_PRIORITIES.map((priority) => (
+                      <DropdownMenuRadioItem key={priority} value={String(priority)}>
+                        {priority} · {t(`task.priority.${priority}`)}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <MetaItem icon={Flag} label={t('task.priority')}>
+                {t(`task.priority.${current.priority}`)}
+              </MetaItem>
+            )}
+
+            {!isSummary ? (
+              editable ? (
+                <Popover onOpenChange={(next) => { if (!next) commitPlannedDate() }}>
+                  <PopoverTrigger asChild disabled={busy != null}>
+                    <MetaButton icon={CalendarDays} label={t('task.planned')}>
+                      {current.plannedStartOn
+                        ? formatIsoDay(current.plannedStartOn, locale)
+                        : t('task.backlog')}
+                    </MetaButton>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-64" align="start">
+                    <div className="flex flex-col gap-2">
+                      <TextInput
+                        type="date"
+                        value={plannedDate}
+                        disabled={busy != null}
+                        onChange={(event) => setPlannedDate(event.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy != null || plannedDate === ''}
+                        onClick={() => setPlannedDate('')}
+                      >
+                        {t('task.moveToBacklog')}
+                      </Button>
+                      <p className="text-[0.72rem] leading-snug text-muted-foreground">
+                        {t('task.plannedHint')}
+                      </p>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              ) : (
+                <MetaItem icon={CalendarDays} label={t('task.planned')}>
+                  {current.plannedStartOn
+                    ? formatIsoDay(current.plannedStartOn, locale)
+                    : t('task.backlog')}
+                </MetaItem>
+              )
+            ) : null}
+
             {!isSummary ? (
               editable ? (
                 <span className="inline-flex items-center gap-0.5">
@@ -408,6 +542,7 @@ export function TaskCardDetail({
                           <TextInput
                             type="number"
                             min="0"
+                            max="480"
                             step="1"
                             inputMode="numeric"
                             value={field.value}
@@ -497,6 +632,21 @@ export function TaskCardDetail({
           {summaryNotes.length > 0 ? (
             <div className="text-[0.75rem] text-muted-foreground">
               {summaryNotes.join(' · ')}
+            </div>
+          ) : null}
+          {isSummary && live ? (
+            <div className="text-[0.75rem] text-muted-foreground">
+              {t('task.summaryScheduleHint')}
+            </div>
+          ) : null}
+
+          {current.firstPlannedOn ? (
+            <div className="text-[0.75rem] text-muted-foreground">
+              {t('task.firstPlanned')} {formatIsoDay(current.firstPlannedOn, locale, {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+              })}
             </div>
           ) : null}
 
@@ -621,25 +771,26 @@ export function TaskCardDetail({
           </div>
         </section>
 
-        {live ? null : (
-          <section className="grid gap-4 sm:grid-cols-2">
-            <DepGroup
-              title={t('board.detail.dependsOn')}
-              empty={t('board.detail.noDependsOn')}
-              items={current.dependsOn}
-              cardsById={cardsById}
-              onOpenCard={onOpenCard}
-              highlightBlocked
-            />
-            <DepGroup
-              title={t('board.detail.dependents')}
-              empty={t('board.detail.noDependents')}
-              items={current.dependents}
-              cardsById={cardsById}
-              onOpenCard={onOpenCard}
-            />
-          </section>
-        )}
+        {dependenciesQuery.error ? (
+          <Alert variant="warning">{dependenciesQuery.error.summary}</Alert>
+        ) : null}
+        <section className="grid gap-4 sm:grid-cols-2">
+          <DepGroup
+            title={t('board.detail.dependsOn')}
+            empty={t('board.detail.noDependsOn')}
+            items={dependsOn}
+            cardsById={cardsById}
+            onOpenCard={onOpenCard}
+            highlightBlocked
+          />
+          <DepGroup
+            title={t('board.detail.dependents')}
+            empty={t('board.detail.noDependents')}
+            items={dependents}
+            cardsById={cardsById}
+            onOpenCard={onOpenCard}
+          />
+        </section>
 
         <div aria-hidden className="border-t border-border" />
 
@@ -733,6 +884,18 @@ export function TaskCardDetail({
       )}
     </TaskEstimationController>
   )
+}
+
+function taskDependencyRef(task: {
+  id: string
+  title: string
+  status: 'open' | 'in_progress' | 'done' | 'cancelled'
+}): BoardTaskRef {
+  return {
+    id: task.id,
+    title: task.title,
+    status: task.status === 'open' ? 'todo' : task.status,
+  }
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {

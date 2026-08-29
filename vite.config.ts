@@ -15,6 +15,14 @@ export default defineConfig(({ mode }) => {
         '@': path.resolve(__dirname, 'src'),
       },
     },
+    test: {
+      exclude: [
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/.worktrees/**',
+        '**/.pnpm-store/**',
+      ],
+    },
     server: {
       proxy: {
         '/api': {

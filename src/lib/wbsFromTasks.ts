@@ -1,17 +1,29 @@
 /**
- * 把扁平任务列表拼成 WbsForest。
+ * 把扁平任务列表拼成一棵完整 WBS。
  *
- * 列表按创建时间升序（落库则按文档顺序）。父子只看 parent_id。
- * 当前没有迭代概念，全部进 unscheduled，WBS 用 ungrouped 渲染成一棵树。
+ * 排期是任务字段，不是另一棵结构树。混合排期的 summary 仍必须和全部子任务
+ * 留在一起，否则它的汇总指标会和可见子树不一致。每行自己展示计划日期/Backlog。
  */
 import type { Task, TaskStatus } from '@/types/tasks'
 import type { WbsForest, WbsNode, WbsTaskStatus } from '@/types/wbs'
 
 export function tasksToWbsForest(tasks: readonly Task[]): WbsForest {
+  return {
+    iterationName: '',
+    startsOn: '',
+    endsOn: '',
+    scheduled: [],
+    // ungrouped 模式沿用这个槽位承载完整树；不是说这些任务都未排期。
+    unscheduled: buildForest(tasks),
+    sample: false,
+    ungrouped: true,
+  }
+}
+
+function buildForest(tasks: readonly Task[]): WbsNode[] {
   const byId = new Map(tasks.map((task) => [task.id, task]))
   const childrenOf = new Map<string, Task[]>()
   const roots: Task[] = []
-
   for (const task of tasks) {
     if (task.parent_id && byId.has(task.parent_id)) {
       const siblings = childrenOf.get(task.parent_id) ?? []
@@ -21,16 +33,7 @@ export function tasksToWbsForest(tasks: readonly Task[]): WbsForest {
       roots.push(task)
     }
   }
-
-  return {
-    iterationName: '',
-    startsOn: '',
-    endsOn: '',
-    scheduled: [],
-    unscheduled: roots.map((task) => toNode(task, childrenOf)),
-    sample: false,
-    ungrouped: true,
-  }
+  return roots.map((task) => toNode(task, childrenOf))
 }
 
 function toNode(task: Task, childrenOf: Map<string, Task[]>): WbsNode {
@@ -60,6 +63,10 @@ function toNode(task: Task, childrenOf: Map<string, Task[]>): WbsNode {
     unestimatedTasks: task.unestimated_tasks,
     actualMinutes: task.actual_minutes,
     unmeasuredTasks: task.unmeasured_tasks,
+    plannedStartOn: task.planned_start_on,
+    firstPlannedOn: task.first_planned_on,
+    unscheduledTasks: task.unscheduled_tasks,
+    priority: task.priority,
     progress,
     blocked: false,
     children,

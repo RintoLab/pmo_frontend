@@ -1,11 +1,10 @@
 /**
- * WBS 树展示模型（design/05 §8）。
+ * WBS 树展示模型。
  *
- * 项目全部任务的只读结构视图：含容器、含未排期（backlog）。
- * 看板只看迭代内叶子；甘特只看排得进时间轴的任务——WBS 是唯一能通览全量的视图。
- * 真实数据由扁平 Task[] 经 tasksToWbsForest 拼出；无迭代时 ungrouped。
+ * 项目全部任务始终按 parent_id 拼成完整树；planned_start_on 只作为每行元数据。
+ * 甘特只画真正装进日期的 work；WBS 负责通览容器、已排期与 Backlog 工作。
  */
-import type { TaskDifficulty } from '@/types/tasks'
+import type { TaskDifficulty, TaskPriority } from '@/types/tasks'
 
 export type WbsTaskStatus =
   | 'todo'
@@ -44,6 +43,10 @@ export interface WbsNode {
   unestimatedTasks: number | null
   actualMinutes: number | null
   unmeasuredTasks: number | null
+  plannedStartOn: string | null
+  firstPlannedOn: string | null
+  unscheduledTasks: number | null
+  priority: TaskPriority
   /** 子树加权进度 0–1（design/05 §10）；cancelled 不计入分母 */
   progress: number
   /**
@@ -55,22 +58,16 @@ export interface WbsNode {
 }
 
 export interface WbsForest {
-  /** 当前活跃迭代名（已排期分组标题用） */
+  /** 仅旧示例数据使用；真实排期没有持久化迭代名。 */
   iterationName: string
   startsOn: string
   endsOn: string
-  /**
-   * 已排入当前迭代的任务树根（含容器与叶子）。
-   * 只含 iteration 内节点；父在迭代外时子任务仍按自身 parent 挂。
-   */
+  /** planned_start_on 非空的任务树；父不在同一分组时子任务升为根。 */
   scheduled: WbsNode[]
-  /**
-   * 未排期（iteration_id 为 nil）——即 backlog。
-   * 甘特画不出来、看板默认也不展示的那批。
-   */
+  /** planned_start_on 为空的 Backlog 任务树。 */
   unscheduled: WbsNode[]
-  /** 是否为示例数据（看板 / 甘特仍用 mock） */
+  /** 是否为示例数据。 */
   sample?: boolean
-  /** 无迭代分组：只渲染一棵树 */
+  /** 旧数据无排期字段时可只渲染一棵树。 */
   ungrouped?: boolean
 }

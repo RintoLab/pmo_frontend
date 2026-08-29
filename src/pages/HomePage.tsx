@@ -10,10 +10,9 @@ import {
 } from 'lucide-react'
 import { listDocuments } from '@/api/documents'
 import { ApiError } from '@/api/errors'
-import { mockHomeGanttSchedule } from '@/api/mock/gantt'
 import { createProject, listProjects } from '@/api/projects'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
-import { MiniGantt } from '@/components/gantt/MiniGantt'
+import { PlanningGanttPanel } from '@/components/planning/PlanningGanttPanel'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -128,7 +127,7 @@ export function HomePage() {
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
               <GanttChart className="size-4" />
             </span>
-            <div>
+            <div className="min-w-0 flex-1">
               <h2 className="font-serif text-[1.15rem] text-heading">
                 {t('home.gantt.title')}
               </h2>
@@ -136,9 +135,12 @@ export function HomePage() {
                 {t('home.gantt.subtitle')}
               </p>
             </div>
+            <Button asChild size="sm" variant="primary">
+              <Link to="/planning">{t('planning.open')}</Link>
+            </Button>
           </div>
           <div className="p-5">
-            <MiniGantt schedule={mockHomeGanttSchedule()} />
+            <PlanningGanttPanel weekNavigation />
           </div>
         </section>
 

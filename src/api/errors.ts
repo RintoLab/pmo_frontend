@@ -12,11 +12,14 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   task_state_conflict: 'error.code.task_state_conflict',
   task_already_claimed: 'error.code.task_already_claimed',
   dependency_cycle: 'error.code.dependency_cycle',
+  dependency_out_of_order: 'error.code.dependency_out_of_order',
+  task_not_dependable: 'error.code.task_not_dependable',
   task_blocked: 'error.code.task_blocked',
   review_round_open: 'error.code.review_round_open',
   invalid_block_op: 'error.code.invalid_block_op',
   invalid_estimate: 'error.code.invalid_estimate',
   invalid_difficulty: 'error.code.invalid_difficulty',
+  invalid_actual: 'error.code.invalid_actual',
   nothing_to_estimate: 'error.code.nothing_to_estimate',
   no_estimation_actor: 'error.code.no_estimation_actor',
   no_annotation_actor: 'error.code.no_annotation_actor',
@@ -105,6 +108,8 @@ const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
   pessimistic: 'error.field.pessimistic',
   difficulty: 'error.field.difficulty',
   actual_minutes: 'error.field.actual_minutes',
+  planned_start_on: 'error.field.planned_start_on',
+  priority: 'error.field.priority',
   base: 'error.field.base',
 }
 

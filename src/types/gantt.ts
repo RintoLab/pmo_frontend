@@ -1,9 +1,8 @@
 /**
- * 甘特图展示模型（design/05 §9）。
+ * 计划 / 实际甘特展示模型。
  *
- * 日期由 CPM 从迭代起点 + 依赖 + 估时推导，任务本身没有 planned_start/end。
- * 项目排期由扁平 Task[] 经 tasksToGantt 拼出（无迭代时 ungrouped）。
- * 首页个人橱窗仍用 mock。
+ * 计划条来自 GET /schedule 的任务首尾日切片，实际条来自 GET /history，
+ * 箭头来自 GET /dependencies。前端不再用 due_on 或估时自行推算落点。
  */
 
 export type GanttTaskStatus =
@@ -19,7 +18,7 @@ export interface GanttBar {
   /** WBS 缩进层级，0 为顶层 */
   depth: number
   status: GanttTaskStatus
-  /** 计划条：有 due_on 才有。相对 startsOn 的天数。 */
+  /** 计划条：服务端实际装箱的首尾切片。相对 startsOn 的天数。 */
   planStart: number | null
   planEnd: number | null
   /**
@@ -34,6 +33,17 @@ export interface GanttBar {
   critical: boolean
   /** estimate_confirmed == false */
   unconfirmed: boolean
+  projectId?: string
+  slipWeeks?: number | null
+  expectedMinutes?: number | null
+  actualMinutes?: number | null
+}
+
+export interface GanttEdge {
+  taskId: string
+  dependsOnId: string
+  /** 两端都在当前图中时才能画线。 */
+  visible: boolean
 }
 
 export interface GanttSchedule {
@@ -48,8 +58,11 @@ export interface GanttSchedule {
   /** 迭代边界在时间轴上的位置（天） */
   boundaryDay: number
   bars: GanttBar[]
+  edges?: GanttEdge[]
+  /** 当前筛选下伸到图外的真实依赖边。 */
+  externalEdges?: GanttEdge[]
   /** 是否为示例数据（首页橱窗仍用 mock） */
   sample?: boolean
-  /** 无迭代：不画迭代边界，计划条仅来自 due_on */
+  /** 无持久化迭代实体：不画虚构的迭代边界。 */
   ungrouped?: boolean
 }

@@ -31,9 +31,11 @@ export function hourInputFromHours(hours: number, hasEstimate: boolean): string 
   return String(rounded)
 }
 
+export const MAX_TASK_ESTIMATE_MINUTES = 480
+
 export type EstimateHoursParse =
   | { ok: true; estimate: TaskEstimateInput }
-  | { ok: false; reason: 'incomplete' | 'invalid' }
+  | { ok: false; reason: 'incomplete' | 'invalid' | 'too_large' }
 
 /** 三点估时按分钟填写，保存为整数分钟。 */
 export function estimateInputFromMinutes(
@@ -48,6 +50,9 @@ export function estimateInputFromMinutes(
     return { ok: false, reason: 'incomplete' }
   }
   if (o > m || m > p) return { ok: false, reason: 'invalid' }
+  if (p > MAX_TASK_ESTIMATE_MINUTES) {
+    return { ok: false, reason: 'too_large' }
+  }
   const estimate = {
     optimistic: Math.round(o),
     likely: Math.round(m),

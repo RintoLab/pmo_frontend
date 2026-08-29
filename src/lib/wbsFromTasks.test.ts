@@ -17,6 +17,10 @@ function task(partial: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
     unestimated_tasks: null,
     actual_minutes: null,
     unmeasured_tasks: null,
+    planned_start_on: null,
+    first_planned_on: null,
+    unscheduled_tasks: null,
+    priority: 3,
     due_on: null,
     started_at: null,
     completed_at: null,
@@ -51,6 +55,32 @@ describe('tasksToWbsForest', () => {
     expect(solo.isContainer).toBe(false)
     expect(solo.estimateConfirmed).toBe(false)
     expect(solo.hasEstimate).toBe(false)
+  })
+
+  it('keeps one complete tree when a summary has mixed planned children', () => {
+    const forest = tasksToWbsForest([
+      task({
+        id: 'summary',
+        title: '混合容器',
+        kind: 'summary',
+        planned_start_on: '2026-09-02',
+        unscheduled_tasks: 1,
+      }),
+      task({
+        id: 'planned',
+        title: '已排',
+        parent_id: 'summary',
+        planned_start_on: '2026-09-02',
+      }),
+      task({ id: 'backlog', title: '待排', parent_id: 'summary' }),
+    ])
+    expect(forest.scheduled).toEqual([])
+    expect(forest.unscheduled.map((node) => node.id)).toEqual(['summary'])
+    expect(forest.unscheduled[0].children.map((node) => node.id)).toEqual([
+      'planned',
+      'backlog',
+    ])
+    expect(forest.unscheduled[0].unscheduledTasks).toBe(1)
   })
 
   it('maps open → todo and treats missing parents as roots', () => {

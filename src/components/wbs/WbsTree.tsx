@@ -15,6 +15,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
+import { formatIsoDay } from '@/lib/date'
 import type { WbsForest, WbsNode } from '@/types/wbs'
 
 /**
@@ -69,7 +70,9 @@ export function WbsTree({
       )}
       role="region"
       aria-label={
-        ungrouped ? t('wbs.ariaAll') : t('wbs.aria', { name: forest.iterationName })
+        ungrouped || !forest.iterationName
+          ? t('wbs.ariaAll')
+          : t('wbs.aria', { name: forest.iterationName })
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
@@ -127,7 +130,13 @@ export function WbsTree({
           <>
             <WbsSection
               title={t('wbs.section.scheduled')}
-              meta={`${forest.iterationName} · ${forest.startsOn} → ${forest.endsOn}`}
+              meta={
+                forest.startsOn
+                  ? forest.startsOn === forest.endsOn
+                    ? forest.startsOn
+                    : `${forest.startsOn} → ${forest.endsOn}`
+                  : ''
+              }
               nodes={forest.scheduled}
               expanded={expanded}
               onToggle={toggle}
@@ -223,7 +232,7 @@ function WbsRow({
   onToggle: (id: string) => void
   onOpenNode?: (id: string) => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const isOpen = expanded.has(node.id)
   const hasKids = node.isContainer && node.children.length > 0
   const progressPct = Math.round(
@@ -300,6 +309,20 @@ function WbsRow({
           <Badge variant={statusBadgeVariant(node.status)}>
             {t(STATUS_LABEL_KEY[node.status])}
           </Badge>
+
+          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.68rem] font-semibold tabular-nums text-heading">
+            P{node.priority}
+          </span>
+          <span className="text-[0.7rem] text-muted-foreground">
+            {node.plannedStartOn
+              ? formatIsoDay(node.plannedStartOn, locale)
+              : t('task.backlog')}
+          </span>
+          {node.isContainer && (node.unscheduledTasks ?? 0) > 0 ? (
+            <span className="text-[0.7rem] text-warning">
+              {t('task.unscheduled', { n: node.unscheduledTasks ?? 0 })}
+            </span>
+          ) : null}
 
           <span
             className={cn(

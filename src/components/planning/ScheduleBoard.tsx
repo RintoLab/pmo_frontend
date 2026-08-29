@@ -1,0 +1,531 @@
+import { useMemo, useState } from 'react'
+import {
+  AlertTriangle,
+  CalendarX2,
+  ChevronDown,
+  ChevronRight,
+  CircleOff,
+  Clock3,
+  GripVertical,
+  LockKeyhole,
+} from 'lucide-react'
+import { formatMinutes } from '@/components/board/format'
+import { Badge } from '@/components/ui/badge'
+import { useI18n } from '@/i18n/context'
+import {
+  eachDay,
+  formatIsoDay,
+  formatWeekRange,
+  mondayOf,
+  todayIso,
+  weekdayLabel,
+} from '@/lib/date'
+import { cn } from '@/lib/utils'
+import type { CalendarDay, ScheduleWeek } from '@/types/schedule'
+import type { Task } from '@/types/tasks'
+
+export const TASK_DRAG_MIME = 'application/x-rinto-task-id'
+
+export function ScheduleBoard({
+  weeks,
+  backlog,
+  unestimated,
+  calendarDays,
+  projectNames,
+  movingTaskId,
+  onMoveTask,
+  onOpenTask,
+}: {
+  weeks: ScheduleWeek[]
+  backlog: Task[]
+  unestimated: Task[]
+  calendarDays: CalendarDay[]
+  projectNames: Map<string, string>
+  movingTaskId: string | null
+  onMoveTask: (taskId: string, plannedStartOn: string | null) => void
+  onOpenTask: (taskId: string) => void
+}) {
+  const { t } = useI18n()
+  const [backlogOpen, setBacklogOpen] = useState(true)
+  const calendarByDay = useMemo(
+    () => new Map(calendarDays.map((day) => [day.day, day])),
+    [calendarDays],
+  )
+  const unestimatedByWeek = useMemo(() => {
+    const grouped = new Map<string, Task[]>()
+    const firstVisibleWeek = weeks[0]?.week
+    const lastVisibleWeek = weeks[weeks.length - 1]?.week
+    for (const task of unestimated) {
+      if (!task.planned_start_on) continue
+      const selectedWeek = mondayOf(task.planned_start_on)
+      const week = firstVisibleWeek && selectedWeek < firstVisibleWeek
+        ? firstVisibleWeek
+        : selectedWeek
+      if (lastVisibleWeek && week > lastVisibleWeek) continue
+      grouped.set(week, [...(grouped.get(week) ?? []), task])
+    }
+    return grouped
+  }, [unestimated, weeks])
+
+  return (
+    <div className="grid min-h-0 gap-3 xl:grid-cols-[260px_minmax(0,1fr)]">
+      <aside
+        className={cn(
+          'min-w-0 rounded-lg border border-border bg-card',
+          backlogOpen ? 'xl:block' : 'xl:self-start',
+        )}
+      >
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 border-b border-border px-3.5 py-3 text-left"
+          onClick={() => setBacklogOpen((value) => !value)}
+        >
+          {backlogOpen ? (
+            <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
+          ) : (
+            <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+          )}
+          <span className="font-serif text-[1rem] text-heading">{t('planning.backlog')}</span>
+          <Badge className="ml-auto" variant="muted">{backlog.length}</Badge>
+        </button>
+        {backlogOpen ? (
+          <DropList
+            className="max-h-[calc(100svh-220px)] min-h-32 overflow-y-auto p-2.5"
+            empty={t('planning.backlogEmpty')}
+            onDropTask={(id) => onMoveTask(id, null)}
+          >
+            {backlog.map((task) => (
+              <PlanningTaskCard
+                key={task.id}
+                task={task}
+                projectName={projectNames.get(task.project_id)}
+                moving={movingTaskId === task.id}
+                onOpen={() => onOpenTask(task.id)}
+              />
+            ))}
+          </DropList>
+        ) : null}
+      </aside>
+
+      <div className="min-w-0 overflow-x-auto pb-2">
+        <div className="flex min-w-max items-start gap-3">
+          {weeks.map((week) => (
+            <WeekColumn
+              key={week.week}
+              week={week}
+              unestimated={unestimatedByWeek.get(week.week) ?? []}
+              calendarByDay={calendarByDay}
+              projectNames={projectNames}
+              movingTaskId={movingTaskId}
+              onMoveTask={onMoveTask}
+              onOpenTask={onOpenTask}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function WeekColumn({
+  week,
+  unestimated,
+  calendarByDay,
+  projectNames,
+  movingTaskId,
+  onMoveTask,
+  onOpenTask,
+}: {
+  week: ScheduleWeek
+  unestimated: Task[]
+  calendarByDay: Map<string, CalendarDay>
+  projectNames: Map<string, string>
+  movingTaskId: string | null
+  onMoveTask: (taskId: string, plannedStartOn: string | null) => void
+  onOpenTask: (taskId: string) => void
+}) {
+  const { t, locale } = useI18n()
+  const daysByDate = new Map(week.days.map((day) => [day.day, day]))
+  const capacityPct = week.capacity > 0
+    ? Math.min(100, Math.round((week.allocated / week.capacity) * 100))
+    : week.allocated > 0
+      ? 100
+      : 0
+  const overCapacity = week.allocated >= week.capacity && week.capacity > 0
+
+  return (
+    <section className="w-[330px] shrink-0 overflow-hidden rounded-lg border border-border bg-card shadow-card">
+      <DropZone
+        className="border-b border-border px-3.5 py-3"
+        onDropTask={(id) => onMoveTask(id, week.week)}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="font-serif text-[1rem] text-heading">
+              {formatWeekRange(week.week, locale)}
+            </h2>
+            <p className="mt-0.5 text-[0.72rem] text-muted-foreground">
+              {t('planning.weekStarts', { date: week.week })}
+            </p>
+          </div>
+          {!week.calendar_known ? (
+            <span
+              title={t('planning.calendarUnknown')}
+              className="inline-flex items-center gap-1 rounded bg-warning-soft px-1.5 py-1 text-[0.68rem] font-semibold text-warning"
+            >
+              <AlertTriangle className="size-3" aria-hidden />
+              {t('planning.calendarUnknownShort')}
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-3 flex items-baseline justify-between text-[0.75rem]">
+          <span className="text-muted-foreground">{t('planning.capacity')}</span>
+          <span className="font-mono tabular-nums text-heading">
+            {formatMinutes(week.allocated)} / {formatMinutes(week.capacity)}
+          </span>
+        </div>
+        <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+          <div
+            className={cn(
+              'h-full rounded-full transition-[width]',
+              overCapacity ? 'bg-warning' : 'bg-primary',
+            )}
+            style={{ width: `${capacityPct}%` }}
+          />
+        </div>
+      </DropZone>
+
+      <div className="flex flex-col divide-y divide-border/70">
+        {eachDay(week.week, 7).map((date) => {
+          const packed = daysByDate.get(date)
+          const calendar = calendarByDay.get(date)
+          return (
+            <ScheduleDayCell
+              key={date}
+              date={date}
+              packed={packed}
+              calendar={calendar}
+              projectNames={projectNames}
+              movingTaskId={movingTaskId}
+              onMoveTask={onMoveTask}
+              onOpenTask={onOpenTask}
+            />
+          )
+        })}
+      </div>
+
+      {unestimated.length > 0 ? (
+        <FactSection
+          icon={Clock3}
+          title={t('planning.unestimatedTitle')}
+          description={t('planning.unestimatedHint')}
+          tone="warning"
+          tasks={unestimated}
+          projectNames={projectNames}
+          movingTaskId={movingTaskId}
+          onOpenTask={onOpenTask}
+        />
+      ) : null}
+
+      {week.overflow.length > 0 ? (
+        <FactSection
+          icon={CircleOff}
+          title={t('planning.overflowTitle')}
+          description={t('planning.overflowHint')}
+          tone="danger"
+          tasks={week.overflow}
+          projectNames={projectNames}
+          movingTaskId={movingTaskId}
+          onOpenTask={onOpenTask}
+        />
+      ) : null}
+
+      {week.blocked.length > 0 ? (
+        <FactSection
+          icon={LockKeyhole}
+          title={t('planning.blockedTitle')}
+          description={t('planning.blockedHint')}
+          tone="warning"
+          tasks={week.blocked}
+          projectNames={projectNames}
+          movingTaskId={movingTaskId}
+          onOpenTask={onOpenTask}
+        />
+      ) : null}
+    </section>
+  )
+}
+
+function ScheduleDayCell({
+  date,
+  packed,
+  calendar,
+  projectNames,
+  movingTaskId,
+  onMoveTask,
+  onOpenTask,
+}: {
+  date: string
+  packed: ScheduleWeek['days'][number] | undefined
+  calendar: CalendarDay | undefined
+  projectNames: Map<string, string>
+  movingTaskId: string | null
+  onMoveTask: (taskId: string, plannedStartOn: string | null) => void
+  onOpenTask: (taskId: string) => void
+}) {
+  const { t, locale } = useI18n()
+  const isPast = date < todayIso()
+  const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay()
+  const weekend = dayOfWeek === 0 || dayOfWeek === 6
+  const unavailable = calendar?.kind === 'holiday' || calendar?.kind === 'leave'
+
+  return (
+    <DropZone
+      className={cn(
+        'min-h-[88px] px-2.5 py-2',
+        (weekend || unavailable || isPast) && 'bg-muted/25',
+      )}
+      onDropTask={(id) => onMoveTask(id, date)}
+    >
+      <div className="mb-1.5 flex items-center gap-1.5 text-[0.72rem]">
+        <span className="font-semibold text-heading">{weekdayLabel(date, locale)}</span>
+        <span className="text-muted-foreground">{formatIsoDay(date, locale)}</span>
+        {calendar ? (
+          <span
+            className={cn(
+              'ml-auto rounded px-1 py-0.5 text-[0.65rem] font-semibold',
+              calendar.kind === 'workday'
+                ? 'bg-success-soft text-success'
+                : calendar.kind === 'leave'
+                  ? 'bg-info-soft text-info'
+                  : 'bg-warning-soft text-warning',
+            )}
+            title={calendar.name ?? undefined}
+          >
+            {t(`planning.calendar.${calendar.kind}`)}
+          </span>
+        ) : null}
+        {packed ? (
+          <span className="ml-auto font-mono tabular-nums text-muted-foreground">
+            {packed.allocated}/{packed.capacity}m
+          </span>
+        ) : null}
+      </div>
+
+      {packed && packed.tasks.length > 0 ? (
+        <ul className="flex flex-col gap-1.5">
+          {packed.tasks.map((allocation) => (
+            <li key={`${date}:${allocation.task.id}`}>
+              <PlanningTaskCard
+                task={allocation.task}
+                minutes={allocation.minutes}
+                compact
+                projectName={projectNames.get(allocation.task.project_id)}
+                moving={movingTaskId === allocation.task.id}
+                onOpen={() => onOpenTask(allocation.task.id)}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-2 text-center text-[0.7rem] text-muted-foreground/70">
+          {unavailable
+            ? calendar?.name ?? t(`planning.calendar.${calendar?.kind ?? 'holiday'}`)
+            : isPast
+              ? t('planning.dayPast')
+              : t('planning.dayEmpty')}
+        </p>
+      )}
+    </DropZone>
+  )
+}
+
+function FactSection({
+  icon: Icon,
+  title,
+  description,
+  tone,
+  tasks,
+  projectNames,
+  movingTaskId,
+  onOpenTask,
+}: {
+  icon: typeof Clock3
+  title: string
+  description: string
+  tone: 'warning' | 'danger'
+  tasks: Task[]
+  projectNames: Map<string, string>
+  movingTaskId: string | null
+  onOpenTask: (taskId: string) => void
+}) {
+  return (
+    <section
+      className={cn(
+        'border-t px-2.5 py-2.5',
+        tone === 'danger'
+          ? 'border-destructive/25 bg-destructive-soft/35'
+          : 'border-warning/25 bg-warning-soft/30',
+      )}
+    >
+      <div className="mb-2 flex items-start gap-2">
+        <Icon
+          className={cn(
+            'mt-0.5 size-3.5 shrink-0',
+            tone === 'danger' ? 'text-destructive' : 'text-warning',
+          )}
+          aria-hidden
+        />
+        <div>
+          <h3 className="text-[0.75rem] font-semibold text-heading">{title}</h3>
+          <p className="text-[0.68rem] leading-snug text-muted-foreground">{description}</p>
+        </div>
+      </div>
+      <ul className="flex flex-col gap-1.5">
+        {tasks.map((task) => (
+          <li key={task.id}>
+            <PlanningTaskCard
+              task={task}
+              compact
+              projectName={projectNames.get(task.project_id)}
+              moving={movingTaskId === task.id}
+              onOpen={() => onOpenTask(task.id)}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function PlanningTaskCard({
+  task,
+  minutes,
+  projectName,
+  compact = false,
+  moving,
+  onOpen,
+}: {
+  task: Task
+  minutes?: number
+  projectName?: string
+  compact?: boolean
+  moving: boolean
+  onOpen: () => void
+}) {
+  const { t } = useI18n()
+  const estimated = task.estimate?.expected ?? null
+
+  return (
+    <article
+      draggable={!moving && task.kind === 'work'}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = 'move'
+        event.dataTransfer.setData(TASK_DRAG_MIME, task.id)
+        event.dataTransfer.setData('text/plain', task.id)
+      }}
+      className={cn(
+        'group rounded-md border border-border bg-card shadow-sm transition',
+        compact ? 'px-2 py-1.5' : 'mb-2 px-2.5 py-2',
+        task.kind === 'work' && 'cursor-grab active:cursor-grabbing',
+        moving && 'pointer-events-none opacity-45',
+      )}
+    >
+      <div className="flex items-start gap-1.5">
+        {task.kind === 'work' ? (
+          <GripVertical className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/55" aria-hidden />
+        ) : null}
+        <button
+          type="button"
+          className="min-w-0 flex-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
+          onClick={onOpen}
+        >
+          <span className="block text-[0.78rem] leading-snug font-medium text-heading">
+            {task.title}
+          </span>
+          <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.65rem] text-muted-foreground">
+            <span className="font-mono font-semibold text-heading">P{task.priority}</span>
+            {projectName ? <span className="max-w-28 truncate">{projectName}</span> : null}
+            {minutes !== undefined ? (
+              <span className="ml-auto font-mono tabular-nums text-primary">
+                {formatMinutes(minutes)}
+              </span>
+            ) : estimated !== null ? (
+              <span className="ml-auto font-mono tabular-nums">
+                {formatMinutes(estimated)}
+              </span>
+            ) : (
+              <span className="ml-auto text-warning">{t('board.estimateNone')}</span>
+            )}
+          </span>
+        </button>
+      </div>
+    </article>
+  )
+}
+
+function DropList({
+  children,
+  empty,
+  className,
+  onDropTask,
+}: {
+  children: React.ReactNode
+  empty: string
+  className?: string
+  onDropTask: (taskId: string) => void
+}) {
+  const count = Array.isArray(children) ? children.length : children ? 1 : 0
+  return (
+    <DropZone className={className} onDropTask={onDropTask}>
+      {count > 0 ? children : (
+        <div className="flex min-h-28 flex-col items-center justify-center gap-2 text-center text-[0.78rem] text-muted-foreground">
+          <CalendarX2 className="size-5" aria-hidden />
+          {empty}
+        </div>
+      )}
+    </DropZone>
+  )
+}
+
+function DropZone({
+  children,
+  className,
+  onDropTask,
+}: {
+  children: React.ReactNode
+  className?: string
+  onDropTask: (taskId: string) => void
+}) {
+  const [over, setOver] = useState(false)
+  return (
+    <div
+      className={cn(
+        'outline-none transition-colors',
+        over && 'bg-primary-soft/55 ring-2 ring-primary/45 ring-inset',
+        className,
+      )}
+      onDragEnter={(event) => {
+        event.preventDefault()
+        setOver(true)
+      }}
+      onDragOver={(event) => {
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'move'
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false)
+      }}
+      onDrop={(event) => {
+        event.preventDefault()
+        setOver(false)
+        const id =
+          event.dataTransfer.getData(TASK_DRAG_MIME) ||
+          event.dataTransfer.getData('text/plain')
+        if (id) onDropTask(id)
+      }}
+    >
+      {children}
+    </div>
+  )
+}
