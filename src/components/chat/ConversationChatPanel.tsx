@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { MessagesSquare } from 'lucide-react'
 import { listActors } from '@/api/actors'
+import { listAiModels } from '@/api/aiModels'
 import { getAttachment } from '@/api/attachments'
 import { getAnnotation } from '@/api/annotations'
 import { ConversationChannelClient } from '@/api/conversationChannel'
@@ -31,6 +32,7 @@ import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
 import type { ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
 import { Spinner } from '@/components/ui/spinner'
 import { useFlash } from '@/components/ui/flashContext'
+import { useAiModelSelection } from '@/hooks/useAiModelSelection'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import {
@@ -42,11 +44,10 @@ import {
   patchTrailingAiTurn,
   resolveActors,
   resourceRefsFromTurns,
-  saveActorPrefs,
   toListItem,
 } from '@/lib/conversations'
 import { cn } from '@/lib/utils'
-import type { Actor } from '@/types/api'
+import type { AiModelSelection } from '@/lib/aiModelSelection'
 import type {
   Conversation,
   ConversationListItem,
@@ -121,13 +122,19 @@ export const ConversationChatPanel = forwardRef<
     async (signal) => (await listActors(signal)).data,
     [],
   )
+  const aiModelsQuery = useAsync(
+    async (signal) => (await listAiModels(signal)).data,
+    [],
+  )
+  const aiModelCatalog = useMemo(() => aiModelsQuery.data ?? [], [aiModelsQuery.data])
+  const { selection: aiSelection, setSelection: setAiSelection } =
+    useAiModelSelection(aiModelCatalog)
 
   const [view, setView] = useState<'list' | 'draft' | 'detail'>(() =>
     deferCreationUntilFirstMessage && splitLayout ? 'draft' : 'list',
   )
   const [activeId, setActiveId] = useState<string | null>(null)
   const [activeMeta, setActiveMeta] = useState<Conversation | null>(null)
-  const [draftAssistantId, setDraftAssistantId] = useState<string | null>(null)
   const [turns, setTurns] = useState<ConversationTurn[]>([])
   const [pendingUi, setPendingUi] = useState<PiUiRequest[]>([])
   const [connecting, setConnecting] = useState(false)
@@ -152,23 +159,6 @@ export const ConversationChatPanel = forwardRef<
     [actorsQuery.data],
   )
   const defaults = useMemo(() => resolveActors(actors), [actors])
-  const aiActors = useMemo(
-    () => actors.filter((actor) => actor.kind === 'ai'),
-    [actors],
-  )
-  const assistantOptions = useMemo(
-    () =>
-      aiActors.map((actor) => ({
-        id: actor.id,
-        name: actor.name,
-        detail:
-          actor.provider || actor.model
-            ? [actor.provider, actor.model].filter(Boolean).join(' · ')
-            : null,
-      })),
-    [aiActors],
-  )
-
   const conversations = useMemo((): ConversationListItem[] => {
     return (conversationsQuery.data ?? []).map((conversation) =>
       conversation.id === activeId
@@ -654,19 +644,6 @@ export const ConversationChatPanel = forwardRef<
     }
   }
 
-  function requireActors(assistantId?: string | null): { human: Actor; assistant: Actor } | null {
-    const human = defaults.human
-    const requestedAssistant = assistantId
-      ? aiActors.find((actor) => actor.id === assistantId) ?? null
-      : null
-    const assistant = requestedAssistant ?? defaults.assistant ?? aiActors[0] ?? null
-    if (!human || !assistant) {
-      flash.error(t('conv.needActors'))
-      return null
-    }
-    return { human, assistant }
-  }
-
   async function startConversation(): Promise<boolean> {
     if (creating) return false
     if (deferCreationUntilFirstMessage) {
@@ -685,14 +662,9 @@ export const ConversationChatPanel = forwardRef<
       return true
     }
 
-    const selected = requireActors()
-    if (!selected) return false
     setCreating(true)
     try {
-      const result = await createConversation({
-        actor_id: selected.human.id,
-        assistant_actor_id: selected.assistant.id,
-      })
+      const result = await createConversation({})
       void reloadConversations()
       void openConversation(result.data.id, result.data)
       return true
@@ -704,7 +676,11 @@ export const ConversationChatPanel = forwardRef<
     }
   }
 
-  async function sendMessage(body: string, refs: MessageRefInput[] = []) {
+  async function sendMessage(
+    body: string,
+    refs: MessageRefInput[] = [],
+    selection: AiModelSelection,
+  ) {
     const id = activeIdRef.current
     const client = channelRef.current
     if (!id || !client?.isJoined) {
@@ -730,6 +706,7 @@ export const ConversationChatPanel = forwardRef<
     const result = await client.prompt({
       message: body,
       record: true,
+      ...selection,
       refs: refs.length > 0 ? refs : undefined,
     })
     if (!result.ok) {
@@ -742,20 +719,19 @@ export const ConversationChatPanel = forwardRef<
     void refreshActiveMeta(id).catch(() => undefined)
   }
 
-  async function sendDraftMessage(body: string, refs: MessageRefInput[] = []) {
+  async function sendDraftMessage(
+    body: string,
+    refs: MessageRefInput[] = [],
+    selection: AiModelSelection,
+  ) {
     if (creating) return
-    const selected = requireActors(draftAssistantId)
-    if (!selected) throw new Error(t('conv.needActors'))
 
     setCreating(true)
     setChannelError(null)
     try {
       let conversation = draftCreatedRef.current
       if (!conversation) {
-        const result = await createConversation({
-          actor_id: selected.human.id,
-          assistant_actor_id: selected.assistant.id,
-        })
+        const result = await createConversation({})
         conversation = result.data
         draftCreatedRef.current = conversation
       }
@@ -766,7 +742,7 @@ export const ConversationChatPanel = forwardRef<
       const connected = await connectConversation(conversation.id)
       if (!connected) throw new Error(t('conv.notConnected'))
 
-      await sendMessage(body, refs)
+      await sendMessage(body, refs, selection)
       draftCreatedRef.current = null
       void reloadConversations()
 
@@ -798,30 +774,6 @@ export const ConversationChatPanel = forwardRef<
     if (!result.ok) {
       setChannelError(t('conv.channelError', { reason: result.reason }))
     }
-  }
-
-  async function changeAssistant(assistantId: string) {
-    saveActorPrefs({ assistantId })
-    if (view === 'draft') {
-      setDraftAssistantId(assistantId)
-      const draft = draftCreatedRef.current
-      if (draft) {
-        const result = await updateConversation(draft.id, {
-          assistant_actor_id: assistantId,
-        })
-        draftCreatedRef.current = result.data
-        if (activeIdRef.current === draft.id) setActiveMeta(result.data)
-      }
-      return
-    }
-
-    const id = activeIdRef.current
-    if (!id) return
-    const result = await updateConversation(id, {
-      assistant_actor_id: assistantId,
-    })
-    if (activeIdRef.current === id) setActiveMeta(result.data)
-    await reloadConversations()
   }
 
   async function renameConversation(title: string) {
@@ -911,14 +863,10 @@ export const ConversationChatPanel = forwardRef<
       onSend={isDraft ? sendDraftMessage : sendMessage}
       onAnswerUi={(payload) => void answerUi(payload)}
       mentionContext={mentionContext}
-      assistantOptions={assistantOptions}
-      assistantId={
-        isDraft
-          ? draftAssistantId ?? defaults.assistant?.id ?? null
-          : activeMeta?.assistant_actor_id ?? defaults.assistant?.id ?? null
-      }
+      aiModelCatalog={aiModelCatalog}
+      aiSelection={aiSelection}
       attachmentActorId={defaults.human?.id ?? null}
-      onAssistantChange={changeAssistant}
+      onAiSelectionChange={setAiSelection}
       onRename={isDraft ? undefined : renameConversation}
       expanded={expanded}
       onToggleExpanded={onToggleExpanded}

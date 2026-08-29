@@ -59,6 +59,7 @@ import {
   type DraggedAnnotationRef,
 } from '@/lib/annotationDrag'
 import type { AnnCollabVisual } from '@/lib/annCollab'
+import { resolveAiModelSelection, type AiModelSelection } from '@/lib/aiModelSelection'
 import {
   attachmentIdsFromRefs,
   coalesceAdjacentAiTurns,
@@ -75,7 +76,7 @@ import {
   removeInlineRef,
 } from '@/lib/inlineRefs'
 import { cn } from '@/lib/utils'
-import type { Attachment } from '@/types/api'
+import type { AiProviderModels, Attachment } from '@/types/api'
 import type {
   ConversationListItem,
   ConversationTurn,
@@ -342,13 +343,6 @@ type ComposerAttachment = {
   attachment?: Attachment
 }
 
-export type AssistantOption = {
-  id: string
-  name: string
-  /** 如 xai / grok-4.5 */
-  detail?: string | null
-}
-
 /** 浮动话题窗口在列表、详情中共用的放大/还原按钮。 */
 export function ConversationPanelExpandButton({
   expanded,
@@ -404,10 +398,10 @@ export function ConversationDetail({
   showTopicRefs = true,
   /** 从批注跳入时，返回应回到该批注 */
   backToAnnotation = false,
-  assistantOptions = [],
-  assistantId,
+  aiModelCatalog = [],
+  aiSelection,
   attachmentActorId,
-  onAssistantChange,
+  onAiSelectionChange,
   onRename,
   mentionContext = { kind: 'global' },
   expanded = false,
@@ -432,11 +426,11 @@ export function ConversationDetail({
   /** 是否展示关联资源区。 */
   showTopicRefs?: boolean
   backToAnnotation?: boolean
-  assistantOptions?: AssistantOption[]
-  assistantId?: string | null
+  aiModelCatalog?: readonly AiProviderModels[]
+  aiSelection: AiModelSelection | null
   /** Human actor credited for image uploads. */
   attachmentActorId?: string | null
-  onAssistantChange?: (assistantId: string) => void | Promise<void>
+  onAiSelectionChange: (selection: AiModelSelection) => void
   /** 手动标题会覆盖自动标题，后端负责标记 title_source=manual。 */
   onRename?: (title: string) => void | Promise<void>
   /** @ 引用菜单按当前页面优先展示的资源范围。 */
@@ -447,14 +441,17 @@ export function ConversationDetail({
   /** 分栏布局已有常驻列表时可隐藏返回按钮。 */
   showBackAction?: boolean
   onBack: () => void
-  onSend: (body: string, refs?: MessageRefInput[]) => Promise<void>
+  onSend: (
+    body: string,
+    refs: MessageRefInput[] | undefined,
+    aiSelection: AiModelSelection,
+  ) => Promise<void>
   onAnswerUi: (payload: PiAnswerPayload) => Promise<void> | void
   onOpenAnnotation?: (annotationId: string) => void
 }) {
   const { t, locale } = useI18n()
   const [composer, setComposer] = useState('')
   const [sending, setSending] = useState(false)
-  const [assistantBusy, setAssistantBusy] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [renameBusy, setRenameBusy] = useState(false)
@@ -508,6 +505,28 @@ export function ConversationDetail({
     return out
   }, [topicAnnotations, topicResources])
   const hasTopicRefs = resources.length > 0
+  const aiModelOptions = useMemo(
+    () =>
+      aiModelCatalog.flatMap(({ provider, models }) =>
+        models.map((model) => ({
+          provider,
+          model,
+          value: JSON.stringify([provider, model.model]),
+          label: `${provider} / ${
+            model.name ? `${model.name} (${model.model})` : model.model
+          }`,
+        })),
+      ),
+    [aiModelCatalog],
+  )
+  const selectedModelOption = aiModelOptions.find(
+    (item) =>
+      item.provider === aiSelection?.provider &&
+      item.model.model === aiSelection?.model,
+  )
+  const selectedModel = selectedModelOption?.model
+  const thinkingLevels = selectedModel?.thinking_levels ?? []
+  const modelSelectionReady = Boolean(aiSelection && selectedModel)
   const backLabel = backToAnnotation ? t('conv.backToAnn') : t('conv.back')
   // 详情头部只提示当前交互阶段；hot/cold/idle 是后台资源状态，
   // 不应在会话内作为用户可见状态展示。
@@ -678,7 +697,14 @@ export function ConversationDetail({
     const attachmentBlocked = composerAttachments.some(
       (item) => item.status !== 'ready',
     )
-    if (!body || sending || connecting || attachmentBlocked) return
+    if (
+      !body ||
+      sending ||
+      connecting ||
+      attachmentBlocked ||
+      !aiSelection ||
+      !modelSelectionReady
+    ) return
     const compacted = compactInlineRefs(body, composerRefs)
     const attachmentRefs: MessageRefInput[] = composerAttachments.flatMap((item) =>
       item.attachment ? [{ type: 'attachment', id: item.attachment.id }] : [],
@@ -689,6 +715,7 @@ export function ConversationDetail({
       await onSend(
         compacted.content,
         [...compacted.refs.map((item) => item.ref), ...attachmentRefs],
+        aiSelection,
       )
       setComposer('')
       setComposerRefs([])
@@ -957,41 +984,39 @@ export function ConversationDetail({
 
       {/* composer */}
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-3">
-        {assistantOptions.length > 0 && onAssistantChange ? (
-          <div className="mb-2 flex items-center gap-1.5">
-            <Link
-              to="/settings/actors"
-              aria-label={t('actors.title')}
-              title={t('actors.title')}
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-heading hover:no-underline"
-            >
-              <Bot className="size-3.5" />
-            </Link>
+        {aiModelOptions.length > 0 ? (
+          <div className="mb-2 grid min-w-0 grid-cols-[minmax(0,1.8fr)_minmax(0,0.8fr)] gap-1.5">
             <Select
-              aria-label={t('conv.assistant.label')}
-              value={assistantId ?? ''}
-              disabled={Boolean(connecting) || streaming || sending || assistantBusy}
-              className="min-w-0 flex-1 py-1.5 text-[0.82rem]"
-              placeholder={t('conv.assistant.placeholder')}
-              options={assistantOptions.map((a) => ({
-                value: a.id,
-                label: a.detail ? (
-                  <span className="flex w-full min-w-0 items-center gap-2">
-                    <span className="min-w-0 truncate font-medium">{a.name}</span>
-                    <span className="ml-auto max-w-[65%] shrink-0 truncate text-muted-foreground">
-                      {a.detail}
-                    </span>
-                  </span>
-                ) : (
-                  a.name
-                ),
+              aria-label={`${t('actors.provider')} / ${t('actors.model')}`}
+              value={selectedModelOption?.value ?? ''}
+              disabled={Boolean(connecting) || streaming || sending}
+              className="min-w-0 py-1.5 text-[0.78rem]"
+              placeholder={`${t('actors.providerPlaceholder')} / ${t('actors.modelPlaceholder')}`}
+              options={aiModelOptions.map((item) => ({
+                value: item.value,
+                label: item.label,
               }))}
-              onValueChange={(id) => {
-                if (!id || id === assistantId) return
-                setAssistantBusy(true)
-                void Promise.resolve(onAssistantChange(id)).finally(() =>
-                  setAssistantBusy(false),
-                )
+              onValueChange={(value) => {
+                const choice = aiModelOptions.find((item) => item.value === value)
+                if (!choice) return
+                const next = resolveAiModelSelection(aiModelCatalog, {
+                  ...aiSelection,
+                  provider: choice.provider,
+                  model: choice.model.model,
+                })
+                if (next) onAiSelectionChange(next)
+              }}
+            />
+            <Select
+              aria-label={t('actors.thinkingLevel')}
+              value={aiSelection?.thinking_level ?? ''}
+              disabled={Boolean(connecting) || streaming || sending || !selectedModel}
+              className="min-w-0 py-1.5 text-[0.78rem]"
+              placeholder={t('actors.thinkingLevelPlaceholder')}
+              options={thinkingLevels.map((level) => ({ value: level, label: level }))}
+              onValueChange={(thinking_level) => {
+                if (!aiSelection || !thinking_level) return
+                onAiSelectionChange({ ...aiSelection, thinking_level })
               }}
             />
           </div>
@@ -1155,7 +1180,7 @@ export function ConversationDetail({
               !composer.trim() ||
               sending ||
               composerAttachments.some((item) => item.status !== 'ready') ||
-              (!assistantId && assistantOptions.length > 0)
+              !modelSelectionReady
             }
             loading={sending}
             aria-label={t('conv.send')}

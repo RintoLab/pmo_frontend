@@ -28,6 +28,7 @@ import {
   unconfirmAnnotation,
 } from '@/api/annotations'
 import { listActors } from '@/api/actors'
+import { listAiModels } from '@/api/aiModels'
 import { ConversationChannelClient } from '@/api/conversationChannel'
 import {
   createConversation,
@@ -87,6 +88,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/ui/empty-state'
+import { useAiModelSelection } from '@/hooks/useAiModelSelection'
 import { useAsync } from '@/hooks/useAsync'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
@@ -103,6 +105,7 @@ import {
   type TextMarkSpec,
 } from '@/lib/annotations'
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
+import type { AiModelSelection } from '@/lib/aiModelSelection'
 import {
   annotationIdsFromMessages,
   annotationIdsFromRefInputs,
@@ -117,7 +120,6 @@ import {
   missingRefsFromDetails,
   patchTrailingAiTurn,
   resolveActors,
-  saveActorPrefs,
   toListItem,
   uniqueIds,
 } from '@/lib/conversations'
@@ -223,6 +225,13 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     async (signal) => (await listActors(signal)).data,
     [],
   )
+  const aiModelsQuery = useAsync(
+    async (signal) => (await listAiModels(signal)).data,
+    [],
+  )
+  const aiModelCatalog = useMemo(() => aiModelsQuery.data ?? [], [aiModelsQuery.data])
+  const { selection: aiSelection, setSelection: setAiSelection } =
+    useAiModelSelection(aiModelCatalog)
   const proposalsQuery = useAsync(
     async (signal) =>
       isDemo
@@ -294,7 +303,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [topicPanelExpanded, setTopicPanelExpanded] = useState(false)
   const [draftConversation, setDraftConversation] =
     useState<ConversationListItem | null>(null)
-  const [draftAssistantId, setDraftAssistantId] = useState<string | null>(null)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [activeConvMeta, setActiveConvMeta] = useState<Conversation | null>(null)
   const [activeTurns, setActiveTurns] = useState<ConversationTurn[]>([])
@@ -730,29 +738,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     () => resolveActors((actorsQuery.data ?? []).filter((a) => a.enabled)),
     [actorsQuery.data],
   )
-  const aiActors = useMemo(
-    () =>
-      (actorsQuery.data ?? []).filter((a) => a.kind === 'ai' && a.enabled),
-    [actorsQuery.data],
-  )
-  const assistantOptions = useMemo(
-    () =>
-      aiActors.map((a) => ({
-        id: a.id,
-        name: a.name,
-        detail:
-          a.provider || a.model
-            ? [a.provider, a.model].filter(Boolean).join(' · ')
-            : null,
-      })),
-    [aiActors],
-  )
-  /** 当前话题绑定的 AI；草稿阶段只保存在前端，首条消息发送时写入。 */
-  const activeAssistantId =
-    (draftConversation ? draftAssistantId : activeConvMeta?.assistant_actor_id) ??
-    defaultActors.assistant?.id ??
-    null
-
   const annIdsByConv = useMemo(() => {
     const fromApi = convLinksQuery.data ?? new Map<string, string[]>()
     return mergeAnnotationIdMaps(fromApi, localAnnIdsByConv)
@@ -1846,7 +1831,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   ) {
     draftCreatedRef.current = null
     setDraftConversation(null)
-    setDraftAssistantId(null)
     activeConvIdRef.current = id
     setActiveConvId(id)
     setSidebarView('detail')
@@ -1897,60 +1881,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     }
   }
 
-  async function requireActors(): Promise<{ humanId: string; assistantId: string } | null> {
-    const human = defaultActors.human
-    const assistantId =
-      activeAssistantId ??
-      defaultActors.assistant?.id ??
-      aiActors[0]?.id ??
-      null
-    if (!human || !assistantId) {
-      flash.error(t('conv.needActors'))
-      return null
-    }
-    return { humanId: human.id, assistantId }
-  }
-
-  async function handleAssistantChange(assistantId: string) {
-    saveActorPrefs({ assistantId })
-    if (draftConversation) {
-      setDraftAssistantId(assistantId)
-      const createdDraft = draftCreatedRef.current
-      if (createdDraft) {
-        const result = await updateConversation(createdDraft.id, {
-          assistant_actor_id: assistantId,
-        })
-        draftCreatedRef.current = result.data
-        setActiveConvMeta(result.data)
-      }
-      return
-    }
-    if (!activeConvId) return
-    const prev = activeConvMeta?.assistant_actor_id ?? null
-    if (prev === assistantId) return
-    setActiveConvMeta((meta) =>
-      meta ? { ...meta, assistant_actor_id: assistantId } : meta,
-    )
-    try {
-      const res = await updateConversation(activeConvId, {
-        assistant_actor_id: assistantId,
-      })
-      setActiveConvMeta(res.data)
-      await reloadConversations()
-    } catch (err) {
-      setActiveConvMeta((meta) =>
-        meta ? { ...meta, assistant_actor_id: prev } : meta,
-      )
-      flash.error(
-        err instanceof ApiError
-          ? err.summary
-          : err instanceof Error
-            ? err.message
-            : t('common.saveFailed'),
-      )
-    }
-  }
-
   async function handleConversationRename(title: string) {
     if (!activeConvId) return
     try {
@@ -1995,7 +1925,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setChannelError(null)
     setMissingRefsPrompt(null)
     setStreamingConv(false)
-    setDraftAssistantId(null)
 
     const now = new Date().toISOString()
     setDraftConversation({
@@ -2045,8 +1974,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   async function handleDiscussProposals(proposals: BlockProposal[]) {
     try {
-      const actors = await requireActors()
-      if (!actors) throw new Error(t('conv.needActors'))
       const proposalRefs: MessageRefInput[] = proposals.map((proposal) => ({
         type: 'proposal',
         id: proposal.id,
@@ -2065,10 +1992,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         document_id: docId,
       }))
       const refs = [...proposalRefs, ...annotationRefs]
-      const created = await createConversation({
-        actor_id: actors.humanId,
-        assistant_actor_id: actors.assistantId,
-      })
+      const created = await createConversation({})
       const conv = created.data
       setLocalDocConvIds((prev) => new Set(prev).add(conv.id))
       await reloadConversations()
@@ -2120,6 +2044,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     refs?: MessageRefInput[]
     onMissingRefs?: 'skip'
     localId: string
+    aiSelection: AiModelSelection
   }) {
     const client = channelRef.current
     if (!client?.isJoined) {
@@ -2130,6 +2055,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     const result = await client.prompt({
       message: opts.body,
       record: true,
+      ...opts.aiSelection,
       refs: opts.refs && opts.refs.length > 0 ? opts.refs : undefined,
       on_missing_refs: opts.onMissingRefs,
     })
@@ -2189,24 +2115,22 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     window.setTimeout(() => {
       if (activeConvIdRef.current !== conversationId) return
       setDraftConversation(null)
-      setDraftAssistantId(null)
     }, 0)
   }
 
-  async function handleSendMessage(body: string, droppedRefs: MessageRefInput[] = []) {
+  async function handleSendMessage(
+    body: string,
+    droppedRefs: MessageRefInput[] = [],
+    selection: AiModelSelection,
+  ) {
     const sendingDraft = Boolean(draftConversation)
     let conversationId = activeConvIdRef.current
 
     if (sendingDraft) {
-      const actors = await requireActors()
-      if (!actors) throw new Error(t('conv.needActors'))
       let conversation = draftCreatedRef.current
       if (!conversation) {
         try {
-          const created = await createConversation({
-            actor_id: actors.humanId,
-            assistant_actor_id: actors.assistantId,
-          })
+          const created = await createConversation({})
           conversation = created.data
           draftCreatedRef.current = conversation
           setLocalDocConvIds((prev) => new Set(prev).add(created.data.id))
@@ -2270,12 +2194,13 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       body: messageBody,
       refs,
       localId,
+      aiSelection: selection,
     })
     if (sendingDraft) finishDraftConversation(conversationId)
   }
 
   async function handleSkipMissingRefsAndResend() {
-    if (!missingRefsPrompt || !activeConvId) return
+    if (!missingRefsPrompt || !activeConvId || !aiSelection) return
 
     const { message, refs } = missingRefsPrompt
     const localId = `local-${Date.now()}`
@@ -2300,6 +2225,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         refs,
         onMissingRefs: 'skip',
         localId,
+        aiSelection,
       })
       setMissingRefsPrompt(null)
       if (draftConversation) finishDraftConversation(activeConvId)
@@ -2331,7 +2257,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       setActiveConvId(null)
       setActiveConvMeta(null)
       setDraftConversation(null)
-      setDraftAssistantId(null)
       draftCreatedRef.current = null
       lastMessagePositionRef.current = -1
       setActiveTurns([])
@@ -2970,10 +2895,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 if (!annotationById.has(annId)) return
                 leaveTopicToAnnotation(annId)
               }}
-              assistantOptions={assistantOptions}
-              assistantId={activeAssistantId}
+              aiModelCatalog={aiModelCatalog}
+              aiSelection={aiSelection}
               attachmentActorId={defaultActors.human?.id ?? null}
-              onAssistantChange={(id) => void handleAssistantChange(id)}
+              onAiSelectionChange={setAiSelection}
               onRename={draftConversation ? undefined : handleConversationRename}
               mentionContext={{
                 kind: 'document',

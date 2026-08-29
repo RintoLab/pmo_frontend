@@ -15,6 +15,7 @@ import {
   waitForSocketOpen,
   type PushReply,
 } from '@/api/phoenixSocket'
+import type { AiModelSelection } from '@/lib/aiModelSelection'
 import type { Conversation, MessageRefInput } from '@/types/conversations'
 import type {
   PiAnswerPayload,
@@ -42,6 +43,10 @@ export type PromptPayload = {
   message: string
   /** 持久化用户消息；署名由 channel token 决定。 */
   record: true
+  /** 普通对话直接选择运行模型；不借用面向专用任务的预设 actor。 */
+  provider: AiModelSelection['provider']
+  model: AiModelSelection['model']
+  thinking_level: AiModelSelection['thinking_level']
   /** 与 REST message refs 同构；任一解析失败整条 prompt 被拒 */
   refs?: MessageRefInput[]
   images?: Array<{ type: 'image'; data: string; mimeType: string }>
