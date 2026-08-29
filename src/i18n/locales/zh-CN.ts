@@ -305,7 +305,7 @@ export default {
   'board.detail.estimateO': '乐观 O',
   'board.detail.estimateM': '最可能 M',
   'board.detail.estimateP': '悲观 P',
-  'board.detail.estimateE': '期望 E',
+  'board.detail.estimateE': '预计工时',
   'board.detail.estimateHint': 'E = (O + P + 4M) / 6。未确认的估时仍参与进度与排期，仅作标记。',
   'board.detail.estimateHintLive': 'E = (O + P + 4M) / 6。单位分钟。',
   'board.detail.estimateEmpty': '尚未估时。落库出来的任务三点估算是空的，由人事后补。',

@@ -1,12 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Loader2, Sparkles } from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { estimateTask } from '@/api/estimations'
 import { ApiError } from '@/api/errors'
 import { lookupJob } from '@/api/jobs'
 import { TaskChannelClient } from '@/api/taskChannel'
-import { Alert } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import {
@@ -16,48 +12,71 @@ import {
 } from '@/lib/estimationJobCache'
 import type { EstimationEvent, EstimationKind } from '@/types/tasks'
 
-type Slot = {
+export type EstimationSlot = {
   jobId: number | null
   running: boolean
   failed: boolean
   error: string | null
 }
 
-const IDLE: Slot = { jobId: null, running: false, failed: false, error: null }
-
-function slotFromCache(taskId: string, kind: EstimationKind): Slot {
-  const jobId = getCachedEstimationJobId(taskId, kind)
-  return jobId != null ? { jobId, running: true, failed: false, error: null } : IDLE
+export type TaskEstimationState = {
+  difficulty: EstimationSlot
+  time: EstimationSlot
+  busyKind: EstimationKind | null
+  missingActor: boolean
+  start: (kind: EstimationKind) => void
 }
 
-export function TaskEstimationPanel({
+const IDLE: EstimationSlot = {
+  jobId: null,
+  running: false,
+  failed: false,
+  error: null,
+}
+
+function slotFromCache(taskId: string, kind: EstimationKind): EstimationSlot {
+  const jobId = getCachedEstimationJobId(taskId, kind)
+  return jobId != null
+    ? { jobId, running: true, failed: false, error: null }
+    : IDLE
+}
+
+/**
+ * 只负责估算任务的异步状态；具体入口由任务详情放进对应字段的编辑弹层里，
+ * 避免「查看 / 手填 / AI 估算」分散成两块 UI。
+ */
+export function TaskEstimationController({
   taskId,
-  canDifficulty,
-  canTime,
   enabled,
   onSucceeded,
+  children,
 }: {
   taskId: string
-  canDifficulty: boolean
-  canTime: boolean
   enabled: boolean
   onSucceeded: () => void | Promise<void>
+  children: (state: TaskEstimationState) => ReactNode
 }) {
   const { t } = useI18n()
   const flash = useFlash()
-  const [difficulty, setDifficulty] = useState<Slot>(() => slotFromCache(taskId, 'difficulty'))
-  const [time, setTime] = useState<Slot>(() => slotFromCache(taskId, 'time'))
+  const [difficulty, setDifficulty] = useState<EstimationSlot>(() =>
+    slotFromCache(taskId, 'difficulty'),
+  )
+  const [time, setTime] = useState<EstimationSlot>(() =>
+    slotFromCache(taskId, 'time'),
+  )
   const [busyKind, setBusyKind] = useState<EstimationKind | null>(null)
   const [missingActor, setMissingActor] = useState(false)
   const jobsRef = useRef<Record<EstimationKind, number | null>>({
     difficulty: difficulty.jobId,
     time: time.jobId,
   })
-  const pendingEventsRef = useRef<Partial<Record<EstimationKind, EstimationEvent>>>({})
+  const pendingEventsRef = useRef<
+    Partial<Record<EstimationKind, EstimationEvent>>
+  >({})
   const onSucceededRef = useRef(onSucceeded)
   onSucceededRef.current = onSucceeded
 
-  const setSlot = useCallback((kind: EstimationKind, slot: Slot) => {
+  const setSlot = useCallback((kind: EstimationKind, slot: EstimationSlot) => {
     jobsRef.current[kind] = slot.jobId
     if (kind === 'difficulty') setDifficulty(slot)
     else setTime(slot)
@@ -114,11 +133,21 @@ export function TaskEstimationPanel({
       }
       if (job.status === 'failed') {
         clearCachedEstimationJobId(taskId, kind)
-        setSlot(kind, { jobId: null, running: false, failed: true, error: job.error })
+        setSlot(kind, {
+          jobId: null,
+          running: false,
+          failed: true,
+          error: job.error,
+        })
         return
       }
       setCachedEstimationJobId(taskId, kind, job.id)
-      setSlot(kind, { jobId: job.id, running: true, failed: false, error: null })
+      setSlot(kind, {
+        jobId: job.id,
+        running: true,
+        failed: false,
+        error: null,
+      })
       const pending = pendingEventsRef.current[kind]
       if (pending?.job_id === job.id) {
         delete pendingEventsRef.current[kind]
@@ -143,101 +172,19 @@ export function TaskEstimationPanel({
     }
   }
 
-  if (!enabled) return null
-
-  const showDifficulty = canDifficulty || difficulty.running || difficulty.failed
-  const showTime = canTime || time.running || time.failed
-  if (!showDifficulty && !showTime && !missingActor) return null
-
-  return (
-    <section className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      {missingActor ? (
-        <Alert
-          variant="warning"
-          className="w-full"
-          title={t('error.code.no_estimation_actor')}
-        >
-          <Link to="/settings/actors" className="underline">
-            {t('task.estimation.openSettings')}
-          </Link>
-        </Alert>
-      ) : null}
-      {showDifficulty ? (
-        <EstimationRow
-          slot={difficulty}
-          label={t('task.difficultyAi')}
-          busy={busyKind === 'difficulty'}
-          canStart={canDifficulty && !difficulty.running}
-          onStart={() => void start('difficulty')}
-        />
-      ) : null}
-      {showTime ? (
-        <EstimationRow
-          slot={time}
-          label={t('task.estimateAi')}
-          busy={busyKind === 'time'}
-          canStart={canTime && !time.running}
-          onStart={() => void start('time')}
-        />
-      ) : null}
-    </section>
-  )
-}
-
-function EstimationRow({
-  slot,
-  label,
-  busy,
-  canStart,
-  onStart,
-}: {
-  slot: Slot
-  label: string
-  busy: boolean
-  canStart: boolean
-  onStart: () => void
-}) {
-  const { t } = useI18n()
-
-  if (slot.running) {
-    return (
-      <span className="inline-flex items-center gap-2 text-[0.84rem] text-muted-foreground">
-        <Loader2 aria-hidden className="size-3.5 animate-spin" />
-        <span>
-          {t('task.estimation.running')}
-          <span className="ml-1 text-heading">{label}</span>
-        </span>
-      </span>
-    )
-  }
-
-  if (slot.failed) {
-    return (
-      <span className="inline-flex flex-wrap items-center gap-2 text-[0.84rem]">
-        <span className="whitespace-pre-wrap text-destructive">
-          {slot.error || t('common.unknownError')}
-        </span>
-        <Button size="sm" loading={busy} onClick={onStart}>
-          {t('task.estimation.retry')}
-        </Button>
-      </span>
-    )
-  }
-
-  if (!canStart) return null
-
-  return (
-    <Button size="sm" loading={busy} onClick={onStart}>
-      <Sparkles aria-hidden className="size-3.5" />
-      {label}
-    </Button>
-  )
+  return children({
+    difficulty,
+    time,
+    busyKind,
+    missingActor,
+    start: (kind) => void start(kind),
+  })
 }
 
 function applyEvent(
   taskId: string,
   event: EstimationEvent,
-  setSlot: (kind: EstimationKind, slot: Slot) => void,
+  setSlot: (kind: EstimationKind, slot: EstimationSlot) => void,
   onRefresh: () => void,
 ) {
   clearCachedEstimationJobId(taskId, event.kind)
@@ -257,7 +204,7 @@ function applyEvent(
 async function reconcileAll(
   taskId: string,
   signal: AbortSignal | undefined,
-  setSlot: (kind: EstimationKind, slot: Slot) => void,
+  setSlot: (kind: EstimationKind, slot: EstimationSlot) => void,
   onRefresh: () => void,
 ) {
   const results = await Promise.all([
@@ -271,7 +218,7 @@ async function reconcileKind(
   taskId: string,
   kind: EstimationKind,
   signal: AbortSignal | undefined,
-  setSlot: (kind: EstimationKind, slot: Slot) => void,
+  setSlot: (kind: EstimationKind, slot: EstimationSlot) => void,
 ): Promise<boolean> {
   const jobId = getCachedEstimationJobId(taskId, kind)
   if (jobId == null) return false
@@ -286,10 +233,20 @@ async function reconcileKind(
     }
     if (job.status === 'failed') {
       clearCachedEstimationJobId(taskId, kind)
-      setSlot(kind, { jobId: null, running: false, failed: true, error: job.error })
+      setSlot(kind, {
+        jobId: null,
+        running: false,
+        failed: true,
+        error: job.error,
+      })
       return false
     }
-    setSlot(kind, { jobId, running: true, failed: false, error: null })
+    setSlot(kind, {
+      jobId,
+      running: true,
+      failed: false,
+      error: null,
+    })
     return false
   } catch {
     return false

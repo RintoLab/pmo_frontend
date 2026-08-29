@@ -329,7 +329,7 @@ const dict: Record<MessageKey, string> = {
   'board.detail.estimateO': 'Optimistic O',
   'board.detail.estimateM': 'Likely M',
   'board.detail.estimateP': 'Pessimistic P',
-  'board.detail.estimateE': 'Expected E',
+  'board.detail.estimateE': 'Estimated time',
   'board.detail.estimateHint':
     'E = (O + P + 4M) / 6. Unconfirmed estimates still count toward progress and schedule; they are only flagged.',
   'board.detail.estimateHintLive': 'E = (O + P + 4M) / 6. Values are minutes.',
