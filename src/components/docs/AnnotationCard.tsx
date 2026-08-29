@@ -96,13 +96,18 @@ export function AnnotationCard({
     <article
       id={`annotation-${annotation.id}`}
       className={cn(
-        'rounded-lg border bg-card px-3 py-2.5 transition-colors',
+        'cursor-pointer rounded-lg border bg-card px-3 py-2.5 transition-colors',
         active
           ? 'border-primary bg-primary-soft/25 ring-2 ring-primary/25'
           : 'border-border hover:border-input',
       )}
       onMouseEnter={() => onHover?.(annotation)}
       onMouseLeave={() => onHover?.(null)}
+      onClick={(event) => {
+        if (!(event.target instanceof Element)) return
+        if (event.target.closest('button, a, input, textarea, select')) return
+        onFocus?.(annotation)
+      }}
     >
       <header>
         <div className="min-w-0">
