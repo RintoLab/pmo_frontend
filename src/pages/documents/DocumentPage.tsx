@@ -14,7 +14,6 @@ import {
   Highlighter,
   History,
   MessagesSquare,
-  PackageCheck,
   Stamp,
 } from 'lucide-react'
 import {
@@ -62,7 +61,7 @@ import {
   AnnotationSidebar,
   type SidebarView,
 } from '@/components/docs/AnnotationSidebar'
-import { DecompositionActionsMenu } from '@/components/docs/DecompositionPanel'
+import { DocumentActionsMenu } from '@/components/docs/DecompositionPanel'
 import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
 import {
   ConversationDetail,
@@ -2515,13 +2514,15 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             !archived &&
             doc.status === 'formal' &&
             decompositionReady ? (
-              <DecompositionActionsMenu
+              <DocumentActionsMenu
                 decomposition={decomposition}
                 output={decomposeOutput}
                 receivedOutput={decomposeReceivedOutput}
-                busy={decomposeBusy}
-                onStart={() => void startDecomposition()}
-                onRetry={() => void startDecomposition()}
+                decomposeBusy={decomposeBusy}
+                fileBusy={fileBusy}
+                onStartDecomposition={() => void startDecomposition()}
+                onRetryDecomposition={() => void startDecomposition()}
+                onFile={() => setFileConfirmOpen(true)}
               />
             ) : null}
           </div>
@@ -2833,59 +2834,33 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             })}
           </article>
 
-          {!isDemo &&
-          !archived &&
-          (doc.status === 'draft' || doc.status === 'formal') ? (
+          {!isDemo && !archived && doc.status === 'draft' ? (
             <section
-              aria-label={
-                doc.status === 'draft'
-                  ? t('docs.formalize.confirmTitle')
-                  : t('docs.file.confirmTitle')
-              }
+              aria-label={t('docs.formalize.confirmTitle')}
               className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border border-l-primary bg-card px-4 py-3.5 shadow-card"
             >
               <span
                 className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary"
                 aria-hidden
               >
-                {doc.status === 'draft' ? (
-                  <Stamp className="size-4.5" />
-                ) : (
-                  <PackageCheck className="size-4.5" />
-                )}
+                <Stamp className="size-4.5" />
               </span>
               <div className="min-w-[14rem] flex-1 font-sans">
                 <p className="text-[0.92rem] font-semibold text-heading">
-                  {doc.status === 'draft'
-                    ? t('docs.formalize.confirmTitle')
-                    : t('docs.file.confirmTitle')}
+                  {t('docs.formalize.confirmTitle')}
                 </p>
                 <p className="mt-0.5 max-w-[72ch] text-[0.82rem] leading-relaxed text-muted-foreground">
-                  {doc.status === 'draft'
-                    ? t('docs.formalize.hint')
-                    : t('docs.file.hint')}
+                  {t('docs.formalize.hint')}
                 </p>
               </div>
-              {doc.status === 'draft' ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="rounded-md px-3.5 font-sans"
-                  onClick={() => setFormalizeConfirmOpen(true)}
-                >
-                  {t('docs.formalize.action')}
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={fileBusy}
-                  className="rounded-md px-3.5 font-sans"
-                  onClick={() => setFileConfirmOpen(true)}
-                >
-                  {t('docs.file.action')}
-                </Button>
-              )}
+              <Button
+                variant="primary"
+                size="sm"
+                className="rounded-md px-3.5 font-sans"
+                onClick={() => setFormalizeConfirmOpen(true)}
+              >
+                {t('docs.formalize.action')}
+              </Button>
             </section>
           ) : null}
           </div>

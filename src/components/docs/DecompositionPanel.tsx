@@ -1,5 +1,12 @@
 import { Link } from 'react-router-dom'
-import { ChevronDown, ListTree, Loader2, RotateCcw } from 'lucide-react'
+import {
+  ArrowRight,
+  ChevronDown,
+  ListTree,
+  Loader2,
+  PackageCheck,
+  RotateCcw,
+} from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -26,28 +33,32 @@ type DecompositionPanelProps = {
   className?: string
 }
 
-type DecompositionActionsMenuProps = {
+type DocumentActionsMenuProps = {
   decomposition: Decomposition | null
   output: string
   receivedOutput: boolean
-  busy?: boolean
-  onStart?: () => void
-  onRetry?: () => void
+  decomposeBusy?: boolean
+  fileBusy?: boolean
+  onStartDecomposition?: () => void
+  onRetryDecomposition?: () => void
+  onFile?: () => void
   className?: string
 }
 
 /**
- * 页头只保留固定宽度的 Actions 入口；状态和可用动作都放进下拉菜单。
+ * 页头只保留固定宽度的 Actions 入口；文档动作及拆解状态都放进下拉菜单。
  */
-export function DecompositionActionsMenu({
+export function DocumentActionsMenu({
   decomposition,
   output,
   receivedOutput,
-  busy = false,
-  onStart,
-  onRetry,
+  decomposeBusy = false,
+  fileBusy = false,
+  onStartDecomposition,
+  onRetryDecomposition,
+  onFile,
   className,
-}: DecompositionActionsMenuProps) {
+}: DocumentActionsMenuProps) {
   const { t } = useI18n()
   const status = decomposition?.status
   const inFlight = status === 'pending' || status === 'running'
@@ -69,7 +80,7 @@ export function DecompositionActionsMenu({
           variant="secondary"
           size="sm"
           aria-label={t('common.actions')}
-          aria-busy={busy || undefined}
+          aria-busy={decomposeBusy || fileBusy || undefined}
           className={cn('data-[state=open]:bg-muted-hover', className)}
         >
           <ListTree className="size-3.5" aria-hidden />
@@ -81,14 +92,28 @@ export function DecompositionActionsMenu({
         align="end"
         className="w-[min(28rem,calc(100vw-2rem))] max-w-none"
       >
-        <DropdownMenuLabel className="flex items-center gap-2 text-[0.88rem] normal-case tracking-normal text-heading">
-          {inFlight ? (
-            <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
-          ) : (
-            <ListTree className="size-4 text-primary" aria-hidden />
-          )}
-          {statusLabel}
-        </DropdownMenuLabel>
+        {status === 'succeeded' && decomposition?.result_document_id ? (
+          <DropdownMenuItem asChild>
+            <Link
+              to={`/documents/${decomposition.result_document_id}`}
+              title={t('docs.decompose.openResult')}
+              className="font-semibold text-primary focus:text-primary [&_svg]:text-primary"
+            >
+              <ListTree />
+              {statusLabel}
+              <ArrowRight className="ml-auto" aria-hidden />
+            </Link>
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuLabel className="flex items-center gap-2 text-[0.88rem] normal-case tracking-normal text-heading">
+            {inFlight ? (
+              <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+            ) : (
+              <ListTree className="size-4 text-primary" aria-hidden />
+            )}
+            {statusLabel}
+          </DropdownMenuLabel>
+        )}
 
         <div
           className="px-2.5 pt-1 pb-2 text-[0.82rem] leading-relaxed text-muted-foreground"
@@ -129,34 +154,42 @@ export function DecompositionActionsMenu({
           ) : null}
         </div>
 
-        {!decomposition && onStart ? (
+        {!decomposition && onStartDecomposition ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={busy} onSelect={() => onStart()}>
+            <DropdownMenuItem
+              disabled={decomposeBusy}
+              onSelect={() => onStartDecomposition()}
+            >
               <ListTree />
               {t('docs.decompose.action')}
             </DropdownMenuItem>
           </>
         ) : null}
 
-        {status === 'failed' && onRetry ? (
+        {status === 'failed' && onRetryDecomposition ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={busy} onSelect={() => onRetry()}>
+            <DropdownMenuItem
+              disabled={decomposeBusy}
+              onSelect={() => onRetryDecomposition()}
+            >
               <RotateCcw />
               {t('docs.decompose.retry')}
             </DropdownMenuItem>
           </>
         ) : null}
 
-        {status === 'succeeded' && decomposition?.result_document_id ? (
+        {onFile ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link to={`/documents/${decomposition.result_document_id}`}>
-                <ListTree />
-                {t('docs.decompose.openResult')}
-              </Link>
+            <DropdownMenuItem
+              disabled={fileBusy}
+              title={t('docs.file.hint')}
+              onSelect={() => onFile()}
+            >
+              <PackageCheck />
+              {t('docs.file.action')}
             </DropdownMenuItem>
           </>
         ) : null}
