@@ -1,14 +1,25 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Archive, FolderGit2, Settings } from 'lucide-react'
+import {
+  Archive,
+  FolderGit2,
+  Pencil,
+  RefreshCw,
+  Settings,
+  Trash2,
+} from 'lucide-react'
 import { listRepoCredentials } from '@/api/credentials'
 import { ApiError } from '@/api/errors'
+import { lookupJob } from '@/api/jobs'
 import { archiveProject, updateProject } from '@/api/projects'
 import {
   createProjectRepo,
   deleteProjectRepo,
+  getProjectRepo,
+  syncProjectRepo,
   updateProjectRepo,
 } from '@/api/repos'
+import { RepoSyncStatus } from '@/components/projects/RepoSyncStatus'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -26,7 +37,13 @@ import {
 } from '@/components/ui/table'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
-import { formatDateTime } from '@/lib/format'
+import {
+  REPO_SYNC_POLL_INTERVAL_MS,
+  REPO_SYNC_TIMEOUT_MS,
+  isValidRepoName,
+  repoSyncSnapshotChanged,
+  suggestedRepoNameFromGitUrl,
+} from '@/lib/repoSync'
 import { cn } from '@/lib/utils'
 import type {
   Project,
@@ -35,21 +52,46 @@ import type {
   ProjectUpdateInput,
   RepoCredential,
 } from '@/types/api'
+import type { Job } from '@/types/jobs'
 
 type SettingsSection = 'general' | 'repositories'
 
 type RepoForm = {
   name: string
   git_url: string
-  branch: string
   credential_id: string
 }
 
 const emptyRepoForm: RepoForm = {
   name: '',
   git_url: '',
-  branch: 'main',
   credential_id: '',
+}
+
+function waitForRepoPoll(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(finish, ms)
+
+    function finish() {
+      signal.removeEventListener('abort', finish)
+      window.clearTimeout(timer)
+      resolve()
+    }
+
+    signal.addEventListener('abort', finish, { once: true })
+  })
+}
+
+function repoConnectionChanged(
+  before: ProjectRepo,
+  after: ProjectRepoCreateInput,
+): boolean {
+  return (
+    before.git_url !== after.git_url ||
+    before.credential_id !== (after.credential_id ?? null)
+  )
 }
 
 export function ProjectSettingsTab({
@@ -60,7 +102,7 @@ export function ProjectSettingsTab({
   onProjectReload: () => Promise<void>
 }) {
   const navigate = useNavigate()
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const flash = useFlash()
   const [activeSection, setActiveSection] = useState<SettingsSection>('general')
 
@@ -83,13 +125,46 @@ export function ProjectSettingsTab({
   const [repoOpen, setRepoOpen] = useState(false)
   const [editingRepo, setEditingRepo] = useState<ProjectRepo | null>(null)
   const [repoForm, setRepoForm] = useState<RepoForm>(emptyRepoForm)
+  const [repoNameTouched, setRepoNameTouched] = useState(false)
   const [repoError, setRepoError] = useState<ApiError | null>(null)
   const [repoSubmitting, setRepoSubmitting] = useState(false)
+  const [repoOverrides, setRepoOverrides] = useState<Record<string, ProjectRepo>>({})
+  const [syncingRepoIds, setSyncingRepoIds] = useState<Set<string>>(() => new Set())
+  const [workspaceSyncConfigured, setWorkspaceSyncConfigured] = useState<boolean | null>(null)
+  const repoSyncControllers = useRef(new Map<string, AbortController>()).current
+  const repoSaveControllers = useRef(new Set<AbortController>()).current
+  const activeProjectSlugRef = useRef(project.slug)
+  activeProjectSlugRef.current = project.slug
+
   const [deletingRepo, setDeletingRepo] = useState<ProjectRepo | null>(null)
   const [repoDeleting, setRepoDeleting] = useState(false)
-
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [archiving, setArchiving] = useState(false)
+
+  const repos = useMemo(() => {
+    const ids = new Set(project.repos.map((repo) => repo.id))
+    const merged = project.repos.map((repo) => repoOverrides[repo.id] ?? repo)
+
+    for (const repo of Object.values(repoOverrides)) {
+      if (!ids.has(repo.id)) merged.push(repo)
+    }
+    return merged
+  }, [project.repos, repoOverrides])
+
+  useEffect(() => {
+    setRepoOverrides({})
+    setSyncingRepoIds(new Set())
+    setWorkspaceSyncConfigured(null)
+    setRepoSubmitting(false)
+    setRepoOpen(false)
+
+    return () => {
+      for (const controller of repoSyncControllers.values()) controller.abort()
+      for (const controller of repoSaveControllers) controller.abort()
+      repoSyncControllers.clear()
+      repoSaveControllers.clear()
+    }
+  }, [project.slug, repoSaveControllers, repoSyncControllers])
 
   useEffect(() => {
     setDetailsForm({
@@ -102,6 +177,164 @@ export function ProjectSettingsTab({
   const detailsChanged =
     detailsForm.name !== project.name ||
     detailsForm.description !== project.description
+
+  function updateRepoView(repo: ProjectRepo) {
+    setRepoOverrides((current) => ({ ...current, [repo.id]: repo }))
+  }
+
+  function removeRepoOverride(repoId: string) {
+    setRepoOverrides((current) => {
+      if (!(repoId in current)) return current
+      const next = { ...current }
+      delete next[repoId]
+      return next
+    })
+  }
+
+  function setRepoSyncing(repoId: string, syncing: boolean) {
+    setSyncingRepoIds((current) => {
+      const next = new Set(current)
+      if (syncing) next.add(repoId)
+      else next.delete(repoId)
+      return next
+    })
+  }
+
+  function beginRepoSync(repoId: string): AbortController {
+    repoSyncControllers.get(repoId)?.abort()
+    const controller = new AbortController()
+    repoSyncControllers.set(repoId, controller)
+    setRepoSyncing(repoId, true)
+    return controller
+  }
+
+  function finishRepoSync(repoId: string, controller: AbortController) {
+    if (repoSyncControllers.get(repoId) !== controller) return
+    repoSyncControllers.delete(repoId)
+    setRepoSyncing(repoId, false)
+  }
+
+  async function pollRepoSync(
+    projectSlug: string,
+    repo: ProjectRepo,
+    job: Job,
+    controller: AbortController,
+  ): Promise<ProjectRepo | null> {
+    const pollController = new AbortController()
+    let timedOut = false
+    const abortFromParent = () => pollController.abort()
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      pollController.abort()
+    }, REPO_SYNC_TIMEOUT_MS)
+    controller.signal.addEventListener('abort', abortFromParent, { once: true })
+
+    async function fetchFinalRepo(): Promise<ProjectRepo | null> {
+      const response = await getProjectRepo(projectSlug, repo.id, pollController.signal)
+      if (activeProjectSlugRef.current !== projectSlug) return null
+      updateRepoView(response.data)
+      return response.data
+    }
+
+    try {
+      if (job.status !== 'running') return await fetchFinalRepo()
+
+      while (!pollController.signal.aborted) {
+        await waitForRepoPoll(REPO_SYNC_POLL_INTERVAL_MS, pollController.signal)
+        if (pollController.signal.aborted) break
+
+        const [repoResponse, jobResponse] = await Promise.all([
+          getProjectRepo(projectSlug, repo.id, pollController.signal),
+          lookupJob(job.id, pollController.signal),
+        ])
+        const latestRepo = repoResponse.data
+        if (activeProjectSlugRef.current !== projectSlug) return null
+        updateRepoView(latestRepo)
+
+        if (repoSyncSnapshotChanged(repo, latestRepo)) return latestRepo
+        if (jobResponse === null || jobResponse.status !== 'running') {
+          return await fetchFinalRepo()
+        }
+      }
+
+      if (timedOut) flash.warning(t('project.repoSync.timeout'))
+      return null
+    } catch (error) {
+      if (timedOut) {
+        flash.warning(t('project.repoSync.timeout'))
+        return null
+      }
+      if (controller.signal.aborted) return null
+      throw error
+    } finally {
+      window.clearTimeout(timeout)
+      pollController.abort()
+      controller.signal.removeEventListener('abort', abortFromParent)
+    }
+  }
+
+  function announceRepoSyncResult(repo: ProjectRepo) {
+    if (repo.last_sync_error) {
+      if (repo.last_synced_at) flash.warning(t('project.repoSync.failedNotice'))
+      else flash.error(t('project.repoSync.unavailableNotice'))
+      return
+    }
+    if (repo.last_synced_at) {
+      flash.success(t('project.repoSync.succeeded'))
+      return
+    }
+    flash.info(t('project.repoSync.finishedUnknown'))
+  }
+
+  async function startRepoSync(repo: ProjectRepo, projectSlug = project.slug) {
+    if (
+      workspaceSyncConfigured === false ||
+      activeProjectSlugRef.current !== projectSlug
+    ) {
+      return
+    }
+
+    const controller = beginRepoSync(repo.id)
+    try {
+      const { data: job } = await syncProjectRepo(
+        projectSlug,
+        repo.id,
+        controller.signal,
+      )
+      if (
+        controller.signal.aborted ||
+        activeProjectSlugRef.current !== projectSlug
+      ) {
+        return
+      }
+      setWorkspaceSyncConfigured(true)
+
+      const syncedRepo = await pollRepoSync(projectSlug, repo, job, controller)
+      if (
+        syncedRepo &&
+        !controller.signal.aborted &&
+        activeProjectSlugRef.current === projectSlug
+      ) {
+        announceRepoSyncResult(syncedRepo)
+      }
+    } catch (error) {
+      if (
+        controller.signal.aborted ||
+        activeProjectSlugRef.current !== projectSlug
+      ) {
+        return
+      }
+      const apiError = asApiError(error, t('project.repoSync.startFailed'))
+      if (apiError.status === 503 && apiError.code === 'workspace_not_configured') {
+        setWorkspaceSyncConfigured(false)
+        flash.info(t('project.repoSync.notConfiguredDesc'))
+      } else {
+        flash.error(apiError.summary)
+      }
+    } finally {
+      finishRepoSync(repo.id, controller)
+    }
+  }
 
   async function submitDetails(event: React.FormEvent) {
     event.preventDefault()
@@ -125,6 +358,7 @@ export function ProjectSettingsTab({
   function openCreateRepo() {
     setEditingRepo(null)
     setRepoForm(emptyRepoForm)
+    setRepoNameTouched(false)
     setRepoError(null)
     setRepoOpen(true)
   }
@@ -134,39 +368,102 @@ export function ProjectSettingsTab({
     setRepoForm({
       name: repo.name,
       git_url: repo.git_url,
-      branch: repo.branch,
       credential_id: repo.credential_id ?? '',
     })
+    setRepoNameTouched(repo.name !== suggestedRepoNameFromGitUrl(repo.git_url))
     setRepoError(null)
     setRepoOpen(true)
   }
 
+  function onRepoGitUrlChange(git_url: string) {
+    setRepoForm((current) => ({
+      ...current,
+      git_url,
+      name: repoNameTouched ? current.name : suggestedRepoNameFromGitUrl(git_url),
+    }))
+  }
+
+  function onRepoNameChange(name: string) {
+    setRepoNameTouched(name.trim() !== '')
+    setRepoForm((current) => ({ ...current, name }))
+  }
+
   async function submitRepo(event: React.FormEvent) {
     event.preventDefault()
-    setRepoSubmitting(true)
     setRepoError(null)
 
+    const git_url = repoForm.git_url.trim()
+    const name = repoForm.name.trim() || suggestedRepoNameFromGitUrl(git_url)
+    if (!isValidRepoName(name)) {
+      setRepoError(
+        new ApiError({
+          status: 422,
+          code: 'validation_error',
+          message: t('project.repoSaveFailed'),
+          fieldErrors: { name: [t('project.repoNameInvalid')] },
+        }),
+      )
+      return
+    }
+
+    setRepoSubmitting(true)
+    const projectSlug = project.slug
+    const saveController = new AbortController()
+    repoSaveControllers.add(saveController)
     const payload: ProjectRepoCreateInput = {
-      name: repoForm.name.trim(),
-      git_url: repoForm.git_url.trim(),
-      branch: repoForm.branch.trim() || 'main',
+      name,
+      git_url,
       credential_id: repoForm.credential_id || null,
     }
 
     try {
       if (editingRepo) {
-        await updateProjectRepo(project.slug, editingRepo.id, payload)
+        const shouldSync = repoConnectionChanged(editingRepo, payload)
+        const { data: savedRepo } = await updateProjectRepo(
+          projectSlug,
+          editingRepo.id,
+          payload,
+          saveController.signal,
+        )
+        if (
+          saveController.signal.aborted ||
+          activeProjectSlugRef.current !== projectSlug
+        ) {
+          return
+        }
+        updateRepoView(savedRepo)
+        setRepoOpen(false)
         flash.success(t('project.repoUpdated'))
+        if (shouldSync) void startRepoSync(savedRepo, projectSlug)
       } else {
-        await createProjectRepo(project.slug, payload)
+        const { data: createdRepo } = await createProjectRepo(
+          projectSlug,
+          payload,
+          saveController.signal,
+        )
+        if (
+          saveController.signal.aborted ||
+          activeProjectSlugRef.current !== projectSlug
+        ) {
+          return
+        }
+        updateRepoView(createdRepo)
+        setRepoOpen(false)
         flash.success(t('project.repoAdded'))
+        void startRepoSync(createdRepo, projectSlug)
       }
-      setRepoOpen(false)
-      await onProjectReload()
     } catch (error) {
+      if (
+        saveController.signal.aborted ||
+        activeProjectSlugRef.current !== projectSlug
+      ) {
+        return
+      }
       setRepoError(asApiError(error, t('project.repoSaveFailed')))
     } finally {
-      setRepoSubmitting(false)
+      if (repoSaveControllers.delete(saveController)) {
+        setRepoSubmitting(false)
+      }
     }
   }
 
@@ -175,6 +472,8 @@ export function ProjectSettingsTab({
     setRepoDeleting(true)
     try {
       await deleteProjectRepo(project.slug, deletingRepo.id)
+      repoSyncControllers.get(deletingRepo.id)?.abort()
+      removeRepoOverride(deletingRepo.id)
       setDeletingRepo(null)
       flash.success(t('project.repoDeleted'))
       await onProjectReload()
@@ -347,8 +646,18 @@ export function ProjectSettingsTab({
               </Alert>
             ) : null}
 
+            {workspaceSyncConfigured === false ? (
+              <Alert
+                className="mt-4"
+                variant="info"
+                title={t('project.repoSync.notConfiguredTitle')}
+              >
+                {t('project.repoSync.notConfiguredDesc')}
+              </Alert>
+            ) : null}
+
             <div className="mt-5 overflow-hidden rounded-lg border border-border bg-card shadow-card">
-              {project.repos.length === 0 ? (
+              {repos.length === 0 ? (
                 <div className="p-5">
                   <EmptyState
                     title={t('project.reposEmptyTitle')}
@@ -368,14 +677,15 @@ export function ProjectSettingsTab({
                     <TableRow className="bg-muted/45">
                       <TableHead>{t('project.repoColName')}</TableHead>
                       <TableHead>{t('project.repoColUrl')}</TableHead>
-                      <TableHead>{t('project.repoColBranch')}</TableHead>
                       <TableHead>{t('project.repoColCredential')}</TableHead>
-                      <TableHead>{t('project.repoColSync')}</TableHead>
+                      {workspaceSyncConfigured !== false ? (
+                        <TableHead>{t('project.repoColSync')}</TableHead>
+                      ) : null}
                       <TableHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {project.repos.map((repo) => (
+                    {repos.map((repo) => (
                       <TableRow key={repo.id}>
                         <TableCell>
                           <strong className="text-heading">{repo.name}</strong>
@@ -387,33 +697,39 @@ export function ProjectSettingsTab({
                           {repo.git_url}
                         </TableCell>
                         <TableCell>
-                          <code>{repo.branch}</code>
-                        </TableCell>
-                        <TableCell>
                           {credentialLabel(repo.credential_id, credentials)}
                         </TableCell>
-                        <TableCell>
-                          {repo.last_sync_error ? (
-                            <span
-                              className="font-semibold text-destructive"
-                              title={repo.last_sync_error}
-                            >
-                              {t('project.syncFailed')}
-                            </span>
-                          ) : (
-                            formatDateTime(repo.last_synced_at, locale)
-                          )}
-                        </TableCell>
+                        {workspaceSyncConfigured !== false ? (
+                          <TableCell>
+                            <RepoSyncStatus
+                              repo={repo}
+                              syncing={syncingRepoIds.has(repo.id)}
+                            />
+                          </TableCell>
+                        ) : null}
                         <TableCell className="whitespace-nowrap">
-                          <div className="flex justify-end gap-0.5">
-                            <Button size="sm" variant="ghost" onClick={() => openEditRepo(repo)}>
+                          <div className="flex justify-end gap-2">
+                            {project.status === 'active' &&
+                            workspaceSyncConfigured !== false &&
+                            !syncingRepoIds.has(repo.id) ? (
+                              <Button
+                                size="sm"
+                                onClick={() => void startRepoSync(repo)}
+                              >
+                                <RefreshCw className="size-3.5" />
+                                {t('project.repoSync.retry')}
+                              </Button>
+                            ) : null}
+                            <Button size="sm" onClick={() => openEditRepo(repo)}>
+                              <Pencil className="size-3.5" />
                               {t('common.edit')}
                             </Button>
                             <Button
                               size="sm"
-                              variant="ghost"
+                              variant="danger"
                               onClick={() => setDeletingRepo(repo)}
                             >
+                              <Trash2 className="size-3.5" />
                               {t('common.delete')}
                             </Button>
                           </div>
@@ -480,47 +796,31 @@ export function ProjectSettingsTab({
         >
           {repoError ? <Alert variant="error">{repoError.summary}</Alert> : null}
           <Field
-            label={t('project.repoColName')}
-            hint={t('project.repoNameHint')}
-            error={repoError?.fieldErrors.name}
-          >
-            <TextInput
-              value={repoForm.name}
-              onChange={(event) =>
-                setRepoForm((previous) => ({ ...previous, name: event.target.value }))
-              }
-              placeholder="backend"
-              required
-            />
-          </Field>
-          <Field
             label={t('project.repoColUrl')}
             hint={t('project.repoUrlHint')}
             error={repoError?.fieldErrors.git_url}
           >
             <TextInput
               value={repoForm.git_url}
-              onChange={(event) =>
-                setRepoForm((previous) => ({
-                  ...previous,
-                  git_url: event.target.value,
-                }))
-              }
+              onChange={(event) => onRepoGitUrlChange(event.target.value)}
               placeholder="https://github.com/org/repo.git"
               required
             />
           </Field>
           <Field
-            label={t('project.repoColBranch')}
-            error={repoError?.fieldErrors.branch}
+            label={t('project.repoColName')}
+            hint={t('project.repoNameHint')}
+            error={
+              repoError?.fieldErrors.name ??
+              (repoForm.name && !isValidRepoName(repoForm.name.trim())
+                ? t('project.repoNameInvalid')
+                : undefined)
+            }
           >
             <TextInput
-              value={repoForm.branch}
-              onChange={(event) =>
-                setRepoForm((previous) => ({ ...previous, branch: event.target.value }))
-              }
-              placeholder="main"
-              required
+              value={repoForm.name}
+              onChange={(event) => onRepoNameChange(event.target.value)}
+              placeholder={suggestedRepoNameFromGitUrl(repoForm.git_url) || 'backend'}
             />
           </Field>
           <Field

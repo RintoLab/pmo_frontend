@@ -66,6 +66,34 @@ export function formatRelativeTime(
   }).format(date)
 }
 
+export function formatTimeAgo(
+  value: string | null | undefined,
+  locale: string = 'zh-CN',
+  now: Date = new Date(),
+): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+
+  const diffSeconds = (date.getTime() - now.getTime()) / 1_000
+  const absSeconds = Math.abs(diffSeconds)
+  if (absSeconds < 60) return locale.startsWith('zh') ? '刚刚' : 'just now'
+
+  const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+    ['year', 365 * 24 * 60 * 60],
+    ['month', 30 * 24 * 60 * 60],
+    ['day', 24 * 60 * 60],
+    ['hour', 60 * 60],
+    ['minute', 60],
+  ]
+  const [unit, seconds] = units.find(([, size]) => absSeconds >= size) ??
+    (['minute', 60] as const)
+  return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(
+    Math.round(diffSeconds / seconds),
+    unit,
+  )
+}
+
 export function slugify(input: string): string {
   return input
     .trim()

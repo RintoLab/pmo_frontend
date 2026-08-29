@@ -89,7 +89,6 @@ export interface ProjectRepo {
   project_id: string
   name: string
   git_url: string
-  branch: string
   credential_id: string | null
   last_synced_at: string | null
   last_sync_error: string | null
@@ -116,14 +115,12 @@ export type ProjectUpdateInput = {
 export type ProjectRepoCreateInput = {
   name: string
   git_url: string
-  branch: string
   credential_id?: string | null
 }
 
 export type ProjectRepoUpdateInput = {
   name?: string
   git_url?: string
-  branch?: string
   credential_id?: string | null
 }
 

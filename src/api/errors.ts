@@ -29,6 +29,7 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   decomposition_in_flight: 'error.code.decomposition_in_flight',
   no_chunks: 'error.code.no_chunks',
   task_before_chunk: 'error.code.task_before_chunk',
+  workspace_not_configured: 'error.code.workspace_not_configured',
 }
 
 function t(key: MessageKey, params?: Record<string, string | number>): string {
