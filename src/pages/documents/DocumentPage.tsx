@@ -2623,7 +2623,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       </div>
 
       {mode === 'history' ? (
-        <section className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card">
+        <section
+          tabIndex={0}
+          aria-label={t('docs.reader.historyRegion')}
+          className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+        >
           {revisionsQuery.status === 'loading' && revisions.length === 0 ? (
             <div className="p-5">
               <Spinner />
@@ -2670,7 +2674,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 xl:flex-row">
           <div
             ref={docColumnRef}
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+            tabIndex={0}
+            role="region"
+            aria-label={t('docs.reader.bodyRegion')}
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
           >
           {liveProposals.length > 0 ? (
             <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-primary/25 bg-card/95 px-4 py-3 shadow-card backdrop-blur">

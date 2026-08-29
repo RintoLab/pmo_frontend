@@ -457,6 +457,8 @@ const dict: Record<MessageKey, string> = {
   'docs.reader.revisions': '{n} revisions',
   'docs.reader.noProject': 'Unassigned',
   'docs.reader.latest': 'Current',
+  'docs.reader.bodyRegion': 'Document content',
+  'docs.reader.historyRegion': 'Revision history',
   'docs.formalize.action': 'Adopt as formal',
   'docs.formalize.success': 'Document adopted as formal',
   'docs.formalize.failed': 'Could not adopt document',

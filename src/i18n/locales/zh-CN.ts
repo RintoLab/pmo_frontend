@@ -419,6 +419,8 @@ export default {
   'docs.reader.revisions': '{n} 个修订',
   'docs.reader.noProject': '未归属项目',
   'docs.reader.latest': '当前',
+  'docs.reader.bodyRegion': '文档正文',
+  'docs.reader.historyRegion': '修订历史',
   'docs.formalize.action': '采纳为正式文档',
   'docs.formalize.success': '已采纳为正式文档',
   'docs.formalize.failed': '采纳失败',
