@@ -3,6 +3,9 @@
  * 结构对齐 design/05 §7：叶子扁平卡片、四态列 + 默认可隐藏的 cancelled、
  * 卡片详情（正文 / 三点估时 / 依赖 / 来源 / 时间戳）。
  * 任务/迭代 API 就绪后替换数据源即可。
+ *
+ * backlog 列（「知道但还没打算做」）后端状态机尚无此状态，先在这里垫数据，
+ * 由 /demo/board 体验页展示；不计入迭代进度。
  */
 import type { BoardCard, BoardTaskRef, TaskBoard } from '@/types/board'
 
@@ -353,6 +356,72 @@ const SEEDS: Seed[] = [
     completedAt: null,
     position: 130,
   },
+  {
+    id: 't9',
+    title: '看板列拖拽排序',
+    status: 'backlog',
+    body: '列内拖拽调整 position。交互依赖任务 API 的乐观锁，等 API 就绪再排期。',
+    estimateOptimistic: 2,
+    estimateLikely: 3,
+    estimatePessimistic: 5,
+    estimateConfirmed: false,
+    parentId: 'p-board',
+    dependsOnIds: ['t5a', 't5b'],
+    childrenIds: [],
+    sources: [
+      {
+        id: 'b-board-2',
+        docTitle: '任务、看板与进度',
+        excerpt: '领取是纯状态转移；拖拽约束见 §7……',
+      },
+    ],
+    sourceChanged: false,
+    startedAt: null,
+    completedAt: null,
+    position: 140,
+  },
+  {
+    id: 't10',
+    title: '多迭代并行',
+    status: 'backlog',
+    body: '允许一个项目同时开多个迭代。当前模型是单迭代串行，需要先在领域模型里想清楚语义。',
+    estimateOptimistic: 5,
+    estimateLikely: 8,
+    estimatePessimistic: 13,
+    estimateConfirmed: false,
+    parentId: null,
+    dependsOnIds: [],
+    childrenIds: [],
+    sources: [
+      {
+        id: 'b-iter-1',
+        docTitle: '迭代',
+        excerpt: '关闭时 fork 新任务，不搬旧任务……',
+      },
+    ],
+    sourceChanged: false,
+    startedAt: null,
+    completedAt: null,
+    position: 150,
+  },
+  {
+    id: 't11',
+    title: '个人工作量日历视图',
+    status: 'backlog',
+    body: '把估时摊到日历上看负载。需要先有负责人维度，远在 MVP 之后。',
+    estimateOptimistic: 8,
+    estimateLikely: 12,
+    estimatePessimistic: 20,
+    estimateConfirmed: false,
+    parentId: null,
+    dependsOnIds: [],
+    childrenIds: [],
+    sources: [],
+    sourceChanged: false,
+    startedAt: null,
+    completedAt: null,
+    position: 160,
+  },
 ]
 
 /** 不上板的容器，仅作 parent 引用 */
@@ -436,13 +505,14 @@ function buildCards(): BoardCard[] {
 
 /**
  * 预计算加权进度（design/05 §10 简化版）。
- * in_progress 取中位 0.45（真实环境用 elapsed/estimate）；cancelled 从分母剔除。
+ * in_progress 取中位 0.45（真实环境用 elapsed/estimate）；
+ * cancelled 与 backlog（未计划）都从分母剔除。
  */
 function weightedProgress(cards: BoardCard[]): number {
   let contrib = 0
   let total = 0
   for (const c of cards) {
-    if (c.status === 'cancelled') continue
+    if (c.status === 'cancelled' || c.status === 'backlog') continue
     const w = c.estimateHours
     total += w
     const completion =
@@ -470,4 +540,9 @@ export function mockProjectBoard(_projectSlug?: string): TaskBoard {
     progress: weightedProgress(cards),
     cards,
   }
+}
+
+/** 详情跳转用：板上卡片 + 容器引用一起索引（容器状态静态，不影响展示） */
+export function mockBoardCardsById(): Map<string, BoardCard> {
+  return new Map(mockProjectBoard().cards.map((card) => [card.id, card]))
 }

@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { AnnotationDemoPage } from '@/pages/demo/AnnotationDemoPage'
+import { BoardDemoPage } from '@/pages/demo/BoardDemoPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { HomePage } from '@/pages/HomePage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
@@ -17,6 +18,8 @@ export default function App() {
         <Route index element={<HomePage />} />
         {/* 临时：批注能力体验页（本地 mock，不持久化） */}
         <Route path="demo/annotations" element={<AnnotationDemoPage />} />
+        {/* 临时：看板 backlog 列体验页（本地 mock，后端状态机就绪前） */}
+        <Route path="demo/board" element={<BoardDemoPage />} />
         <Route path="documents" element={<Navigate to="/" replace />} />
         <Route path="documents/:docId" element={<DocumentPage />} />
         <Route path="projects" element={<Navigate to="/" replace />} />

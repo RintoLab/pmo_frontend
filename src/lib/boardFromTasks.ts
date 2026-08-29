@@ -122,6 +122,7 @@ function taskMetrics(task: Task) {
 }
 
 function mapStatus(status: TaskStatus): BoardTaskStatus {
+  // 真实状态机没有 backlog（mock 看板才有）；将来后端加状态后在这里映射
   return status === 'open' ? 'todo' : status
 }
 
@@ -129,7 +130,8 @@ function boardProgress(cards: BoardCard[]): number {
   let weight = 0
   let contribution = 0
   for (const card of cards) {
-    if (card.status === 'cancelled') continue
+    // backlog / cancelled 都未纳入计划，不计入进度分母
+    if (card.status === 'cancelled' || card.status === 'backlog') continue
     const w = card.estimateHours > 0 ? card.estimateHours : 1
     weight += w
     contribution += w * leafProgress(card.status)

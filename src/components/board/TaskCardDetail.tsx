@@ -60,6 +60,7 @@ import {
 
 /** 引用 chip 上的状态圆点颜色 */
 const STATUS_DOT: Record<BoardTaskStatus, string> = {
+  backlog: 'bg-muted-foreground/30',
   todo: 'bg-muted-foreground/45',
   in_progress: 'bg-primary',
   pending_review: 'bg-warning',

@@ -18,9 +18,20 @@ import {
 /** 看板 / WBS 任务详情在 URL 中的 key：?task=<id> */
 export const BOARD_TASK_PARAM = 'task'
 
+/** backlog 列可见性持久化 key（后端暂无 backlog 状态，先服务 mock 看板） */
+const SHOW_BACKLOG_KEY = 'rinto.board.showBacklog'
+
+function readShowBacklog(): boolean {
+  try {
+    return localStorage.getItem(SHOW_BACKLOG_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 /**
  * 项目详情用的 Trello 式状态泳道。
- * 默认四列；cancelled 默认隐藏；点击卡片打开详情。
+ * 默认四列；backlog（最左）与 cancelled（最右）默认隐藏；点击卡片打开详情。
  */
 export function TaskBoard({
   board,
@@ -33,9 +44,23 @@ export function TaskBoard({
 }) {
   const { t } = useI18n()
   const [showCancelled, setShowCancelled] = useState(false)
+  const [showBacklog, setShowBacklogState] = useState(readShowBacklog)
 
-  const { columns, cancelledCount } = useMemo(() => {
+  function setShowBacklog(next: boolean | ((v: boolean) => boolean)) {
+    setShowBacklogState((prev) => {
+      const value = typeof next === 'function' ? next(prev) : next
+      try {
+        localStorage.setItem(SHOW_BACKLOG_KEY, value ? '1' : '0')
+      } catch {
+        /* localStorage 不可用时忽略 */
+      }
+      return value
+    })
+  }
+
+  const { columns, backlogCount, cancelledCount } = useMemo(() => {
     const buckets: Record<BoardTaskStatus, BoardCard[]> = {
+      backlog: [],
       todo: [],
       in_progress: [],
       pending_review: [],
@@ -50,16 +75,20 @@ export function TaskBoard({
       status,
       cards: buckets[status],
     }))
+    const withBacklog = showBacklog
+      ? [{ status: 'backlog' as const, cards: buckets.backlog }, ...base]
+      : base
     return {
+      backlogCount: buckets.backlog.length,
       cancelledCount: buckets.cancelled.length,
       columns: showCancelled
         ? [
-            ...base,
+            ...withBacklog,
             { status: 'cancelled' as const, cards: buckets.cancelled },
           ]
-        : base,
+        : withBacklog,
     }
-  }, [board.cards, board.ungrouped, showCancelled])
+  }, [board.cards, board.ungrouped, showBacklog, showCancelled])
 
   const progressPct = Math.round(Math.min(1, Math.max(0, board.progress)) * 100)
   const ungrouped = Boolean(board.ungrouped)
@@ -132,6 +161,30 @@ export function TaskBoard({
             </div>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setShowBacklog((v) => !v)}
+            aria-pressed={showBacklog}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
+              'outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
+              showBacklog
+                ? 'border-border bg-muted text-heading'
+                : 'border-transparent text-muted-foreground hover:bg-muted hover:text-heading',
+            )}
+          >
+            {showBacklog ? (
+              <EyeOff className="size-3.5" aria-hidden />
+            ) : (
+              <Eye className="size-3.5" aria-hidden />
+            )}
+            {showBacklog
+              ? t('board.hideBacklog')
+              : backlogCount > 0
+                ? t('board.showBacklog', { n: backlogCount })
+                : t('board.showBacklogEmpty')}
+          </button>
+
           {cancelledCount > 0 ? (
             <button
               type="button"
@@ -192,6 +245,7 @@ function BoardColumn({
 }) {
   const { t } = useI18n()
   const isCancelled = status === 'cancelled'
+  const isBacklog = status === 'backlog'
 
   return (
     <section
@@ -207,7 +261,9 @@ function BoardColumn({
         <h3
           className={cn(
             'text-[0.82rem] font-semibold tracking-wide uppercase',
-            isCancelled ? 'text-muted-foreground' : 'text-heading',
+            isCancelled || isBacklog
+              ? 'text-muted-foreground'
+              : 'text-heading',
           )}
         >
           {title}
@@ -246,6 +302,7 @@ function BoardCardView({
   const { t } = useI18n()
   const hasEstimate = card.estimateConfirmed || card.estimateHours > 0
   const isCancelled = card.status === 'cancelled'
+  const isBacklog = card.status === 'backlog'
 
   return (
     <li>
@@ -256,8 +313,13 @@ function BoardCardView({
           'flex w-full flex-col gap-2 rounded-md border border-border bg-card px-3 py-2.5 text-left shadow-card',
           'outline-none transition hover:-translate-y-px hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/25',
           isCancelled && 'bg-muted/40 shadow-none hover:border-border',
-          !isCancelled && card.blocked && 'border-l-[3px] border-l-warning',
+          isBacklog && 'border-dashed bg-muted/20 shadow-none',
           !isCancelled &&
+            !isBacklog &&
+            card.blocked &&
+            'border-l-[3px] border-l-warning',
+          !isCancelled &&
+            !isBacklog &&
             card.sourceChanged &&
             !card.blocked &&
             'border-l-[3px] border-l-info',
@@ -315,7 +377,7 @@ function BoardCardView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {!isCancelled && card.blocked ? (
+          {!isCancelled && !isBacklog && card.blocked ? (
             <span
               className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-warning"
               title={t('board.blockedBy', { n: card.blockedBy.length })}
@@ -326,7 +388,7 @@ function BoardCardView({
             </span>
           ) : null}
 
-          {!isCancelled && card.sourceChanged ? (
+          {!isCancelled && !isBacklog && card.sourceChanged ? (
             <span
               className="inline-flex items-center gap-0.5 rounded bg-info-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-info"
               title={t('board.sourceChanged')}
@@ -356,6 +418,8 @@ function ColumnDot({ status }: { status: BoardTaskStatus }) {
     <span
       className={cn(
         'size-2 shrink-0 rounded-full',
+        status === 'backlog' &&
+          'border border-dashed border-muted-foreground/60',
         status === 'todo' && 'bg-muted-foreground/50',
         status === 'in_progress' && 'bg-info',
         status === 'pending_review' && 'bg-warning',

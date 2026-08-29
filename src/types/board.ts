@@ -4,19 +4,26 @@
  * 看板是状态泳道：默认列 = 状态机四态，卡片 = 迭代内叶子任务（扁平）。
  * 容器不上板；:cancelled 默认不上板，可由筛选打开第五列查看。
  * blocked 是推导展示态。真实数据经 tasksToBoard；无迭代时 ungrouped，列不含 pending_review。
+ *
+ * :backlog 是「知道但还没打算做」的任务，排在 todo 左侧，默认隐藏、可切换显示，
+ * 可见性持久化到 localStorage。后端状态机尚无此状态，目前只有 mock 数据会产生。
  */
 import type { TaskDifficulty } from '@/types/tasks'
 
-/** 任务状态（含 cancelled；板视图默认过滤掉 cancelled） */
+/** 任务状态（含 cancelled / backlog；板视图默认两者都过滤掉） */
 export type BoardTaskStatus =
+  | 'backlog'
   | 'todo'
   | 'in_progress'
   | 'pending_review'
   | 'done'
   | 'cancelled'
 
-/** 默认可视列（不含 cancelled） */
-export type BoardColumnStatus = Exclude<BoardTaskStatus, 'cancelled'>
+/** 默认可视列（不含 backlog / cancelled，两者都由开关额外打开） */
+export type BoardColumnStatus = Exclude<
+  BoardTaskStatus,
+  'backlog' | 'cancelled'
+>
 
 export const BOARD_COLUMN_ORDER: BoardColumnStatus[] = [
   'todo',

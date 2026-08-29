@@ -29,6 +29,7 @@ export function formatThreePointPreview(
 }
 
 export const STATUS_LABEL_KEY: Record<BoardTaskStatus, MessageKey> = {
+  backlog: 'board.column.backlog',
   todo: 'board.column.todo',
   in_progress: 'board.column.in_progress',
   pending_review: 'board.column.pending_review',
