@@ -19,14 +19,15 @@ import {
   Stamp,
 } from 'lucide-react'
 import {
+  confirmAnnotation,
   createAnnotation,
   deleteAnnotation,
   deleteAnnotationReply,
+  getAnnotation,
   listAnnotations,
-  listClosedReviewRoundIds,
-  rejectAnnotation,
   replyAnnotation,
-  resolveAnnotation,
+  requestAnnotationReply,
+  unconfirmAnnotation,
 } from '@/api/annotations'
 import { listActors } from '@/api/actors'
 import { ConversationChannelClient } from '@/api/conversationChannel'
@@ -56,6 +57,7 @@ import {
   listProposals,
 } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
+import { lookupJob } from '@/api/jobs'
 import { listProjects } from '@/api/projects'
 import {
   AnnotationSidebar,
@@ -206,11 +208,12 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     [docId],
   )
   const annotationsQuery = useAsync(
-    async (signal) => (await listAnnotations(docId, signal)).data,
+    async (signal) => (await listAnnotations(docId, {}, signal)).data,
     [docId],
   )
-  const closedRoundsQuery = useAsync(
-    async (signal) => listClosedReviewRoundIds(docId, signal),
+  const unconfirmedAnnotationsQuery = useAsync(
+    async (signal) =>
+      (await listAnnotations(docId, { confirmed: false }, signal)).data,
     [docId],
   )
   const conversationsQuery = useAsync(
@@ -228,6 +231,16 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         ? []
         : (await listProposals(docId, { status: 'live' }, signal)).data,
     [docId, isDemo],
+  )
+  const reloadAnnotationList = annotationsQuery.reload
+  const reloadUnconfirmedAnnotations = unconfirmedAnnotationsQuery.reload
+  const reloadAnnotations = useCallback(
+    async () => {
+      await Promise.all([
+        reloadAnnotationList(),
+        reloadUnconfirmedAnnotations(),
+      ])
+    }, [reloadAnnotationList, reloadUnconfirmedAnnotations],
   )
   const reloadProposals = proposalsQuery.reload
   const contentionsQuery = useAsync(
@@ -332,6 +345,19 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   overlayOpenRef.current = actionMenuOpen || composerOpen
   const [showAnnMarks, setShowAnnMarks] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [deleteAnnotationTarget, setDeleteAnnotationTarget] =
+    useState<Annotation | null>(null)
+  const [unconfirmAnnotationTarget, setUnconfirmAnnotationTarget] =
+    useState<Annotation | null>(null)
+  const [annotationReplyJobs, setAnnotationReplyJobs] = useState<
+    Record<string, number>
+  >({})
+  const annotationReplyJobsRef = useRef<Record<string, number>>({})
+  annotationReplyJobsRef.current = annotationReplyJobs
+  const settledAnnotationReplyJobsRef = useRef<Set<number>>(new Set())
+  const [annotationReplyErrors, setAnnotationReplyErrors] = useState<
+    Record<string, { message: string; settingsLink?: boolean } | undefined>
+  >({})
   const [menuBusy, setMenuBusy] = useState(false)
   const [focusToolbarRect, setFocusToolbarRect] = useState<DOMRect | null>(null)
   const articleRef = useRef<HTMLElement | null>(null)
@@ -342,6 +368,19 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const composeDraftsRef = useRef<SelectionAnchorDraft[]>([])
   composeDraftsRef.current = composeDrafts
   const selectionActionLockRef = useRef(false)
+  const annotationReplyingIds = useMemo(
+    () => new Set(Object.keys(annotationReplyJobs)),
+    [annotationReplyJobs],
+  )
+
+  useEffect(() => {
+    annotationReplyJobsRef.current = {}
+    settledAnnotationReplyJobsRef.current = new Set()
+    setAnnotationReplyJobs({})
+    setAnnotationReplyErrors({})
+    setDeleteAnnotationTarget(null)
+    setUnconfirmAnnotationTarget(null)
+  }, [docId])
 
   const doc = docQuery.data
   const title = doc ? documentTitle(doc) : ''
@@ -387,6 +426,83 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     })
   }, [])
 
+  const refreshAnnotationThread = useCallback(
+    async (annotationId: string) => {
+      // 终态事件不带正文：先按事件里的 id 拉整条批注，再刷新列表/角标。
+      try {
+        await getAnnotation(docId, annotationId)
+      } catch {
+        // 批注可能已被另一端删除；列表刷新仍然必须发生。
+      }
+      await reloadAnnotations()
+    },
+    [docId, reloadAnnotations],
+  )
+
+  const finishAnnotationReply = useCallback(
+    (event: {
+      job_id: number
+      annotation_id: string
+      status: 'succeeded' | 'failed'
+      error: string | null
+    }) => {
+      settledAnnotationReplyJobsRef.current.add(event.job_id)
+      if (settledAnnotationReplyJobsRef.current.size > 100) {
+        const oldest = settledAnnotationReplyJobsRef.current.values().next().value
+        if (typeof oldest === 'number') {
+          settledAnnotationReplyJobsRef.current.delete(oldest)
+        }
+      }
+      if (
+        annotationReplyJobsRef.current[event.annotation_id] === event.job_id
+      ) {
+        const next = { ...annotationReplyJobsRef.current }
+        delete next[event.annotation_id]
+        annotationReplyJobsRef.current = next
+        setAnnotationReplyJobs(next)
+      }
+      if (event.status === 'failed') {
+        const message = event.error ?? t('ann.aiReply.failed')
+        setAnnotationReplyErrors((previous) => ({
+          ...previous,
+          [event.annotation_id]: { message },
+        }))
+        // provider / model 的原话直接展示，不替换成泛化错误。
+        flash.error(message)
+      } else {
+        setAnnotationReplyErrors((previous) => {
+          if (!(event.annotation_id in previous)) return previous
+          const next = { ...previous }
+          delete next[event.annotation_id]
+          return next
+        })
+      }
+      void refreshAnnotationThread(event.annotation_id)
+    },
+    [flash, refreshAnnotationThread, t],
+  )
+
+  const reconcileAnnotationReplyJobs = useCallback(async () => {
+    const entries = Object.entries(annotationReplyJobsRef.current)
+    await Promise.all(
+      entries.map(async ([annotationId, jobId]) => {
+        if (jobId <= 0) return
+        try {
+          const job = await lookupJob(jobId)
+          if (job?.status === 'running') return
+          finishAnnotationReply({
+            job_id: jobId,
+            annotation_id: annotationId,
+            status: job?.status === 'failed' ? 'failed' : 'succeeded',
+            error: job?.error ?? null,
+          })
+        } catch {
+          // 临时查询失败时保留 loading；下次频道重连继续核对。
+        }
+      }),
+    )
+  }, [finishAnnotationReply])
+
   // 进页拉一次最近 attempt；pending/running 直接进进度态
   useEffect(() => {
     if (!docId || isDemo) {
@@ -431,13 +547,24 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         setDecomposeOutput(decomposeOutputRef.current)
         setDecomposeReceivedOutput(true)
       },
+      onAnnotationReply: finishAnnotationReply,
+      onJoined: () => {
+        // 频道消息不回放：重连后用手里的 job_id 补查终态。
+        void reconcileAnnotationReplyJobs()
+      },
     })
 
     void client.join()
     return () => {
       client.detach()
     }
-  }, [docId, isDemo, applyDecomposition])
+  }, [
+    docId,
+    isDemo,
+    applyDecomposition,
+    finishAnnotationReply,
+    reconcileAnnotationReplyJobs,
+  ])
 
   const decompositionInFlight =
     decomposition?.status === 'pending' || decomposition?.status === 'running'
@@ -604,10 +731,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     () => annotationsQuery.data ?? [],
     [annotationsQuery.data],
   )
-  const closedRoundIds = useMemo(
-    () => closedRoundsQuery.data ?? new Set<string>(),
-    [closedRoundsQuery.data],
-  )
   const defaultActors = useMemo(
     () => resolveActors((actorsQuery.data ?? []).filter((a) => a.enabled)),
     [actorsQuery.data],
@@ -737,7 +860,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             ? `${raw.slice(0, 72)}…`
             : raw
           : id.slice(0, 8)
-      return { id, preview, status: ann?.status }
+      return {
+        id,
+        preview,
+        confirmed: ann ? ann.confirmed_at !== null : undefined,
+      }
     })
   }, [
     contextAnnotationIds,
@@ -760,10 +887,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     }
   }, [returnConversationId, conversations, activeConvMeta, t])
 
-  const visibleAnnotations = useMemo(() => {
-    const { active, collapsed } = partitionAnnotations(annotations, closedRoundIds)
-    return [...active, ...collapsed]
-  }, [annotations, closedRoundIds])
+  const visibleAnnotations = useMemo(
+    () => partitionAnnotations(annotations).unconfirmed,
+    [annotations],
+  )
 
   const marksByBlock = useMemo(() => {
     const map = new Map<string, TextMarkSpec[]>()
@@ -1069,7 +1196,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       setComposeDrafts([])
       composeDraftsRef.current = []
       setComposerOpen(false)
-      await annotationsQuery.reload()
+      await reloadAnnotations()
       setFocusedAnnotationId(created.data.id)
       requestAnimationFrame(() => {
         requestAnimationFrame(() => measureFocusToolbar(created.data.id))
@@ -1107,7 +1234,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         actor_id: actorId,
       })
       clearComposeSelection()
-      await annotationsQuery.reload()
+      await reloadAnnotations()
       setFocusedAnnotationId(created.data.id)
     } catch (err) {
       flash.error(
@@ -1127,7 +1254,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         anchors: [],
         actor_id: actorId,
       })
-      await annotationsQuery.reload()
+      await reloadAnnotations()
       setFocusedAnnotationId(created.data.id)
     } catch (err) {
       flash.error(
@@ -1137,11 +1264,28 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     }
   }
 
-  async function handleResolve(ann: Annotation) {
+  async function handleConfirm(ann: Annotation) {
     setBusyId(ann.id)
     try {
-      await resolveAnnotation(docId, ann.id)
-      await annotationsQuery.reload()
+      // 人直接确认时不带 revision 指针；提交勾选由 commit 事务写入指针。
+      await confirmAnnotation(docId, ann.id)
+      if (focusedAnnotationId === ann.id) clearFocusedAnnotation()
+      await reloadAnnotations()
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
+      )
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleUnconfirm(ann: Annotation) {
+    setBusyId(ann.id)
+    try {
+      await unconfirmAnnotation(docId, ann.id)
+      setUnconfirmAnnotationTarget(null)
+      await reloadAnnotations()
     } catch (err) {
       flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
@@ -1155,28 +1299,12 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setBusyId(ann.id)
     try {
       await deleteAnnotation(docId, ann.id)
-      if (focusedAnnotationId === ann.id) {
-        setFocusedAnnotationId(null)
-        setFocusToolbarRect(null)
-      }
-      await annotationsQuery.reload()
+      setDeleteAnnotationTarget(null)
+      if (focusedAnnotationId === ann.id) clearFocusedAnnotation()
+      await reloadAnnotations()
     } catch (err) {
       flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.deleteFailed'),
-      )
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function handleReject(ann: Annotation) {
-    setBusyId(ann.id)
-    try {
-      await rejectAnnotation(docId, ann.id)
-      await annotationsQuery.reload()
-    } catch (err) {
-      flash.error(
-        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
       )
     } finally {
       setBusyId(null)
@@ -1189,7 +1317,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       const actorId = await requireHumanActorId()
       if (!actorId) throw new Error(t('conv.needActors'))
       await replyAnnotation(docId, ann.id, { body, actor_id: actorId })
-      await annotationsQuery.reload()
+      await reloadAnnotations()
     } catch (err) {
       flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
@@ -1204,13 +1332,90 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setBusyId(ann.id)
     try {
       await deleteAnnotationReply(docId, ann.id, replyId)
-      await annotationsQuery.reload()
+      await reloadAnnotations()
     } catch (err) {
       flash.error(
         err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.deleteFailed'),
       )
     } finally {
       setBusyId(null)
+    }
+  }
+
+  async function handleRequestAnnotationReply(ann: Annotation) {
+    if (annotationReplyJobsRef.current[ann.id] !== undefined) return
+
+    // POST 排队本身也要立即进入 loading；0 只是不落到后端的本地哨兵。
+    annotationReplyJobsRef.current = {
+      ...annotationReplyJobsRef.current,
+      [ann.id]: 0,
+    }
+    setAnnotationReplyJobs(annotationReplyJobsRef.current)
+
+    setAnnotationReplyErrors((previous) => {
+      if (!(ann.id in previous)) return previous
+      const next = { ...previous }
+      delete next[ann.id]
+      return next
+    })
+
+    try {
+      const { data: job } = await requestAnnotationReply(docId, ann.id)
+      // 极快任务可能在 POST promise 落地前先到频道终态事件。
+      if (settledAnnotationReplyJobsRef.current.has(job.id)) {
+        const next = { ...annotationReplyJobsRef.current }
+        delete next[ann.id]
+        annotationReplyJobsRef.current = next
+        setAnnotationReplyJobs(next)
+        return
+      }
+
+      if (job.status !== 'running') {
+        annotationReplyJobsRef.current = {
+          ...annotationReplyJobsRef.current,
+          [ann.id]: job.id,
+        }
+        setAnnotationReplyJobs(annotationReplyJobsRef.current)
+        finishAnnotationReply({
+          job_id: job.id,
+          annotation_id: ann.id,
+          status: job.status,
+          error: job.error,
+        })
+        return
+      }
+
+      annotationReplyJobsRef.current = {
+        ...annotationReplyJobsRef.current,
+        [ann.id]: job.id,
+      }
+      setAnnotationReplyJobs(annotationReplyJobsRef.current)
+    } catch (err) {
+      const next = { ...annotationReplyJobsRef.current }
+      delete next[ann.id]
+      annotationReplyJobsRef.current = next
+      setAnnotationReplyJobs(next)
+
+      if (err instanceof ApiError && err.code === 'no_annotation_actor') {
+        const message = t('ann.aiReply.noActor')
+        setAnnotationReplyErrors((previous) => ({
+          ...previous,
+          [ann.id]: { message, settingsLink: true },
+        }))
+        flash.warning(message)
+        return
+      }
+      const message =
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('ann.aiReply.failedStart')
+      setAnnotationReplyErrors((previous) => ({
+        ...previous,
+        [ann.id]: { message },
+      }))
+      flash.error(message)
     }
   }
 
@@ -1897,7 +2102,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       await Promise.all([
         docQuery.reload(),
         revisionsQuery.reload(),
-        annotationsQuery.reload(),
+        reloadAnnotations(),
         proposalsQuery.reload(),
         contentionsQuery.reload(),
       ])
@@ -2185,7 +2390,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     '--doc-heading-size': `${settings.headingSize}px`,
   } as CSSProperties
 
-  const openCount = annotations.filter((a) => a.status === 'open').length
+  const unconfirmedCount =
+    unconfirmedAnnotationsQuery.data?.length ??
+    annotations.filter((annotation) => annotation.confirmed_at === null).length
   const archived = isDocumentArchived(doc)
 
   return (
@@ -2243,8 +2450,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 {t('docs.reader.revisions', { n: revisions.length })}
               </span>
             ) : null}
-            {openCount > 0 ? (
-              <Badge variant="accent">{t('ann.openCount', { n: openCount })}</Badge>
+            {unconfirmedCount > 0 ? (
+              <Badge variant="accent">
+                {t('ann.unconfirmedCount', { n: unconfirmedCount })}
+              </Badge>
             ) : null}
           </div>
         }
@@ -2546,7 +2755,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                           id: ann.id,
                           document_id: ann.document_id,
                           preview: focusQuote(ann).text || ann.body,
-                          status: ann.status,
                         },
                       ]
                     : []
@@ -2667,7 +2875,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             >
               <AnnotationSidebar
                 annotations={annotations}
-                closedRoundIds={closedRoundIds}
                 conversations={conversations}
                 loading={
                   annotationsQuery.status === 'loading' && !annotationsQuery.data
@@ -2679,11 +2886,16 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                   setHoveredAnnotationId(ann?.id ?? null)
                 }
                 onCreateDocLevel={handleDocLevelCreate}
-                onResolve={(a) => void handleResolve(a)}
-                onReject={(a) => void handleReject(a)}
+                onConfirm={(annotation) => void handleConfirm(annotation)}
+                onUnconfirm={setUnconfirmAnnotationTarget}
                 onReply={handleReply}
+                onRequestAiReply={(annotation) =>
+                  void handleRequestAnnotationReply(annotation)
+                }
+                aiReplyingIds={annotationReplyingIds}
+                aiReplyErrors={annotationReplyErrors}
                 onDeleteReply={handleDeleteReply}
-                onDelete={(a) => void handleDelete(a)}
+                onDelete={setDeleteAnnotationTarget}
                 busyId={busyId}
                 onOpenConversation={(id, fromAnnId) =>
                   void openConversation(id, undefined, {
@@ -2799,7 +3011,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 items={conversations}
                 onOpen={(id) => void openConversation(id)}
                 onNew={() => void handleNewConversation()}
-                hasOpenAnnotations={openCount > 0}
+                hasUnconfirmedAnnotations={unconfirmedCount > 0}
                 onGoAnnotations={() => {
                   handleSidebarViewChange('annotations')
                   setShowAnnMarks(true)
@@ -2855,7 +3067,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           focusedAnnotationId && !actionMenuOpen && !composerOpen
             ? () => {
                 const ann = annotationById.get(focusedAnnotationId)
-                if (ann) void handleDelete(ann)
+                if (ann) setDeleteAnnotationTarget(ann)
               }
             : undefined
         }
@@ -2867,6 +3079,51 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         onSubmit={handleInlineCreate}
         onClear={clearComposeSelection}
       />
+
+      <ConfirmDialog
+        open={unconfirmAnnotationTarget !== null}
+        title={t('ann.unconfirmConfirmTitle')}
+        confirmLabel={t('ann.unconfirm')}
+        danger={false}
+        loading={
+          unconfirmAnnotationTarget !== null &&
+          busyId === unconfirmAnnotationTarget.id
+        }
+        onCancel={() => {
+          if (
+            unconfirmAnnotationTarget &&
+            busyId !== unconfirmAnnotationTarget.id
+          ) {
+            setUnconfirmAnnotationTarget(null)
+          }
+        }}
+        onConfirm={() => {
+          if (unconfirmAnnotationTarget) {
+            void handleUnconfirm(unconfirmAnnotationTarget)
+          }
+        }}
+      >
+        {t('ann.unconfirmConfirmBody')}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={deleteAnnotationTarget !== null}
+        title={t('ann.deleteConfirmTitle')}
+        confirmLabel={t('ann.delete')}
+        loading={
+          deleteAnnotationTarget !== null && busyId === deleteAnnotationTarget.id
+        }
+        onCancel={() => {
+          if (deleteAnnotationTarget && busyId !== deleteAnnotationTarget.id) {
+            setDeleteAnnotationTarget(null)
+          }
+        }}
+        onConfirm={() => {
+          if (deleteAnnotationTarget) void handleDelete(deleteAnnotationTarget)
+        }}
+      >
+        {t('ann.deleteConfirmBody')}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={fileConfirmOpen}

@@ -93,7 +93,6 @@ function annotationResource(annotation: Annotation): ComposerResourceRef {
     type: 'annotation',
     id: annotation.id,
     title: raw || annotation.id,
-    subtitle: annotation.status,
     ref: {
       type: 'annotation',
       id: annotation.id,
@@ -168,7 +167,7 @@ export const ResourceMentionMenu = forwardRef<
         if (level.kind === 'local' && context.kind === 'document') {
           const annotations =
             context.annotations ??
-            (await listAnnotations(context.documentId, controller.signal)).data
+            (await listAnnotations(context.documentId, {}, controller.signal)).data
           nextItems = annotations.map((annotation) => {
             const resource = annotationResource(annotation)
             return {
@@ -274,7 +273,7 @@ export const ResourceMentionMenu = forwardRef<
           })
         } else if (level.kind === 'document') {
           const annotations = (
-            await listAnnotations(level.document.id, controller.signal)
+            await listAnnotations(level.document.id, {}, controller.signal)
           ).data
           nextItems = annotations.map((annotation) => {
             const resource = annotationResource(annotation)

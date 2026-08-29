@@ -15,12 +15,20 @@ import {
 } from '@/api/phoenixSocket'
 import type { Decomposition, DecompositionStatus } from '@/types/docs'
 
+export type AnnotationReplyEvent = {
+  job_id: number
+  annotation_id: string
+  status: 'succeeded' | 'failed'
+  error: string | null
+}
+
 export type DocumentChannelListeners = {
   onDecomposition?: (decomposition: Decomposition | null) => void
   onDecompositionOutput?: (payload: {
     decomposition_id: string
     chunk: string
   }) => void
+  onAnnotationReply?: (payload: AnnotationReplyEvent) => void
   onError?: (reason: string) => void
   onJoined?: () => void
   onClosed?: () => void
@@ -63,6 +71,29 @@ export function decompositionOutputFromPayload(
   const chunk = typeof root.chunk === 'string' ? root.chunk : null
   if (!decomposition_id || chunk === null) return null
   return { decomposition_id, chunk }
+}
+
+export function annotationReplyFromPayload(
+  raw: unknown,
+): AnnotationReplyEvent | null {
+  const rec = asRecord(raw)
+  if (!rec) return null
+  if (
+    typeof rec.job_id !== 'number' ||
+    !Number.isInteger(rec.job_id) ||
+    rec.job_id <= 0 ||
+    typeof rec.annotation_id !== 'string' ||
+    rec.annotation_id.length === 0 ||
+    (rec.status !== 'succeeded' && rec.status !== 'failed')
+  ) {
+    return null
+  }
+  return {
+    job_id: rec.job_id,
+    annotation_id: rec.annotation_id,
+    status: rec.status,
+    error: typeof rec.error === 'string' ? rec.error : null,
+  }
 }
 
 export function parseDecomposition(raw: unknown): Decomposition | null {
@@ -169,6 +200,11 @@ export class DocumentChannelClient {
     channel.on('decomposition_output', (payload: unknown) => {
       const out = decompositionOutputFromPayload(payload)
       if (out) this.listeners.onDecompositionOutput?.(out)
+    })
+
+    channel.on('annotation_reply', (payload: unknown) => {
+      const event = annotationReplyFromPayload(payload)
+      if (event) this.listeners.onAnnotationReply?.(event)
     })
   }
 

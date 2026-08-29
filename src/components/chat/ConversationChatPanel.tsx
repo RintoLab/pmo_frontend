@@ -260,7 +260,7 @@ export const ConversationChatPanel = forwardRef<
               ...fallback,
               title: body || resource.id,
               subtitle,
-              status: annotation.data.status,
+              confirmed: annotation.data.confirmed_at !== null,
             }
           }
           if (resource.type === 'project') {
@@ -885,7 +885,7 @@ export const ConversationChatPanel = forwardRef<
           items={conversations}
           onOpen={(id) => void openConversation(id)}
           onNew={() => void startConversation()}
-          hasOpenAnnotations={false}
+          hasUnconfirmedAnnotations={false}
           onGoAnnotations={() => undefined}
           showFooterNewAction={splitLayout ? false : showFooterNewAction}
           activeId={isDraft ? null : activeId}

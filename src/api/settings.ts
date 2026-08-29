@@ -47,3 +47,11 @@ export function updateEstimationActor(
 ) {
   return updateSettingActor('estimation_actor', actorId, signal)
 }
+
+/** 指定按需回复批注的 AI。传 null 表示清空；清空后请求会被拒绝。 */
+export function updateAnnotationActor(
+  actorId: string | null,
+  signal?: AbortSignal,
+) {
+  return updateSettingActor('annotation_actor', actorId, signal)
+}

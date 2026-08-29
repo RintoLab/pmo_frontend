@@ -1,51 +1,32 @@
 /**
  * 批注展示与选区辅助。
  *
- * 折叠策略（对齐 API 三态）：
- * - `:resolved` / `:dismissed` 默认隐藏，可展开回看
- * - 讨论中的结论待处理由 pending_conclusion / 追评体现，不另开 status
+ * 展示策略：
+ * - `confirmed_at !== null` 的批注默认隐藏，可展开回看
+ * - 未确认批注始终保留，不因阅读或 AI 追评消失
  *
  * 选区语义：
  * - block = 上下文容器（整段进批注，喂 AI）
  * - selected_text = 划选重点（UI 主展示 / 正文高亮）
  */
-import type { Annotation, AnnotationKind, AnnotationStatus } from '@/types/docs'
+import type { Annotation, AnnotationKind } from '@/types/docs'
 
-/** 默认隐藏的终态 */
-export const HIDDEN_BY_DEFAULT: ReadonlySet<AnnotationStatus> = new Set([
-  'resolved',
-  'dismissed',
-])
+export type AnnotationBucket = 'unconfirmed' | 'confirmed'
 
-/** 默认折叠（仍列出，正文收起）——真实 API 暂无中间态 */
-export const COLLAPSED_BY_DEFAULT: ReadonlySet<AnnotationStatus> = new Set()
-
-export type AnnotationBucket = 'active' | 'collapsed' | 'hidden'
-
-export function annotationBucket(
-  ann: Annotation,
-  closedRoundIds: ReadonlySet<string>,
-): AnnotationBucket {
-  if (HIDDEN_BY_DEFAULT.has(ann.status)) return 'hidden'
-  if (COLLAPSED_BY_DEFAULT.has(ann.status)) return 'collapsed'
-  if (ann.review_round_id && closedRoundIds.has(ann.review_round_id)) return 'collapsed'
-  return 'active'
+export function annotationBucket(ann: Annotation): AnnotationBucket {
+  return ann.confirmed_at === null ? 'unconfirmed' : 'confirmed'
 }
 
 export function partitionAnnotations(
   annotations: Annotation[],
-  closedRoundIds: ReadonlySet<string>,
-): { active: Annotation[]; collapsed: Annotation[]; hidden: Annotation[] } {
-  const active: Annotation[] = []
-  const collapsed: Annotation[] = []
-  const hidden: Annotation[] = []
+): { unconfirmed: Annotation[]; confirmed: Annotation[] } {
+  const unconfirmed: Annotation[] = []
+  const confirmed: Annotation[] = []
   for (const ann of annotations) {
-    const bucket = annotationBucket(ann, closedRoundIds)
-    if (bucket === 'active') active.push(ann)
-    else if (bucket === 'collapsed') collapsed.push(ann)
-    else hidden.push(ann)
+    if (annotationBucket(ann) === 'unconfirmed') unconfirmed.push(ann)
+    else confirmed.push(ann)
   }
-  return { active, collapsed, hidden }
+  return { unconfirmed, confirmed }
 }
 
 /** 是否有部分锚点失效（仍有效，但需展示 anchor_quote） */
@@ -55,7 +36,7 @@ export function hasPartialStaleAnchors(ann: Annotation): boolean {
   return staleCount > 0 && staleCount < ann.anchors.length
 }
 
-/** block_id → 锚定到它的批注（仅非 hidden 默认可见的，由调用方过滤） */
+/** block_id → 锚定到它的批注（调用方先过滤已确认项） */
 export function groupByBlockId(annotations: Annotation[]): Map<string, Annotation[]> {
   const map = new Map<string, Annotation[]>()
   for (const ann of annotations) {

@@ -14,6 +14,11 @@ export type SystemSettings = {
    * 为空时估算会被拒绝（没有回退）。
    */
   estimation_actor: Actor | null
+  /**
+   * 负责按需回复批注的 AI。
+   * 为空时“让 AI 回复”会被拒绝（没有回退）。
+   */
+  annotation_actor: Actor | null
 }
 
 /** 系统角色 key；PUT /settings/:key */
@@ -21,6 +26,7 @@ export type SettingActorKey =
   | 'title_actor'
   | 'decomposition_actor'
   | 'estimation_actor'
+  | 'annotation_actor'
 
 export type SettingActorUpdateInput = {
   actor_id: string | null

@@ -19,6 +19,7 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   invalid_difficulty: 'error.code.invalid_difficulty',
   nothing_to_estimate: 'error.code.nothing_to_estimate',
   no_estimation_actor: 'error.code.no_estimation_actor',
+  no_annotation_actor: 'error.code.no_annotation_actor',
   task_not_splittable: 'error.code.task_not_splittable',
   unauthorized: 'error.code.unauthorized',
   forbidden: 'error.code.forbidden',

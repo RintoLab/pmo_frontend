@@ -3,7 +3,7 @@ export type TopicAnnotationRef = {
   id: string
   /** 截断后的正文预览 */
   preview: string
-  status?: string
+  confirmed?: boolean
 }
 
 /** 聊天窗口顶部展示的关联资源。 */
@@ -13,5 +13,5 @@ export type TopicResourceRef = {
   title: string
   subtitle?: string
   href?: string
-  status?: string
+  confirmed?: boolean
 }

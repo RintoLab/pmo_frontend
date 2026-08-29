@@ -120,7 +120,7 @@ export function ConversationList({
   items,
   onOpen,
   onNew,
-  hasOpenAnnotations,
+  hasUnconfirmedAnnotations,
   onGoAnnotations,
   showFooterNewAction = true,
   activeId = null,
@@ -130,7 +130,7 @@ export function ConversationList({
   items: ConversationListItem[]
   onOpen: (id: string) => void
   onNew: () => void
-  hasOpenAnnotations: boolean
+  hasUnconfirmedAnnotations: boolean
   onGoAnnotations: () => void
   showFooterNewAction?: boolean
   activeId?: string | null
@@ -150,12 +150,12 @@ export function ConversationList({
           <EmptyState
             title={t('conv.empty.title')}
             description={
-              hasOpenAnnotations
+              hasUnconfirmedAnnotations
                 ? t('conv.empty.descWithAnn')
                 : t('conv.empty.desc')
             }
             action={
-              hasOpenAnnotations ? (
+              hasUnconfirmedAnnotations ? (
                 <Button variant="primary" size="sm" onClick={onGoAnnotations}>
                   {t('conv.empty.goAnn')}
                 </Button>
@@ -501,7 +501,7 @@ export function ConversationDetail({
         type: 'annotation',
         id: annotation.id,
         title: annotation.preview,
-        status: annotation.status,
+        confirmed: annotation.confirmed,
       }),
     )
     return out
@@ -1232,7 +1232,7 @@ function TopicResourceList({
   return (
     <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto" aria-label={t('conv.resources')}>
       {items.map((item) => {
-        const resolved = item.status === 'resolved' || item.status === 'dismissed'
+        const confirmed = item.confirmed === true
         const content = (
           <>
             <span className="shrink-0 text-muted-foreground">
@@ -1247,9 +1247,9 @@ function TopicResourceList({
                 {item.subtitle ? ` · ${item.subtitle}` : ''}
               </span>
             </span>
-            {resolved ? (
+            {confirmed ? (
               <span className="shrink-0 text-[0.68rem] text-muted-foreground">
-                {t('conv.ref.resolved')}
+                {t('conv.ref.confirmed')}
               </span>
             ) : null}
             {item.href || (item.type === 'annotation' && onOpenAnnotation) ? (
@@ -1543,9 +1543,8 @@ export function LinkedConversations({
 }
 
 /**
- * 批注卡右上角：聊天图标 + 相关话题入口。
- * 灰=待决 · 绿闪=正在聊 · 绿常亮=阶段聊完 · 黄闪=等你处理
- * 点开列出该批注关联的全部话题，便于跳转。
+ * 批注卡右上角：空心=未确认，脉冲=有 hot 话题正在讨论。
+ * 不从话题阶段推导“该你处理”。点开可查看关联话题。
  */
 export function AnnTopicButton({
   visual,
@@ -1560,10 +1559,9 @@ export function AnnTopicButton({
   const [open, setOpen] = useState(false)
   const sorted = useMemo(() => sortConversations(conversations), [conversations])
 
-  if (visual === 'done' && sorted.length === 0) return null
+  if (visual === 'done') return null
 
-  const displayVisual: Exclude<AnnCollabVisual, 'done'> =
-    visual === 'done' ? 'stage_done' : visual
+  const displayVisual = visual
   const label = t(`ann.collab.${displayVisual}`)
   const countLabel =
     sorted.length > 1
@@ -1586,7 +1584,11 @@ export function AnnTopicButton({
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.preventDefault()}
         >
-          <MessageSquare className="doc-ann-collab__icon" aria-hidden />
+          <Circle
+            className="doc-ann-collab__icon"
+            fill={displayVisual === 'discussing' ? 'currentColor' : 'none'}
+            aria-hidden
+          />
           {sorted.length > 1 ? (
             <span className="doc-ann-gutter-btn__n">
               {sorted.length > 9 ? '9+' : sorted.length}
@@ -1655,7 +1657,11 @@ export function CollabGlyph({ visual }: { visual: AnnCollabVisual }) {
       aria-label={t(`ann.collab.${visual}`)}
       className={cn('ann-collab-glyph', `ann-collab-glyph--${visual}`)}
     >
-      <MessageSquare className="doc-ann-collab__icon" aria-hidden />
+      <Circle
+        className="doc-ann-collab__icon"
+        fill={visual === 'discussing' ? 'currentColor' : 'none'}
+        aria-hidden
+      />
     </span>
   )
 }

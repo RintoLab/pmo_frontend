@@ -21,7 +21,6 @@ export type SidebarView = 'annotations' | 'conversations' | 'detail'
  */
 export function AnnotationSidebar({
   annotations,
-  closedRoundIds,
   conversations = [],
   loading,
   activeId,
@@ -29,9 +28,12 @@ export function AnnotationSidebar({
   onSelectAnnotation,
   onHoverAnnotation,
   onCreateDocLevel,
-  onResolve,
-  onReject,
+  onConfirm,
+  onUnconfirm,
   onReply,
+  onRequestAiReply,
+  aiReplyingIds,
+  aiReplyErrors,
   onDeleteReply,
   onDelete,
   busyId,
@@ -42,7 +44,6 @@ export function AnnotationSidebar({
   className,
 }: {
   annotations: Annotation[]
-  closedRoundIds: ReadonlySet<string>
   conversations?: ConversationListItem[]
   loading?: boolean
   activeId?: string | null
@@ -51,9 +52,14 @@ export function AnnotationSidebar({
   onSelectAnnotation?: (ann: Annotation | null) => void
   onHoverAnnotation?: (ann: Annotation | null) => void
   onCreateDocLevel?: (body: string) => Promise<void> | void
-  onResolve?: (ann: Annotation) => void
-  onReject?: (ann: Annotation) => void
+  onConfirm?: (ann: Annotation) => void
+  onUnconfirm?: (ann: Annotation) => void
   onReply?: (ann: Annotation, body: string) => Promise<void> | void
+  onRequestAiReply?: (ann: Annotation) => void
+  aiReplyingIds?: ReadonlySet<string>
+  aiReplyErrors?: Readonly<
+    Record<string, { message: string; settingsLink?: boolean } | undefined>
+  >
   onDeleteReply?: (ann: Annotation, replyId: string) => Promise<void> | void
   onDelete?: (ann: Annotation) => void
   busyId?: string | null
@@ -64,16 +70,16 @@ export function AnnotationSidebar({
   className?: string
 }) {
   const { t } = useI18n()
-  const [showHidden, setShowHidden] = useState(false)
+  const [showConfirmed, setShowConfirmed] = useState(false)
   const [composeOpen, setComposeOpen] = useState(false)
   const [body, setBody] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const highlight = highlightedIds ?? new Set<string>()
 
-  const { active, collapsed, hidden } = useMemo(
-    () => partitionAnnotations(annotations, closedRoundIds),
-    [annotations, closedRoundIds],
+  const { unconfirmed, confirmed } = useMemo(
+    () => partitionAnnotations(annotations),
+    [annotations],
   )
 
   const convsByAnnId = useMemo(() => {
@@ -115,13 +121,13 @@ export function AnnotationSidebar({
           <h2 className="text-[0.95rem] font-semibold text-heading">
             {t('ann.sidebar.title')}
           </h2>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
-            {active.length + collapsed.length}
+          <span
+            className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground"
+            title={t('ann.unconfirmedCount', { n: unconfirmed.length })}
+          >
+            {unconfirmed.length}
           </span>
           <div className="ml-auto flex items-center gap-1">
-            <span className="mr-1 text-[0.78rem] text-muted-foreground">
-              {t('ann.openCount', { n: active.length })}
-            </span>
             <Button
               size="icon"
               variant="ghost"
@@ -191,14 +197,14 @@ export function AnnotationSidebar({
             <div className="flex justify-center py-8">
               <Spinner />
             </div>
-          ) : active.length === 0 && collapsed.length === 0 && !showHidden ? (
+          ) : unconfirmed.length === 0 && confirmed.length === 0 ? (
             <EmptyState
               title={t('ann.empty.title')}
               description={t('ann.empty.desc')}
             />
           ) : (
             <>
-              {active.map((ann) => (
+              {unconfirmed.map((ann) => (
                 <AnnotationCard
                   key={ann.id}
                   annotation={ann}
@@ -212,62 +218,32 @@ export function AnnotationSidebar({
                   }
                   onFocus={onSelectAnnotation}
                   onHover={onHoverAnnotation}
-                  onResolve={onResolve}
-                  onReject={onReject}
+                  onConfirm={onConfirm}
+                  onUnconfirm={onUnconfirm}
                   onReply={onReply}
+                  onRequestAiReply={onRequestAiReply}
+                  aiReplyLoading={aiReplyingIds?.has(ann.id)}
+                  aiReplyError={aiReplyErrors?.[ann.id] ?? null}
                   onDeleteReply={onDeleteReply}
                   onDelete={onDelete}
                   busy={busyId === ann.id}
                 />
               ))}
 
-              {collapsed.length > 0 ? (
-                <section className="mt-1">
-                  <h3 className="mb-1.5 px-0.5 text-[0.75rem] font-semibold tracking-wide text-muted-foreground uppercase">
-                    {t('ann.section.collapsed', { n: collapsed.length })}
-                  </h3>
-                  <div className="flex flex-col gap-2">
-                    {collapsed.map((ann) => (
-                      <AnnotationCard
-                        key={ann.id}
-                        annotation={ann}
-                        active={activeId === ann.id || highlight.has(ann.id)}
-                        defaultCollapsed
-                        collabGlyph={
-                          <AnnTopicButton
-                            visual={annCollabVisual(ann, conversations)}
-                            conversations={convsByAnnId.get(ann.id) ?? []}
-                            onOpen={(id) => onOpenConversation?.(id, ann.id)}
-                          />
-                        }
-                        onFocus={onSelectAnnotation}
-                        onHover={onHoverAnnotation}
-                        onResolve={onResolve}
-                        onReject={onReject}
-                        onReply={onReply}
-                        onDeleteReply={onDeleteReply}
-                        onDelete={onDelete}
-                        busy={busyId === ann.id}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-
-              {hidden.length > 0 ? (
+              {confirmed.length > 0 ? (
                 <div className="mt-2 border-t border-border pt-2">
                   <button
                     type="button"
                     className="w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-[0.82rem] text-muted-foreground hover:bg-muted hover:text-heading"
-                    onClick={() => setShowHidden((v) => !v)}
+                    onClick={() => setShowConfirmed((visible) => !visible)}
                   >
-                    {showHidden
-                      ? t('ann.section.hideClosed')
-                      : t('ann.section.showClosed', { n: hidden.length })}
+                    {showConfirmed
+                      ? t('ann.section.hideConfirmed')
+                      : t('ann.section.showConfirmed', { n: confirmed.length })}
                   </button>
-                  {showHidden ? (
+                  {showConfirmed ? (
                     <div className="mt-2 flex flex-col gap-2">
-                      {hidden.map((ann) => (
+                      {confirmed.map((ann) => (
                         <AnnotationCard
                           key={ann.id}
                           annotation={ann}
@@ -275,9 +251,12 @@ export function AnnotationSidebar({
                           defaultCollapsed
                           onFocus={onSelectAnnotation}
                           onHover={onHoverAnnotation}
-                          onResolve={onResolve}
-                          onReject={onReject}
+                          onConfirm={onConfirm}
+                          onUnconfirm={onUnconfirm}
                           onReply={onReply}
+                          onRequestAiReply={onRequestAiReply}
+                          aiReplyLoading={aiReplyingIds?.has(ann.id)}
+                          aiReplyError={aiReplyErrors?.[ann.id] ?? null}
                           onDeleteReply={onDeleteReply}
                           onDelete={onDelete}
                           busy={busyId === ann.id}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  annotationReplyFromPayload,
   decompositionFromPayload,
   decompositionOutputFromPayload,
   parseDecomposition,
@@ -41,6 +42,48 @@ describe('decompositionFromPayload', () => {
   it('returns undefined for garbage so callers can ignore it', () => {
     expect(decompositionFromPayload(undefined)).toBeUndefined()
     expect(decompositionFromPayload({ decomposition: { title: 'no' } })).toBeUndefined()
+  })
+})
+
+describe('annotationReplyFromPayload', () => {
+  it('reads terminal AI reply events', () => {
+    expect(
+      annotationReplyFromPayload({
+        job_id: 4242,
+        annotation_id: 'annotation-1',
+        status: 'succeeded',
+        error: null,
+      }),
+    ).toEqual({
+      job_id: 4242,
+      annotation_id: 'annotation-1',
+      status: 'succeeded',
+      error: null,
+    })
+    expect(
+      annotationReplyFromPayload({
+        job_id: 4243,
+        annotation_id: 'annotation-2',
+        status: 'failed',
+        error: 'quota exhausted',
+      }),
+    ).toEqual({
+      job_id: 4243,
+      annotation_id: 'annotation-2',
+      status: 'failed',
+      error: 'quota exhausted',
+    })
+  })
+
+  it('ignores malformed events', () => {
+    expect(annotationReplyFromPayload({ job_id: '4242' })).toBeNull()
+    expect(
+      annotationReplyFromPayload({
+        job_id: 4242,
+        annotation_id: 'annotation-1',
+        status: 'running',
+      }),
+    ).toBeNull()
   })
 })
 

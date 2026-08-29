@@ -154,7 +154,7 @@ let store: Conversation[] = [
       {
         id: 'm7',
         role: 'ai',
-        body: '要。我已把结论写回批注（addressed）：在代码块下追加 `config :pmo, Pmo.Repo, …` 说明。请你确认是否采纳。',
+        body: '要。我会把“在代码块下追加 `config :pmo, Pmo.Repo, …` 说明”写成段落提案；提交时再勾选相关批注。',
         inserted_at: new Date(Date.now() - 2 * 60 * 1000).toISOString(),
       },
     ],

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Bot,
   Check,
@@ -32,9 +33,12 @@ export function AnnotationCard({
   linkedSlot,
   onFocus,
   onHover,
-  onResolve,
-  onReject,
+  onConfirm,
+  onUnconfirm,
   onReply,
+  onRequestAiReply,
+  aiReplyLoading = false,
+  aiReplyError = null,
   onDeleteReply,
   onDelete,
   busy = false,
@@ -42,15 +46,18 @@ export function AnnotationCard({
   annotation: Annotation
   active?: boolean
   defaultCollapsed?: boolean
-  /** 协作态锚点（未决/讨论中/待处理），放在卡片右上角 */
+  /** 批注事实标记（未确认 / 正在讨论），放在卡片右上角 */
   collabGlyph?: ReactNode
   /** 相关话题列表等扩展区 */
   linkedSlot?: ReactNode
   onFocus?: (ann: Annotation) => void
   onHover?: (ann: Annotation | null) => void
-  onResolve?: (ann: Annotation) => void
-  onReject?: (ann: Annotation) => void
+  onConfirm?: (ann: Annotation) => void
+  onUnconfirm?: (ann: Annotation) => void
   onReply?: (ann: Annotation, body: string) => Promise<void> | void
+  onRequestAiReply?: (ann: Annotation) => void
+  aiReplyLoading?: boolean
+  aiReplyError?: { message: string; settingsLink?: boolean } | null
   onDeleteReply?: (ann: Annotation, replyId: string) => Promise<void> | void
   onDelete?: (ann: Annotation) => void
   busy?: boolean
@@ -132,7 +139,6 @@ export function AnnotationCard({
                     id: annotation.id,
                     document_id: annotation.document_id,
                     preview: quote.text || annotation.body,
-                    status: annotation.status,
                   },
                 ])
               }}
@@ -175,15 +181,24 @@ export function AnnotationCard({
 
           {!collapsed ? (
             <>
-              {annotation.addressed_note ? (
-                <div className="mt-2 rounded-md border border-warning/30 bg-warning-soft/40 px-2 py-1.5 text-[0.82rem] leading-snug text-muted-foreground">
-                  <div className="mb-0.5 text-[0.72rem] font-semibold tracking-wide text-warning uppercase">
-                    {t('ann.addressedNote')}
-                    {annotation.addressed_in_version != null
-                      ? ` · v${annotation.addressed_in_version}`
-                      : null}
+              {annotation.confirmed_at !== null ? (
+                <div className="mt-2 rounded-md border border-success/25 bg-success-soft/35 px-2 py-1.5 text-[0.78rem] leading-snug text-muted-foreground">
+                  <div className="flex items-center gap-1 font-medium text-success">
+                    <Check className="size-3.5" />
+                    <span>{t('ann.confirmed')}</span>
+                    <span>·</span>
+                    <span>{formatDateTime(annotation.confirmed_at, locale)}</span>
                   </div>
-                  {annotation.addressed_note}
+                  {annotation.confirmed_by_revision_id ? (
+                    <p
+                      className="mt-0.5 font-mono text-[0.7rem]"
+                      title={annotation.confirmed_by_revision_id}
+                    >
+                      {t('ann.confirmedByRevision', {
+                        id: annotation.confirmed_by_revision_id.slice(0, 8),
+                      })}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -250,28 +265,42 @@ export function AnnotationCard({
                   </Button>
                 ) : null}
 
-                {annotation.status === 'open' && onResolve ? (
+                {onRequestAiReply ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => onRequestAiReply(annotation)}
+                    disabled={aiReplyLoading}
+                    loading={aiReplyLoading}
+                  >
+                    <Bot className="size-3.5" />
+                    {t('ann.aiReply.action')}
+                  </Button>
+                ) : null}
+
+                {annotation.confirmed_at === null && onConfirm ? (
                   <Button
                     size="sm"
                     variant="primary"
-                    onClick={() => onResolve(annotation)}
+                    onClick={() => onConfirm(annotation)}
                     disabled={busy}
                     loading={busy}
                   >
                     <Check className="size-3.5" />
-                    {t('ann.resolve')}
+                    {t('ann.confirm')}
                   </Button>
                 ) : null}
 
-                {annotation.status === 'open' && onReject ? (
+                {annotation.confirmed_at !== null && onUnconfirm ? (
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => onReject(annotation)}
+                    onClick={() => onUnconfirm(annotation)}
                     disabled={busy}
+                    loading={busy}
                   >
                     <RotateCcw className="size-3.5" />
-                    {t('ann.dismiss')}
+                    {t('ann.unconfirm')}
                   </Button>
                 ) : null}
 
@@ -289,6 +318,28 @@ export function AnnotationCard({
                   </Button>
                 ) : null}
               </footer>
+
+              {aiReplyError ? (
+                <div
+                  role="alert"
+                  className={cn(
+                    'mt-2 rounded-md border px-2.5 py-2 text-[0.78rem] leading-snug text-card-foreground',
+                    aiReplyError.settingsLink
+                      ? 'border-warning/30 bg-warning-soft/40'
+                      : 'border-destructive/25 bg-destructive-soft/35',
+                  )}
+                >
+                  <span>{aiReplyError.message}</span>
+                  {aiReplyError.settingsLink ? (
+                    <>
+                      {' '}
+                      <Link to="/settings/actors" className="font-medium underline">
+                        {t('ann.aiReply.goSettings')}
+                      </Link>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
 
               {replyOpen ? (
                 <div className="mt-2 flex flex-col gap-1.5">

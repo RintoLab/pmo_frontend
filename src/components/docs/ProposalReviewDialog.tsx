@@ -193,7 +193,7 @@ export function ProposalReviewDialog({
       await onCommit({
         base_revision_id: baseRevisionId,
         block_ids: [...selectedBlocks],
-        resolve_annotation_ids: [...selectedAnnotations],
+        confirm_annotation_ids: [...selectedAnnotations],
         source_conversation_id: sourceConversationId,
         change_summary: changeSummary.trim() || null,
       })
@@ -332,14 +332,14 @@ export function ProposalReviewDialog({
                     {t('proposal.review.annotationsHint')}
                   </p>
                 </div>
-                {annotations.filter((item) => item.status === 'open').length === 0 ? (
+                {annotations.filter((item) => item.confirmed_at === null).length === 0 ? (
                   <p className="px-4 py-4 text-sm text-muted-foreground">
                     {t('proposal.review.noAnnotations')}
                   </p>
                 ) : (
                   <div className="grid gap-2 p-3 sm:grid-cols-2">
                     {annotations
-                      .filter((item) => item.status === 'open')
+                      .filter((item) => item.confirmed_at === null)
                       .map((annotation) => (
                         <label
                           key={annotation.id}

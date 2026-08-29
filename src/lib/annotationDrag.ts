@@ -6,7 +6,6 @@ export const ANNOTATION_REF_DRAG_TYPE =
 
 export type DraggedAnnotationRef = AnnotationRefInput & {
   preview?: string
-  status?: string
 }
 
 type AnnotationDragPayload = {

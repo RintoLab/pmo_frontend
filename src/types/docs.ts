@@ -160,7 +160,7 @@ export type DocumentCommitInput = {
   actor_id: string
   base_revision_id: string
   block_ids?: string[]
-  resolve_annotation_ids?: string[]
+  confirm_annotation_ids?: string[]
   source_conversation_id?: string | null
   title?: string
   change_summary?: string | null
@@ -242,9 +242,7 @@ export interface DocDiff {
   changes: BlockChange[]
 }
 
-// ---- 批注（对齐 OpenAPI：单 block 锚点 + open/resolved/dismissed） -------------
-
-export type AnnotationStatus = 'open' | 'resolved' | 'dismissed'
+// ---- 批注（对齐 OpenAPI：单 block 锚点 + 可撤销确认） ---------------------------
 
 /** UI 快捷创建意图；后端不存 kind，一律落成 content */
 export type AnnotationKind = 'agree' | 'comment' | 'disagree' | 'remove'
@@ -269,9 +267,8 @@ export interface AnnotationReply {
   /** 兼容旧 UI 的别名 = content */
   body: string
   position: number
-  source_message_id: string | null
   inserted_at: string
-  updated_at?: string
+  updated_at: string
 }
 
 export interface Annotation {
@@ -287,8 +284,9 @@ export interface Annotation {
   content: string
   /** 兼容旧 UI = content */
   body: string
-  status: AnnotationStatus
-  resolved_by_revision_id: string | null
+  /** null = 未确认；非 null = 已确认。批注没有其他状态。 */
+  confirmed_at: string | null
+  confirmed_by_revision_id: string | null
   /** 由 block_id/selected_text 派生，供高亮与卡片使用 */
   anchors: AnnotationAnchor[]
   replies: AnnotationReply[]
@@ -296,11 +294,6 @@ export interface Annotation {
   updated_at: string
   /** UI only：后端无此字段，默认 comment */
   kind: AnnotationKind
-  /** 旧 mock 残留，真实 API 恒 null */
-  review_round_id: string | null
-  addressed_note: string | null
-  addressed_in_version: number | null
-  resolved_at: string | null
 }
 
 export type AnnotationAnchorInput = {
@@ -321,7 +314,6 @@ export type AnnotationCreateInput = {
 export type AnnotationReplyInput = {
   body: string
   actor_id?: string
-  source_message_id?: string | null
 }
 
 /** API 原始 summary / detail（归一前） */
@@ -333,8 +325,8 @@ export type ApiAnnotation = {
   block_text: string | null
   selected_text: string | null
   content: string
-  status: AnnotationStatus
-  resolved_by_revision_id: string | null
+  confirmed_at: string | null
+  confirmed_by_revision_id: string | null
   inserted_at: string
   updated_at: string
   replies?: ApiAnnotationReply[]
@@ -346,7 +338,6 @@ export type ApiAnnotationReply = {
   actor_id: string
   content: string
   position: number
-  source_message_id: string | null
   inserted_at: string
   updated_at: string
 }

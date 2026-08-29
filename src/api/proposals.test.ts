@@ -55,7 +55,7 @@ describe('proposal API', () => {
       actor_id: 'human-1',
       base_revision_id: 'revision-1',
       block_ids: ['block-1'],
-      resolve_annotation_ids: ['annotation-1'],
+      confirm_annotation_ids: ['annotation-1'],
       source_conversation_id: 'topic-1',
       change_summary: 'Align terms',
     }

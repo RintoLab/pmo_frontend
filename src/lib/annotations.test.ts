@@ -18,10 +18,9 @@ import {
 } from './annotations'
 import type { Annotation } from '@/types/docs'
 
-function ann(partial: Partial<Annotation> & Pick<Annotation, 'id' | 'status'>): Annotation {
+function ann(partial: Partial<Annotation> & Pick<Annotation, 'id'>): Annotation {
   return {
     document_id: 'd1',
-    review_round_id: null,
     actor_id: 'h1',
     actor_kind: 'human',
     actor_name: '我',
@@ -31,10 +30,8 @@ function ann(partial: Partial<Annotation> & Pick<Annotation, 'id' | 'status'>): 
     block_id: null,
     block_text: null,
     selected_text: null,
-    resolved_by_revision_id: null,
-    addressed_note: null,
-    addressed_in_version: null,
-    resolved_at: null,
+    confirmed_at: null,
+    confirmed_by_revision_id: null,
     anchors: [],
     replies: [],
     inserted_at: '2026-01-01T00:00:00Z',
@@ -44,51 +41,34 @@ function ann(partial: Partial<Annotation> & Pick<Annotation, 'id' | 'status'>): 
 }
 
 describe('annotationBucket / partitionAnnotations', () => {
-  it('open → active；resolved/dismissed → hidden', () => {
-    const closed = new Set<string>()
-    expect(annotationBucket(ann({ id: '1', status: 'open' }), closed)).toBe('active')
-    expect(annotationBucket(ann({ id: '3', status: 'resolved' }), closed)).toBe('hidden')
-    expect(annotationBucket(ann({ id: '4', status: 'dismissed' }), closed)).toBe('hidden')
-  })
-
-  it('已关闭轮次的 open 批注默认折叠', () => {
-    const closed = new Set(['r-closed'])
+  it('maps directly to the two confirmation facts', () => {
+    expect(annotationBucket(ann({ id: '1' }))).toBe('unconfirmed')
     expect(
       annotationBucket(
-        ann({ id: '1', status: 'open', review_round_id: 'r-closed' }),
-        closed,
+        ann({ id: '2', confirmed_at: '2026-01-02T00:00:00Z' }),
       ),
-    ).toBe('collapsed')
-    expect(
-      annotationBucket(
-        ann({ id: '2', status: 'open', review_round_id: 'r-open' }),
-        closed,
-      ),
-    ).toBe('active')
+    ).toBe('confirmed')
   })
 
-  it('partition 三类互斥且保序', () => {
+  it('partitions into only unconfirmed and confirmed buckets', () => {
     const list = [
-      ann({ id: 'a', status: 'open' }),
-      ann({ id: 'c', status: 'resolved' }),
-      ann({ id: 'd', status: 'open' }),
-      ann({ id: 'e', status: 'dismissed' }),
+      ann({ id: 'a' }),
+      ann({ id: 'b', confirmed_at: '2026-01-02T00:00:00Z' }),
+      ann({ id: 'c' }),
     ]
-    const p = partitionAnnotations(list, new Set())
-    expect(p.active.map((x) => x.id)).toEqual(['a', 'd'])
-    expect(p.collapsed.map((x) => x.id)).toEqual([])
-    expect(p.hidden.map((x) => x.id)).toEqual(['c', 'e'])
+    const partitioned = partitionAnnotations(list)
+    expect(partitioned.unconfirmed.map((item) => item.id)).toEqual(['a', 'c'])
+    expect(partitioned.confirmed.map((item) => item.id)).toEqual(['b'])
   })
 })
 
 describe('hasPartialStaleAnchors', () => {
-  it('零锚点 / 全 stale / 全 live → false；部分 stale → true', () => {
-    expect(hasPartialStaleAnchors(ann({ id: '1', status: 'open', anchors: [] }))).toBe(false)
+  it('returns false for zero/all stale/all live and true for a mixture', () => {
+    expect(hasPartialStaleAnchors(ann({ id: '1', anchors: [] }))).toBe(false)
     expect(
       hasPartialStaleAnchors(
         ann({
           id: '2',
-          status: 'dismissed',
           anchors: [
             {
               block_id: 'b1',
@@ -105,7 +85,6 @@ describe('hasPartialStaleAnchors', () => {
       hasPartialStaleAnchors(
         ann({
           id: '3',
-          status: 'open',
           anchors: [
             {
               block_id: 'b1',
@@ -129,13 +108,12 @@ describe('hasPartialStaleAnchors', () => {
 })
 
 describe('focusQuote / joinedSelectedText', () => {
-  it('优先划选焦点，否则整段，否则文档级', () => {
-    expect(focusQuote(ann({ id: 'd', status: 'open', anchors: [] })).kind).toBe('doc')
+  it('prefers selected text, then block text, then document scope', () => {
+    expect(focusQuote(ann({ id: 'd', anchors: [] })).kind).toBe('doc')
     expect(
       focusQuote(
         ann({
           id: 's',
-          status: 'open',
           anchors: [
             {
               block_id: 'b1',
@@ -152,7 +130,6 @@ describe('focusQuote / joinedSelectedText', () => {
       focusQuote(
         ann({
           id: 'b',
-          status: 'open',
           anchors: [
             {
               block_id: 'b1',
@@ -167,10 +144,9 @@ describe('focusQuote / joinedSelectedText', () => {
     ).toBe('block')
   })
 
-  it('拼接多锚点划选', () => {
-    const a = ann({
+  it('joins selected text from multiple anchors', () => {
+    const annotation = ann({
       id: 'm',
-      status: 'open',
       anchors: [
         {
           block_id: 'b1',
@@ -188,15 +164,14 @@ describe('focusQuote / joinedSelectedText', () => {
         },
       ],
     })
-    expect(joinedSelectedText(a)).toBe('foo … bar')
+    expect(joinedSelectedText(annotation)).toBe('foo … bar')
   })
 })
 
 describe('groupByBlockId', () => {
-  it('跳过 stale 锚点，同一批注可挂多个 block', () => {
-    const a = ann({
+  it('skips stale anchors and supports multiple live anchors', () => {
+    const annotation = ann({
       id: 'a1',
-      status: 'open',
       anchors: [
         {
           block_id: 'b1',
@@ -221,15 +196,15 @@ describe('groupByBlockId', () => {
         },
       ],
     })
-    const map = groupByBlockId([a])
-    expect(map.get('b1')?.map((x) => x.id)).toEqual(['a1'])
+    const map = groupByBlockId([annotation])
+    expect(map.get('b1')?.map((item) => item.id)).toEqual(['a1'])
     expect(map.has('b2')).toBe(false)
-    expect(map.get('b3')?.map((x) => x.id)).toEqual(['a1'])
+    expect(map.get('b3')?.map((item) => item.id)).toEqual(['a1'])
   })
 })
 
-describe('orderBlockIds / orderDrafts / truncateQuote / normalize', () => {
-  it('按正文顺序重排', () => {
+describe('order and normalization helpers', () => {
+  it('orders ids and drafts by document order', () => {
     expect(orderBlockIds(['c', 'a'], ['a', 'b', 'c', 'd'])).toEqual(['a', 'c'])
     expect(
       orderDrafts(
@@ -245,23 +220,23 @@ describe('orderBlockIds / orderDrafts / truncateQuote / normalize', () => {
     ])
   })
 
-  it('截断与归一化空白', () => {
+  it('truncates and normalizes whitespace', () => {
     expect(truncateQuote('short')).toBe('short')
     expect(truncateQuote('x'.repeat(100), 20).endsWith('…')).toBe(true)
     expect(normalizeSelectionText('  a   b\n c  ')).toBe('a b c')
   })
 })
 
-describe('blockIdsFromSelection / anchorsFromSelection', () => {
-  it('无选区返回空', () => {
+describe('selection helpers', () => {
+  it('returns no anchors without a selection', () => {
     const root = { querySelectorAll: () => [] } as unknown as ParentNode
     expect(blockIdsFromSelection(root, null)).toEqual([])
     expect(anchorsFromSelection(root, null)).toEqual([])
   })
 })
 
-describe('annotationMarkClass', () => {
-  it('kind + tone 组合 class', () => {
+describe('annotation mark helpers', () => {
+  it('combines kind and tone classes', () => {
     expect(annotationMarkClass('agree', 'focus')).toBe(
       'doc-ann-mark doc-ann-mark--agree',
     )
@@ -272,16 +247,14 @@ describe('annotationMarkClass', () => {
       'doc-ann-mark--disagree',
     )
   })
-})
 
-describe('pickMarkKind / annotationIdsFromMark', () => {
-  it('idle 多 kind 取更强形态', () => {
+  it('picks the strongest idle mark kind', () => {
     expect(pickMarkKind(['agree', 'comment'])).toBe('comment')
     expect(pickMarkKind(['agree', 'disagree', 'comment'])).toBe('disagree')
     expect(pickMarkKind(['comment', 'remove', 'disagree'])).toBe('remove')
   })
 
-  it('从 mark 数据集解析单/多 id', () => {
+  it('reads one or many annotation ids from a mark', () => {
     const single = { dataset: { annId: 'a1' } } as unknown as HTMLElement
     expect(annotationIdsFromMark(single)).toEqual(['a1'])
 

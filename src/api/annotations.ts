@@ -4,23 +4,27 @@
  *
  *   GET|POST    /documents/:docId/annotations
  *   GET|PATCH|DELETE /documents/:docId/annotations/:id
- *   POST        /documents/:docId/annotations/:id/resolve|dismiss|reopen
+ *   POST|DELETE /documents/:docId/annotations/:id/confirm
+ *   POST        /documents/:docId/annotations/:id/reply
  *   POST        /documents/:docId/annotations/:annId/replies
  *   PATCH|DELETE /documents/:docId/annotations/:annId/replies/:replyId
  */
 import { listActors } from '@/api/actors'
 import { api } from '@/api/client'
+import { ApiError } from '@/api/errors'
+import { parseJob } from '@/api/jobs'
 import {
+  mockConfirmAnnotation,
   mockCreateAnnotation,
   mockDeleteAnnotation,
   mockDeleteAnnotationReply,
   mockListAnnotations,
-  mockRejectAnnotation,
   mockReplyAnnotation,
-  mockResolveAnnotation,
-  MOCK_CLOSED_ROUND_IDS,
+  mockRequestAnnotationReply,
+  mockUnconfirmAnnotation,
 } from '@/api/mock/annotations'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
+import { getActiveLocale, translate } from '@/i18n'
 import type { Actor, DataResponse, ListResponse } from '@/types/api'
 import type {
   Annotation,
@@ -30,6 +34,7 @@ import type {
   ApiAnnotation,
   ApiAnnotationReply,
 } from '@/types/docs'
+import type { Job } from '@/types/jobs'
 
 function actorIndex(actors: Actor[]): Map<string, Actor> {
   return new Map(actors.map((a) => [a.id, a]))
@@ -49,7 +54,6 @@ function normalizeReply(
     content: raw.content,
     body: raw.content,
     position: raw.position,
-    source_message_id: raw.source_message_id,
     inserted_at: raw.inserted_at,
     updated_at: raw.updated_at,
   }
@@ -86,17 +90,13 @@ export function normalizeAnnotation(
     selected_text: raw.selected_text,
     content: raw.content,
     body: raw.content,
-    status: raw.status,
-    resolved_by_revision_id: raw.resolved_by_revision_id,
+    confirmed_at: raw.confirmed_at,
+    confirmed_by_revision_id: raw.confirmed_by_revision_id,
     anchors,
     replies: (raw.replies ?? []).map((r) => normalizeReply(r, actors)),
     inserted_at: raw.inserted_at,
     updated_at: raw.updated_at,
     kind: 'comment',
-    review_round_id: null,
-    addressed_note: null,
-    addressed_in_version: null,
-    resolved_at: raw.status === 'resolved' ? raw.updated_at : null,
   }
 }
 
@@ -122,18 +122,32 @@ async function withActors(signal?: AbortSignal): Promise<Map<string, Actor>> {
   }
 }
 
+export type AnnotationListFilter = {
+  confirmed?: boolean
+  /** Use the literal `none` for document-level annotations. */
+  block_id?: string
+}
+
 export async function listAnnotations(
   docId: string,
+  filter: AnnotationListFilter = {},
   signal?: AbortSignal,
 ): Promise<ListResponse<Annotation>> {
   if (isDemoAnnotationDoc(docId)) {
     void signal
-    return { data: (await mockListAnnotations(docId)) as Annotation[] }
+    return { data: (await mockListAnnotations(docId, filter)) as Annotation[] }
   }
+
+  const query = new URLSearchParams()
+  if (filter.confirmed !== undefined) {
+    query.set('confirmed', String(filter.confirmed))
+  }
+  if (filter.block_id !== undefined) query.set('block_id', filter.block_id)
+  const suffix = query.size > 0 ? `?${query}` : ''
 
   const [listRes, actors] = await Promise.all([
     api.get<ListResponse<ApiAnnotation>>(
-      `/documents/${encodeURIComponent(docId)}/annotations`,
+      `/documents/${encodeURIComponent(docId)}/annotations${suffix}`,
       signal,
     ),
     withActors(signal),
@@ -161,6 +175,14 @@ export async function getAnnotation(
   id: string,
   signal?: AbortSignal,
 ): Promise<DataResponse<Annotation>> {
+  if (isDemoAnnotationDoc(docId)) {
+    void signal
+    const annotation = (await mockListAnnotations(docId)).find(
+      (item) => item.id === id,
+    )
+    if (!annotation) throw new Error(`mock: 批注不存在 ${id}`)
+    return { data: annotation }
+  }
   const [res, actors] = await Promise.all([
     api.get<DataResponse<ApiAnnotation>>(
       `/documents/${encodeURIComponent(docId)}/annotations/${encodeURIComponent(id)}`,
@@ -227,7 +249,6 @@ export async function replyAnnotation(
       {
         actor_id: input.actor_id,
         content: input.body,
-        source_message_id: input.source_message_id ?? null,
       },
       signal,
     ),
@@ -253,23 +274,29 @@ export async function deleteAnnotationReply(
   )
 }
 
-export async function resolveAnnotation(
+export async function confirmAnnotation(
   docId: string,
   annotationId: string,
-  opts?: { resolved_by_revision_id?: string | null },
+  opts?: { confirmed_by_revision_id?: string | null },
   signal?: AbortSignal,
 ): Promise<DataResponse<Annotation>> {
   if (isDemoAnnotationDoc(docId)) {
     void signal
-    void opts
-    return { data: (await mockResolveAnnotation(annotationId)) as Annotation }
+    return {
+      data: (await mockConfirmAnnotation(
+        annotationId,
+        opts?.confirmed_by_revision_id ?? null,
+      )) as Annotation,
+    }
   }
+  const body =
+    opts?.confirmed_by_revision_id != null
+      ? { confirmed_by_revision_id: opts.confirmed_by_revision_id }
+      : undefined
   const [res, actors] = await Promise.all([
     api.post<DataResponse<ApiAnnotation>>(
-      `/documents/${encodeURIComponent(docId)}/annotations/${encodeURIComponent(annotationId)}/resolve`,
-      opts?.resolved_by_revision_id != null
-        ? { resolved_by_revision_id: opts.resolved_by_revision_id }
-        : {},
+      `/documents/${encodeURIComponent(docId)}/annotations/${encodeURIComponent(annotationId)}/confirm`,
+      body,
       signal,
     ),
     withActors(signal),
@@ -277,50 +304,46 @@ export async function resolveAnnotation(
   return { data: normalizeAnnotation(res.data, actors) }
 }
 
-/** dismiss = 旧 UI 的 reject */
-export async function dismissAnnotation(
+export async function unconfirmAnnotation(
   docId: string,
   annotationId: string,
   signal?: AbortSignal,
-): Promise<DataResponse<Annotation>> {
+): Promise<void> {
   if (isDemoAnnotationDoc(docId)) {
     void signal
-    return { data: (await mockRejectAnnotation(annotationId)) as Annotation }
+    await mockUnconfirmAnnotation(annotationId)
+    return
   }
-  const [res, actors] = await Promise.all([
-    api.post<DataResponse<ApiAnnotation>>(
-      `/documents/${encodeURIComponent(docId)}/annotations/${encodeURIComponent(annotationId)}/dismiss`,
-      undefined,
-      signal,
-    ),
-    withActors(signal),
-  ])
-  return { data: normalizeAnnotation(res.data, actors) }
+  await api.delete(
+    `/documents/${encodeURIComponent(docId)}/annotations/${encodeURIComponent(annotationId)}/confirm`,
+    signal,
+  )
 }
 
-/** @deprecated 使用 dismissAnnotation */
-export async function rejectAnnotation(
+/** Queue one AI-authored reply. The response is a job, never reply content. */
+export async function requestAnnotationReply(
   docId: string,
   annotationId: string,
   signal?: AbortSignal,
-): Promise<DataResponse<Annotation>> {
-  return dismissAnnotation(docId, annotationId, signal)
-}
-
-export async function reopenAnnotation(
-  docId: string,
-  annotationId: string,
-  signal?: AbortSignal,
-): Promise<DataResponse<Annotation>> {
-  const [res, actors] = await Promise.all([
-    api.post<DataResponse<ApiAnnotation>>(
-      `/documents/${encodeURIComponent(docId)}/annotations/${encodeURIComponent(annotationId)}/reopen`,
-      undefined,
-      signal,
-    ),
-    withActors(signal),
-  ])
-  return { data: normalizeAnnotation(res.data, actors) }
+): Promise<DataResponse<Job>> {
+  if (isDemoAnnotationDoc(docId)) {
+    void signal
+    return { data: await mockRequestAnnotationReply(annotationId) }
+  }
+  const res = await api.post<DataResponse<unknown>>(
+    `/documents/${encodeURIComponent(docId)}/annotations/${encodeURIComponent(annotationId)}/reply`,
+    undefined,
+    signal,
+  )
+  const job = parseJob(res.data)
+  if (!job) {
+    throw new ApiError({
+      status: 0,
+      code: 'invalid_response',
+      message: translate(getActiveLocale(), 'error.network.invalidJson'),
+    })
+  }
+  return { data: job }
 }
 
 export async function deleteAnnotation(
@@ -339,13 +362,3 @@ export async function deleteAnnotation(
   )
 }
 
-export async function listClosedReviewRoundIds(
-  docId: string,
-  signal?: AbortSignal,
-): Promise<Set<string>> {
-  void signal
-  if (isDemoAnnotationDoc(docId)) {
-    return new Set(MOCK_CLOSED_ROUND_IDS)
-  }
-  return new Set()
-}
