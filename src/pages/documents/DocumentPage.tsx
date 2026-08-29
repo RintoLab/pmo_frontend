@@ -13,7 +13,6 @@ import {
   GitCommitHorizontal,
   Highlighter,
   History,
-  ListTree,
   MessagesSquare,
   PackageCheck,
   Stamp,
@@ -63,7 +62,7 @@ import {
   AnnotationSidebar,
   type SidebarView,
 } from '@/components/docs/AnnotationSidebar'
-import { DecompositionPanel } from '@/components/docs/DecompositionPanel'
+import { DecompositionActionsMenu } from '@/components/docs/DecompositionPanel'
 import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
 import {
   ConversationDetail,
@@ -565,9 +564,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     finishAnnotationReply,
     reconcileAnnotationReplyJobs,
   ])
-
-  const decompositionInFlight =
-    decomposition?.status === 'pending' || decomposition?.status === 'running'
 
   const startDecomposition = useCallback(async () => {
     if (!docId || decomposeBusy || isDemo) return
@@ -2514,45 +2510,20 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 </button>
               </>
             ) : null}
-            {!isDemo && !archived && doc.status === 'draft' ? (
-              <Button
-                variant="primary"
-                size="sm"
-                title={t('docs.formalize.hint')}
-                onClick={() => setFormalizeConfirmOpen(true)}
-              >
-                <Stamp className="size-3.5" />
-                {t('docs.formalize.action')}
-              </Button>
-            ) : null}
+            <ReaderSettings value={settings} onChange={updateSettings} />
             {!isDemo &&
             !archived &&
             doc.status === 'formal' &&
-            !decompositionInFlight ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={decomposeBusy}
-                title={t('docs.decompose.hint')}
-                onClick={() => void startDecomposition()}
-              >
-                <ListTree className="size-3.5" />
-                {t('docs.decompose.action')}
-              </Button>
+            decompositionReady ? (
+              <DecompositionActionsMenu
+                decomposition={decomposition}
+                output={decomposeOutput}
+                receivedOutput={decomposeReceivedOutput}
+                busy={decomposeBusy}
+                onStart={() => void startDecomposition()}
+                onRetry={() => void startDecomposition()}
+              />
             ) : null}
-            {!isDemo && !archived && doc.status === 'formal' ? (
-              <Button
-                variant="primary"
-                size="sm"
-                loading={fileBusy}
-                title={t('docs.file.hint')}
-                onClick={() => setFileConfirmOpen(true)}
-              >
-                <PackageCheck className="size-3.5" />
-                {t('docs.file.action')}
-              </Button>
-            ) : null}
-            <ReaderSettings value={settings} onChange={updateSettings} />
           </div>
         }
       />
@@ -2608,15 +2579,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 ? t('docs.file.validation', { chunk: fileError.chunk })
                 : t('docs.file.validationNoChunk')}
             </Alert>
-          ) : null}
-          {decomposition ? (
-            <DecompositionPanel
-              decomposition={decomposition}
-              output={decomposeOutput}
-              receivedOutput={decomposeReceivedOutput}
-              busy={decomposeBusy}
-              onRetry={() => void startDecomposition()}
-            />
           ) : null}
         </div>
       ) : null}
@@ -2870,6 +2832,62 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
               )
             })}
           </article>
+
+          {!isDemo &&
+          !archived &&
+          (doc.status === 'draft' || doc.status === 'formal') ? (
+            <section
+              aria-label={
+                doc.status === 'draft'
+                  ? t('docs.formalize.confirmTitle')
+                  : t('docs.file.confirmTitle')
+              }
+              className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border border-l-primary bg-card px-4 py-3.5 shadow-card"
+            >
+              <span
+                className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary"
+                aria-hidden
+              >
+                {doc.status === 'draft' ? (
+                  <Stamp className="size-4.5" />
+                ) : (
+                  <PackageCheck className="size-4.5" />
+                )}
+              </span>
+              <div className="min-w-[14rem] flex-1 font-sans">
+                <p className="text-[0.92rem] font-semibold text-heading">
+                  {doc.status === 'draft'
+                    ? t('docs.formalize.confirmTitle')
+                    : t('docs.file.confirmTitle')}
+                </p>
+                <p className="mt-0.5 max-w-[72ch] text-[0.82rem] leading-relaxed text-muted-foreground">
+                  {doc.status === 'draft'
+                    ? t('docs.formalize.hint')
+                    : t('docs.file.hint')}
+                </p>
+              </div>
+              {doc.status === 'draft' ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="rounded-md px-3.5 font-sans"
+                  onClick={() => setFormalizeConfirmOpen(true)}
+                >
+                  {t('docs.formalize.action')}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={fileBusy}
+                  className="rounded-md px-3.5 font-sans"
+                  onClick={() => setFileConfirmOpen(true)}
+                >
+                  {t('docs.file.action')}
+                </Button>
+              )}
+            </section>
+          ) : null}
           </div>
 
           {/* 批注固定留在文档侧栏；话题统一使用右下角浮动窗口。 */}

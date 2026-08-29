@@ -1,7 +1,15 @@
 import { Link } from 'react-router-dom'
-import { ListTree, Loader2, RotateCcw } from 'lucide-react'
+import { ChevronDown, ListTree, Loader2, RotateCcw } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { Decomposition } from '@/types/docs'
@@ -16,6 +24,145 @@ type DecompositionPanelProps = {
   onRetry?: () => void
   onStart?: () => void
   className?: string
+}
+
+type DecompositionActionsMenuProps = {
+  decomposition: Decomposition | null
+  output: string
+  receivedOutput: boolean
+  busy?: boolean
+  onStart?: () => void
+  onRetry?: () => void
+  className?: string
+}
+
+/**
+ * 页头只保留固定宽度的 Actions 入口；状态和可用动作都放进下拉菜单。
+ */
+export function DecompositionActionsMenu({
+  decomposition,
+  output,
+  receivedOutput,
+  busy = false,
+  onStart,
+  onRetry,
+  className,
+}: DecompositionActionsMenuProps) {
+  const { t } = useI18n()
+  const status = decomposition?.status
+  const inFlight = status === 'pending' || status === 'running'
+  const statusLabel =
+    status === 'pending'
+      ? t('docs.decompose.pending')
+      : status === 'running'
+        ? t('docs.decompose.running')
+        : status === 'succeeded'
+          ? t('docs.decompose.succeeded')
+          : status === 'failed'
+            ? t('docs.decompose.failed')
+            : t('docs.decompose.title')
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={t('common.actions')}
+          aria-busy={busy || undefined}
+          className={cn('data-[state=open]:bg-muted-hover', className)}
+        >
+          <ListTree className="size-3.5" aria-hidden />
+          {t('common.actions')}
+          <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="w-[min(28rem,calc(100vw-2rem))] max-w-none"
+      >
+        <DropdownMenuLabel className="flex items-center gap-2 text-[0.88rem] normal-case tracking-normal text-heading">
+          {inFlight ? (
+            <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+          ) : (
+            <ListTree className="size-4 text-primary" aria-hidden />
+          )}
+          {statusLabel}
+        </DropdownMenuLabel>
+
+        <div
+          className="px-2.5 pt-1 pb-2 text-[0.82rem] leading-relaxed text-muted-foreground"
+          aria-live="polite"
+        >
+          {!decomposition ? <p>{t('docs.decompose.hint')}</p> : null}
+          {status === 'pending' ? <p>{t('docs.decompose.pendingHint')}</p> : null}
+          {status === 'running' && !receivedOutput ? (
+            <p>{t('docs.decompose.noReplay')}</p>
+          ) : null}
+
+          {decomposition?.status === 'failed' && decomposition.error ? (
+            <Alert
+              variant="error"
+              title={t('docs.decompose.errorTitle')}
+              className="mt-1"
+            >
+              <pre className="whitespace-pre-wrap break-words font-mono text-[0.82rem] leading-relaxed">
+                {decomposition.error}
+              </pre>
+            </Alert>
+          ) : null}
+
+          {status === 'running' || (status === 'pending' && output) ? (
+            <OutputStream
+              output={output}
+              emptyHint={t('docs.decompose.outputWaiting')}
+            />
+          ) : null}
+
+          {status === 'succeeded' && output ? (
+            <details className="mt-2">
+              <summary className="cursor-pointer hover:text-heading">
+                {t('docs.decompose.showOutput')}
+              </summary>
+              <OutputStream output={output} />
+            </details>
+          ) : null}
+        </div>
+
+        {!decomposition && onStart ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={busy} onSelect={() => onStart()}>
+              <ListTree />
+              {t('docs.decompose.action')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+
+        {status === 'failed' && onRetry ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={busy} onSelect={() => onRetry()}>
+              <RotateCcw />
+              {t('docs.decompose.retry')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+
+        {status === 'succeeded' && decomposition?.result_document_id ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link to={`/documents/${decomposition.result_document_id}`}>
+                <ListTree />
+                {t('docs.decompose.openResult')}
+              </Link>
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 /**
