@@ -209,6 +209,15 @@ export default {
   'project.archiveConfirm': '确认归档项目「{name}」？归档后不可恢复。',
   'project.archiveConfirmTitle': '归档项目',
   'project.loadFailed': '无法加载项目',
+  'project.credentialsLoadFailed': '无法加载仓库凭据',
+  'project.settings.title': '项目设置',
+  'project.settings.navAria': '项目设置分类',
+  'project.settings.general': '常规',
+  'project.settings.generalDesc': '管理项目的名称与描述。',
+  'project.settings.saveChanges': '保存更改',
+  'project.settings.dangerZone': '危险区域',
+  'project.settings.archiveTitle': '归档此项目',
+  'project.settings.archiveDesc': '归档后项目将从进行中的项目列表移除，且无法恢复。',
   'project.repos': '代码仓库',
   'project.reposHint': '只读挂载给 AI 阅读真实代码。同步逻辑尚未接入时，这里只管理配置。',
   'project.addRepo': '添加仓库',
@@ -241,6 +250,7 @@ export default {
   'project.tab.wbs': 'WBS',
   'project.tab.gantt': '排期',
   'project.tab.docs': '文档',
+  'project.tab.settings': '设置',
 
   // 看板（design/05 §7，只读展示；任务 API 就绪前用示例数据）
   'board.title': '看板',

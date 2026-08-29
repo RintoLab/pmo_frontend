@@ -226,6 +226,15 @@ const dict: Record<MessageKey, string> = {
   'project.archiveConfirm': 'Archive project "{name}"? This cannot be undone.',
   'project.archiveConfirmTitle': 'Archive project',
   'project.loadFailed': 'Unable to load project',
+  'project.credentialsLoadFailed': 'Could not load repository credentials',
+  'project.settings.title': 'Project settings',
+  'project.settings.navAria': 'Project settings sections',
+  'project.settings.general': 'General',
+  'project.settings.generalDesc': 'Manage the project name and description.',
+  'project.settings.saveChanges': 'Save changes',
+  'project.settings.dangerZone': 'Danger zone',
+  'project.settings.archiveTitle': 'Archive this project',
+  'project.settings.archiveDesc': 'Archiving removes this project from the active list and cannot be undone.',
   'project.repos': 'Repositories',
   'project.reposHint':
     'Mounted read-only so AI can read the real code. Until sync is wired up, this page only manages configuration.',
@@ -261,6 +270,7 @@ const dict: Record<MessageKey, string> = {
   'project.tab.wbs': 'WBS',
   'project.tab.gantt': 'Schedule',
   'project.tab.docs': 'Documents',
+  'project.tab.settings': 'Settings',
 
   // Board (design/05 §7, read-only; sample data until task API is ready)
   'board.title': 'Board',
