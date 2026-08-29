@@ -320,7 +320,10 @@ function ProjectGallery({
 
   return (
     <section className="grid overflow-hidden rounded-xl border border-border bg-card shadow-card md:grid-cols-[250px_minmax(0,1fr)]">
-      <div className="flex flex-col border-b border-border bg-muted/25 p-5 md:border-r md:border-b-0">
+      <Link
+        to={`/projects/${project.slug}`}
+        className="group flex flex-col border-b border-border bg-muted/25 p-5 text-inherit no-underline transition-colors hover:bg-muted/45 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary md:border-r md:border-b-0"
+      >
         <div className="flex items-start justify-between gap-2">
           <span className="flex size-9 items-center justify-center rounded-lg bg-primary-soft text-primary">
             <FolderKanban className="size-[18px]" />
@@ -342,15 +345,12 @@ function ProjectGallery({
           <div className="mb-2 text-[0.78rem] text-muted-foreground">
             {t('home.project.docsCount', { n: documents.length })}
           </div>
-          <Link
-            to={`/projects/${project.slug}`}
-            className="inline-flex items-center gap-1.5 text-[0.88rem] font-semibold text-primary no-underline hover:underline"
-          >
+          <span className="inline-flex items-center gap-1.5 text-[0.88rem] font-semibold text-primary group-hover:underline">
             {t('home.project.open')}
-            <ArrowRight className="size-3.5" />
-          </Link>
+            <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+          </span>
         </div>
-      </div>
+      </Link>
 
       <div className="min-w-0 p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
