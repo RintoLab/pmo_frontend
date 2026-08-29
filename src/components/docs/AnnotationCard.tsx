@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   GripVertical,
+  LoaderCircle,
   MessageSquareReply,
   RotateCcw,
   Trash2,
@@ -71,6 +72,13 @@ export function AnnotationCard({
   const partialStale = hasPartialStaleAnchors(annotation)
   const anchorCount = annotation.anchors.length
   const quote = focusQuote(annotation)
+  const showManageActions =
+    !collapsed &&
+    Boolean(
+      (annotation.confirmed_at === null && onConfirm) ||
+        (annotation.confirmed_at !== null && onUnconfirm) ||
+        (active && onDelete),
+    )
 
   async function submitReply() {
     if (!onReply || !replyBody.trim()) return
@@ -153,6 +161,52 @@ export function AnnotationCard({
               )}
               {annotation.actor_name}
             </span>
+
+            {showManageActions ? (
+              <div className="ml-0.5 flex shrink-0 items-center gap-0.5 border-l border-border pl-1">
+                {annotation.confirmed_at === null && onConfirm ? (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => onConfirm(annotation)}
+                    disabled={busy}
+                    className="size-7 hover:text-success"
+                    aria-label={t('ann.confirm')}
+                    title={t('ann.confirm')}
+                  >
+                    <Check className="size-3.5" />
+                  </Button>
+                ) : null}
+
+                {annotation.confirmed_at !== null && onUnconfirm ? (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => onUnconfirm(annotation)}
+                    disabled={busy}
+                    className="size-7"
+                    aria-label={t('ann.unconfirm')}
+                    title={t('ann.unconfirm')}
+                  >
+                    <RotateCcw className="size-3.5" />
+                  </Button>
+                ) : null}
+
+                {active && onDelete ? (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => onDelete(annotation)}
+                    disabled={busy}
+                    className="size-7 hover:bg-destructive-soft hover:text-destructive"
+                    aria-label={t('ann.delete')}
+                    title={t('ann.delete')}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           {/* 只展示划选 quote 块；block 全文仅后台记录，不渲染 */}
@@ -267,56 +321,23 @@ export function AnnotationCard({
 
                 {onRequestAiReply ? (
                   <Button
-                    size="sm"
-                    variant="secondary"
+                    size="icon"
+                    variant="ghost"
                     onClick={() => onRequestAiReply(annotation)}
                     disabled={aiReplyLoading}
-                    loading={aiReplyLoading}
-                  >
-                    <Bot className="size-3.5" />
-                    {t('ann.aiReply.action')}
-                  </Button>
-                ) : null}
-
-                {annotation.confirmed_at === null && onConfirm ? (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => onConfirm(annotation)}
-                    disabled={busy}
-                    loading={busy}
-                  >
-                    <Check className="size-3.5" />
-                    {t('ann.confirm')}
-                  </Button>
-                ) : null}
-
-                {annotation.confirmed_at !== null && onUnconfirm ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => onUnconfirm(annotation)}
-                    disabled={busy}
-                    loading={busy}
-                  >
-                    <RotateCcw className="size-3.5" />
-                    {t('ann.unconfirm')}
-                  </Button>
-                ) : null}
-
-                {active && onDelete ? (
-                  <Button
-                    size="icon"
-                    variant="danger"
-                    onClick={() => onDelete(annotation)}
-                    disabled={busy}
                     className="size-8"
-                    aria-label={t('ann.delete')}
-                    title={t('ann.delete')}
+                    aria-label={t('ann.aiReply.action')}
+                    title={t('ann.aiReply.action')}
+                    aria-busy={aiReplyLoading}
                   >
-                    <Trash2 className="size-3.5" />
+                    {aiReplyLoading ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : (
+                      <Bot className="size-3.5" />
+                    )}
                   </Button>
                 ) : null}
+
               </footer>
 
               {aiReplyError ? (
