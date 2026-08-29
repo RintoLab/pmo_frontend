@@ -26,15 +26,11 @@ export function RepoSyncStatus({
           <span className="text-[0.8rem] font-semibold text-accent-foreground">
             {t('project.repoSync.syncing')}
           </span>
-        ) : null}
-
-        {state === 'waiting' ? (
+        ) : state === 'waiting' ? (
           <span className="text-muted-foreground">
             {t('project.repoSync.waiting')}
           </span>
-        ) : null}
-
-        {state === 'synced' ? (
+        ) : state === 'synced' ? (
           <span
             className="text-card-foreground"
             title={formatDateTime(repo.last_synced_at, locale)}
@@ -43,9 +39,7 @@ export function RepoSyncStatus({
               time: formatTimeAgo(repo.last_synced_at, locale),
             })}
           </span>
-        ) : null}
-
-        {state === 'stale' ? (
+        ) : state === 'stale' ? (
           <div className="flex flex-col gap-0.5">
             <span className="font-semibold text-warning">
               {t('project.repoSync.failed')}
@@ -59,16 +53,14 @@ export function RepoSyncStatus({
               })}
             </span>
           </div>
-        ) : null}
-
-        {state === 'unavailable' ? (
+        ) : state === 'unavailable' ? (
           <span className="font-semibold text-destructive">
             {t('project.repoSync.unavailable')}
           </span>
         ) : null}
       </div>
 
-      {repo.last_sync_error ? (
+      {!syncing && repo.last_sync_error ? (
         <Popover>
           <PopoverTrigger asChild>
             <button

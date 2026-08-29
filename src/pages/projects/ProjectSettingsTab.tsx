@@ -28,6 +28,11 @@ import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
 import { useFlash } from '@/components/ui/flashContext'
 import { Modal } from '@/components/ui/modal'
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import {
   Table,
   TableBody,
   TableCell,
@@ -672,32 +677,26 @@ export function ProjectSettingsTab({
                   />
                 </div>
               ) : (
-                <Table>
+                <Table className="min-w-[680px] table-fixed">
                   <TableHeader>
                     <TableRow className="bg-muted/45">
                       <TableHead>{t('project.repoColName')}</TableHead>
-                      <TableHead>{t('project.repoColUrl')}</TableHead>
-                      <TableHead>{t('project.repoColCredential')}</TableHead>
                       {workspaceSyncConfigured !== false ? (
-                        <TableHead>{t('project.repoColSync')}</TableHead>
+                        <TableHead className="w-[240px]">
+                          {t('project.repoColSync')}
+                        </TableHead>
                       ) : null}
-                      <TableHead />
+                      <TableHead className="w-[300px]" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {repos.map((repo) => (
                       <TableRow key={repo.id}>
-                        <TableCell>
-                          <strong className="text-heading">{repo.name}</strong>
-                        </TableCell>
-                        <TableCell
-                          className="max-w-[280px] truncate font-mono text-[0.86em]"
-                          title={repo.git_url}
-                        >
-                          {repo.git_url}
-                        </TableCell>
-                        <TableCell>
-                          {credentialLabel(repo.credential_id, credentials)}
+                        <TableCell className="min-w-0">
+                          <RepoDetailsPopover
+                            repo={repo}
+                            credentials={credentials}
+                          />
                         </TableCell>
                         {workspaceSyncConfigured !== false ? (
                           <TableCell>
@@ -873,6 +872,85 @@ function SettingsNavItem({
       {icon}
       <span>{label}</span>
     </button>
+  )
+}
+
+function RepoDetailsPopover({
+  repo,
+  credentials,
+}: {
+  repo: ProjectRepo
+  credentials: RepoCredential[]
+}) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const closeTimerRef = useRef<number | null>(null)
+
+  function showDetails() {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+    setOpen(true)
+  }
+
+  function hideDetails() {
+    closeTimerRef.current = window.setTimeout(() => {
+      setOpen(false)
+      closeTimerRef.current = null
+    }, 100)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+      }
+    }
+  }, [])
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="block max-w-full cursor-help truncate rounded-sm text-left font-semibold text-heading underline decoration-border decoration-dotted underline-offset-4 outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/40"
+          onPointerEnter={showDetails}
+          onPointerLeave={hideDetails}
+          onFocus={showDetails}
+          onBlur={hideDetails}
+        >
+          {repo.name}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-[min(28rem,calc(100vw-2rem))] max-w-none"
+        align="start"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        onPointerEnter={showDetails}
+        onPointerLeave={hideDetails}
+      >
+        <dl className="space-y-3">
+          <div>
+            <dt className="mb-1 text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">
+              {t('project.repoColUrl')}
+            </dt>
+            <dd className="break-all font-mono text-[0.8rem] text-foreground">
+              {repo.git_url}
+            </dd>
+          </div>
+          <div>
+            <dt className="mb-1 text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">
+              {t('project.repoColCredential')}
+            </dt>
+            <dd className="text-foreground">
+              {credentialLabel(repo.credential_id, credentials)}
+            </dd>
+          </div>
+        </dl>
+      </PopoverContent>
+    </Popover>
   )
 }
 
