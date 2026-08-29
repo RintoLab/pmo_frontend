@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Gauge, ListTree, MessageSquareReply, Sparkles } from 'lucide-react'
+import {
+  Gauge,
+  ListTree,
+  MessageSquareReply,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react'
 import { listAiModels } from '@/api/aiModels'
 import { createActor, listActors, updateActor } from '@/api/actors'
-import {
-  getSettings,
-  updateAnnotationActor,
-  updateDecompositionActor,
-  updateEstimationActor,
-  updateTitleActor,
-} from '@/api/settings'
+import { getSettings, updateSettingActor } from '@/api/settings'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
@@ -21,6 +21,7 @@ import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { cn } from '@/lib/utils'
+import type { MessageKey } from '@/i18n'
 import { useI18n } from '@/i18n/context'
 import type {
   Actor,
@@ -29,7 +30,7 @@ import type {
   AiProviderModels,
   ThinkingLevel,
 } from '@/types/api'
-import type { SystemSettings } from '@/types/settings'
+import type { SettingActorKey, SystemSettings } from '@/types/settings'
 
 type AiFormState = {
   name: string
@@ -53,6 +54,60 @@ const PREFERRED_THINKING_LEVELS: ThinkingLevel[] = [
   'max',
   'minimal',
   'xhigh',
+]
+
+type RoleDef = {
+  key: SettingActorKey
+  icon: LucideIcon
+  titleKey: MessageKey
+  descKey: MessageKey
+  selectKey: MessageKey
+  fallbackKey: MessageKey
+  fallbackHintKey: MessageKey
+  updatedKey: MessageKey
+}
+
+const ROLE_DEFS: RoleDef[] = [
+  {
+    key: 'title_actor',
+    icon: Sparkles,
+    titleKey: 'actors.titleActor',
+    descKey: 'actors.titleActorDesc',
+    selectKey: 'actors.titleActorSelect',
+    fallbackKey: 'actors.titleActorFallback',
+    fallbackHintKey: 'actors.titleActorFallbackHint',
+    updatedKey: 'actors.titleActorUpdated',
+  },
+  {
+    key: 'decomposition_actor',
+    icon: ListTree,
+    titleKey: 'actors.decompositionActor',
+    descKey: 'actors.decompositionActorDesc',
+    selectKey: 'actors.decompositionActorSelect',
+    fallbackKey: 'actors.decompositionActorFallback',
+    fallbackHintKey: 'actors.decompositionActorFallbackHint',
+    updatedKey: 'actors.decompositionActorUpdated',
+  },
+  {
+    key: 'estimation_actor',
+    icon: Gauge,
+    titleKey: 'actors.estimationActor',
+    descKey: 'actors.estimationActorDesc',
+    selectKey: 'actors.estimationActorSelect',
+    fallbackKey: 'actors.estimationActorFallback',
+    fallbackHintKey: 'actors.estimationActorFallbackHint',
+    updatedKey: 'actors.estimationActorUpdated',
+  },
+  {
+    key: 'annotation_actor',
+    icon: MessageSquareReply,
+    titleKey: 'actors.annotationActor',
+    descKey: 'actors.annotationActorDesc',
+    selectKey: 'actors.annotationActorSelect',
+    fallbackKey: 'actors.annotationActorFallback',
+    fallbackHintKey: 'actors.annotationActorFallbackHint',
+    updatedKey: 'actors.annotationActorUpdated',
+  },
 ]
 
 function pickThinkingLevel(
@@ -121,10 +176,9 @@ export function ActorsPage() {
   } = useAsync(async (signal) => (await getSettings(signal)).data, [])
 
   const [settings, setSettings] = useState<SystemSettings | null>(null)
-  const [titleActorBusy, setTitleActorBusy] = useState(false)
-  const [decompositionActorBusy, setDecompositionActorBusy] = useState(false)
-  const [estimationActorBusy, setEstimationActorBusy] = useState(false)
-  const [annotationActorBusy, setAnnotationActorBusy] = useState(false)
+  const [busyKeys, setBusyKeys] = useState<
+    Partial<Record<SettingActorKey, boolean>>
+  >({})
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<Actor | null>(null)
   const [form, setForm] = useState<AiFormState>(emptyAiForm())
@@ -132,10 +186,6 @@ export function ActorsPage() {
   const [submitting, setSubmitting] = useState(false)
 
   const ais = (data ?? []).filter((a) => a.kind === 'ai')
-  const titleActor = settings?.title_actor ?? null
-  const decompositionActor = settings?.decomposition_actor ?? null
-  const estimationActor = settings?.estimation_actor ?? null
-  const annotationActor = settings?.annotation_actor ?? null
 
   function actorOptions(
     selected: Actor | null,
@@ -157,19 +207,10 @@ export function ActorsPage() {
     ]
   }
 
-  const titleActorOptions = actorOptions(titleActor, t('actors.titleActorFallback'))
-  const decompositionActorOptions = actorOptions(
-    decompositionActor,
-    t('actors.decompositionActorFallback'),
-  )
-  const estimationActorOptions = actorOptions(
-    estimationActor,
-    t('actors.estimationActorFallback'),
-  )
-  const annotationActorOptions = actorOptions(
-    annotationActor,
-    t('actors.annotationActorFallback'),
-  )
+  function optionsFor(role: RoleDef) {
+    return actorOptions(settings?.[role.key] ?? null, t(role.fallbackKey))
+  }
+
   const catalog = modelsCatalog ?? EMPTY_CATALOG
 
   const providerModels = useMemo(
@@ -342,74 +383,20 @@ export function ActorsPage() {
     }
   }
 
-  async function changeTitleActor(actorId: string) {
+  async function changeRoleActor(role: RoleDef, actorId: string) {
     const nextId = actorId || null
-    if (!settings || titleActorBusy || nextId === (titleActor?.id ?? null)) return
-    setTitleActorBusy(true)
+    const currentId = settings?.[role.key]?.id ?? null
+    if (!settings || busyKeys[role.key] || nextId === currentId) return
+    setBusyKeys((prev) => ({ ...prev, [role.key]: true }))
     try {
-      const result = await updateTitleActor(nextId)
       // PUT 返回完整 settings，直接替换，避免本地拼接产生过期角色。
+      const result = await updateSettingActor(role.key, nextId)
       setSettings(result.data)
-      flash.success(t('actors.titleActorUpdated'))
+      flash.success(t(role.updatedKey))
     } catch (err) {
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
     } finally {
-      setTitleActorBusy(false)
-    }
-  }
-
-  async function changeDecompositionActor(actorId: string) {
-    const nextId = actorId || null
-    if (
-      !settings ||
-      decompositionActorBusy ||
-      nextId === (decompositionActor?.id ?? null)
-    ) {
-      return
-    }
-    setDecompositionActorBusy(true)
-    try {
-      const result = await updateDecompositionActor(nextId)
-      setSettings(result.data)
-      flash.success(t('actors.decompositionActorUpdated'))
-    } catch (err) {
-      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
-    } finally {
-      setDecompositionActorBusy(false)
-    }
-  }
-
-  async function changeEstimationActor(actorId: string) {
-    const nextId = actorId || null
-    if (!settings || estimationActorBusy || nextId === (estimationActor?.id ?? null)) {
-      return
-    }
-    setEstimationActorBusy(true)
-    try {
-      const result = await updateEstimationActor(nextId)
-      setSettings(result.data)
-      flash.success(t('actors.estimationActorUpdated'))
-    } catch (err) {
-      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
-    } finally {
-      setEstimationActorBusy(false)
-    }
-  }
-
-  async function changeAnnotationActor(actorId: string) {
-    const nextId = actorId || null
-    if (!settings || annotationActorBusy || nextId === (annotationActor?.id ?? null)) {
-      return
-    }
-    setAnnotationActorBusy(true)
-    try {
-      const result = await updateAnnotationActor(nextId)
-      setSettings(result.data)
-      flash.success(t('actors.annotationActorUpdated'))
-    } catch (err) {
-      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
-    } finally {
-      setAnnotationActorBusy(false)
+      setBusyKeys((prev) => ({ ...prev, [role.key]: false }))
     }
   }
 
@@ -425,215 +412,15 @@ export function ActorsPage() {
         }
       />
 
-      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-            <Sparkles className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2>{t('actors.titleActor')}</h2>
-            <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
-              {t('actors.titleActorDesc')}
-            </p>
-
-            <div className="mt-4 max-w-xl">
-              {settingsError ? (
-                <Alert variant="error" title={t('actors.titleActorLoadFailed')}>
-                  {settingsError.summary}
-                  <div className="mt-2">
-                    <Button size="sm" onClick={() => void reloadSettings()}>
-                      {t('common.retry')}
-                    </Button>
-                  </div>
-                </Alert>
-              ) : settingsStatus === 'loading' && !settings ? (
-                <Spinner />
-              ) : settings ? (
-                <Field
-                  label={t('actors.titleActorSelect')}
-                  hint={
-                    titleActor
-                      ? t('actors.titleActorSelectedHint', { name: titleActor.name })
-                      : t('actors.titleActorFallbackHint')
-                  }
-                >
-                  <Select
-                    value={titleActor?.id ?? ''}
-                    onValueChange={(value) => void changeTitleActor(value)}
-                    options={titleActorOptions}
-                    disabled={titleActorBusy}
-                    aria-label={t('actors.titleActorSelect')}
-                  />
-                </Field>
-              ) : null}
-              {titleActorBusy ? (
-                <p className="mt-2 text-[0.8rem] text-muted-foreground">
-                  {t('common.processing')}
-                </p>
-              ) : null}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-            <ListTree className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2>{t('actors.decompositionActor')}</h2>
-            <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
-              {t('actors.decompositionActorDesc')}
-            </p>
-
-            <div className="mt-4 max-w-xl">
-              {settingsError ? (
-                <Alert variant="error" title={t('actors.decompositionActorLoadFailed')}>
-                  {settingsError.summary}
-                  <div className="mt-2">
-                    <Button size="sm" onClick={() => void reloadSettings()}>
-                      {t('common.retry')}
-                    </Button>
-                  </div>
-                </Alert>
-              ) : settingsStatus === 'loading' && !settings ? (
-                <Spinner />
-              ) : settings ? (
-                <Field
-                  label={t('actors.decompositionActorSelect')}
-                  hint={
-                    decompositionActor
-                      ? t('actors.decompositionActorSelectedHint', {
-                          name: decompositionActor.name,
-                        })
-                      : t('actors.decompositionActorFallbackHint')
-                  }
-                >
-                  <Select
-                    value={decompositionActor?.id ?? ''}
-                    onValueChange={(value) => void changeDecompositionActor(value)}
-                    options={decompositionActorOptions}
-                    disabled={decompositionActorBusy}
-                    aria-label={t('actors.decompositionActorSelect')}
-                  />
-                </Field>
-              ) : null}
-              {decompositionActorBusy ? (
-                <p className="mt-2 text-[0.8rem] text-muted-foreground">
-                  {t('common.processing')}
-                </p>
-              ) : null}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-            <Gauge className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2>{t('actors.estimationActor')}</h2>
-            <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
-              {t('actors.estimationActorDesc')}
-            </p>
-
-            <div className="mt-4 max-w-xl">
-              {settingsError ? (
-                <Alert variant="error" title={t('actors.estimationActorLoadFailed')}>
-                  {settingsError.summary}
-                  <div className="mt-2">
-                    <Button size="sm" onClick={() => void reloadSettings()}>
-                      {t('common.retry')}
-                    </Button>
-                  </div>
-                </Alert>
-              ) : settingsStatus === 'loading' && !settings ? (
-                <Spinner />
-              ) : settings ? (
-                <Field
-                  label={t('actors.estimationActorSelect')}
-                  hint={
-                    estimationActor
-                      ? t('actors.estimationActorSelectedHint', {
-                          name: estimationActor.name,
-                        })
-                      : t('actors.estimationActorFallbackHint')
-                  }
-                >
-                  <Select
-                    value={estimationActor?.id ?? ''}
-                    onValueChange={(value) => void changeEstimationActor(value)}
-                    options={estimationActorOptions}
-                    disabled={estimationActorBusy}
-                    aria-label={t('actors.estimationActorSelect')}
-                  />
-                </Field>
-              ) : null}
-              {estimationActorBusy ? (
-                <p className="mt-2 text-[0.8rem] text-muted-foreground">
-                  {t('common.processing')}
-                </p>
-              ) : null}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-            <MessageSquareReply className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2>{t('actors.annotationActor')}</h2>
-            <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
-              {t('actors.annotationActorDesc')}
-            </p>
-
-            <div className="mt-4 max-w-xl">
-              {settingsError ? (
-                <Alert variant="error" title={t('actors.annotationActorLoadFailed')}>
-                  {settingsError.summary}
-                  <div className="mt-2">
-                    <Button size="sm" onClick={() => void reloadSettings()}>
-                      {t('common.retry')}
-                    </Button>
-                  </div>
-                </Alert>
-              ) : settingsStatus === 'loading' && !settings ? (
-                <Spinner />
-              ) : settings ? (
-                <Field
-                  label={t('actors.annotationActorSelect')}
-                  hint={
-                    annotationActor
-                      ? t('actors.annotationActorSelectedHint', {
-                          name: annotationActor.name,
-                        })
-                      : t('actors.annotationActorFallbackHint')
-                  }
-                >
-                  <Select
-                    value={annotationActor?.id ?? ''}
-                    onValueChange={(value) => void changeAnnotationActor(value)}
-                    options={annotationActorOptions}
-                    disabled={annotationActorBusy}
-                    aria-label={t('actors.annotationActorSelect')}
-                  />
-                </Field>
-              ) : null}
-              {annotationActorBusy ? (
-                <p className="mt-2 text-[0.8rem] text-muted-foreground">
-                  {t('common.processing')}
-                </p>
-              ) : null}
-            </div>
-          </div>
-        </div>
-      </section>
+      <RoleAssignments
+        settings={settings}
+        settingsStatus={settingsStatus}
+        settingsError={settingsError}
+        reloadSettings={reloadSettings}
+        busyKeys={busyKeys}
+        optionsFor={optionsFor}
+        onChange={changeRoleActor}
+      />
 
       {error ? (
         <Alert variant="error" title={t('common.loadFailed')}>
@@ -808,6 +595,91 @@ export function ActorsPage() {
         </form>
       </Modal>
     </div>
+  )
+}
+
+function RoleAssignments({
+  settings,
+  settingsStatus,
+  settingsError,
+  reloadSettings,
+  busyKeys,
+  optionsFor,
+  onChange,
+}: {
+  settings: SystemSettings | null
+  settingsStatus: string
+  settingsError: ApiError | null
+  reloadSettings: () => void
+  busyKeys: Partial<Record<SettingActorKey, boolean>>
+  optionsFor: (role: RoleDef) => Array<{ value: string; label: string }>
+  onChange: (role: RoleDef, actorId: string) => void
+}) {
+  const { t } = useI18n()
+
+  return (
+    <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
+      <h2>{t('actors.taskAis')}</h2>
+      <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
+        {t('actors.taskAisDesc')}
+      </p>
+
+      {settingsError ? (
+        <div className="mt-4">
+          <Alert variant="error" title={t('actors.taskAisLoadFailed')}>
+            {settingsError.summary}
+            <div className="mt-2">
+              <Button size="sm" onClick={() => void reloadSettings()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          </Alert>
+        </div>
+      ) : settingsStatus === 'loading' && !settings ? (
+        <div className="mt-4">
+          <Spinner />
+        </div>
+      ) : settings ? (
+        <div className="mt-3 divide-y divide-border">
+          {ROLE_DEFS.map((role) => {
+            const Icon = role.icon
+            const actor = settings[role.key]
+            return (
+              <div
+                key={role.key}
+                className="flex flex-col gap-3 py-3.5 first:pt-2 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
+                    <Icon className="size-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-[0.95rem]">{t(role.titleKey)}</h3>
+                    <p className="mt-0.5 text-[0.82rem] leading-snug text-muted-foreground">
+                      {t(role.descKey)}
+                    </p>
+                    {!actor ? (
+                      <p className="mt-1 text-[0.78rem] text-muted-foreground">
+                        {t(role.fallbackHintKey)}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="min-w-0 sm:w-[260px] sm:shrink-0">
+                  <Select
+                    value={actor?.id ?? ''}
+                    onValueChange={(value) => onChange(role, value)}
+                    options={optionsFor(role)}
+                    disabled={Boolean(busyKeys[role.key])}
+                    aria-label={t(role.selectKey)}
+                  />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+    </section>
   )
 }
 

@@ -835,6 +835,10 @@ const dict: Record<MessageKey, string> = {
   'actors.emptyAiDesc':
     'Create one or two personas (e.g. an architect, a copywriter) for different conversation contexts.',
   'actors.aiPersonas': 'AI personas',
+  'actors.taskAis': 'System task AIs',
+  'actors.taskAisDesc':
+    'Assign the AI used for naming, breakdown, estimation, and annotation replies. Some jobs are refused if none is selected.',
+  'actors.taskAisLoadFailed': 'Could not load system task AI settings',
   'actors.titleActor': 'Topic naming AI',
   'actors.titleActorDesc':
     'Choose an AI dedicated to naming new topics. When none is selected, each topic uses its own AI.',
@@ -842,9 +846,7 @@ const dict: Record<MessageKey, string> = {
   'actors.titleActorFallback': "Use each topic's AI",
   'actors.titleActorFallbackHint':
     'No dedicated AI is selected; each topic is named by its own AI.',
-  'actors.titleActorSelectedHint': '“{name}” currently names new topics.',
   'actors.titleActorUpdated': 'Topic naming AI updated',
-  'actors.titleActorLoadFailed': 'Could not load topic naming settings',
   'actors.decompositionActor': 'Document breakdown AI',
   'actors.decompositionActorDesc':
     'Choose the AI that turns a formal document into a task list. With none selected, breakdown is refused — it belongs to no conversation and has no fallback assistant.',
@@ -852,10 +854,7 @@ const dict: Record<MessageKey, string> = {
   'actors.decompositionActorFallback': '(None)',
   'actors.decompositionActorFallbackHint':
     'None selected; starting a breakdown will be refused.',
-  'actors.decompositionActorSelectedHint':
-    '“{name}” currently breaks down formal documents.',
   'actors.decompositionActorUpdated': 'Document breakdown AI updated',
-  'actors.decompositionActorLoadFailed': 'Could not load breakdown role settings',
   'actors.estimationActor': 'Task estimation AI',
   'actors.estimationActorDesc':
     'Choose the AI that rates task difficulty and fills three-point estimates. With none selected, estimation is refused.',
@@ -863,18 +862,13 @@ const dict: Record<MessageKey, string> = {
   'actors.estimationActorFallback': '(None)',
   'actors.estimationActorFallbackHint':
     'None selected; starting an estimate will be refused.',
-  'actors.estimationActorSelectedHint':
-    '“{name}” currently estimates task difficulty and duration.',
   'actors.estimationActorUpdated': 'Task estimation AI updated',
-  'actors.estimationActorLoadFailed': 'Could not load estimation role settings',
   'actors.annotationActor': 'Annotation reply AI',
   'actors.annotationActorDesc': 'Choose the AI used by “Ask AI to reply.” With none selected, the request is refused and does not fall back to a topic AI.',
   'actors.annotationActorSelect': 'AI responsible for annotation replies',
   'actors.annotationActorFallback': '(None)',
   'actors.annotationActorFallbackHint': 'None selected; asking AI to reply will be refused.',
-  'actors.annotationActorSelectedHint': '“{name}” currently replies to annotations on demand.',
   'actors.annotationActorUpdated': 'Annotation reply AI updated',
-  'actors.annotationActorLoadFailed': 'Could not load annotation reply role settings',
   'actors.note':
     'LLM credentials are not configured here — they are managed by pi on the server. No API key inputs appear in settings.',
   'actors.created': 'AI persona created',
