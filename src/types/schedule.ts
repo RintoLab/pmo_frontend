@@ -75,12 +75,24 @@ export interface CalibrationData {
 
 export type CalibrationResponse = { data: CalibrationData }
 
-export type CalendarDayKind = 'holiday' | 'workday' | 'leave'
+export type CalendarDayKind = 'holiday' | 'workday'
+
+export interface CalendarLeave {
+  /** 从基础容量中扣除的分钟；全天请假由客户端写入 1440。 */
+  minutes: number
+  name: string | null
+  inserted_at: string | null
+  updated_at: string | null
+}
 
 export interface CalendarDay {
   day: string
-  kind: CalendarDayKind
+  /** 导入日历的例外；仅请假时为 null。 */
+  kind: CalendarDayKind | null
   name: string | null
+  leave: CalendarLeave | null
+  base_capacity_minutes: number
+  capacity_minutes: number
   inserted_at: string | null
   updated_at: string | null
 }

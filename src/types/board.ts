@@ -5,8 +5,8 @@
  * 容器不上板；:cancelled 默认不上板，可由筛选打开第五列查看。
  * blocked 是推导展示态。真实数据经 tasksToBoard；无迭代时 ungrouped，列不含 pending_review。
  *
- * :backlog 是「知道但还没打算做」的任务，排在 todo 左侧，默认隐藏、可切换显示，
- * 可见性持久化到 localStorage。后端状态机尚无此状态，目前只有 mock 数据会产生。
+ * :backlog 是「知道但还没排期」的任务，排在 todo 左侧，默认隐藏、可切换显示，
+ * 可见性持久化到 localStorage。后端状态机尚无此状态，真实 open 任务按是否排期推导。
  */
 import type { TaskDifficulty, TaskPriority } from '@/types/tasks'
 
@@ -56,6 +56,8 @@ export interface BoardSourceBlock {
 
 export interface BoardCard {
   id: string
+  /** 跨项目看板用；项目内看板可忽略。 */
+  projectId?: string
   title: string
   status: BoardTaskStatus
   /** 完整正文 */

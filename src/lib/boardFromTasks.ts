@@ -2,7 +2,7 @@
  * 扁平任务 → 看板。
  *
  * 只上 `kind=work` 的叶子；汇总节点是封面，不上板。
- * 无迭代、无前置依赖；列对齐 API 状态机（open / in_progress / done / cancelled）。
+ * 无迭代、无前置依赖；open 且未排期的任务归入 backlog，其余列对齐 API 状态机。
  */
 import type { BoardCard, BoardTaskStatus, TaskBoard } from '@/types/board'
 import type { Task, TaskStatus } from '@/types/tasks'
@@ -20,8 +20,9 @@ export function tasksToBoard(tasks: readonly Task[]): TaskBoard {
     const estimate = task.estimate
     return {
       id: task.id,
+      projectId: task.project_id,
       title: task.title,
-      status: mapStatus(task.status),
+      status: mapTaskStatus(task),
       body: task.description ?? '',
       kind: 'work',
       assigneeId: task.assignee_id,
@@ -39,7 +40,7 @@ export function tasksToBoard(tasks: readonly Task[]): TaskBoard {
         ? {
             id: parent.id,
             title: parent.title,
-            status: mapStatus(parent.status),
+            status: mapTaskStatus(parent),
           }
         : null,
       children: [],
@@ -70,13 +71,42 @@ export function taskDetailCard(
   tasks: readonly Task[],
 ): BoardCard {
   const byId = new Map(tasks.map((row) => [row.id, row]))
-  const parent = task.parent_id ? byId.get(task.parent_id) : undefined
   const children = tasks.filter((row) => row.parent_id === task.id)
+  return toTaskDetailCard(task, byId, children)
+}
+
+/** 跨项目任务池批量转详情卡；索引只建一次，避免逐条扫描整个任务池。 */
+export function tasksToDetailCards(
+  tasks: readonly Task[],
+): Map<string, BoardCard> {
+  const byId = new Map(tasks.map((task) => [task.id, task]))
+  const childrenByParent = new Map<string, Task[]>()
+  for (const task of tasks) {
+    if (!task.parent_id) continue
+    const children = childrenByParent.get(task.parent_id) ?? []
+    children.push(task)
+    childrenByParent.set(task.parent_id, children)
+  }
+  return new Map(
+    tasks.map((task) => [
+      task.id,
+      toTaskDetailCard(task, byId, childrenByParent.get(task.id) ?? []),
+    ]),
+  )
+}
+
+function toTaskDetailCard(
+  task: Task,
+  byId: ReadonlyMap<string, Task>,
+  children: readonly Task[],
+): BoardCard {
+  const parent = task.parent_id ? byId.get(task.parent_id) : undefined
   const estimate = task.estimate
   return {
     id: task.id,
+    projectId: task.project_id,
     title: task.title,
-    status: mapStatus(task.status),
+    status: mapTaskStatus(task),
     body: task.description ?? '',
     kind: task.kind,
     assigneeId: task.assignee_id,
@@ -94,13 +124,13 @@ export function taskDetailCard(
       ? {
           id: parent.id,
           title: parent.title,
-          status: mapStatus(parent.status),
+          status: mapTaskStatus(parent),
         }
       : null,
     children: children.map((child) => ({
       id: child.id,
       title: child.title,
-      status: mapStatus(child.status),
+      status: mapTaskStatus(child),
     })),
     sources: [],
     sourceChanged: false,
@@ -125,8 +155,14 @@ function taskMetrics(task: Task) {
   }
 }
 
+function mapTaskStatus(
+  task: Pick<Task, 'status' | 'planned_start_on'>,
+): BoardTaskStatus {
+  if (task.status === 'open' && task.planned_start_on === null) return 'backlog'
+  return mapStatus(task.status)
+}
+
 function mapStatus(status: TaskStatus): BoardTaskStatus {
-  // 真实状态机没有 backlog（mock 看板才有）；将来后端加状态后在这里映射
   return status === 'open' ? 'todo' : status
 }
 

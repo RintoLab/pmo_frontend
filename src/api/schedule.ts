@@ -106,13 +106,13 @@ export async function listCalendarDays(
 
 export async function putCalendarLeave(
   day: string,
+  minutes: number,
   name?: string | null,
   signal?: AbortSignal,
 ): Promise<{ data: CalendarDay }> {
-  const body = name === undefined ? undefined : { name }
   const raw = await api.put<unknown>(
     `/calendar/days/${encodeURIComponent(day)}/leave`,
-    body,
+    { minutes, ...(name === undefined ? {} : { name }) },
     signal,
   )
   const rec = asRecord(raw)
@@ -267,12 +267,36 @@ function parseCalibrationRung(raw: unknown): CalibrationRung | null {
 function parseCalendarDay(raw: unknown): CalendarDay | null {
   const rec = asRecord(raw)
   if (!rec || typeof rec.day !== 'string') return null
-  if (rec.kind !== 'holiday' && rec.kind !== 'workday' && rec.kind !== 'leave') {
+  if (rec.kind !== null && rec.kind !== 'holiday' && rec.kind !== 'workday') return null
+  const baseCapacity = nonNegativeInteger(rec.base_capacity_minutes)
+  const capacity = nonNegativeInteger(rec.capacity_minutes)
+  const leave = rec.leave === null ? null : parseCalendarLeave(rec.leave)
+  if (
+    baseCapacity === null ||
+    capacity === null ||
+    capacity > baseCapacity ||
+    (rec.leave !== null && leave === null)
+  ) {
     return null
   }
   return {
     day: rec.day,
     kind: rec.kind,
+    name: nullableString(rec.name),
+    leave,
+    base_capacity_minutes: baseCapacity,
+    capacity_minutes: capacity,
+    inserted_at: nullableString(rec.inserted_at),
+    updated_at: nullableString(rec.updated_at),
+  }
+}
+
+function parseCalendarLeave(raw: unknown): CalendarDay['leave'] {
+  const rec = asRecord(raw)
+  const minutes = rec ? positiveInteger(rec.minutes) : null
+  if (!rec || minutes === null) return null
+  return {
+    minutes,
     name: nullableString(rec.name),
     inserted_at: nullableString(rec.inserted_at),
     updated_at: nullableString(rec.updated_at),
@@ -291,6 +315,10 @@ function parseCalendarImport(raw: unknown): CalendarImport | null {
 
 function nonNegativeInteger(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
+}
+
+function positiveInteger(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
 }
 
 function nullableInteger(value: unknown): number | null | undefined {

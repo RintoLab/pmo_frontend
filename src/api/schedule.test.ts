@@ -140,6 +140,9 @@ describe('calendar API', () => {
         day: '2026-10-01',
         kind: 'holiday',
         name: '国庆节',
+        leave: { minutes: 120, name: '看医生', inserted_at: null, updated_at: null },
+        base_capacity_minutes: 0,
+        capacity_minutes: 0,
         inserted_at: '2026-01-01T00:00:00Z',
         updated_at: '2026-01-02T00:00:00Z',
       }],
@@ -147,6 +150,8 @@ describe('calendar API', () => {
     })))
     const result = await listCalendarDays({ from: '2026-10-01', to: '2026-10-07' })
     expect(result.data[0].kind).toBe('holiday')
+    expect(result.data[0].leave?.minutes).toBe(120)
+    expect(result.data[0].capacity_minutes).toBe(0)
     expect(result.imports[0].year).toBe(2026)
   })
 
@@ -156,8 +161,11 @@ describe('calendar API', () => {
       .mockResolvedValueOnce(json({
         data: {
           day: '2026-10-02',
-          kind: 'leave',
-          name: '出差',
+          kind: null,
+          name: null,
+          leave: { minutes: 120, name: '看医生', inserted_at: null, updated_at: null },
+          base_capacity_minutes: 480,
+          capacity_minutes: 360,
           inserted_at: null,
           updated_at: null,
         },
@@ -165,12 +173,15 @@ describe('calendar API', () => {
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await putCalendarLeave('2026-10-02', '出差')
+    await putCalendarLeave('2026-10-02', 120, '看医生')
     await deleteCalendarLeave('2026-10-02')
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       '/api/v1/calendar/days/2026-10-02/leave',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: '出差' }) }),
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ minutes: 120, name: '看医生' }),
+      }),
     )
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,

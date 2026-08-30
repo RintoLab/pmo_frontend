@@ -10,6 +10,7 @@ import {
   LockKeyhole,
 } from 'lucide-react'
 import { formatMinutes } from '@/components/board/format'
+import { PriorityBadge } from '@/components/board/PriorityBadge'
 import { Badge } from '@/components/ui/badge'
 import { Select } from '@/components/ui/field'
 import { useI18n } from '@/i18n/context'
@@ -307,7 +308,10 @@ function ScheduleDayCell({
   const isPast = date < todayIso()
   const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay()
   const weekend = dayOfWeek === 0 || dayOfWeek === 6
-  const unavailable = calendar?.kind === 'holiday' || calendar?.kind === 'leave'
+  const unavailable = calendar ? calendar.capacity_minutes === 0 : false
+  const fullDayLeave = Boolean(
+    calendar?.leave && calendar.base_capacity_minutes > 0 && calendar.capacity_minutes === 0,
+  )
 
   return (
     <DropZone
@@ -320,26 +324,36 @@ function ScheduleDayCell({
       <div className="mb-1.5 flex items-center gap-1.5 text-[0.72rem]">
         <span className="font-semibold text-heading">{weekdayLabel(date, locale)}</span>
         <span className="text-muted-foreground">{formatIsoDay(date, locale)}</span>
-        {calendar ? (
-          <span
-            className={cn(
-              'ml-auto rounded px-1 py-0.5 text-[0.65rem] font-semibold',
-              calendar.kind === 'workday'
-                ? 'bg-success-soft text-success'
-                : calendar.kind === 'leave'
-                  ? 'bg-info-soft text-info'
+        <div className="ml-auto flex items-center gap-1">
+          {calendar?.kind ? (
+            <span
+              className={cn(
+                'rounded px-1 py-0.5 text-[0.65rem] font-semibold',
+                calendar.kind === 'workday'
+                  ? 'bg-success-soft text-success'
                   : 'bg-warning-soft text-warning',
-            )}
-            title={calendar.name ?? undefined}
-          >
-            {t(`planning.calendar.${calendar.kind}`)}
-          </span>
-        ) : null}
-        {packed ? (
-          <span className="ml-auto font-mono tabular-nums text-muted-foreground">
-            {packed.allocated}/{packed.capacity}m
-          </span>
-        ) : null}
+              )}
+              title={calendar.name ?? undefined}
+            >
+              {t(`planning.calendar.${calendar.kind}`)}
+            </span>
+          ) : null}
+          {calendar?.leave ? (
+            <span
+              className="rounded bg-info-soft px-1 py-0.5 text-[0.65rem] font-semibold text-info"
+              title={calendar.leave.name ?? undefined}
+            >
+              {fullDayLeave
+                ? t('planning.leaveFullDay')
+                : t('planning.leaveMinutesBadge', { minutes: calendar.leave.minutes })}
+            </span>
+          ) : null}
+          {packed || calendar?.leave ? (
+            <span className="font-mono tabular-nums text-muted-foreground">
+              {packed?.allocated ?? 0}/{packed?.capacity ?? calendar?.capacity_minutes ?? 0}m
+            </span>
+          ) : null}
+        </div>
       </div>
 
       {packed && packed.tasks.length > 0 ? (
@@ -360,7 +374,9 @@ function ScheduleDayCell({
       ) : (
         <p className="py-2 text-center text-[0.7rem] text-muted-foreground/70">
           {unavailable
-            ? calendar?.name ?? t(`planning.calendar.${calendar?.kind ?? 'holiday'}`)
+            ? fullDayLeave
+              ? calendar?.leave?.name ?? t('planning.leaveFullDay')
+              : calendar?.name ?? t('planning.calendar.holiday')
             : isPast
               ? t('planning.dayPast')
               : t('planning.dayEmpty')}
@@ -474,7 +490,10 @@ function PlanningTaskCard({
             {task.title}
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.65rem] text-muted-foreground">
-            <span className="font-mono font-semibold text-heading">P{task.priority}</span>
+            <PriorityBadge
+              priority={task.priority}
+              className="px-1 py-0 text-[0.65rem]"
+            />
             {projectName ? <span className="max-w-28 truncate">{projectName}</span> : null}
             {minutes !== undefined ? (
               <span className="ml-auto font-mono tabular-nums text-primary">

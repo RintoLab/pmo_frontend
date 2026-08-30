@@ -682,7 +682,9 @@ export function TaskCardDetail({
           </IconButton>
           {editable ? (
             <>
-              {current.status === 'todo' || current.status === 'in_progress' ? (
+              {current.status === 'backlog' ||
+              current.status === 'todo' ||
+              current.status === 'in_progress' ? (
                 <IconButton
                   title={t('board.cancelTask')}
                   disabled={busy != null}

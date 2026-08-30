@@ -178,10 +178,10 @@ export function PlanningPage() {
     }
   }
 
-  async function saveLeave(day: string, name: string | null) {
+  async function saveLeave(day: string, minutes: number, name: string | null) {
     setCalendarBusyDay(day)
     try {
-      await putCalendarLeave(day, name)
+      await putCalendarLeave(day, minutes, name)
       await Promise.all([calendarQuery.reload(), scheduleQuery.reload()])
     } catch (error) {
       const message = error instanceof ApiError ? error.summary : t('common.unknownError')

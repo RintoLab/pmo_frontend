@@ -5,6 +5,7 @@ import {
   formatThreePointPreview,
   STATUS_LABEL_KEY,
 } from '@/components/board/format'
+import { PriorityBadge } from '@/components/board/PriorityBadge'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import { formatIsoDay } from '@/lib/date'
@@ -19,8 +20,11 @@ import {
 /** 看板 / WBS 任务详情在 URL 中的 key：?task=<id> */
 export const BOARD_TASK_PARAM = 'task'
 
-/** backlog 列可见性持久化 key（后端暂无 backlog 状态，先服务 mock 看板） */
+/** backlog 列可见性持久化 key（真实任务中 open 且未排期也会归入此列） */
 const SHOW_BACKLOG_KEY = 'rinto.board.showBacklog'
+
+/** 单列卡片区默认最大高度：超出后列内滚动，看板整体高度不再随任务数无限增长。 */
+const DEFAULT_COLUMN_MAX_HEIGHT = 'clamp(220px, 42vh, 520px)'
 
 function readShowBacklog(): boolean {
   try {
@@ -37,10 +41,18 @@ function readShowBacklog(): boolean {
 export function TaskBoard({
   board,
   className,
+  projectNames,
+  embedded = false,
+  columnMaxHeight = DEFAULT_COLUMN_MAX_HEIGHT,
   onOpenCard,
 }: {
   board: TaskBoardData
   className?: string
+  projectNames?: ReadonlyMap<string, string>
+  /** 已经嵌在一张卡片（如首页任务工作台）里时，去掉自己的外框与重复标题。 */
+  embedded?: boolean
+  /** 单列卡片区最大高度，任意 CSS 长度；超出列内滚动。 */
+  columnMaxHeight?: string
   onOpenCard: (id: string) => void
 }) {
   const { t } = useI18n()
@@ -97,7 +109,8 @@ export function TaskBoard({
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-lg border border-border bg-card',
+        'rounded-lg',
+        !embedded && 'overflow-hidden border border-border bg-card',
         className,
       )}
       role="region"
@@ -105,46 +118,75 @@ export function TaskBoard({
         ungrouped ? t('board.ariaAll') : t('board.aria', { name: board.iterationName })
       }
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-serif text-[1.1rem] text-heading">
-              {ungrouped ? t('board.liveTitle') : board.iterationName}
-            </span>
-            {ungrouped ? null : (
-              <span className="text-[0.8rem] text-muted-foreground tabular-nums">
-                {board.startsOn} → {board.endsOn}
+      <div
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-x-4 gap-y-2',
+          embedded ? 'pb-2.5' : 'items-start border-b border-border px-4 py-3',
+        )}
+      >
+        {embedded ? null : (
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-serif text-[1.1rem] text-heading">
+                {ungrouped ? t('board.liveTitle') : board.iterationName}
               </span>
-            )}
-            {board.sample ? (
-              <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.72rem] font-semibold text-warning">
-                {t('board.sample')}
-              </span>
+              {ungrouped ? null : (
+                <span className="text-[0.8rem] text-muted-foreground tabular-nums">
+                  {board.startsOn} → {board.endsOn}
+                </span>
+              )}
+              {board.sample ? (
+                <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.72rem] font-semibold text-warning">
+                  {t('board.sample')}
+                </span>
+              ) : null}
+            </div>
+            {ungrouped ? (
+              <p className="max-w-[62ch] text-[0.88rem] text-muted-foreground">
+                {t('board.liveSubtitle')}
+              </p>
+            ) : board.goal ? (
+              <p className="max-w-[62ch] text-[0.88rem] text-muted-foreground">
+                {board.goal}
+              </p>
             ) : null}
           </div>
-          {ungrouped ? (
-            <p className="max-w-[62ch] text-[0.88rem] text-muted-foreground">
-              {t('board.liveSubtitle')}
-            </p>
-          ) : board.goal ? (
-            <p className="max-w-[62ch] text-[0.88rem] text-muted-foreground">
-              {board.goal}
-            </p>
-          ) : null}
-        </div>
+        )}
 
-        <div className="flex flex-col items-end gap-2">
-          <div className="flex min-w-[140px] flex-col items-end gap-1.5">
+        <div
+          className={cn(
+            'flex gap-2',
+            embedded
+              ? 'w-full flex-wrap items-center'
+              : 'flex-col items-end',
+          )}
+        >
+          <div
+            className={cn(
+              'flex gap-1.5',
+              embedded
+                ? 'min-w-0 flex-1 items-center'
+                : 'min-w-[140px] flex-col items-end',
+            )}
+          >
             <div className="flex items-baseline gap-1.5">
               <span className="text-[0.75rem] font-semibold tracking-wide text-muted-foreground uppercase">
                 {t('board.progress')}
               </span>
-              <span className="font-serif text-[1.15rem] tabular-nums text-heading">
+              <span
+                className={cn(
+                  'font-serif tabular-nums text-heading',
+                  embedded ? 'text-[1rem]' : 'text-[1.15rem]',
+                )}
+              >
                 {progressPct}%
               </span>
             </div>
             <div
-              className="h-1.5 w-36 overflow-hidden rounded-full bg-muted"
+              className={cn(
+                'h-1.5 overflow-hidden rounded-full bg-muted',
+                embedded ? 'min-w-0 max-w-56 flex-1' : 'w-36',
+              )}
               role="progressbar"
               aria-valuenow={progressPct}
               aria-valuemin={0}
@@ -162,31 +204,29 @@ export function TaskBoard({
             </div>
           </div>
 
-          {ungrouped ? null : (
-            <button
-              type="button"
-              onClick={() => setShowBacklog((v) => !v)}
-              aria-pressed={showBacklog}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
-                'outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
-                showBacklog
-                  ? 'border-border bg-muted text-heading'
-                  : 'border-transparent text-muted-foreground hover:bg-muted hover:text-heading',
-              )}
-            >
-              {showBacklog ? (
-                <EyeOff className="size-3.5" aria-hidden />
-              ) : (
-                <Eye className="size-3.5" aria-hidden />
-              )}
-              {showBacklog
-                ? t('board.hideBacklog')
-                : backlogCount > 0
-                  ? t('board.showBacklog', { n: backlogCount })
-                  : t('board.showBacklogEmpty')}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowBacklog((v) => !v)}
+            aria-pressed={showBacklog}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
+              'outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
+              showBacklog
+                ? 'border-border bg-muted text-heading'
+                : 'border-transparent text-muted-foreground hover:bg-muted hover:text-heading',
+            )}
+          >
+            {showBacklog ? (
+              <EyeOff className="size-3.5" aria-hidden />
+            ) : (
+              <Eye className="size-3.5" aria-hidden />
+            )}
+            {showBacklog
+              ? t('board.hideBacklog')
+              : backlogCount > 0
+                ? t('board.showBacklog', { n: backlogCount })
+                : t('board.showBacklogEmpty')}
+          </button>
 
           {cancelledCount > 0 ? (
             <button
@@ -214,21 +254,35 @@ export function TaskBoard({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <div className="flex min-w-max items-start gap-3 p-3 sm:min-w-0 sm:gap-3.5">
+      <div className={cn('overflow-x-auto', embedded && 'rounded-lg')}>
+        <div
+          className={cn(
+            'flex min-w-max items-start gap-3 sm:min-w-0 sm:gap-3.5',
+            embedded ? 'p-0' : 'p-3',
+          )}
+        >
           {columns.map((col) => (
             <BoardColumn
               key={col.status}
               status={col.status}
               title={t(STATUS_LABEL_KEY[col.status])}
               cards={col.cards}
+              projectNames={projectNames}
+              maxHeight={columnMaxHeight}
               onOpenCard={onOpenCard}
             />
           ))}
         </div>
       </div>
 
-      <p className="border-t border-border px-4 py-2 text-[0.78rem] text-muted-foreground">
+      <p
+        className={cn(
+          'text-muted-foreground',
+          embedded
+            ? 'pt-2.5 text-[0.75rem]'
+            : 'border-t border-border px-4 py-2 text-[0.78rem]',
+        )}
+      >
         {ungrouped ? t('board.disclaimerLive') : t('board.disclaimer')}
       </p>
     </div>
@@ -239,11 +293,15 @@ function BoardColumn({
   status,
   title,
   cards,
+  projectNames,
+  maxHeight,
   onOpenCard,
 }: {
   status: BoardTaskStatus
   title: string
   cards: BoardCard[]
+  projectNames?: ReadonlyMap<string, string>
+  maxHeight: string
   onOpenCard: (id: string) => void
 }) {
   const { t } = useI18n()
@@ -276,7 +334,10 @@ function BoardColumn({
         </span>
       </header>
 
-      <ul className="flex min-h-[120px] flex-col gap-2 px-2 pb-2.5">
+      <ul
+        className="flex min-h-[120px] flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2.5"
+        style={{ maxHeight }}
+      >
         {cards.length === 0 ? (
           <li className="rounded-md border border-dashed border-border/80 px-3 py-6 text-center text-[0.78rem] text-muted-foreground">
             {t('board.emptyColumn')}
@@ -286,6 +347,7 @@ function BoardColumn({
             <BoardCardView
               key={card.id}
               card={card}
+              projectName={card.projectId ? projectNames?.get(card.projectId) : undefined}
               onOpen={() => onOpenCard(card.id)}
             />
           ))
@@ -297,9 +359,11 @@ function BoardColumn({
 
 function BoardCardView({
   card,
+  projectName,
   onOpen,
 }: {
   card: BoardCard
+  projectName?: string
   onOpen: () => void
 }) {
   const { t, locale } = useI18n()
@@ -338,56 +402,29 @@ function BoardCardView({
           {card.title}
         </p>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.72rem] text-muted-foreground">
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono font-semibold tabular-nums text-heading">
-            P{card.priority}
-          </span>
-          <span>
-            {card.plannedStartOn
-              ? formatIsoDay(card.plannedStartOn, locale)
-              : t('task.backlog')}
-          </span>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.72rem] text-muted-foreground">
+          <PriorityBadge
+            priority={card.priority}
+            muted={isCancelled || isBacklog}
+          />
+          {projectName ? (
+            <span
+              className="min-w-0 max-w-full truncate rounded bg-primary-soft px-1.5 py-0.5 font-semibold text-primary"
+              title={projectName}
+            >
+              {projectName}
+            </span>
+          ) : null}
           <span
             className={cn(
-              'font-mono text-[0.75rem] tabular-nums',
+              'font-mono text-[0.72rem] tabular-nums',
               card.difficulty != null ? 'text-heading' : 'text-muted-foreground',
             )}
             title={t('task.difficulty')}
           >
             {card.difficulty != null ? card.difficulty : t('task.difficultyNone')}
           </span>
-        </div>
 
-        <div className="flex flex-col gap-0.5">
-          {hasEstimate ? (
-            <>
-              <span
-                className={cn(
-                  'font-mono text-[0.78rem] tabular-nums text-heading',
-                  !isCancelled && !card.estimateConfirmed && 'text-warning',
-                )}
-              >
-                {formatMinutes(card.estimateHours)}
-              </span>
-              <span
-                className="font-mono text-[0.7rem] tabular-nums text-muted-foreground"
-                title={t('board.detail.estimate')}
-              >
-                {formatThreePointPreview(
-                  card.estimateOptimistic,
-                  card.estimateLikely,
-                  card.estimatePessimistic,
-                )}
-              </span>
-            </>
-          ) : (
-            <span className="text-[0.75rem] text-muted-foreground">
-              {t('board.estimateNone')}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
           {!isCancelled && !isBacklog && card.blocked ? (
             <span
               className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-warning"
@@ -408,6 +445,42 @@ function BoardCardView({
               <span className="sr-only">{t('board.sourceChanged')}</span>
             </span>
           ) : null}
+        </div>
+
+        <div className="flex items-start justify-between gap-2 text-[0.72rem] text-muted-foreground">
+          <span className="shrink-0">
+            {card.plannedStartOn
+              ? formatIsoDay(card.plannedStartOn, locale)
+              : t('task.backlog')}
+          </span>
+          <span className="flex min-w-0 flex-col items-end gap-0.5 text-right">
+            {hasEstimate ? (
+              <>
+                <span
+                  className={cn(
+                    'font-mono text-[0.78rem] tabular-nums text-heading',
+                    !isCancelled && !card.estimateConfirmed && 'text-warning',
+                  )}
+                >
+                  {formatMinutes(card.estimateHours)}
+                </span>
+                <span
+                  className="font-mono text-[0.7rem] tabular-nums text-muted-foreground"
+                  title={t('board.detail.estimate')}
+                >
+                  {formatThreePointPreview(
+                    card.estimateOptimistic,
+                    card.estimateLikely,
+                    card.estimatePessimistic,
+                  )}
+                </span>
+              </>
+            ) : (
+              <span className="text-[0.72rem] text-muted-foreground">
+                {t('board.estimateNone')}
+              </span>
+            )}
+          </span>
         </div>
 
         {card.parent ? (

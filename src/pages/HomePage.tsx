@@ -1,27 +1,34 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   FileText,
   FolderKanban,
   GanttChart,
+  LayoutGrid,
   Plus,
   Upload,
 } from 'lucide-react'
 import { listDocuments } from '@/api/documents'
 import { ApiError } from '@/api/errors'
 import { createProject, listProjects } from '@/api/projects'
+import { listTasks } from '@/api/tasks'
+import { TaskCardDetail } from '@/components/board/TaskCardDetail'
+import { BOARD_TASK_PARAM, TaskBoard } from '@/components/board/TaskBoard'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { PlanningGanttPanel } from '@/components/planning/PlanningGanttPanel'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Field, TextArea, TextInput } from '@/components/ui/field'
+import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAsync } from '@/hooks/useAsync'
+import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
+import { tasksToBoard, tasksToDetailCards } from '@/lib/boardFromTasks'
 import { formatDateTime, slugify } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { ProjectCreateInput, ProjectSummary } from '@/types/api'
@@ -34,8 +41,16 @@ const emptyProjectForm: ProjectCreateInput = {
   description: '',
 }
 
+const WORKSPACE_VIEWS = ['board', 'gantt'] as const
+type WorkspaceView = (typeof WORKSPACE_VIEWS)[number]
+
+function workspaceView(value: string | null): WorkspaceView {
+  return value === 'board' ? 'board' : 'gantt'
+}
+
 export function HomePage() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { t } = useI18n()
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
@@ -45,8 +60,43 @@ export function HomePage() {
     async (signal) => (await listDocuments({ scope: 'all' }, signal)).data,
     [],
   )
+  const tasksQuery = useAsync(
+    async (signal) => (await listTasks({}, signal)).data,
+    [],
+  )
 
-  const projects = projectsQuery.data ?? []
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data])
+  const activeProjects = projects.filter((project) => project.status === 'active')
+  const activeWorkspaceView = workspaceView(searchParams.get('view'))
+  const projectFilter = searchParams.get('project') ?? ''
+  const tasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data])
+  const filteredTasks = useMemo(
+    () =>
+      projectFilter
+        ? tasks.filter((task) => task.project_id === projectFilter)
+        : tasks,
+    [projectFilter, tasks],
+  )
+  const taskBoard = useMemo(() => tasksToBoard(filteredTasks), [filteredTasks])
+  const projectNames = useMemo(
+    () => new Map(projects.map((project) => [project.id, project.name])),
+    [projects],
+  )
+  const taskCardsById = useMemo(() => tasksToDetailCards(tasks), [tasks])
+  const {
+    value: selectedTaskId,
+    open: openTask,
+    close: closeTask,
+  } = useSearchParamOverlay(BOARD_TASK_PARAM)
+  const selectedTaskCandidate = selectedTaskId
+    ? (taskCardsById.get(selectedTaskId) ?? null)
+    : null
+  const selectedTaskCard =
+    activeWorkspaceView === 'board' &&
+    selectedTaskCandidate &&
+    (!projectFilter || selectedTaskCandidate.projectId === projectFilter)
+      ? selectedTaskCandidate
+      : null
   const documentsByProject = useMemo(() => {
     const grouped = new Map<string, Document[]>()
     for (const document of docsQuery.data ?? []) {
@@ -125,23 +175,104 @@ export function HomePage() {
         <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
           <div className="flex items-start gap-3 border-b border-border bg-muted/20 px-5 py-4">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-              <GanttChart className="size-4" />
+              <LayoutGrid className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="font-serif text-[1.15rem] text-heading">
-                {t('home.gantt.title')}
+                {t('home.workspace.title')}
               </h2>
               <p className="mt-0.5 text-[0.85rem] text-muted-foreground">
-                {t('home.gantt.subtitle')}
+                {t('home.workspace.subtitle')}
               </p>
             </div>
-            <Button asChild size="sm" variant="primary">
-              <Link to="/planning">{t('planning.open')}</Link>
-            </Button>
           </div>
-          <div className="p-5">
-            <PlanningGanttPanel weekNavigation />
-          </div>
+
+          <Tabs
+            className="gap-3 p-5"
+            value={activeWorkspaceView}
+            onValueChange={(value) => {
+              setSearchParams((previous) => {
+                const next = new URLSearchParams(previous)
+                if (value === 'gantt') next.delete('view')
+                else next.set('view', value)
+                if (value !== 'board') next.delete(BOARD_TASK_PARAM)
+                return next
+              })
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <TabsList aria-label={t('home.workspace.tabsAria')}>
+                <TabsTrigger value="gantt">
+                  <GanttChart />
+                  {t('home.workspace.tab.gantt')}
+                </TabsTrigger>
+                <TabsTrigger value="board">
+                  <LayoutGrid />
+                  {t('home.workspace.tab.board')}
+                </TabsTrigger>
+              </TabsList>
+
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <div className="min-w-0 flex-1 sm:w-52 sm:flex-none">
+                  <Select
+                    aria-label={t('planning.projectFilter')}
+                    value={projectFilter}
+                    placeholder={t('planning.allProjects')}
+                    disabled={projectsQuery.status === 'loading' && !projectsQuery.data}
+                    className="py-2 text-[0.86rem]"
+                    options={[
+                      { value: '', label: t('planning.allProjects') },
+                      ...activeProjects.map((project) => ({
+                        value: project.id,
+                        label: project.name,
+                      })),
+                    ]}
+                    onValueChange={(value) => {
+                      setSearchParams((previous) => {
+                        const next = new URLSearchParams(previous)
+                        if (value) next.set('project', value)
+                        else next.delete('project')
+                        next.delete(BOARD_TASK_PARAM)
+                        return next
+                      })
+                    }}
+                  />
+                </div>
+                <Button asChild size="sm" variant="secondary" className="shrink-0">
+                  <Link to="/planning">{t('home.workspace.fullPlanning')}</Link>
+                </Button>
+              </div>
+            </div>
+
+            <TabsContent value="board">
+              {tasksQuery.status === 'loading' && !tasksQuery.data ? (
+                <Spinner />
+              ) : tasksQuery.error && !tasksQuery.data ? (
+                <Alert variant="error" title={t('home.workspace.tasksLoadFailed')}>
+                  {tasksQuery.error.summary}
+                  <div className="mt-2">
+                    <Button size="sm" onClick={() => void tasksQuery.reload()}>
+                      {t('common.retry')}
+                    </Button>
+                  </div>
+                </Alert>
+              ) : (
+                <TaskBoard
+                  board={taskBoard}
+                  embedded
+                  projectNames={projectFilter ? undefined : projectNames}
+                  onOpenCard={openTask}
+                />
+              )}
+            </TabsContent>
+
+            <TabsContent value="gantt">
+              <PlanningGanttPanel
+                projectId={projectFilter || undefined}
+                weekNavigation
+              />
+            </TabsContent>
+          </Tabs>
         </section>
 
         <header className="flex flex-wrap items-end justify-between gap-4">
@@ -210,6 +341,15 @@ export function HomePage() {
           </div>
         ) : null}
       </div>
+
+      <TaskCardDetail
+        card={selectedTaskCard}
+        cardsById={taskCardsById}
+        live
+        onClose={closeTask}
+        onOpenCard={openTask}
+        onMutated={() => void tasksQuery.reload()}
+      />
 
       <DocumentImportModal
         open={importProject !== null}
