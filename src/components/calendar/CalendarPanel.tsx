@@ -278,7 +278,7 @@ export function CalendarPanel({
                             </p>
                             {exception.name ? (
                               <p
-                                className="truncate text-[0.68rem] text-muted-foreground"
+                                className="calendar-day__status-name truncate text-[0.68rem]"
                                 title={exception.name}
                               >
                                 {exception.name}
@@ -294,7 +294,7 @@ export function CalendarPanel({
                             <p className="text-[0.72rem] font-semibold">{leaveStatus}</p>
                             {leave.name ? (
                               <p
-                                className="truncate text-[0.68rem] text-muted-foreground"
+                                className="calendar-day__status-name truncate text-[0.68rem]"
                                 title={leave.name}
                               >
                                 {leave.name}

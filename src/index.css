@@ -673,10 +673,12 @@ html[data-theme='flexoki-dark'] {
   background: color-mix(in oklab, var(--bg-muted) 92%, transparent);
 }
 
+/* 「今天」日期徽章用语义主色实心配对（同主按钮），
+ * 原始 --accent/--accent-contrast 在部分亮色系主题上不足 4.5:1。 */
 .calendar-day__date--today {
-  border-color: var(--accent);
-  color: var(--accent-contrast);
-  background: var(--accent);
+  border-color: var(--color-primary);
+  color: var(--color-primary-foreground);
+  background: var(--color-primary);
 }
 
 .calendar-day__status {
@@ -690,20 +692,26 @@ html[data-theme='flexoki-dark'] {
 
 .calendar-day__status--holiday {
   border-color: color-mix(in oklab, var(--warning) 28%, var(--border));
-  color: color-mix(in oklab, var(--warning) 82%, var(--text-h));
+  color: color-mix(in oklab, var(--warning) 35%, var(--text-h));
   background: color-mix(in oklab, var(--warning) 11%, var(--bg-elevated));
 }
 
 .calendar-day__status--workday {
   border-color: color-mix(in oklab, var(--success) 28%, var(--border));
-  color: color-mix(in oklab, var(--success) 82%, var(--text-h));
+  color: color-mix(in oklab, var(--success) 35%, var(--text-h));
   background: color-mix(in oklab, var(--success) 11%, var(--bg-elevated));
 }
 
 .calendar-day__status--leave {
   border-color: color-mix(in oklab, var(--info) 28%, var(--border));
-  color: color-mix(in oklab, var(--info) 82%, var(--text-h));
+  color: color-mix(in oklab, var(--info) 35%, var(--text-h));
   background: color-mix(in oklab, var(--info) 11%, var(--bg-elevated));
+}
+
+/* 状态芯片内的次级文字：在 11% 状态色底上纯 --text-muted 不足 4.5:1，
+ * 向标题色收拢以稳定达到 WCAG AA。 */
+.calendar-day__status-name {
+  color: color-mix(in oklab, var(--text-muted) 85%, var(--text-h));
 }
 
 .calendar-day__actions [data-slot='button'] {
