@@ -224,10 +224,10 @@ export default {
 
   // 首页橱窗
   'home.title': '项目',
-  'home.desc': '每项工作都归于一个项目。沿着项目游廊浏览文档，再进入项目处理看板、排期与仓库。',
+  'home.desc': '每项工作都归于一个项目。选择项目，进入任务、排期与仓库管理。',
   'home.docs.loadFailed': '文档加载失败',
   'home.project.docsCount': '{n} 篇文档',
-  'home.project.open': '进入项目',
+  'home.project.createHint': '建立新的项目空间，开始组织任务、排期与仓库。',
   'home.project.gallery': '文档游廊',
   'home.project.galleryHint': '横向浏览这个项目里的文档。',
   'home.project.empty': '这条游廊里还没有文档。',

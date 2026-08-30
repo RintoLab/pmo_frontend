@@ -238,10 +238,10 @@ const dict: Record<MessageKey, string> = {
   // Home showcase
   'home.title': 'Projects',
   'home.desc':
-    'Every piece of work belongs to a project. Browse its document gallery, then step inside for the board, schedule, and repositories.',
+    'Every piece of work belongs to a project. Choose one to manage its tasks, schedule, and repositories.',
   'home.docs.loadFailed': 'Failed to load documents',
   'home.project.docsCount': '{n} documents',
-  'home.project.open': 'Open project',
+  'home.project.createHint': 'Create a project space to organize tasks, schedules, and repositories.',
   'home.project.gallery': 'Document gallery',
   'home.project.galleryHint': 'Browse this project’s documents horizontally.',
   'home.project.empty': 'There are no documents in this gallery yet.',
