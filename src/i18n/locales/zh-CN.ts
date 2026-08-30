@@ -103,8 +103,14 @@ export default {
   'nav.credentials': '仓库凭据',
   'nav.settings': '设置',
   'nav.planning': '排期',
+  'nav.calendar': '日历',
 
-  // 排期、甘特、日历与校准
+  // 工作日历
+  'calendar.eyebrow': '个人容量',
+  'calendar.title': '工作日历',
+  'calendar.subtitle': '集中管理工作日、节假日和请假，为跨项目排期提供真实容量。',
+
+  // 排期、甘特与校准
   'planning.eyebrow': '个人工作台',
   'planning.title': '排期与复盘',
   'planning.subtitle': '把跨项目任务选进一周，用真实容量装箱，再把计划和实际放在一起复盘。',
@@ -112,7 +118,6 @@ export default {
   'planning.tab.schedule': '迭代板',
   'planning.tab.gantt': '甘特',
   'planning.tab.calibration': '校准',
-  'planning.tab.calendar': '日历与请假',
   'planning.previousWeeks': '前四周',
   'planning.nextWeeks': '后四周',
   'planning.previousMonth': '上个月',

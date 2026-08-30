@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { AnnotationDemoPage } from '@/pages/demo/AnnotationDemoPage'
 import { BoardDemoPage } from '@/pages/demo/BoardDemoPage'
@@ -9,6 +9,7 @@ import { ActorsPage } from '@/pages/settings/ActorsPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
+import { CalendarPage } from '@/pages/calendar/CalendarPage'
 import { ConversationsPage } from '@/pages/conversations/ConversationsPage'
 import { PlanningPage } from '@/pages/planning/PlanningPage'
 
@@ -25,7 +26,8 @@ export default function App() {
         <Route path="documents/:docId" element={<DocumentPage />} />
         <Route path="projects" element={<Navigate to="/" replace />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />
-        <Route path="planning" element={<PlanningPage />} />
+        <Route path="planning" element={<PlanningRoute />} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route path="conversations" element={<ConversationsPage />} />
         <Route path="sessions" element={<Navigate to="/conversations" replace />} />
         {/* 旧路径兼容：项目下的文档阅读 → 顶层文档 */}
@@ -40,6 +42,14 @@ export default function App() {
       </Route>
     </Routes>
   )
+}
+
+function PlanningRoute() {
+  const { search } = useLocation()
+  const legacyTab = new URLSearchParams(search).get('tab')
+  return legacyTab === 'calendar'
+    ? <Navigate to="/calendar" replace />
+    : <PlanningPage />
 }
 
 function LegacyDocumentRedirect() {

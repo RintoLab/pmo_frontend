@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   BarChart3,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
   GanttChart,
@@ -12,15 +11,12 @@ import {
 import { ApiError } from '@/api/errors'
 import { getTask, listTasks, patchTask } from '@/api/tasks'
 import {
-  deleteCalendarLeave,
   getCalibration,
   getSchedule,
   listCalendarDays,
-  putCalendarLeave,
 } from '@/api/schedule'
 import { listProjects } from '@/api/projects'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
-import { CalendarPanel } from '@/components/planning/CalendarPanel'
 import { CalibrationPanel } from '@/components/planning/CalibrationPanel'
 import { PlanningGanttPanel } from '@/components/planning/PlanningGanttPanel'
 import { ScheduleBoard } from '@/components/planning/ScheduleBoard'
@@ -38,15 +34,13 @@ import {
   addDays,
   formatWeekRange,
   mondayOf,
-  monthStart,
-  shiftMonth,
   todayIso,
 } from '@/lib/date'
 import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import type { ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
 
-const TABS = ['schedule', 'gantt', 'calibration', 'calendar'] as const
+const TABS = ['schedule', 'gantt', 'calibration'] as const
 type PlanningTab = (typeof TABS)[number]
 const TASK_PARAM = 'task'
 
@@ -64,12 +58,8 @@ export function PlanningPage() {
   const projectFilter = params.get('project') ?? ''
   const [rangeStart, setRangeStart] = useState(() => mondayOf(todayIso()))
   const rangeEnd = addDays(rangeStart, 27)
-  const [calendarMonth, setCalendarMonth] = useState(() => monthStart(todayIso()))
-  const calendarFrom = mondayOf(calendarMonth)
-  const calendarTo = addDays(mondayOf(addDays(shiftMonth(calendarMonth, 1), -1)), 6)
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null)
   const [moveError, setMoveError] = useState<string | null>(null)
-  const [calendarBusyDay, setCalendarBusyDay] = useState<string | null>(null)
 
   const scheduleQuery = useAsync(
     async (signal) =>
@@ -97,16 +87,11 @@ export function PlanningPage() {
     [tab],
   )
   const calendarQuery = useAsync(
-    async (signal) => {
-      if (tab === 'schedule') {
-        return listCalendarDays({ from: rangeStart, to: rangeEnd }, signal)
-      }
-      if (tab === 'calendar') {
-        return listCalendarDays({ from: calendarFrom, to: calendarTo }, signal)
-      }
-      return { data: [], imports: [] }
-    },
-    [tab, rangeStart, rangeEnd, calendarFrom, calendarTo],
+    async (signal) =>
+      tab === 'schedule'
+        ? listCalendarDays({ from: rangeStart, to: rangeEnd }, signal)
+        : { data: [], imports: [] },
+    [tab, rangeStart, rangeEnd],
   )
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
@@ -190,32 +175,6 @@ export function PlanningPage() {
       await reloadPlanning()
     } finally {
       setMovingTaskId(null)
-    }
-  }
-
-  async function saveLeave(day: string, minutes: number, name: string | null) {
-    setCalendarBusyDay(day)
-    try {
-      await putCalendarLeave(day, minutes, name)
-      await Promise.all([calendarQuery.reload(), scheduleQuery.reload()])
-    } catch (error) {
-      const message = error instanceof ApiError ? error.summary : t('common.unknownError')
-      flash.error(message)
-      throw error
-    } finally {
-      setCalendarBusyDay(null)
-    }
-  }
-
-  async function removeLeave(day: string) {
-    setCalendarBusyDay(day)
-    try {
-      await deleteCalendarLeave(day)
-      await Promise.all([calendarQuery.reload(), scheduleQuery.reload()])
-    } catch (error) {
-      flash.error(error instanceof ApiError ? error.summary : t('common.unknownError'))
-    } finally {
-      setCalendarBusyDay(null)
     }
   }
 
@@ -311,10 +270,6 @@ export function PlanningPage() {
               <BarChart3 />
               {t('planning.tab.calibration')}
             </TabsTrigger>
-            <TabsTrigger value="calendar" variant="line">
-              <CalendarDays />
-              {t('planning.tab.calendar')}
-            </TabsTrigger>
           </TabsList>
 
           {(tab === 'gantt' || tab === 'calibration') ? (
@@ -402,39 +357,6 @@ export function PlanningPage() {
 
         <TabsContent value="calibration">
           <CalibrationSection projectId={projectFilter || undefined} />
-        </TabsContent>
-
-        <TabsContent value="calendar">
-          {calendarQuery.status === 'loading' &&
-          (calendarQuery.data?.data.length ?? 0) === 0 &&
-          (calendarQuery.data?.imports.length ?? 0) === 0 ? (
-            <Spinner />
-          ) : calendarQuery.error &&
-            (calendarQuery.data?.data.length ?? 0) === 0 &&
-            (calendarQuery.data?.imports.length ?? 0) === 0 ? (
-            <Alert variant="error" title={t('planning.calendarLoadFailed')}>
-              {calendarQuery.error.summary}
-              <div className="mt-2">
-                <Button size="sm" onClick={() => void calendarQuery.reload()}>
-                  {t('common.retry')}
-                </Button>
-              </div>
-            </Alert>
-          ) : (
-            <CalendarPanel
-              month={calendarMonth}
-              from={calendarFrom}
-              to={calendarTo}
-              days={calendarQuery.data?.data ?? []}
-              imports={calendarQuery.data?.imports ?? []}
-              busyDay={calendarBusyDay}
-              onPreviousMonth={() => setCalendarMonth((value) => shiftMonth(value, -1))}
-              onCurrentMonth={() => setCalendarMonth(monthStart(todayIso()))}
-              onNextMonth={() => setCalendarMonth((value) => shiftMonth(value, 1))}
-              onPutLeave={saveLeave}
-              onDeleteLeave={removeLeave}
-            />
-          )}
         </TabsContent>
       </Tabs>
 

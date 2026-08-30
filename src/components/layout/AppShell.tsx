@@ -53,6 +53,15 @@ export function AppShell() {
                 {t('nav.planning')}
               </NavLink>
               <NavLink
+                to="/calendar"
+                className={({ isActive }) => cn(
+                  'rounded-md px-2.5 py-1.5 text-[0.82rem] font-semibold text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-heading hover:no-underline',
+                  isActive && 'bg-primary-soft text-primary',
+                )}
+              >
+                {t('nav.calendar')}
+              </NavLink>
+              <NavLink
                 to="/conversations"
                 className={({ isActive }) => cn(
                   'rounded-md px-2.5 py-1.5 text-[0.82rem] font-semibold text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-heading hover:no-underline',

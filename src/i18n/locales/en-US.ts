@@ -116,8 +116,14 @@ const dict: Record<MessageKey, string> = {
   'nav.credentials': 'Repo credentials',
   'nav.settings': 'Settings',
   'nav.planning': 'Planning',
+  'nav.calendar': 'Calendar',
 
-  // Planning, Gantt, calendar, and calibration
+  // Work calendar
+  'calendar.eyebrow': 'Personal capacity',
+  'calendar.title': 'Work calendar',
+  'calendar.subtitle': 'Manage workdays, holidays, and leave in one place to give cross-project planning real capacity.',
+
+  // Planning, Gantt, and calibration
   'planning.eyebrow': 'Personal workspace',
   'planning.title': 'Plan & review',
   'planning.subtitle': 'Select work into weeks across projects, pack against real capacity, then compare the plan with what happened.',
@@ -125,7 +131,6 @@ const dict: Record<MessageKey, string> = {
   'planning.tab.schedule': 'Iteration board',
   'planning.tab.gantt': 'Gantt',
   'planning.tab.calibration': 'Calibration',
-  'planning.tab.calendar': 'Calendar & leave',
   'planning.previousWeeks': 'Previous four weeks',
   'planning.nextWeeks': 'Next four weeks',
   'planning.previousMonth': 'Previous month',
