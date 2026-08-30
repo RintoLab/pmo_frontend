@@ -200,7 +200,14 @@ export function MiniGantt({
               {tickDays.map((d) => (
                 <span
                   key={d}
-                  className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 text-[0.72rem] text-muted-foreground tabular-nums"
+                  className={cn(
+                    'absolute top-1/2 -translate-y-1/2 text-[0.72rem] text-muted-foreground tabular-nums',
+                    d === 0
+                      ? 'translate-x-0'
+                      : d === horizonDays
+                        ? '-translate-x-full'
+                        : '-translate-x-1/2',
+                  )}
                   style={{ left: `${pct(d, horizonDays)}%` }}
                 >
                   {formatDayLabel(startsOn, d, locale)}
