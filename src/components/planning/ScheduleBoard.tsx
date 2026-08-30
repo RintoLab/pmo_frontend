@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { formatMinutes } from '@/components/board/format'
 import { Badge } from '@/components/ui/badge'
+import { Select } from '@/components/ui/field'
 import { useI18n } from '@/i18n/context'
 import {
   eachDay,
@@ -32,7 +33,9 @@ export function ScheduleBoard({
   unestimated,
   calendarDays,
   projectNames,
+  backlogProjectId,
   movingTaskId,
+  onBacklogProjectChange,
   onMoveTask,
   onOpenTask,
 }: {
@@ -41,12 +44,20 @@ export function ScheduleBoard({
   unestimated: Task[]
   calendarDays: CalendarDay[]
   projectNames: Map<string, string>
+  backlogProjectId: string
   movingTaskId: string | null
+  onBacklogProjectChange: (projectId: string) => void
   onMoveTask: (taskId: string, plannedStartOn: string | null) => void
   onOpenTask: (taskId: string) => void
 }) {
   const { t } = useI18n()
   const [backlogOpen, setBacklogOpen] = useState(true)
+  const filteredBacklog = useMemo(
+    () => backlogProjectId
+      ? backlog.filter((task) => task.project_id === backlogProjectId)
+      : backlog,
+    [backlog, backlogProjectId],
+  )
   const calendarByDay = useMemo(
     () => new Map(calendarDays.map((day) => [day.day, day])),
     [calendarDays],
@@ -86,24 +97,43 @@ export function ScheduleBoard({
             <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
           )}
           <span className="font-serif text-[1rem] text-heading">{t('planning.backlog')}</span>
-          <Badge className="ml-auto" variant="muted">{backlog.length}</Badge>
+          <Badge className="ml-auto" variant="muted">
+            {backlogProjectId ? `${filteredBacklog.length}/${backlog.length}` : backlog.length}
+          </Badge>
         </button>
         {backlogOpen ? (
-          <DropList
-            className="max-h-[calc(100svh-220px)] min-h-32 overflow-y-auto p-2.5"
-            empty={t('planning.backlogEmpty')}
-            onDropTask={(id) => onMoveTask(id, null)}
-          >
-            {backlog.map((task) => (
-              <PlanningTaskCard
-                key={task.id}
-                task={task}
-                projectName={projectNames.get(task.project_id)}
-                moving={movingTaskId === task.id}
-                onOpen={() => onOpenTask(task.id)}
+          <>
+            <div className="border-b border-border p-2.5">
+              <Select
+                aria-label={t('planning.backlogProjectFilter')}
+                value={backlogProjectId}
+                placeholder={t('planning.allProjects')}
+                className="py-2 text-[0.78rem]"
+                options={[
+                  { value: '', label: t('planning.allProjects') },
+                  ...[...projectNames].map(([value, label]) => ({ value, label })),
+                ]}
+                onValueChange={onBacklogProjectChange}
               />
-            ))}
-          </DropList>
+            </div>
+            <DropList
+              className="max-h-[calc(100svh-270px)] min-h-32 overflow-y-auto p-2.5"
+              empty={backlogProjectId
+                ? t('planning.backlogProjectEmpty')
+                : t('planning.backlogEmpty')}
+              onDropTask={(id) => onMoveTask(id, null)}
+            >
+              {filteredBacklog.map((task) => (
+                <PlanningTaskCard
+                  key={task.id}
+                  task={task}
+                  projectName={projectNames.get(task.project_id)}
+                  moving={movingTaskId === task.id}
+                  onOpen={() => onOpenTask(task.id)}
+                />
+              ))}
+            </DropList>
+          </>
         ) : null}
       </aside>
 

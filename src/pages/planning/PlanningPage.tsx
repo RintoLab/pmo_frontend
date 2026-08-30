@@ -345,7 +345,17 @@ export function PlanningPage() {
               unestimated={taskPoolQuery.data?.unestimated ?? []}
               calendarDays={calendarQuery.data?.data ?? []}
               projectNames={projectNames}
+              backlogProjectId={projectFilter}
               movingTaskId={movingTaskId}
+              onBacklogProjectChange={(projectId) => {
+                setParams((previous) => {
+                  const next = new URLSearchParams(previous)
+                  if (projectId) next.set('project', projectId)
+                  else next.delete('project')
+                  next.delete(TASK_PARAM)
+                  return next
+                })
+              }}
               onMoveTask={(id, day) => void moveTask(id, day)}
               onOpenTask={openTask}
             />
