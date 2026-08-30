@@ -78,9 +78,9 @@ export function WbsTree({
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-serif text-[1.1rem] text-heading">
+            <h2 className="font-serif text-[1.1rem] text-heading">
               {t('wbs.heading')}
-            </span>
+            </h2>
             {forest.sample ? (
               <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.72rem] font-semibold text-warning">
                 {t('wbs.sample')}
