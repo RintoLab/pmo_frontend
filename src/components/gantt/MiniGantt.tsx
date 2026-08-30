@@ -33,11 +33,13 @@ export function MiniGantt({
   className,
   headerActions,
   showDateRange = true,
+  onOpenTask,
 }: {
   schedule: GanttSchedule
   className?: string
   headerActions?: ReactNode
   showDateRange?: boolean
+  onOpenTask?: (taskId: string) => void
 }) {
   const { t, locale } = useI18n()
   const { horizonDays, boundaryDay, bars, startsOn } = schedule
@@ -121,7 +123,7 @@ export function MiniGantt({
         <div
           className="relative"
           style={{ height: chartH, minWidth: chartMinWidth }}
-          role="img"
+          role={onOpenTask ? 'group' : 'img'}
           aria-label={
             ungrouped
               ? t('gantt.ariaAll')
@@ -140,14 +142,20 @@ export function MiniGantt({
               {t('gantt.task')}
             </div>
             {bars.map((bar) => (
-              <div
+              <button
                 key={bar.id}
-                className="flex items-center gap-1.5 overflow-hidden px-3 text-[0.84rem] text-heading"
+                type="button"
+                disabled={!onOpenTask}
+                className={cn(
+                  'flex w-full items-center gap-1.5 overflow-hidden px-3 text-left text-[0.84rem] text-heading outline-none',
+                  onOpenTask && 'cursor-pointer transition-colors hover:bg-muted/65 focus-visible:bg-primary-soft focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40',
+                )}
                 style={{
                   height: ROW_H,
                   paddingLeft: 12 + bar.depth * 12,
                 }}
                 title={bar.title}
+                onClick={() => onOpenTask?.(bar.id)}
               >
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate">{bar.title}</span>
@@ -174,7 +182,7 @@ export function MiniGantt({
                     ?
                   </span>
                 ) : null}
-              </div>
+              </button>
             ))}
           </div>
 

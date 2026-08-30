@@ -111,10 +111,6 @@ export function PlanningPage() {
     () => new Map(allTasks.map((task) => [task.id, task])),
     [allTasks],
   )
-  const cardsById = useMemo(
-    () => new Map(allTasks.map((task) => [task.id, taskDetailCard(task, allTasks)])),
-    [allTasks],
-  )
   const projectNames = useMemo(
     () => new Map((projectsQuery.data ?? []).map((project) => [project.id, project.name])),
     [projectsQuery.data],
@@ -124,6 +120,26 @@ export function PlanningPage() {
     open: openTask,
     close: closeTask,
   } = useSearchParamOverlay(TASK_PARAM)
+  const selectedTaskQuery = useAsync(
+    async (signal) => {
+      if (!selectedTaskId || tasksById.has(selectedTaskId)) return null
+      return {
+        id: selectedTaskId,
+        task: (await getTask(selectedTaskId, signal)).data,
+      }
+    },
+    [selectedTaskId, tasksById],
+  )
+  const detailTasks = useMemo(() => {
+    const fetched = selectedTaskQuery.data?.id === selectedTaskId
+      ? selectedTaskQuery.data.task
+      : null
+    return fetched && !tasksById.has(fetched.id) ? [...allTasks, fetched] : allTasks
+  }, [allTasks, selectedTaskId, selectedTaskQuery.data, tasksById])
+  const cardsById = useMemo(
+    () => new Map(detailTasks.map((task) => [task.id, taskDetailCard(task, detailTasks)])),
+    [detailTasks],
+  )
   const selectedCard = selectedTaskId ? cardsById.get(selectedTaskId) ?? null : null
 
   async function reloadPlanning() {
@@ -363,7 +379,10 @@ export function PlanningPage() {
         </TabsContent>
 
         <TabsContent value="gantt">
-          <PlanningGanttPanel projectId={projectFilter || undefined} />
+          <PlanningGanttPanel
+            projectId={projectFilter || undefined}
+            onOpenTask={openTask}
+          />
         </TabsContent>
 
         <TabsContent value="calibration">

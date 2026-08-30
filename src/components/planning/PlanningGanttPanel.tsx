@@ -13,9 +13,11 @@ import { scheduleAndHistoryToGantt } from '@/lib/ganttFromSchedule'
 export function PlanningGanttPanel({
   projectId,
   weekNavigation = false,
+  onOpenTask,
 }: {
   projectId?: string
   weekNavigation?: boolean
+  onOpenTask?: (taskId: string) => void
 }) {
   const { t, locale } = useI18n()
   const today = todayIso()
@@ -82,6 +84,7 @@ export function PlanningGanttPanel({
       <MiniGantt
         schedule={schedule}
         showDateRange={!weekNavigation}
+        onOpenTask={onOpenTask}
         headerActions={weekNavigation ? (
           <div
             className="flex items-center rounded-full border border-border bg-card p-0.5"
