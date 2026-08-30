@@ -99,7 +99,7 @@ export function CalendarPage() {
             imports={calendarQuery.data?.imports ?? []}
             busyDay={busyDay}
             onPreviousMonth={() => setMonth((value) => shiftMonth(value, -1))}
-            onCurrentMonth={() => setMonth(monthStart(todayIso()))}
+            onMonthChange={setMonth}
             onNextMonth={() => setMonth((value) => shiftMonth(value, 1))}
             onPutLeave={saveLeave}
             onDeleteLeave={removeLeave}

@@ -27,7 +27,7 @@ export function CalendarPanel({
   imports,
   busyDay,
   onPreviousMonth,
-  onCurrentMonth,
+  onMonthChange,
   onNextMonth,
   onPutLeave,
   onDeleteLeave,
@@ -39,7 +39,7 @@ export function CalendarPanel({
   imports: CalendarImport[]
   busyDay: string | null
   onPreviousMonth: () => void
-  onCurrentMonth: () => void
+  onMonthChange: (month: string) => void
   onNextMonth: () => void
   onPutLeave: (day: string, minutes: number, name: string | null) => Promise<void>
   onDeleteLeave: (day: string) => Promise<void>
@@ -110,10 +110,16 @@ export function CalendarPanel({
               >
                 <ChevronLeft className="size-4" />
               </Button>
-              <Button size="sm" variant="secondary" onClick={onCurrentMonth}>
-                <RotateCcw className="size-3.5" />
-                {t('planning.thisMonth')}
-              </Button>
+              <TextInput
+                type="month"
+                value={month.slice(0, 7)}
+                aria-label={t('planning.monthPicker')}
+                title={t('planning.monthPicker')}
+                className="h-[34px] w-[9.75rem] rounded-full py-1 text-[0.84rem] font-semibold"
+                onChange={(event) => {
+                  if (event.target.value) onMonthChange(`${event.target.value}-01`)
+                }}
+              />
               <Button
                 size="icon"
                 variant="ghost"

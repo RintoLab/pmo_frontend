@@ -139,7 +139,7 @@ const dict: Record<MessageKey, string> = {
   'planning.nextWeek': 'Next week',
   'planning.weekSwitcher': 'Week switcher',
   'planning.thisWeek': 'This week',
-  'planning.thisMonth': 'This month',
+  'planning.monthPicker': 'Select year and month',
   'planning.open': 'Open planning',
   'planning.projectFilter': 'Filter by project',
   'planning.allProjects': 'All projects',

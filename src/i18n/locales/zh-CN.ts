@@ -126,7 +126,7 @@ export default {
   'planning.nextWeek': '下一周',
   'planning.weekSwitcher': '周切换',
   'planning.thisWeek': '回到本周',
-  'planning.thisMonth': '本月',
+  'planning.monthPicker': '选择年月',
   'planning.open': '打开排期',
   'planning.projectFilter': '按项目筛选',
   'planning.allProjects': '全部项目',
