@@ -4,12 +4,10 @@ import { getProject } from '@/api/projects'
 import { listDocuments } from '@/api/documents'
 import { listProjectTasks } from '@/api/tasks'
 import { documentTitle } from '@/types/docs'
-import { taskDetailCard, tasksToBoard } from '@/lib/boardFromTasks'
+import { taskDetailCard } from '@/lib/boardFromTasks'
 import { tasksToWbsForest } from '@/lib/wbsFromTasks'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
-import { BOARD_TASK_PARAM, TaskBoard } from '@/components/board/TaskBoard'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
-import { PlanningGanttPanel } from '@/components/planning/PlanningGanttPanel'
 import { WbsTree } from '@/components/wbs/WbsTree'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -19,8 +17,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   FileText,
-  GanttChart,
-  LayoutGrid,
   ListTree,
   Settings,
   Upload,
@@ -31,14 +27,15 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { ProjectSettingsTab } from '@/pages/projects/ProjectSettingsTab'
 
-const PROJECT_TABS = ['board', 'wbs', 'gantt', 'docs', 'settings'] as const
+const PROJECT_TABS = ['wbs', 'docs', 'settings'] as const
+const PROJECT_TASK_PARAM = 'task'
 type ProjectTab = (typeof PROJECT_TABS)[number]
 
 function parseProjectTab(value: string | null): ProjectTab {
   if (value && (PROJECT_TABS as readonly string[]).includes(value)) {
     return value as ProjectTab
   }
-  return 'board'
+  return 'wbs'
 }
 
 export function ProjectDetailPage() {
@@ -68,17 +65,16 @@ export function ProjectDetailPage() {
   )
   const tasks = tasksQuery.data
   const wbsForest = useMemo(() => tasksToWbsForest(tasks ?? []), [tasks])
-  const taskBoard = useMemo(() => tasksToBoard(tasks ?? []), [tasks])
   const {
     value: selectedTaskId,
     open: openTask,
     close: closeTask,
-  } = useSearchParamOverlay(BOARD_TASK_PARAM)
+  } = useSearchParamOverlay(PROJECT_TASK_PARAM)
   const taskCardsById = useMemo(() => {
     const list = tasks ?? []
     return new Map(list.map((task) => [task.id, taskDetailCard(task, list)] as const))
   }, [tasks])
-  const selectedTaskCard = selectedTaskId
+  const selectedTaskCard = activeTab === 'wbs' && selectedTaskId
     ? (taskCardsById.get(selectedTaskId) ?? null)
     : null
 
@@ -146,34 +142,26 @@ export function ProjectDetailPage() {
         ) : null}
       </header>
 
-      {/* 多视图：看板 / WBS / 甘特 / 文档 / 设置。任务三视图接同一份 GET /projects/{slug}/tasks */}
+      {/* 项目空间聚焦任务拆解、文档和项目配置；执行与排期统一在全局工作台处理。 */}
       <Tabs
         className="gap-3"
         value={activeTab}
         onValueChange={(value) => {
           const tab = parseProjectTab(value)
-          // push 历史，便于鼠标前进后退切视图；离开任务视图时清掉任务详情
+          // push 历史，便于鼠标前进后退切视图；离开 WBS 时清掉任务详情
           setSearchParams((prev) => {
             const next = new URLSearchParams(prev)
-            if (tab === 'board') next.delete('tab')
+            if (tab === 'wbs') next.delete('tab')
             else next.set('tab', tab)
-            if (tab !== 'board' && tab !== 'wbs') next.delete(BOARD_TASK_PARAM)
+            if (tab !== 'wbs') next.delete(PROJECT_TASK_PARAM)
             return next
           })
         }}
       >
         <TabsList aria-label={t('project.tabsAria')} variant="line">
-          <TabsTrigger value="board" variant="line">
-            <LayoutGrid />
-            {t('project.tab.board')}
-          </TabsTrigger>
           <TabsTrigger value="wbs" variant="line">
             <ListTree />
             {t('project.tab.wbs')}
-          </TabsTrigger>
-          <TabsTrigger value="gantt" variant="line">
-            <GanttChart />
-            {t('project.tab.gantt')}
           </TabsTrigger>
           <TabsTrigger value="docs" variant="line">
             <FileText />
@@ -184,27 +172,6 @@ export function ProjectDetailPage() {
             {t('project.tab.settings')}
           </TabsTrigger>
         </TabsList>
-
-        <TabsContent value="board" className="flex flex-col gap-3">
-          {tasksQuery.status === 'loading' && !tasksQuery.data ? (
-            <Spinner />
-          ) : tasksQuery.error && !tasksQuery.data ? (
-            <Alert variant="error" title={t('wbs.loadFailed')}>
-              {tasksQuery.error.summary}
-              <div className="mt-2">
-                <Button size="sm" onClick={() => void tasksQuery.reload()}>
-                  {t('common.retry')}
-                </Button>
-              </div>
-            </Alert>
-          ) : (
-            <TaskBoard
-              key={project.slug}
-              board={taskBoard}
-              onOpenCard={openTask}
-            />
-          )}
-        </TabsContent>
 
         <TabsContent value="wbs" className="flex flex-col gap-3">
           <p className="text-[0.9rem] text-muted-foreground">
@@ -228,13 +195,6 @@ export function ProjectDetailPage() {
               onOpenNode={openTask}
             />
           )}
-        </TabsContent>
-
-        <TabsContent value="gantt" className="flex flex-col gap-3">
-          <p className="text-[0.9rem] text-muted-foreground">
-            {t('gantt.pageSubtitleLive')}
-          </p>
-          <PlanningGanttPanel key={project.id} projectId={project.id} />
         </TabsContent>
 
         <TabsContent value="docs">
