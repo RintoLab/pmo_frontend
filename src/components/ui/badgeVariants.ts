@@ -15,7 +15,7 @@ export const badgeVariants = cva(
         danger:
           'bg-[color-mix(in_oklab,var(--danger)_10%,var(--bg-elevated))] text-destructive',
         warning:
-          'bg-[color-mix(in_oklab,var(--warning)_10%,var(--bg-elevated))] text-warning',
+          'bg-[color-mix(in_oklab,var(--warning)_10%,var(--bg-elevated))] text-[color-mix(in_oklab,var(--warning)_35%,var(--text-h))]',
       },
     },
     defaultVariants: {
