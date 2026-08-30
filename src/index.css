@@ -608,15 +608,36 @@ html[data-theme='flexoki-dark'] {
 }
 
 .calendar-day--outside {
-  background: color-mix(in oklab, var(--bg-muted) 76%, var(--bg-elevated));
+  background: color-mix(in oklab, var(--bg-muted) 94%, var(--bg-elevated));
+}
+
+/*
+ * 非当月日期用斜纹和整体降权明确退到背景层；仅改变视觉权重，
+ * 保留请假等操作能力。当天即使落在相邻月份，也仍保持高亮。
+ */
+.calendar-day--outside::after {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent 0 8px,
+    color-mix(in oklab, var(--border-strong) 14%, transparent) 8px 9px
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.calendar-day--outside:not(.calendar-day--today) > :not(.calendar-day__leave-fill) {
+  opacity: 0.5;
 }
 
 .calendar-day--outside.calendar-day--holiday {
-  background: color-mix(in oklab, var(--warning) 4%, var(--bg-muted));
+  background: color-mix(in oklab, var(--warning) 3%, var(--bg-muted));
 }
 
 .calendar-day--outside.calendar-day--workday {
-  background: color-mix(in oklab, var(--success) 4%, var(--bg-muted));
+  background: color-mix(in oklab, var(--success) 3%, var(--bg-muted));
 }
 
 .calendar-day--today {
@@ -646,8 +667,9 @@ html[data-theme='flexoki-dark'] {
 }
 
 .calendar-day--outside .calendar-day__date {
-  color: color-mix(in oklab, var(--text-muted) 72%, var(--bg-muted));
-  background: color-mix(in oklab, var(--bg-muted) 88%, transparent);
+  border-style: dashed;
+  color: var(--text-muted);
+  background: color-mix(in oklab, var(--bg-muted) 92%, transparent);
 }
 
 .calendar-day__date--today {
