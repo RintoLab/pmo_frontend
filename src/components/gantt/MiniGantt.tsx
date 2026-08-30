@@ -103,8 +103,8 @@ export function MiniGantt({
           ) : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {headerActions}
           <Legend live={ungrouped} />
+          {headerActions}
         </div>
       </div>
 
