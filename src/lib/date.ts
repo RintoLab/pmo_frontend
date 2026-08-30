@@ -24,6 +24,23 @@ export function addDays(value: string, amount: number): string {
   return isoDay(date)
 }
 
+/** 返回日期所在月份的第一天。 */
+export function monthStart(value: string): string {
+  const date = parseIsoDay(value)
+  if (!date) return value
+  date.setUTCDate(1)
+  return isoDay(date)
+}
+
+/** 按自然月移动，并始终返回目标月份的第一天。 */
+export function shiftMonth(value: string, amount: number): string {
+  const date = parseIsoDay(value)
+  if (!date) return value
+  date.setUTCDate(1)
+  date.setUTCMonth(date.getUTCMonth() + amount)
+  return isoDay(date)
+}
+
 /** 返回日期所在周的周一。 */
 export function mondayOf(value: string): string {
   const date = parseIsoDay(value)

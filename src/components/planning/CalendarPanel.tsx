@@ -1,30 +1,46 @@
 import { useMemo, useState } from 'react'
-import { CalendarCheck2, CalendarOff, Plane, RotateCcw } from 'lucide-react'
+import {
+  CalendarCheck2,
+  CalendarDays,
+  CalendarOff,
+  ChevronLeft,
+  ChevronRight,
+  Plane,
+  RotateCcw,
+} from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, TextInput } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
 import { useI18n } from '@/i18n/context'
-import { daysBetween, eachDay, formatIsoDay, weekdayLabel } from '@/lib/date'
+import { daysBetween, eachDay, formatIsoDay, todayIso, weekdayLabel } from '@/lib/date'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { CalendarDay, CalendarImport } from '@/types/schedule'
 
 export function CalendarPanel({
+  month,
   from,
   to,
   days,
   imports,
   busyDay,
+  onPreviousMonth,
+  onCurrentMonth,
+  onNextMonth,
   onPutLeave,
   onDeleteLeave,
 }: {
+  month: string
   from: string
   to: string
   days: CalendarDay[]
   imports: CalendarImport[]
   busyDay: string | null
+  onPreviousMonth: () => void
+  onCurrentMonth: () => void
+  onNextMonth: () => void
   onPutLeave: (day: string, minutes: number, name: string | null) => Promise<void>
   onDeleteLeave: (day: string) => Promise<void>
 }) {
@@ -37,6 +53,9 @@ export function CalendarPanel({
   const importedYears = useMemo(() => new Set(imports.map((row) => row.year)), [imports])
   const dates = eachDay(from, daysBetween(from, to) + 1)
   const weekdayDates = dates.slice(0, 7)
+  const monthPrefix = month.slice(0, 7)
+  const today = todayIso()
+  const monthLabel = formatIsoDay(month, locale, { year: 'numeric', month: 'long' })
   const unknownYears = [...new Set(dates.map((date) => Number(date.slice(0, 4))))]
     .filter((year) => !importedYears.has(year))
 
@@ -64,32 +83,75 @@ export function CalendarPanel({
         </Alert>
       ) : null}
 
-      <section className="overflow-hidden rounded-lg border border-border bg-card">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+      <section className="calendar-panel overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <header className="calendar-panel__header flex flex-wrap items-center justify-between gap-4 border-b border-border px-4 py-4">
           <div>
-            <h2 className="font-serif text-[1.05rem] text-heading">{t('planning.calendarTitle')}</h2>
-            <p className="text-[0.8rem] text-muted-foreground">{t('planning.calendarSubtitle')}</p>
+            <div className="flex items-center gap-1.5 text-primary">
+              <CalendarDays className="size-3.5" aria-hidden />
+              <span className="text-[0.68rem] font-bold tracking-[0.12em] uppercase">
+                {t('planning.calendarTitle')}
+              </span>
+            </div>
+            <h2 className="mt-1 font-serif text-[1.65rem] leading-tight text-heading">
+              {monthLabel}
+            </h2>
+            <p className="mt-1 text-[0.8rem] text-muted-foreground">
+              {t('planning.calendarSubtitle')}
+            </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {imports.map((row) => (
-              <Badge key={row.year} variant="muted">
-                {row.year} · {t('planning.calendarImported')}
-              </Badge>
-            ))}
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex items-center gap-1">
+              <Button
+                size="icon"
+                variant="ghost"
+                title={t('planning.previousMonth')}
+                aria-label={t('planning.previousMonth')}
+                onClick={onPreviousMonth}
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button size="sm" variant="secondary" onClick={onCurrentMonth}>
+                <RotateCcw className="size-3.5" />
+                {t('planning.thisMonth')}
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                title={t('planning.nextMonth')}
+                aria-label={t('planning.nextMonth')}
+                onClick={onNextMonth}
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            </div>
+            <div className="flex flex-wrap justify-end gap-1.5">
+              {imports.map((row) => (
+                <Badge key={row.year} variant="accent">
+                  {row.year} · {t('planning.calendarImported')}
+                </Badge>
+              ))}
+            </div>
           </div>
         </header>
 
-        <div className="overflow-x-auto">
+        <div className="calendar-legend flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border px-4 py-2.5 text-[0.72rem] text-muted-foreground">
+          <CalendarLegend tone="ordinary" label={t('planning.calendar.ordinary')} />
+          <CalendarLegend tone="holiday" label={t('planning.calendar.holiday')} />
+          <CalendarLegend tone="workday" label={t('planning.calendar.workday')} />
+          <CalendarLegend tone="leave" label={t('planning.calendar.leave')} />
+        </div>
+
+        <div className="calendar-scroll overflow-x-auto">
           <div className="min-w-[49rem]">
-            <div className="grid grid-cols-7 gap-px bg-border">
+            <div className="calendar-weekdays grid grid-cols-7 gap-px">
               {weekdayDates.map((date) => {
                 const weekend = [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay())
                 return (
                   <div
                     key={date}
                     className={cn(
-                      'bg-muted/40 px-2.5 py-2 text-center text-[0.72rem] font-semibold text-heading',
-                      weekend && 'bg-muted/70',
+                      'calendar-weekday px-2.5 py-2.5 text-center text-[0.72rem] font-bold tracking-[0.05em] text-heading uppercase',
+                      weekend && 'calendar-weekday--weekend',
                     )}
                   >
                     {weekdayLabel(date, locale)}
@@ -97,10 +159,12 @@ export function CalendarPanel({
                 )
               })}
             </div>
-            <div className="grid grid-cols-7 gap-px border-t border-border bg-border">
+            <div className="calendar-grid grid grid-cols-7 gap-px border-t border-border">
               {dates.map((date) => {
                 const exception = dayMap.get(date)
                 const leave = exception?.leave
+                const outsideMonth = !date.startsWith(monthPrefix)
+                const isToday = date === today
                 const weekend = [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay())
                 const leaveFill = leaveFillPercentage(exception)
                 const leaveStatus = leave
@@ -112,28 +176,49 @@ export function CalendarPanel({
                 return (
                   <article
                     key={date}
+                    aria-label={formatIsoDay(date, locale, {
+                      year: 'numeric',
+                      month: 'long',
+                      day: 'numeric',
+                      weekday: 'long',
+                    })}
                     className={cn(
-                      'relative isolate min-h-28 overflow-hidden bg-card p-2.5',
-                      weekend && !exception && 'bg-muted/25',
-                      exception?.kind === 'holiday' && 'bg-warning-soft/25',
-                      exception?.kind === 'workday' && 'bg-success-soft/20',
+                      'calendar-day relative isolate min-h-32 overflow-hidden p-2.5',
+                      weekend && 'calendar-day--weekend',
+                      outsideMonth && 'calendar-day--outside',
+                      isToday && 'calendar-day--today',
+                      exception?.kind === 'holiday' && 'calendar-day--holiday',
+                      exception?.kind === 'workday' && 'calendar-day--workday',
+                      leave && 'calendar-day--leave',
                     )}
                   >
                     {leaveFill !== null ? (
                       <div
                         aria-hidden
-                        className="pointer-events-none absolute inset-y-0 left-0 bg-info-soft"
+                        className="calendar-day__leave-fill pointer-events-none absolute inset-y-0 left-0"
                         style={{ width: `${leaveFill}%` }}
                       />
                     ) : null}
                     <div className="relative z-10 flex items-baseline justify-end gap-2">
-                      <span className="font-mono text-[0.7rem] tabular-nums text-muted-foreground">
-                        {formatIsoDay(date, locale)}
+                      <span
+                        className={cn(
+                          'calendar-day__date font-mono text-[0.78rem] font-semibold tabular-nums',
+                          isToday && 'calendar-day__date--today',
+                        )}
+                      >
+                        {formatIsoDay(date, locale, { day: 'numeric' })}
                       </span>
                     </div>
                     <div className="relative z-10 mt-3 flex min-h-12 flex-col gap-1.5">
                       {exception?.kind ? (
-                        <div className="flex items-start gap-1.5">
+                        <div
+                          className={cn(
+                            'calendar-day__status flex items-start gap-1.5',
+                            exception.kind === 'holiday'
+                              ? 'calendar-day__status--holiday'
+                              : 'calendar-day__status--workday',
+                          )}
+                        >
                           {exception.kind === 'holiday' ? (
                             <CalendarOff
                               className="mt-0.5 size-3.5 shrink-0 text-warning"
@@ -146,7 +231,7 @@ export function CalendarPanel({
                             />
                           )}
                           <div className="min-w-0">
-                            <p className="text-[0.75rem] font-semibold text-heading">
+                            <p className="text-[0.75rem] font-semibold">
                               {t(`planning.calendar.${exception.kind}`)}
                             </p>
                             {exception.name ? (
@@ -161,10 +246,10 @@ export function CalendarPanel({
                         </div>
                       ) : null}
                       {leave ? (
-                        <div className="flex items-start gap-1.5">
-                          <Plane className="mt-0.5 size-3.5 shrink-0 text-info" aria-hidden />
+                        <div className="calendar-day__status calendar-day__status--leave flex items-start gap-1.5">
+                          <Plane className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                           <div className="min-w-0">
-                            <p className="text-[0.72rem] font-semibold text-info">{leaveStatus}</p>
+                            <p className="text-[0.72rem] font-semibold">{leaveStatus}</p>
                             {leave.name ? (
                               <p
                                 className="truncate text-[0.68rem] text-muted-foreground"
@@ -184,7 +269,7 @@ export function CalendarPanel({
                         </span>
                       ) : null}
                     </div>
-                    <div className="relative z-10 mt-2 flex gap-1">
+                    <div className="calendar-day__actions relative z-10 mt-2 flex gap-1">
                       <Button
                         size="sm"
                         variant="ghost"
@@ -216,7 +301,7 @@ export function CalendarPanel({
           </div>
         </div>
         {imports.length > 0 ? (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-[0.7rem] text-muted-foreground">
+          <div className="calendar-panel__footer flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 text-[0.7rem] text-muted-foreground">
             {imports.map((row) => (
               <span key={`${row.year}:${row.source}`} title={row.source}>
                 {row.year} · {row.source}
@@ -329,6 +414,21 @@ export function CalendarPanel({
         </div>
       </Modal>
     </div>
+  )
+}
+
+function CalendarLegend({
+  tone,
+  label,
+}: {
+  tone: 'ordinary' | 'holiday' | 'workday' | 'leave'
+  label: string
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={`calendar-legend__swatch calendar-legend__swatch--${tone}`} aria-hidden />
+      {label}
+    </span>
   )
 }
 

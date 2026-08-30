@@ -34,7 +34,14 @@ import { useAsync } from '@/hooks/useAsync'
 import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { taskDetailCard } from '@/lib/boardFromTasks'
-import { addDays, formatWeekRange, mondayOf, todayIso } from '@/lib/date'
+import {
+  addDays,
+  formatWeekRange,
+  mondayOf,
+  monthStart,
+  shiftMonth,
+  todayIso,
+} from '@/lib/date'
 import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import type { ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
@@ -57,6 +64,9 @@ export function PlanningPage() {
   const projectFilter = params.get('project') ?? ''
   const [rangeStart, setRangeStart] = useState(() => mondayOf(todayIso()))
   const rangeEnd = addDays(rangeStart, 27)
+  const [calendarMonth, setCalendarMonth] = useState(() => monthStart(todayIso()))
+  const calendarFrom = mondayOf(calendarMonth)
+  const calendarTo = addDays(mondayOf(addDays(shiftMonth(calendarMonth, 1), -1)), 6)
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null)
   const [moveError, setMoveError] = useState<string | null>(null)
   const [calendarBusyDay, setCalendarBusyDay] = useState<string | null>(null)
@@ -87,11 +97,16 @@ export function PlanningPage() {
     [tab],
   )
   const calendarQuery = useAsync(
-    async (signal) =>
-      tab === 'schedule' || tab === 'calendar'
-        ? listCalendarDays({ from: rangeStart, to: rangeEnd }, signal)
-        : { data: [], imports: [] },
-    [tab, rangeStart, rangeEnd],
+    async (signal) => {
+      if (tab === 'schedule') {
+        return listCalendarDays({ from: rangeStart, to: rangeEnd }, signal)
+      }
+      if (tab === 'calendar') {
+        return listCalendarDays({ from: calendarFrom, to: calendarTo }, signal)
+      }
+      return { data: [], imports: [] }
+    },
+    [tab, rangeStart, rangeEnd, calendarFrom, calendarTo],
   )
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
@@ -236,7 +251,7 @@ export function PlanningPage() {
           </p>
         </div>
 
-        {(tab === 'schedule' || tab === 'calendar') ? (
+        {tab === 'schedule' ? (
           <div className="flex items-center gap-1.5">
             <Button
               size="sm"
@@ -407,11 +422,15 @@ export function PlanningPage() {
             </Alert>
           ) : (
             <CalendarPanel
-              from={rangeStart}
-              to={rangeEnd}
+              month={calendarMonth}
+              from={calendarFrom}
+              to={calendarTo}
               days={calendarQuery.data?.data ?? []}
               imports={calendarQuery.data?.imports ?? []}
               busyDay={calendarBusyDay}
+              onPreviousMonth={() => setCalendarMonth((value) => shiftMonth(value, -1))}
+              onCurrentMonth={() => setCalendarMonth(monthStart(todayIso()))}
+              onNextMonth={() => setCalendarMonth((value) => shiftMonth(value, 1))}
               onPutLeave={saveLeave}
               onDeleteLeave={removeLeave}
             />
