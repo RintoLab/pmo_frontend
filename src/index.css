@@ -6,7 +6,7 @@
  *
  * 底层是各 `html[data-theme='...']` 块中的“原语变量”（--bg / --accent / ...），
  * 新增主题时复制某个块并调整变量即可（同时补一个 --accent-contrast：
- * 主色按钮上的文字颜色，深色系主题通常用深色文字以保证对比度）。
+ * 原始主色表面上的文字颜色，深色系主题通常用深色文字以保证对比度）。
  *
  * 下方 @theme inline 把原语变量映射为 shadcn/Tailwind 语义 token，
  * 组件中统一使用 bg-background / text-foreground / bg-primary 等语义类。
@@ -419,9 +419,14 @@ html[data-theme='flexoki-dark'] {
   --color-card-foreground: var(--text-h);
   --color-popover: var(--bg-elevated);
   --color-popover-foreground: var(--text-h);
-  --color-primary: var(--accent);
-  --color-primary-foreground: var(--accent-contrast);
-  --color-primary-hover: var(--accent-hover);
+  /*
+   * 上游主题原色有些只适合装饰色，直接用于小字号文字或实心按钮时不足
+   * WCAG AA。语义主色向标题色收拢以保留色相并稳定达到 4.5:1；实心控件
+   * 则使用卡片底色作为反色。原始色仍供 --accent-soft 与局部装饰使用。
+   */
+  --color-primary: color-mix(in oklab, var(--accent) 60%, var(--text-h));
+  --color-primary-foreground: var(--bg-elevated);
+  --color-primary-hover: color-mix(in oklab, var(--accent-hover) 50%, var(--text-h));
   --color-primary-soft: var(--accent-soft);
   --color-secondary: var(--bg-elevated);
   --color-secondary-foreground: var(--text-h);
@@ -432,7 +437,8 @@ html[data-theme='flexoki-dark'] {
   --color-accent-foreground: var(--text-h);
   --color-destructive: var(--danger);
   --color-destructive-soft: var(--danger-soft);
-  --color-success: var(--success);
+  /* 状态文字同样需要比调色板原色更稳定的表面对比度。 */
+  --color-success: color-mix(in oklab, var(--success) 45%, var(--text-h));
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
