@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { formatMinutes } from '@/components/board/format'
 import { useI18n } from '@/i18n/context'
+import { addDays, formatIsoDay } from '@/lib/date'
 import { cn } from '@/lib/utils'
 import type { GanttBar, GanttSchedule } from '@/types/gantt'
 
@@ -272,7 +273,10 @@ export function MiniGantt({
                 horizon={horizonDays}
                 boundary={boundaryDay}
                 showBoundary={!ungrouped}
+                startsOn={startsOn}
+                locale={locale}
                 top={HEAD_H + i * ROW_H}
+                onOpenTask={onOpenTask}
               />
             ))}
           </div>
@@ -295,14 +299,21 @@ function GanttRow({
   horizon,
   boundary,
   showBoundary,
+  startsOn,
+  locale,
   top,
+  onOpenTask,
 }: {
   bar: GanttBar
   horizon: number
   boundary: number
   showBoundary: boolean
+  startsOn: string
+  locale: string
   top: number
+  onOpenTask?: (taskId: string) => void
 }) {
+  const { t } = useI18n()
   const hasPlan = bar.planStart != null && bar.planEnd != null
   const planLeft = hasPlan ? pct(bar.planStart!, horizon) : 0
   const planWidth = hasPlan
@@ -323,15 +334,78 @@ function GanttRow({
     ? Math.max(pct(bar.actualEnd!, horizon) - actLeft, 0.8)
     : 0
 
+  const completed = bar.status === 'done' && bar.actualEnd != null
+  const expectedDate = bar.planEnd == null
+    ? null
+    : formatGanttDay(startsOn, bar.planEnd, locale, true)
+  const completedDate = !completed
+    ? null
+    : formatGanttDay(startsOn, bar.actualEnd!, locale, true)
+  const actualStartDate = bar.actualStart == null
+    ? null
+    : formatGanttDay(startsOn, bar.actualStart, locale)
+  const planRange = hasPlan
+    ? `${formatGanttDay(startsOn, bar.planStart!, locale)} – ${expectedDate}`
+    : null
+  const occupiedStarts = [bar.planStart, bar.actualStart].filter(
+    (day): day is number => day != null,
+  )
+  const occupiedEnds = [bar.planEnd, bar.actualEnd].filter(
+    (day): day is number => day != null,
+  )
+  const occupiedStart = occupiedStarts.length > 0 ? Math.min(...occupiedStarts) : null
+  const occupiedEnd = occupiedEnds.length > 0 ? Math.max(...occupiedEnds) : null
+  const occupiedLeft = occupiedStart == null ? 0 : pct(occupiedStart, horizon)
+  const occupiedWidth = occupiedStart == null || occupiedEnd == null
+    ? 0
+    : Math.max(pct(occupiedEnd, horizon) - occupiedLeft, 0.8)
+  const hoverAnchor = pct(
+    completed
+      ? bar.actualEnd!
+      : (bar.planEnd ?? bar.actualEnd ?? bar.actualStart ?? horizon / 2),
+    horizon,
+  )
+  const primaryLabel = completed
+    ? t('gantt.hover.completedOn')
+    : expectedDate
+      ? t('gantt.hover.expectedOn')
+      : t('gantt.hover.unscheduled')
+  const primaryValue = completedDate ?? expectedDate
+  const secondary = completed && expectedDate
+    ? `${t('gantt.hover.expectedOn')} ${expectedDate}`
+    : actualStartDate
+      ? `${t('gantt.hover.startedOn')} ${actualStartDate}`
+      : planRange
+        ? `${t('gantt.hover.planRange')} ${planRange}`
+        : null
+  const minutes = completed ? bar.actualMinutes : bar.expectedMinutes
+  const minutesLabel = minutes == null
+    ? null
+    : completed
+      ? t('gantt.actualMinutes', { value: formatMinutes(minutes) })
+      : t('gantt.expectedMinutes', { value: formatMinutes(minutes) })
+
   return (
     <div
       className="absolute right-0 left-0 border-b border-border/50"
       style={{ top, height: ROW_H }}
     >
+      {onOpenTask && occupiedStart != null && occupiedEnd != null ? (
+        <button
+          type="button"
+          className="peer/bar absolute top-[5px] z-10 h-6 cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/45 focus-visible:ring-offset-2"
+          style={{
+            left: `${occupiedLeft}%`,
+            width: `max(${occupiedWidth}%, 8px)`,
+          }}
+          aria-label={t('gantt.hover.openTask', { title: bar.title })}
+          onClick={() => onOpenTask(bar.id)}
+        />
+      ) : null}
       {/* σ 误差范围（计划条尾部浅影） */}
       {hasPlan && bar.sigma > 0 ? (
         <div
-          className="absolute top-1/2 h-3 -translate-y-1/2 rounded-sm bg-muted-foreground/15"
+          className="absolute top-1/2 h-3 -translate-y-1/2 rounded-sm bg-muted-foreground/15 transition-all duration-150 peer-hover/bar:bg-muted-foreground/25 peer-focus-visible/bar:bg-muted-foreground/25"
           style={{
             left: `calc(${planLeft}% + ${planWidth}% - 2px)`,
             width: `max(${sigmaWidth}%, 4px)`,
@@ -342,7 +416,7 @@ function GanttRow({
       {hasPlan ? (
         <div
           className={cn(
-            'absolute top-[8px] h-[10px] rounded-sm',
+            'absolute top-[8px] h-[10px] rounded-sm transition-all duration-150 peer-hover/bar:top-[6px] peer-hover/bar:h-[14px] peer-hover/bar:brightness-110 peer-focus-visible/bar:top-[6px] peer-focus-visible/bar:h-[14px] peer-focus-visible/bar:brightness-110',
             bar.critical
               ? 'bg-primary/55 ring-1 ring-primary/40'
               : 'bg-muted-foreground/35',
@@ -353,7 +427,7 @@ function GanttRow({
 
       {hasOverdue && overdueWidth > 0 ? (
         <div
-          className="absolute top-[8px] h-[10px] rounded-r-sm bg-destructive/70"
+          className="absolute top-[8px] h-[10px] rounded-r-sm bg-destructive/70 transition-all duration-150 peer-hover/bar:top-[6px] peer-hover/bar:h-[14px] peer-hover/bar:brightness-110 peer-focus-visible/bar:top-[6px] peer-focus-visible/bar:h-[14px] peer-focus-visible/bar:brightness-110"
           style={{ left: `${overdueLeft}%`, width: `${overdueWidth}%` }}
         />
       ) : null}
@@ -362,14 +436,60 @@ function GanttRow({
       {hasActual ? (
         <div
           className={cn(
-            'absolute top-[20px] h-[7px] rounded-sm',
+            'absolute top-[20px] h-[7px] rounded-sm transition-all duration-150 peer-hover/bar:top-[18px] peer-hover/bar:h-[10px] peer-hover/bar:brightness-110 peer-focus-visible/bar:top-[18px] peer-focus-visible/bar:h-[10px] peer-focus-visible/bar:brightness-110',
             bar.status === 'done' ? 'bg-success' : 'bg-info',
           )}
           style={{ left: `${actLeft}%`, width: `${actWidth}%` }}
         />
       ) : null}
+
+      <div
+        className="pointer-events-none absolute top-1/2 z-20 flex h-9 w-60 max-w-[calc(100%-8px)] -translate-x-1/2 -translate-y-[calc(50%-3px)] items-center gap-2.5 rounded-md border border-border/90 bg-popover/95 px-2.5 text-left shadow-card opacity-0 backdrop-blur-sm transition-all duration-150 peer-hover/bar:-translate-y-1/2 peer-hover/bar:opacity-100 peer-focus-visible/bar:-translate-y-1/2 peer-focus-visible/bar:opacity-100"
+        style={{ left: `clamp(7.5rem, ${hoverAnchor}%, calc(100% - 7.5rem))` }}
+        aria-hidden
+      >
+        <span
+          className={cn(
+            'size-2 shrink-0 rounded-full ring-4',
+            completed
+              ? 'bg-success ring-success-soft'
+              : expectedDate
+                ? 'bg-primary ring-primary-soft'
+                : 'bg-muted-foreground ring-muted',
+          )}
+        />
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="flex items-baseline gap-1.5">
+            <span className="shrink-0 text-[0.66rem] font-medium text-muted-foreground">
+              {primaryLabel}
+            </span>
+            {primaryValue ? (
+              <span className="truncate text-[0.76rem] font-semibold text-heading tabular-nums">
+                {primaryValue}
+              </span>
+            ) : null}
+          </span>
+          {secondary || minutesLabel ? (
+            <span className="block truncate text-[0.61rem] text-muted-foreground">
+              {[secondary, minutesLabel].filter(Boolean).join(' · ')}
+            </span>
+          ) : null}
+        </span>
+      </div>
     </div>
   )
+}
+
+function formatGanttDay(
+  startsOn: string,
+  day: number,
+  locale: string,
+  endExclusive = false,
+): string {
+  return formatIsoDay(addDays(startsOn, Math.round(day) - (endExclusive ? 1 : 0)), locale, {
+    month: 'short',
+    day: 'numeric',
+  })
 }
 
 function SlipBadge({ weeks }: { weeks: number | null }) {

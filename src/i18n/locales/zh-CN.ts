@@ -289,6 +289,12 @@ export default {
   'gantt.externalHint': '至少一端不在当前项目或时间窗里；它仍是真实约束。',
   'gantt.expectedMinutes': '预计 {value}',
   'gantt.actualMinutes': '实际 {value}',
+  'gantt.hover.expectedOn': '预计完成',
+  'gantt.hover.completedOn': '实际完成',
+  'gantt.hover.startedOn': '实际开始',
+  'gantt.hover.planRange': '计划周期',
+  'gantt.hover.unscheduled': '尚未排期',
+  'gantt.hover.openTask': '打开任务“{title}”',
 
   // 状态
   'status.active': '进行中',

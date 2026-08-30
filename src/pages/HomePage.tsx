@@ -92,7 +92,6 @@ export function HomePage() {
     ? (taskCardsById.get(selectedTaskId) ?? null)
     : null
   const selectedTaskCard =
-    activeWorkspaceView === 'board' &&
     selectedTaskCandidate &&
     (!projectFilter || selectedTaskCandidate.projectId === projectFilter)
       ? selectedTaskCandidate
@@ -270,6 +269,7 @@ export function HomePage() {
               <PlanningGanttPanel
                 projectId={projectFilter || undefined}
                 weekNavigation
+                onOpenTask={openTask}
               />
             </TabsContent>
           </Tabs>

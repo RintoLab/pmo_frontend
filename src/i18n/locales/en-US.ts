@@ -305,6 +305,12 @@ const dict: Record<MessageKey, string> = {
   'gantt.externalHint': 'At least one end is outside this project or time window; the constraint is still real.',
   'gantt.expectedMinutes': 'Expected {value}',
   'gantt.actualMinutes': 'Actual {value}',
+  'gantt.hover.expectedOn': 'Expected',
+  'gantt.hover.completedOn': 'Completed',
+  'gantt.hover.startedOn': 'Started',
+  'gantt.hover.planRange': 'Plan',
+  'gantt.hover.unscheduled': 'Not scheduled',
+  'gantt.hover.openTask': 'Open task “{title}”',
 
   // Status
   'status.active': 'Active',
