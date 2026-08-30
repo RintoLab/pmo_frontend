@@ -544,11 +544,6 @@ html[data-theme='flexoki-dark'] {
   );
 }
 
-.calendar-panel__footer,
-.calendar-legend {
-  background: color-mix(in oklab, var(--bg-muted) 58%, var(--bg-elevated));
-}
-
 .calendar-legend__swatch {
   width: 0.55rem;
   height: 0.55rem;

@@ -5,14 +5,15 @@ import {
   CalendarOff,
   ChevronLeft,
   ChevronRight,
+  HelpCircle,
   Plane,
   RotateCcw,
 } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Select, TextInput } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useI18n } from '@/i18n/context'
 import { daysBetween, eachDay, formatIsoDay, todayIso, weekdayLabel } from '@/lib/date'
 import { formatDateTime } from '@/lib/format'
@@ -91,6 +92,57 @@ export function CalendarPanel({
               <span className="text-[0.68rem] font-bold tracking-[0.12em] uppercase">
                 {t('planning.calendarTitle')}
               </span>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="ml-0.5 h-6 px-1.5 text-[0.68rem] font-medium tracking-normal normal-case"
+                    title={t('planning.calendar.info')}
+                    aria-label={t('planning.calendar.info')}
+                  >
+                    <HelpCircle className="size-3" />
+                    {t('planning.calendar.info')}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-72" align="start">
+                  <p className="mb-2 text-[0.7rem] font-bold tracking-[0.08em] text-heading uppercase">
+                    {t('planning.calendar.legend')}
+                  </p>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[0.75rem] text-muted-foreground">
+                    <CalendarLegend tone="ordinary" label={t('planning.calendar.ordinary')} />
+                    <CalendarLegend tone="holiday" label={t('planning.calendar.holiday')} />
+                    <CalendarLegend tone="workday" label={t('planning.calendar.workday')} />
+                    <CalendarLegend tone="leave" label={t('planning.calendar.leave')} />
+                  </div>
+                  {imports.length > 0 ? (
+                    <div className="mt-3 border-t border-border pt-3">
+                      <p className="text-[0.7rem] font-bold tracking-[0.08em] text-heading uppercase">
+                        {t('planning.calendar.updates')}
+                      </p>
+                      <div className="mt-2 grid gap-1.5">
+                        {imports.map((row) => (
+                          <div
+                            key={`${row.year}:${row.source}`}
+                            className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-md bg-muted px-2.5 py-2"
+                          >
+                            <span className="text-[0.75rem] font-semibold text-heading">
+                              {row.year}
+                            </span>
+                            <span className="text-[0.68rem] text-muted-foreground">
+                              {row.updated_at
+                                ? t('planning.calendarLastUpdated', {
+                                    time: formatDateTime(row.updated_at, locale),
+                                  })
+                                : t('planning.calendar.imported')}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </PopoverContent>
+              </Popover>
             </div>
             <h2 className="mt-1 font-serif text-[1.65rem] leading-tight text-heading">
               {monthLabel}
@@ -99,53 +151,37 @@ export function CalendarPanel({
               {t('planning.calendarSubtitle')}
             </p>
           </div>
-          <div className="flex flex-col items-end gap-2">
-            <div className="flex items-center gap-1">
-              <Button
-                size="icon"
-                variant="ghost"
-                title={t('planning.previousMonth')}
-                aria-label={t('planning.previousMonth')}
-                onClick={onPreviousMonth}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <TextInput
-                type="month"
-                value={month.slice(0, 7)}
-                aria-label={t('planning.monthPicker')}
-                title={t('planning.monthPicker')}
-                className="h-[34px] w-[9.75rem] rounded-full py-1 text-[0.84rem] font-semibold"
-                onChange={(event) => {
-                  if (event.target.value) onMonthChange(`${event.target.value}-01`)
-                }}
-              />
-              <Button
-                size="icon"
-                variant="ghost"
-                title={t('planning.nextMonth')}
-                aria-label={t('planning.nextMonth')}
-                onClick={onNextMonth}
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-            <div className="flex flex-wrap justify-end gap-1.5">
-              {imports.map((row) => (
-                <Badge key={row.year} variant="accent">
-                  {row.year} · {t('planning.calendarImported')}
-                </Badge>
-              ))}
-            </div>
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon"
+              variant="ghost"
+              title={t('planning.previousMonth')}
+              aria-label={t('planning.previousMonth')}
+              onClick={onPreviousMonth}
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <TextInput
+              type="month"
+              value={month.slice(0, 7)}
+              aria-label={t('planning.monthPicker')}
+              title={t('planning.monthPicker')}
+              className="h-[34px] w-[9.75rem] rounded-full py-1 text-[0.84rem] font-semibold"
+              onChange={(event) => {
+                if (event.target.value) onMonthChange(`${event.target.value}-01`)
+              }}
+            />
+            <Button
+              size="icon"
+              variant="ghost"
+              title={t('planning.nextMonth')}
+              aria-label={t('planning.nextMonth')}
+              onClick={onNextMonth}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
           </div>
         </header>
-
-        <div className="calendar-legend flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border px-4 py-2.5 text-[0.72rem] text-muted-foreground">
-          <CalendarLegend tone="ordinary" label={t('planning.calendar.ordinary')} />
-          <CalendarLegend tone="holiday" label={t('planning.calendar.holiday')} />
-          <CalendarLegend tone="workday" label={t('planning.calendar.workday')} />
-          <CalendarLegend tone="leave" label={t('planning.calendar.leave')} />
-        </div>
 
         <div className="calendar-scroll overflow-x-auto">
           <div className="min-w-[49rem]">
@@ -306,20 +342,6 @@ export function CalendarPanel({
             </div>
           </div>
         </div>
-        {imports.length > 0 ? (
-          <div className="calendar-panel__footer flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 text-[0.7rem] text-muted-foreground">
-            {imports.map((row) => (
-              <span key={`${row.year}:${row.source}`} title={row.source}>
-                {row.year} · {row.source}
-                {row.updated_at
-                  ? ` · ${t('planning.calendarLastUpdated', {
-                      time: formatDateTime(row.updated_at, locale),
-                    })}`
-                  : ''}
-              </span>
-            ))}
-          </div>
-        ) : null}
       </section>
 
       <Modal
