@@ -137,7 +137,7 @@ export function ScheduleBoard({
         ) : null}
       </aside>
 
-      <div className="min-w-0 overflow-x-auto pb-2">
+      <div className="planning-week-scroll w-full min-w-0 overflow-x-scroll overscroll-x-contain pb-2">
         <div className="flex min-w-max items-start gap-3">
           {weeks.map((week) => (
             <WeekColumn

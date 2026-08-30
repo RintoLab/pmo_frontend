@@ -502,6 +502,32 @@ html[data-theme='flexoki-dark'] {
   }
 }
 
+/* Keep the iteration board's horizontal overflow discoverable instead of
+ * relying on an OS-hidden overlay scrollbar. */
+.planning-week-scroll {
+  scrollbar-color: var(--border-strong) var(--bg-muted);
+  scrollbar-width: thin;
+}
+
+.planning-week-scroll::-webkit-scrollbar {
+  height: 9px;
+}
+
+.planning-week-scroll::-webkit-scrollbar-track {
+  border-radius: 999px;
+  background: var(--bg-muted);
+}
+
+.planning-week-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid var(--bg-muted);
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.planning-week-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
 /*
  * 文档阅读设置（文档页「字体」弹层：标题/正文各自字体与字号）。
  * --doc-font-* 由 DocumentPage 按 localStorage 偏好内联注入到 .doc-reader。
