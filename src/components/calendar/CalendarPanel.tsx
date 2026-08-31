@@ -5,13 +5,15 @@ import {
   CalendarOff,
   ChevronLeft,
   ChevronRight,
+  Clock,
   HelpCircle,
+  Pencil,
   Plane,
   RotateCcw,
 } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Select, TextInput } from '@/components/ui/field'
+import { TextInput } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useI18n } from '@/i18n/context'
@@ -47,7 +49,7 @@ export function CalendarPanel({
 }) {
   const { t, locale } = useI18n()
   const [editingDay, setEditingDay] = useState<string | null>(null)
-  const [leaveMode, setLeaveMode] = useState<'minutes' | 'all-day'>('minutes')
+  const [pendingAction, setPendingAction] = useState<'all-day' | 'remove' | null>(null)
   const [leaveMinutes, setLeaveMinutes] = useState('60')
   const [leaveName, setLeaveName] = useState('')
   const dayMap = useMemo(() => new Map(days.map((day) => [day.day, day])), [days])
@@ -61,16 +63,24 @@ export function CalendarPanel({
     .filter((year) => !importedYears.has(year))
 
   function openLeave(day: string) {
-    const row = dayMap.get(day)
-    const existing = row?.leave
-    const fullDay = existing
-      ? existing.minutes >= 1440 ||
-        (row.base_capacity_minutes > 0 && existing.minutes >= row.base_capacity_minutes)
-      : false
+    const existing = dayMap.get(day)?.leave
     setEditingDay(day)
-    setLeaveMode(fullDay ? 'all-day' : 'minutes')
-    setLeaveMinutes(existing && !fullDay ? String(existing.minutes) : '60')
+    setLeaveMinutes(existing ? String(existing.minutes) : '60')
     setLeaveName(existing?.name ?? '')
+  }
+
+  function saveAllDayLeave(day: string) {
+    setPendingAction('all-day')
+    void onPutLeave(day, 1440, null)
+      .catch(() => undefined)
+      .finally(() => setPendingAction(null))
+  }
+
+  function removeLeave(day: string) {
+    setPendingAction('remove')
+    void onDeleteLeave(day)
+      .catch(() => undefined)
+      .finally(() => setPendingAction(null))
   }
 
   const parsedLeaveMinutes = Number(leaveMinutes)
@@ -315,30 +325,57 @@ export function CalendarPanel({
                         </span>
                       ) : null}
                     </div>
-                    <div className="calendar-day__actions relative z-10 mt-2 flex gap-1">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-[0.7rem]"
-                        disabled={busyDay !== null}
-                        onClick={() => openLeave(date)}
-                      >
-                        <Plane className="size-3" />
-                        {leave ? t('planning.leaveEdit') : t('planning.leaveAdd')}
-                      </Button>
+                    <div className="calendar-day__actions relative z-10 mt-2 flex flex-wrap gap-1">
                       {leave ? (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-[0.7rem]"
-                          loading={busyDay === date}
-                          disabled={busyDay !== null}
-                          onClick={() => void onDeleteLeave(date)}
-                        >
-                          <RotateCcw className="size-3" />
-                          {t('planning.leaveRemove')}
-                        </Button>
-                      ) : null}
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-1.5 text-[0.7rem]"
+                            disabled={busyDay !== null}
+                            onClick={() => openLeave(date)}
+                          >
+                            <Pencil className="size-3" />
+                            {t('planning.leaveEdit')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-1.5 text-[0.7rem]"
+                            loading={busyDay === date && pendingAction === 'remove'}
+                            disabled={busyDay !== null}
+                            onClick={() => removeLeave(date)}
+                          >
+                            <RotateCcw className="size-3" />
+                            {t('planning.leaveRemove')}
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-1.5 text-[0.7rem]"
+                            title={t('planning.leaveAllDayHint')}
+                            loading={busyDay === date && pendingAction === 'all-day'}
+                            disabled={busyDay !== null}
+                            onClick={() => saveAllDayLeave(date)}
+                          >
+                            <Plane className="size-3" />
+                            {t('planning.leaveAllDayAction')}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-1.5 text-[0.7rem]"
+                            disabled={busyDay !== null}
+                            onClick={() => openLeave(date)}
+                          >
+                            <Clock className="size-3" />
+                            {t('planning.leavePartialAction')}
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </article>
                 )
@@ -360,15 +397,10 @@ export function CalendarPanel({
             <Button
               variant="primary"
               loading={busyDay === editingDay}
-              disabled={
-                !editingDay ||
-                busyDay !== null ||
-                (leaveMode === 'minutes' && !leaveMinutesValid)
-              }
+              disabled={!editingDay || busyDay !== null || !leaveMinutesValid}
               onClick={() => {
                 if (!editingDay) return
-                const minutes = leaveMode === 'all-day' ? 1440 : parsedLeaveMinutes
-                void onPutLeave(editingDay, minutes, leaveName.trim() || null)
+                void onPutLeave(editingDay, parsedLeaveMinutes, leaveName.trim() || null)
                   .then(() => setEditingDay(null))
                   .catch(() => undefined)
               }}
@@ -391,44 +423,24 @@ export function CalendarPanel({
           </p>
           <label className="flex flex-col gap-1.5">
             <span className="text-[0.82rem] font-semibold text-heading">
-              {t('planning.leaveDuration')}
+              {t('planning.leaveMinutes')}
             </span>
-            <Select
-              value={leaveMode}
+            <TextInput
+              autoFocus
+              type="number"
+              min={1}
+              step={30}
+              inputMode="numeric"
+              value={leaveMinutes}
               disabled={busyDay !== null}
-              options={[
-                { value: 'minutes', label: t('planning.leaveByMinutes') },
-                { value: 'all-day', label: t('planning.leaveAllDay') },
-              ]}
-              onValueChange={(value) => setLeaveMode(value as 'minutes' | 'all-day')}
+              placeholder={t('planning.leaveMinutesPlaceholder')}
+              aria-invalid={!leaveMinutesValid}
+              onChange={(event) => setLeaveMinutes(event.target.value)}
             />
+            <span className="text-[0.75rem] text-muted-foreground">
+              {t('planning.leaveMinutesHint')}
+            </span>
           </label>
-          {leaveMode === 'minutes' ? (
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[0.82rem] font-semibold text-heading">
-                {t('planning.leaveMinutes')}
-              </span>
-              <TextInput
-                autoFocus
-                type="number"
-                min={1}
-                step={30}
-                inputMode="numeric"
-                value={leaveMinutes}
-                disabled={busyDay !== null}
-                placeholder={t('planning.leaveMinutesPlaceholder')}
-                aria-invalid={!leaveMinutesValid}
-                onChange={(event) => setLeaveMinutes(event.target.value)}
-              />
-              <span className="text-[0.75rem] text-muted-foreground">
-                {t('planning.leaveMinutesHint')}
-              </span>
-            </label>
-          ) : (
-            <p className="rounded-md bg-info-soft px-3 py-2 text-[0.8rem] text-info">
-              {t('planning.leaveAllDayHint')}
-            </p>
-          )}
           <label className="flex flex-col gap-1.5">
             <span className="text-[0.82rem] font-semibold text-heading">
               {t('planning.leaveName')}
