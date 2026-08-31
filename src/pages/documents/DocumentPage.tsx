@@ -66,7 +66,6 @@ import {
   type SidebarView,
 } from '@/components/docs/AnnotationSidebar'
 import { DocumentActionsMenu } from '@/components/docs/DecompositionPanel'
-import { ReviewRequestDialog } from '@/components/docs/ReviewRequestDialog'
 import { WorkingSetReviewButton } from '@/components/docs/WorkingSetReviewDialog'
 import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
 import {
@@ -391,7 +390,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [menuBusy, setMenuBusy] = useState(false)
   const [focusToolbarRect, setFocusToolbarRect] = useState<DOMRect | null>(null)
   // ---- 整体评审（让 AI 通读） -----------------------------------------------
-  const [reviewDialogOpen, setReviewDialogOpen] = useState(false)
+  const [reviewStarting, setReviewStarting] = useState(false)
   const [reviewPending, setReviewPending] = useState(false)
   const reviewJobIdRef = useRef<number | null>(null)
   /** 已处理过终态的评审 job；实测服务端会把同一事件推两遍，按 job_id 去重 */
@@ -425,6 +424,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     reviewJobIdRef.current = cachedReview?.jobId ?? null
     annotationsBeforeReviewRef.current = new Set(cachedReview?.before ?? [])
     settledReviewJobsRef.current = new Set()
+    setReviewStarting(false)
     setReviewPending(cachedReview != null)
     setReviewBatchIds(null)
   }, [docId, isDemo])
@@ -633,37 +633,56 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     }
   }, [docId, finishDocumentReview])
 
-  const startReview = useCallback(
-    async (documentIds: readonly string[]) => {
-      if (!docId || isDemo) return
-      annotationsBeforeReviewRef.current = new Set(
-        (annotationsQuery.data ?? []).map((a) => a.id),
-      )
-      try {
-        const { data: job } = await requestReview(documentIds)
-        // 极快任务可能在 POST promise 落地前先到频道终态事件；此时提示已出、
-        // 列表已刷新，不要再置 pending（否则永远没人来清它）。
-        if (settledReviewJobsRef.current.has(job.id)) return
-        reviewJobIdRef.current = job.id
-        setReviewPending(true)
-        setCachedReviewJob(docId, job.id, [...annotationsBeforeReviewRef.current])
-        // 极快任务也可能在返回前就已终态（REST 直接拿到终态）
-        if (job.status !== 'running') {
-          finishDocumentReview({
-            job_id: job.id,
-            document_id: docId,
-            status: job.status === 'failed' ? 'failed' : 'succeeded',
-            error: job.error,
-            count: 0,
-          })
-        }
-      } catch (err) {
-        annotationsBeforeReviewRef.current = new Set()
-        throw err
+  const startReview = useCallback(async () => {
+    if (!docId || isDemo || reviewStarting || reviewPending) return
+    setReviewStarting(true)
+    annotationsBeforeReviewRef.current = new Set(
+      (annotationsQuery.data ?? []).map((a) => a.id),
+    )
+    try {
+      const { data: job } = await requestReview([docId])
+      // 极快任务可能在 POST promise 落地前先到频道终态事件；此时提示已出、
+      // 列表已刷新，不要再置 pending（否则永远没人来清它）。
+      if (settledReviewJobsRef.current.has(job.id)) return
+      reviewJobIdRef.current = job.id
+      setReviewPending(true)
+      setCachedReviewJob(docId, job.id, [...annotationsBeforeReviewRef.current])
+      // 极快任务也可能在返回前就已终态（REST 直接拿到终态）
+      if (job.status !== 'running') {
+        finishDocumentReview({
+          job_id: job.id,
+          document_id: docId,
+          status: job.status === 'failed' ? 'failed' : 'succeeded',
+          error: job.error,
+          count: 0,
+        })
       }
-    },
-    [docId, isDemo, annotationsQuery.data, finishDocumentReview],
-  )
+    } catch (err) {
+      annotationsBeforeReviewRef.current = new Set()
+      if (err instanceof ApiError && err.code === 'no_annotation_actor') {
+        flash.warning(t('docs.review.noActor'))
+      } else {
+        flash.error(
+          err instanceof ApiError
+            ? err.summary
+            : err instanceof Error
+              ? err.message
+              : t('docs.review.failed'),
+        )
+      }
+    } finally {
+      setReviewStarting(false)
+    }
+  }, [
+    docId,
+    isDemo,
+    reviewStarting,
+    reviewPending,
+    annotationsQuery.data,
+    finishDocumentReview,
+    flash,
+    t,
+  ])
 
   // 从缓存捞回在飞评审后立刻补一次终态：频道 onJoined 也会补，但 socket 连不上
   // 时那条路走不到，转圈就永远停不下来。
@@ -2704,22 +2723,24 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                   <button
                     type="button"
                     title={t('docs.review.actionTitle')}
-                    aria-busy={reviewPending}
-                    disabled={reviewPending}
-                    onClick={() => setReviewDialogOpen(true)}
+                    aria-busy={reviewStarting || reviewPending}
+                    disabled={reviewStarting || reviewPending}
+                    onClick={() => void startReview()}
                     className={cn(
                       'flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.84rem] transition-colors',
-                      reviewPending
+                      reviewStarting || reviewPending
                         ? 'cursor-wait border-primary/30 bg-primary-soft font-semibold text-primary'
                         : 'border-border bg-card text-muted-foreground hover:text-heading',
                     )}
                   >
-                    {reviewPending ? (
+                    {reviewStarting || reviewPending ? (
                       <LoaderCircle className="size-3.5 animate-spin" />
                     ) : (
                       <Sparkles className="size-3.5" />
                     )}
-                    {reviewPending ? t('docs.review.pending') : t('docs.review.action')}
+                    {reviewStarting || reviewPending
+                      ? t('docs.review.pending')
+                      : t('docs.review.action')}
                   </button>
                 ) : null}
               </>
@@ -3133,7 +3154,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 }}
                 reviewFilter={reviewBatchIds}
                 onClearReviewFilter={() => setReviewBatchIds(null)}
-                onRequestReview={() => setReviewDialogOpen(true)}
+                onRequestReview={() => void startReview()}
                 className="min-h-0 flex-1"
               />
             </div>
@@ -3306,15 +3327,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         />
       ) : null}
 
-      {!isDemo ? (
-        <ReviewRequestDialog
-          open={reviewDialogOpen}
-          currentDocumentId={docId}
-          onOpenChange={setReviewDialogOpen}
-          onSubmit={startReview}
-        />
-      ) : null}
-
       <SelectionActionMenu
         visible={
           (actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
@@ -3459,5 +3471,3 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     </div>
   )
 }
-
-
