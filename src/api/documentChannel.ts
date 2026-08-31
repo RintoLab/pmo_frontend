@@ -22,6 +22,19 @@ export type AnnotationReplyEvent = {
   error: string | null
 }
 
+/**
+ * 整体评审的终态事件。只落在被评审的那篇频道上，一次评审涉及几篇
+ * 就有几个频道各推一次；count 是实际落库的条数（0 = 这篇没找出问题）。
+ * 不带意见正文，收到后要重新拉批注列表。
+ */
+export type DocumentReviewEvent = {
+  job_id: number
+  document_id: string
+  status: 'succeeded' | 'failed'
+  error: string | null
+  count: number
+}
+
 export type DocumentChannelListeners = {
   onDecomposition?: (decomposition: Decomposition | null) => void
   onDecompositionOutput?: (payload: {
@@ -29,6 +42,7 @@ export type DocumentChannelListeners = {
     chunk: string
   }) => void
   onAnnotationReply?: (payload: AnnotationReplyEvent) => void
+  onDocumentReview?: (payload: DocumentReviewEvent) => void
   onError?: (reason: string) => void
   onJoined?: () => void
   onClosed?: () => void
@@ -93,6 +107,29 @@ export function annotationReplyFromPayload(
     annotation_id: rec.annotation_id,
     status: rec.status,
     error: typeof rec.error === 'string' ? rec.error : null,
+  }
+}
+
+/** count / error 允许缺席（分别回落 0 / null）；身份与终态字段必须齐全。 */
+export function documentReviewFromPayload(raw: unknown): DocumentReviewEvent | null {
+  const rec = asRecord(raw)
+  if (!rec) return null
+  if (
+    typeof rec.job_id !== 'number' ||
+    !Number.isInteger(rec.job_id) ||
+    rec.job_id <= 0 ||
+    typeof rec.document_id !== 'string' ||
+    rec.document_id.length === 0 ||
+    (rec.status !== 'succeeded' && rec.status !== 'failed')
+  ) {
+    return null
+  }
+  return {
+    job_id: rec.job_id,
+    document_id: rec.document_id,
+    status: rec.status,
+    error: typeof rec.error === 'string' ? rec.error : null,
+    count: typeof rec.count === 'number' && Number.isFinite(rec.count) && rec.count >= 0 ? rec.count : 0,
   }
 }
 
@@ -205,6 +242,11 @@ export class DocumentChannelClient {
     channel.on('annotation_reply', (payload: unknown) => {
       const event = annotationReplyFromPayload(payload)
       if (event) this.listeners.onAnnotationReply?.(event)
+    })
+
+    channel.on('document_review', (payload: unknown) => {
+      const event = documentReviewFromPayload(payload)
+      if (event) this.listeners.onDocumentReview?.(event)
     })
   }
 

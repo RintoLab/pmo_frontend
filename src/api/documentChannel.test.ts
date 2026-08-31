@@ -3,6 +3,7 @@ import {
   annotationReplyFromPayload,
   decompositionFromPayload,
   decompositionOutputFromPayload,
+  documentReviewFromPayload,
   parseDecomposition,
 } from '@/api/documentChannel'
 import type { Decomposition } from '@/types/docs'
@@ -84,6 +85,69 @@ describe('annotationReplyFromPayload', () => {
         status: 'running',
       }),
     ).toBeNull()
+  })
+})
+
+describe('documentReviewFromPayload', () => {
+  it('reads terminal review events with a count', () => {
+    expect(
+      documentReviewFromPayload({
+        job_id: 7,
+        document_id: 'doc-1',
+        status: 'succeeded',
+        error: null,
+        count: 5,
+      }),
+    ).toEqual({
+      job_id: 7,
+      document_id: 'doc-1',
+      status: 'succeeded',
+      error: null,
+      count: 5,
+    })
+    expect(
+      documentReviewFromPayload({
+        job_id: 8,
+        document_id: 'doc-2',
+        status: 'failed',
+        error: 'model exploded',
+        count: 0,
+      }),
+    ).toEqual({
+      job_id: 8,
+      document_id: 'doc-2',
+      status: 'failed',
+      error: 'model exploded',
+      count: 0,
+    })
+  })
+
+  it('falls back for a missing count / error but keeps the event', () => {
+    expect(
+      documentReviewFromPayload({
+        job_id: 9,
+        document_id: 'doc-3',
+        status: 'succeeded',
+      }),
+    ).toEqual({
+      job_id: 9,
+      document_id: 'doc-3',
+      status: 'succeeded',
+      error: null,
+      count: 0,
+    })
+  })
+
+  it('ignores malformed events', () => {
+    expect(documentReviewFromPayload({ document_id: 'doc-1' })).toBeNull()
+    expect(
+      documentReviewFromPayload({
+        job_id: 7,
+        document_id: 'doc-1',
+        status: 'running',
+      }),
+    ).toBeNull()
+    expect(documentReviewFromPayload(null)).toBeNull()
   })
 })
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -412,6 +412,8 @@ export function ConversationDetail({
   onSend,
   onAnswerUi,
   onOpenAnnotation,
+  /** 详情头部右侧的扩展槽（如话题的「审阅并提交」入口） */
+  headerSlot = null,
 }: {
   conversation: ConversationListItem
   turns: ConversationTurn[]
@@ -448,6 +450,7 @@ export function ConversationDetail({
   ) => Promise<void>
   onAnswerUi: (payload: PiAnswerPayload) => Promise<void> | void
   onOpenAnnotation?: (annotationId: string) => void
+  headerSlot?: ReactNode
 }) {
   const { t, locale } = useI18n()
   const [composer, setComposer] = useState('')
@@ -848,6 +851,7 @@ export function ConversationDetail({
                 </h2>
               </div>
             </div>
+            {headerSlot}
             {panelToggle}
           </div>
         )}

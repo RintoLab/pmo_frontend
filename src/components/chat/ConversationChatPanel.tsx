@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { MessagesSquare } from 'lucide-react'
 import { listActors } from '@/api/actors'
 import { listAiModels } from '@/api/aiModels'
@@ -29,6 +30,7 @@ import {
   ConversationPanelExpandButton,
 } from '@/components/docs/ConversationPanel'
 import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
+import { WorkingSetReviewButton } from '@/components/docs/WorkingSetReviewDialog'
 import type { ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
 import { Spinner } from '@/components/ui/spinner'
 import { useFlash } from '@/components/ui/flashContext'
@@ -45,6 +47,7 @@ import {
   resolveActors,
   resourceRefsFromTurns,
   toListItem,
+  conversationTitle,
 } from '@/lib/conversations'
 import { cn } from '@/lib/utils'
 import {
@@ -117,6 +120,7 @@ export const ConversationChatPanel = forwardRef<
 ) {
   const t = useT()
   const flash = useFlash()
+  const navigate = useNavigate()
   const conversationsQuery = useAsync(
     async (signal) => (await listConversations(undefined, signal)).data,
     [],
@@ -911,6 +915,23 @@ export const ConversationChatPanel = forwardRef<
       aiModelCatalog={aiModelCatalog}
       aiSelection={displayedAiSelection}
       attachmentActorId={defaults.human?.id ?? null}
+      headerSlot={
+        !isDraft && displayedConversation ? (
+          <WorkingSetReviewButton
+            conversationId={displayedConversation.id}
+            conversationTitle={conversationTitle(
+              displayedConversation,
+              t('conv.untitled'),
+            )}
+            humanActorId={defaults.human?.id ?? null}
+            onCommitted={() => void reloadConversations()}
+            onResolveContention={(documentId) => {
+              // 全局页面没有就地裁决视图：跳到那篇文档的工作台
+              navigate(`/documents/${documentId}`)
+            }}
+          />
+        ) : null
+      }
       onAiSelectionChange={(selection) => void changeAiSelection(selection)}
       onRename={isDraft ? undefined : renameConversation}
       expanded={expanded}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronLeft, MessageSquarePlus, MessagesSquare } from 'lucide-react'
+import { Bot, ChevronLeft, MessageSquarePlus, MessagesSquare, X } from 'lucide-react'
 import { AnnotationCard } from '@/components/docs/AnnotationCard'
 import { AnnTopicButton } from '@/components/docs/ConversationPanel'
 import { annCollabVisual } from '@/lib/annCollab'
@@ -41,6 +41,11 @@ export function AnnotationSidebar({
   /** 从话题点进批注后，可跳回该话题 */
   returnToTopic = null,
   onReturnToTopic,
+  /** 「本次评审的 N 条」临时分组：只显示这批 id；null = 不启用 */
+  reviewFilter = null,
+  onClearReviewFilter,
+  /** 空态入口：让 AI 通读一遍（冷启动最自然的方式） */
+  onRequestReview,
   className,
 }: {
   annotations: Annotation[]
@@ -67,6 +72,9 @@ export function AnnotationSidebar({
   onOpenConversation?: (id: string, fromAnnotationId?: string) => void
   returnToTopic?: { id: string; title: string } | null
   onReturnToTopic?: () => void
+  reviewFilter?: ReadonlySet<string> | null
+  onClearReviewFilter?: () => void
+  onRequestReview?: () => void
   className?: string
 }) {
   const { t } = useI18n()
@@ -81,6 +89,16 @@ export function AnnotationSidebar({
     () => partitionAnnotations(annotations),
     [annotations],
   )
+
+  // 「本次评审的 N 条」：过滤只影响列表，不动确认/未确认的分区逻辑。
+  // 一批里可能混着已确认的（用户边看边确认），两组都要能显示。
+  const filtering = Boolean(reviewFilter && reviewFilter.size > 0)
+  const visibleUnconfirmed = filtering
+    ? unconfirmed.filter((ann) => reviewFilter?.has(ann.id))
+    : unconfirmed
+  const visibleConfirmed = filtering
+    ? confirmed.filter((ann) => reviewFilter?.has(ann.id))
+    : confirmed
 
   const convsByAnnId = useMemo(() => {
     const map = new Map<string, ConversationListItem[]>()
@@ -155,6 +173,23 @@ export function AnnotationSidebar({
           </button>
         ) : null}
 
+        {filtering && reviewFilter ? (
+          <div className="flex shrink-0 items-center gap-1.5 border-b border-primary/20 bg-primary-soft/40 px-3 py-2">
+            <Bot className="size-3.5 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-primary">
+              {t('ann.reviewBatch.chip', { n: reviewFilter.size })}
+            </span>
+            <button
+              type="button"
+              className="flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[0.75rem] font-medium text-primary hover:bg-primary-soft"
+              onClick={onClearReviewFilter}
+              aria-label={t('ann.reviewBatch.clear')}
+            >
+              <X className="size-3" />
+            </button>
+          </div>
+        ) : null}
+
         {composeOpen ? (
           <div className="shrink-0 border-b border-border px-3.5 py-3">
             <p className="mb-1.5 text-[0.8rem] text-muted-foreground">
@@ -197,14 +232,28 @@ export function AnnotationSidebar({
             <div className="flex justify-center py-8">
               <Spinner />
             </div>
-          ) : unconfirmed.length === 0 && confirmed.length === 0 ? (
-            <EmptyState
-              title={t('ann.empty.title')}
-              description={t('ann.empty.desc')}
-            />
+          ) : visibleUnconfirmed.length === 0 && visibleConfirmed.length === 0 ? (
+            filtering ? (
+              <p className="px-3 py-6 text-center text-[0.82rem] text-muted-foreground">
+                {t('ann.reviewBatch.empty')}
+              </p>
+            ) : (
+              <EmptyState
+                title={t('ann.empty.title')}
+                description={t('ann.empty.desc')}
+                action={
+                  onRequestReview ? (
+                    <Button size="sm" variant="secondary" onClick={onRequestReview}>
+                      <Bot />
+                      {t('docs.review.action')}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )
           ) : (
             <>
-              {unconfirmed.map((ann) => (
+              {visibleUnconfirmed.map((ann) => (
                 <AnnotationCard
                   key={ann.id}
                   annotation={ann}
@@ -230,7 +279,7 @@ export function AnnotationSidebar({
                 />
               ))}
 
-              {confirmed.length > 0 ? (
+              {visibleConfirmed.length > 0 ? (
                 <div className="mt-2 border-t border-border pt-2">
                   <button
                     type="button"
@@ -239,11 +288,11 @@ export function AnnotationSidebar({
                   >
                     {showConfirmed
                       ? t('ann.section.hideConfirmed')
-                      : t('ann.section.showConfirmed', { n: confirmed.length })}
+                      : t('ann.section.showConfirmed', { n: visibleConfirmed.length })}
                   </button>
                   {showConfirmed ? (
                     <div className="mt-2 flex flex-col gap-2">
-                      {confirmed.map((ann) => (
+                      {visibleConfirmed.map((ann) => (
                         <AnnotationCard
                           key={ann.id}
                           annotation={ann}
