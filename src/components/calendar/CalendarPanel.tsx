@@ -3,6 +3,7 @@ import {
   CalendarCheck2,
   CalendarDays,
   CalendarOff,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -52,6 +53,8 @@ export function CalendarPanel({
   const [pendingAction, setPendingAction] = useState<'all-day' | 'remove' | null>(null)
   const [leaveMinutes, setLeaveMinutes] = useState('60')
   const [leaveName, setLeaveName] = useState('')
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false)
+  const [pickerYear, setPickerYear] = useState(() => Number(month.slice(0, 4)))
   const dayMap = useMemo(() => new Map(days.map((day) => [day.day, day])), [days])
   const importedYears = useMemo(() => new Set(imports.map((row) => row.year)), [imports])
   const dates = eachDay(from, daysBetween(from, to) + 1)
@@ -175,16 +178,84 @@ export function CalendarPanel({
             >
               <ChevronLeft className="size-4" />
             </Button>
-            <TextInput
-              type="month"
-              value={month.slice(0, 7)}
-              aria-label={t('planning.monthPicker')}
-              title={t('planning.monthPicker')}
-              className="h-[34px] w-[9.75rem] rounded-full py-1 text-[0.84rem] font-semibold"
-              onChange={(event) => {
-                if (event.target.value) onMonthChange(`${event.target.value}-01`)
+            <Popover
+              open={monthPickerOpen}
+              onOpenChange={(open) => {
+                setMonthPickerOpen(open)
+                if (open) setPickerYear(Number(month.slice(0, 4)))
               }}
-            />
+            >
+              <PopoverTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={t('planning.monthPicker')}
+                  title={t('planning.monthPicker')}
+                  className="h-[34px] w-[10.75rem] justify-between rounded-full px-3 text-[0.84rem] font-semibold"
+                >
+                  <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate text-center">{monthLabel}</span>
+                  <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="center"
+                className="w-64 p-3"
+                aria-label={t('planning.monthPicker')}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="size-8"
+                    title={t('planning.previousYear')}
+                    aria-label={t('planning.previousYear')}
+                    onClick={() => setPickerYear((year) => year - 1)}
+                  >
+                    <ChevronLeft className="size-4" />
+                  </Button>
+                  <span className="font-mono text-sm font-semibold tabular-nums text-heading">
+                    {pickerYear}
+                  </span>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="size-8"
+                    title={t('planning.nextYear')}
+                    aria-label={t('planning.nextYear')}
+                    onClick={() => setPickerYear((year) => year + 1)}
+                  >
+                    <ChevronRight className="size-4" />
+                  </Button>
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-1">
+                  {Array.from({ length: 12 }, (_, index) => {
+                    const monthNumber = String(index + 1).padStart(2, '0')
+                    const value = `${pickerYear}-${monthNumber}-01`
+                    const selected = value.slice(0, 7) === monthPrefix
+                    return (
+                      <Button
+                        key={monthNumber}
+                        size="sm"
+                        variant={selected ? 'primary' : 'ghost'}
+                        className="h-8 rounded-md px-2 text-[0.78rem]"
+                        aria-label={formatIsoDay(value, locale, {
+                          year: 'numeric',
+                          month: 'long',
+                        })}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          onMonthChange(value)
+                          setMonthPickerOpen(false)
+                        }}
+                      >
+                        {formatIsoDay(value, locale, { month: 'short' })}
+                      </Button>
+                    )
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
             <Button
               size="icon"
               variant="ghost"

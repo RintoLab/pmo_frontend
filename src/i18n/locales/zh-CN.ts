@@ -122,6 +122,8 @@ export default {
   'planning.nextWeeks': '后四周',
   'planning.previousMonth': '上个月',
   'planning.nextMonth': '下个月',
+  'planning.previousYear': '上一年',
+  'planning.nextYear': '下一年',
   'planning.previousWeek': '上一周',
   'planning.nextWeek': '下一周',
   'planning.weekSwitcher': '周切换',

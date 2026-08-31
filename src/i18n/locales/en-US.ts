@@ -135,6 +135,8 @@ const dict: Record<MessageKey, string> = {
   'planning.nextWeeks': 'Next four weeks',
   'planning.previousMonth': 'Previous month',
   'planning.nextMonth': 'Next month',
+  'planning.previousYear': 'Previous year',
+  'planning.nextYear': 'Next year',
   'planning.previousWeek': 'Previous week',
   'planning.nextWeek': 'Next week',
   'planning.weekSwitcher': 'Week switcher',
