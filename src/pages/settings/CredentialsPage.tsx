@@ -167,7 +167,9 @@ export function CredentialsPage() {
               <TableHead>{t('credentials.colUsername')}</TableHead>
               <TableHead>{t('credentials.colCreated')}</TableHead>
               <TableHead>{t('credentials.colUpdated')}</TableHead>
-              <TableHead />
+              <TableHead>
+                <span className="sr-only">{t('common.actions')}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
