@@ -105,7 +105,11 @@ export function CalendarPanel({
                     {t('planning.calendar.info')}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-72" align="start">
+                <PopoverContent
+                  className="w-72"
+                  align="start"
+                  aria-label={t('planning.calendar.info')}
+                >
                   <p className="mb-2 text-[0.7rem] font-bold tracking-[0.08em] text-heading uppercase">
                     {t('planning.calendar.legend')}
                   </p>
