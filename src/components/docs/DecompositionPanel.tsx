@@ -2,10 +2,12 @@ import { Link } from 'react-router-dom'
 import {
   ArrowRight,
   ChevronDown,
+  Ellipsis,
   ListTree,
   Loader2,
   PackageCheck,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -37,11 +39,15 @@ type DocumentActionsMenuProps = {
   decomposition: Decomposition | null
   output: string
   receivedOutput: boolean
+  decompositionEnabled?: boolean
   decomposeBusy?: boolean
   fileBusy?: boolean
+  reviewBusy?: boolean
+  reviewDisabled?: boolean
   onStartDecomposition?: () => void
   onRetryDecomposition?: () => void
   onFile?: () => void
+  onReview?: () => void
   className?: string
 }
 
@@ -52,11 +58,15 @@ export function DocumentActionsMenu({
   decomposition,
   output,
   receivedOutput,
+  decompositionEnabled = false,
   decomposeBusy = false,
   fileBusy = false,
+  reviewBusy = false,
+  reviewDisabled = false,
   onStartDecomposition,
   onRetryDecomposition,
   onFile,
+  onReview,
   className,
 }: DocumentActionsMenuProps) {
   const { t } = useI18n()
@@ -80,10 +90,10 @@ export function DocumentActionsMenu({
           variant="secondary"
           size="sm"
           aria-label={t('common.actions')}
-          aria-busy={decomposeBusy || fileBusy || undefined}
+          aria-busy={reviewBusy || decomposeBusy || fileBusy || undefined}
           className={cn('data-[state=open]:bg-muted-hover', className)}
         >
-          <ListTree className="size-3.5" aria-hidden />
+          <Ellipsis className="size-3.5" aria-hidden />
           {t('common.actions')}
           <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
         </Button>
@@ -92,105 +102,123 @@ export function DocumentActionsMenu({
         align="end"
         className="w-[min(28rem,calc(100vw-2rem))] max-w-none"
       >
-        {status === 'succeeded' && decomposition?.result_document_id ? (
-          <DropdownMenuItem asChild>
-            <Link
-              to={`/documents/${decomposition.result_document_id}`}
-              title={t('docs.decompose.openResult')}
-              className="font-semibold text-primary focus:text-primary [&_svg]:text-primary"
-            >
-              <ListTree />
-              {statusLabel}
-              <ArrowRight className="ml-auto" aria-hidden />
-            </Link>
+        {onReview ? (
+          <DropdownMenuItem
+            disabled={reviewBusy || reviewDisabled}
+            title={t('docs.review.actionHint')}
+            aria-busy={reviewBusy || undefined}
+            onSelect={() => onReview()}
+          >
+            {reviewBusy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {reviewBusy ? t('docs.review.pending') : t('docs.review.action')}
           </DropdownMenuItem>
-        ) : (
-          <DropdownMenuLabel className="flex items-center gap-2 text-[0.88rem] normal-case tracking-normal text-heading">
-            {inFlight ? (
-              <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+        ) : null}
+
+        {decompositionEnabled ? (
+          <>
+            {onReview ? <DropdownMenuSeparator /> : null}
+
+            {status === 'succeeded' && decomposition?.result_document_id ? (
+              <DropdownMenuItem asChild>
+                <Link
+                  to={`/documents/${decomposition.result_document_id}`}
+                  title={t('docs.decompose.openResult')}
+                  className="font-semibold text-primary focus:text-primary [&_svg]:text-primary"
+                >
+                  <ListTree />
+                  {statusLabel}
+                  <ArrowRight className="ml-auto" aria-hidden />
+                </Link>
+              </DropdownMenuItem>
             ) : (
-              <ListTree className="size-4 text-primary" aria-hidden />
+              <DropdownMenuLabel className="flex items-center gap-2 text-[0.88rem] normal-case tracking-normal text-heading">
+                {inFlight ? (
+                  <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+                ) : (
+                  <ListTree className="size-4 text-primary" aria-hidden />
+                )}
+                {statusLabel}
+              </DropdownMenuLabel>
             )}
-            {statusLabel}
-          </DropdownMenuLabel>
-        )}
 
-        <div
-          className="px-2.5 pt-1 pb-2 text-[0.82rem] leading-relaxed text-muted-foreground"
-          aria-live="polite"
-        >
-          {!decomposition ? <p>{t('docs.decompose.hint')}</p> : null}
-          {status === 'pending' ? <p>{t('docs.decompose.pendingHint')}</p> : null}
-          {status === 'running' && !receivedOutput ? (
-            <p>{t('docs.decompose.noReplay')}</p>
-          ) : null}
-
-          {decomposition?.status === 'failed' && decomposition.error ? (
-            <Alert
-              variant="error"
-              title={t('docs.decompose.errorTitle')}
-              className="mt-1"
+            <div
+              className="px-2.5 pt-1 pb-2 text-[0.82rem] leading-relaxed text-muted-foreground"
+              aria-live="polite"
             >
-              <pre className="whitespace-pre-wrap break-words font-mono text-[0.82rem] leading-relaxed">
-                {decomposition.error}
-              </pre>
-            </Alert>
-          ) : null}
+              {!decomposition ? <p>{t('docs.decompose.hint')}</p> : null}
+              {status === 'pending' ? <p>{t('docs.decompose.pendingHint')}</p> : null}
+              {status === 'running' && !receivedOutput ? (
+                <p>{t('docs.decompose.noReplay')}</p>
+              ) : null}
 
-          {status === 'running' || (status === 'pending' && output) ? (
-            <OutputStream
-              output={output}
-              emptyHint={t('docs.decompose.outputWaiting')}
-            />
-          ) : null}
+              {decomposition?.status === 'failed' && decomposition.error ? (
+                <Alert
+                  variant="error"
+                  title={t('docs.decompose.errorTitle')}
+                  className="mt-1"
+                >
+                  <pre className="whitespace-pre-wrap break-words font-mono text-[0.82rem] leading-relaxed">
+                    {decomposition.error}
+                  </pre>
+                </Alert>
+              ) : null}
 
-          {status === 'succeeded' && output ? (
-            <details className="mt-2">
-              <summary className="cursor-pointer hover:text-heading">
-                {t('docs.decompose.showOutput')}
-              </summary>
-              <OutputStream output={output} />
-            </details>
-          ) : null}
-        </div>
+              {status === 'running' || (status === 'pending' && output) ? (
+                <OutputStream
+                  output={output}
+                  emptyHint={t('docs.decompose.outputWaiting')}
+                />
+              ) : null}
 
-        {!decomposition && onStartDecomposition ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={decomposeBusy}
-              onSelect={() => onStartDecomposition()}
-            >
-              <ListTree />
-              {t('docs.decompose.action')}
-            </DropdownMenuItem>
-          </>
-        ) : null}
+              {status === 'succeeded' && output ? (
+                <details className="mt-2">
+                  <summary className="cursor-pointer hover:text-heading">
+                    {t('docs.decompose.showOutput')}
+                  </summary>
+                  <OutputStream output={output} />
+                </details>
+              ) : null}
+            </div>
 
-        {status === 'failed' && onRetryDecomposition ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={decomposeBusy}
-              onSelect={() => onRetryDecomposition()}
-            >
-              <RotateCcw />
-              {t('docs.decompose.retry')}
-            </DropdownMenuItem>
-          </>
-        ) : null}
+            {!decomposition && onStartDecomposition ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={decomposeBusy}
+                  onSelect={() => onStartDecomposition()}
+                >
+                  <ListTree />
+                  {t('docs.decompose.action')}
+                </DropdownMenuItem>
+              </>
+            ) : null}
 
-        {onFile ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              disabled={fileBusy}
-              title={t('docs.file.hint')}
-              onSelect={() => onFile()}
-            >
-              <PackageCheck />
-              {t('docs.file.action')}
-            </DropdownMenuItem>
+            {status === 'failed' && onRetryDecomposition ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={decomposeBusy}
+                  onSelect={() => onRetryDecomposition()}
+                >
+                  <RotateCcw />
+                  {t('docs.decompose.retry')}
+                </DropdownMenuItem>
+              </>
+            ) : null}
+
+            {onFile ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={fileBusy}
+                  title={t('docs.file.hint')}
+                  onSelect={() => onFile()}
+                >
+                  <PackageCheck />
+                  {t('docs.file.action')}
+                </DropdownMenuItem>
+              </>
+            ) : null}
           </>
         ) : null}
       </DropdownMenuContent>
