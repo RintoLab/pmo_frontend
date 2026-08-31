@@ -107,6 +107,7 @@ import {
   orderDrafts,
   partitionAnnotations,
   pickMarkKind,
+  sortByDocumentOrder,
   type SelectionAnchorDraft,
   type TextMarkSpec,
 } from '@/lib/annotations'
@@ -432,6 +433,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const title = doc ? documentTitle(doc) : ''
   const blocks = useMemo(() => (doc ? documentBlocks(doc) : []), [doc])
   const hasContent = blocks.length > 0
+  const orderedBlockIds = useMemo(() => blocks.map((b) => b.id), [blocks])
 
   // ---- 拆解任务（formal → 任务文档 draft） ------------------------------------
   const [decomposition, setDecomposition] = useState<Decomposition | null>(null)
@@ -894,9 +896,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     [contentions, proposalsByBlock],
   )
   const revisions = useMemo(() => revisionsQuery.data ?? [], [revisionsQuery.data])
+  // 后端按写入时间返回；侧栏要顺着文章从上往下读，在这里统一重排，
+  // 下游（侧栏分组、批次过滤、正文 mark）都跟着走同一个顺序。
   const annotations = useMemo(
-    () => annotationsQuery.data ?? [],
-    [annotationsQuery.data],
+    () => sortByDocumentOrder(annotationsQuery.data ?? [], orderedBlockIds),
+    [annotationsQuery.data, orderedBlockIds],
   )
   const defaultActors = useMemo(
     () => resolveActors((actorsQuery.data ?? []).filter((a) => a.enabled)),
@@ -967,8 +971,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     () => new Set(contextAnnotationIds),
     [contextAnnotationIds],
   )
-  const orderedBlockIds = useMemo(() => blocks.map((b) => b.id), [blocks])
-
   const project = useMemo(() => {
     if (!doc?.project_id) return null
     return (projectsQuery.data ?? []).find((p) => p.id === doc.project_id) ?? null
