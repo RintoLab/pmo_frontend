@@ -36,6 +36,20 @@ export function hasPartialStaleAnchors(ann: Annotation): boolean {
   return staleCount > 0 && staleCount < ann.anchors.length
 }
 
+/**
+ * 正文里能不能把这条批注定位到具体文字。
+ *
+ * 需要有未失效、且带 selected_text 的锚点 —— 只有这种锚点才会被
+ * [wrapTextHighlight] 包成 mark。AI 通读产出的批注只锚到整段
+ * （selected_text 为 null），失效锚点的原文也已在正文里找不到，
+ * 两者都落到 false：正文无 mark 可挂，动作菜单也无处可指。
+ */
+export function hasLocatableSelection(ann: Annotation | null | undefined): boolean {
+  return Boolean(
+    ann?.anchors.some((a) => !a.stale && Boolean(a.selected_text?.trim())),
+  )
+}
+
 /** block_id → 锚定到它的批注（调用方先过滤已确认项） */
 export function groupByBlockId(annotations: Annotation[]): Map<string, Annotation[]> {
   const map = new Map<string, Annotation[]>()

@@ -166,6 +166,35 @@ export type DocumentCommitInput = {
   change_summary?: string | null
 }
 
+// ---- 整体评审 / 跨文档工作集（2026-08-31 批次） ------------------------------
+
+/** 一次整体评审最多收的文档数；超了服务端整批拒，前端在选择器里就该挡住 */
+export const REVIEW_MAX_DOCUMENTS = 8
+
+/**
+ * GET /conversations/{id}/proposals 的一个分组：一篇文档 + 挂在它上面的 live 提案。
+ * 文档顺序 = 话题最先碰到它的顺序（服务端排好）。
+ */
+export interface WorkingSetEntry {
+  document: Document
+  proposals: (BlockProposal & {
+    /** 同一个槽上还有别人的 live 提案；没裁决前这条提交不了 */
+    contended: boolean
+  })[]
+}
+
+/** 跨文档审核界面的一次读：整个话题现在挂着什么 */
+export interface ConversationWorkingSet {
+  document_count: number
+  proposal_count: number
+  documents: WorkingSetEntry[]
+}
+
+/** POST /commits 的单条 = 单篇 commit 入参 + document_id */
+export type BatchCommitEntry = DocumentCommitInput & {
+  document_id: string
+}
+
 /** 列表筛选：全部 / 某项目 / 未归属；可选按生命周期 status 过滤 */
 export type DocumentListFilter = (
   | { scope: 'all' }

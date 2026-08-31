@@ -52,6 +52,11 @@ const dict: Record<MessageKey, string> = {
     'No one is assigned to run estimates — pick one in Settings',
   'error.code.no_annotation_actor':
     'No one is assigned to reply to annotations — pick one in Settings',
+  'error.code.no_documents': 'A review needs at least one document',
+  'error.code.too_many_documents':
+    'A single review takes at most {limit} documents',
+  'error.code.duplicate_document':
+    'The same document appears twice in one commit',
   'error.code.task_not_splittable': 'The task cannot be split in its current state',
   'error.code.unauthorized': 'Unauthorized; check the deployment token configuration',
   'error.code.forbidden': 'You do not have permission to perform this action',
@@ -674,6 +679,35 @@ const dict: Record<MessageKey, string> = {
   'docs.decompose.noActor': 'No one is assigned to run breakdowns',
   'docs.decompose.noActorLink': 'Open settings',
   'docs.decompose.failedStart': 'Could not start breakdown',
+
+  // Overall review ("let AI read through", produces annotations)
+  'docs.review.action': 'AI read-through',
+  'docs.review.actionTitle': 'Let AI read and comment',
+  'docs.review.actionHint':
+    'AI reads the selected documents end to end and leaves annotations; the output is opinions, never direct edits.',
+  'docs.review.pending': 'AI is reading…',
+  'docs.review.done': 'Read-through done: {n} new annotations on this document',
+  'docs.review.doneEmpty': 'Read-through done: nothing found on this document',
+  'docs.review.failed': 'AI read-through failed',
+  'docs.review.noActor':
+    'No annotation AI is configured. Same role as "let AI reply".',
+  'docs.review.dialog.title': 'Let AI read and comment',
+  'docs.review.dialog.desc':
+    'Cross-document contradictions only surface when the documents are read together; at most {limit} per review.',
+  'docs.review.dialog.search': 'Search documents…',
+  'docs.review.dialog.empty': 'No matching documents',
+  'docs.review.dialog.selected': '{n} / {limit} selected',
+  'docs.review.dialog.limitReached':
+    'Limit of {limit} reached; deselect some first.',
+  'docs.review.dialog.currentBadge': 'Current',
+  'docs.review.dialog.submit': 'Start read-through ({n})',
+  'docs.review.dialog.loadFailed': 'Failed to load the document list',
+  'docs.review.dialog.archived': 'Archived',
+
+  // Annotations: temporary "this review" group
+  'ann.reviewBatch.chip': '{n} from this review',
+  'ann.reviewBatch.clear': 'Exit this review group',
+  'ann.reviewBatch.empty': 'These annotations are no longer in the list.',
   'docs.file.action': 'File as tasks',
   'docs.file.hint':
     'Create project tasks from the heading structure. This can only run once; later edits to the document will not change the tasks.',
@@ -813,6 +847,39 @@ const dict: Record<MessageKey, string> = {
   'proposal.review.commit': 'Commit {n} changes',
   'proposal.review.success': 'Created a new revision with {n} changes',
   'proposal.review.failed': 'Commit failed',
+
+  // Cross-document review surface (conversation working set, one commit for N docs)
+  'proposal.workingSet.entry': 'Review & commit',
+  'proposal.workingSet.entryTitle':
+    'Pending changes proposed in this topic (may span several documents)',
+  'proposal.workingSet.title': 'Review & commit',
+  'proposal.workingSet.desc':
+    'Pending changes from topic "{title}", grouped by document; a discussion that touched several documents commits them together.',
+  'proposal.workingSet.summary': '{docs} documents, {proposals} changes',
+  'proposal.workingSet.loading': 'Loading working set…',
+  'proposal.workingSet.loadFailed': 'Failed to load the working set',
+  'proposal.workingSet.empty': 'This topic has no pending changes.',
+  'proposal.workingSet.emptyDesc':
+    'When the AI proposes edits in this topic, they show up here for review.',
+  'proposal.workingSet.refresh': 'Refresh',
+  'proposal.workingSet.entryCount': '{n} changes',
+  'proposal.workingSet.annotations': 'Annotations resolved by this commit',
+  'proposal.workingSet.annotationsHint':
+    'Annotations belong to one document and can only be confirmed within that document’s group.',
+  'proposal.workingSet.noAnnotations': 'No unconfirmed annotations on this document.',
+  'proposal.workingSet.contentionPending':
+    'This block has competing versions; resolve them before committing.',
+  'proposal.workingSet.goResolve': 'Resolve',
+  'proposal.workingSet.selected': '{n} changes selected',
+  'proposal.workingSet.commit': 'Commit {n} changes',
+  'proposal.workingSet.success': 'Committed {n} changes across {docs} documents',
+  'proposal.workingSet.failed': 'Commit failed',
+  'proposal.workingSet.failedOn': '"{doc}" failed: {message}',
+  'proposal.workingSet.failedOnUnknown': 'Commit failed: {message}',
+  'proposal.workingSet.staleHint':
+    'This document changed since the review started; close and reopen this dialog, then retry.',
+  'proposal.workingSet.needHumanActor':
+    'No human participant available to sign the commit.',
 
   // Annotations (T9.4)
   'ann.menu.label': 'Selection action menu',

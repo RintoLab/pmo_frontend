@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   commitDocument,
+  commitMany,
   decideProposal,
+  getConversationWorkingSet,
   listProposals,
+  parseWorkingSet,
 } from '@/api/proposals'
 
 function jsonResponse(body: unknown, status = 200) {
@@ -65,6 +68,96 @@ describe('proposal API', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/documents/doc-1/commit',
       expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    )
+  })
+})
+
+describe('conversation working set', () => {
+  const workingSetBody = {
+    document_count: 2,
+    proposal_count: 3,
+    documents: [
+      {
+        document: {
+          id: 'doc-1',
+          latest_revision: { id: 'rev-1', title: '需求文档' },
+        },
+        proposals: [
+          { id: 'p-1', block_id: 'b-1', contended: false },
+          { id: 'p-2', block_id: 'b-2', contended: true },
+        ],
+      },
+      {
+        document: {
+          id: 'doc-2',
+          latest_revision: { id: 'rev-2', title: '接口文档' },
+        },
+        proposals: [{ id: 'p-3', block_id: 'b-9', contended: false }],
+      },
+    ],
+  }
+
+  it('fetches the working set of one conversation', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: workingSetBody }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await getConversationWorkingSet('topic/1')
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/conversations/topic%2F1/proposals',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(res.data.document_count).toBe(2)
+    expect(res.data.proposal_count).toBe(3)
+    expect(res.data.documents[0].proposals[1].contended).toBe(true)
+    // contended 缺席时按 false 归一
+    expect(res.data.documents[1].proposals[0].contended).toBe(false)
+  })
+
+  it('rejects malformed working sets instead of passing them through', () => {
+    expect(parseWorkingSet(null)).toBeNull()
+    expect(parseWorkingSet({})).toBeNull()
+    expect(parseWorkingSet({ documents: [], document_count: 0 })).toBeNull()
+    expect(
+      parseWorkingSet({ ...workingSetBody, documents: [{ document: null }] }),
+    ).toBeNull()
+    expect(
+      parseWorkingSet({
+        ...workingSetBody,
+        documents: [{ document: workingSetBody.documents[0].document }],
+      }),
+    ).toBeNull()
+  })
+})
+
+describe('batch commit', () => {
+  it('posts one /commits call with every entry, order preserved', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [{ id: 'r-1' }, { id: 'r-2' }] }, 201))
+    vi.stubGlobal('fetch', fetchMock)
+    const entries = [
+      {
+        document_id: 'doc-1',
+        actor_id: 'human-1',
+        base_revision_id: 'rev-1',
+        block_ids: ['b-1'],
+        source_conversation_id: 'topic-1',
+        change_summary: null,
+      },
+      {
+        document_id: 'doc-2',
+        actor_id: 'human-1',
+        base_revision_id: 'rev-2',
+      },
+    ]
+
+    await commitMany(entries)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/commits',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ commits: entries }),
+      }),
     )
   })
 })

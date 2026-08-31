@@ -13,7 +13,9 @@ import {
   GitCommitHorizontal,
   Highlighter,
   History,
+  LoaderCircle,
   MessagesSquare,
+  Sparkles,
   Stamp,
 } from 'lucide-react'
 import {
@@ -47,7 +49,7 @@ import {
   getDocument,
   listRevisions,
 } from '@/api/documents'
-import { DocumentChannelClient } from '@/api/documentChannel'
+import { DocumentChannelClient, type DocumentReviewEvent } from '@/api/documentChannel'
 import { ApiError } from '@/api/errors'
 import {
   commitDocument,
@@ -57,12 +59,15 @@ import {
 } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { lookupJob } from '@/api/jobs'
+import { requestReview } from '@/api/reviews'
 import { listProjects } from '@/api/projects'
 import {
   AnnotationSidebar,
   type SidebarView,
 } from '@/components/docs/AnnotationSidebar'
 import { DocumentActionsMenu } from '@/components/docs/DecompositionPanel'
+import { ReviewRequestDialog } from '@/components/docs/ReviewRequestDialog'
+import { WorkingSetReviewButton } from '@/components/docs/WorkingSetReviewDialog'
 import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
 import {
   ConversationDetail,
@@ -98,6 +103,7 @@ import {
   annotationMarkClass,
   findAnnotationMark,
   focusQuote,
+  hasLocatableSelection,
   orderDrafts,
   partitionAnnotations,
   pickMarkKind,
@@ -131,6 +137,11 @@ import { getFontOption } from '@/lib/docFonts'
 import { conversationWaitingCount } from '@/lib/conversations'
 import { formatDateTime } from '@/lib/format'
 import { inlineRefToken } from '@/lib/inlineRefs'
+import {
+  clearCachedReviewJob,
+  getCachedReviewJob,
+  setCachedReviewJob,
+} from '@/lib/reviewJobCache'
 import { cn } from '@/lib/utils'
 import type {
   Conversation,
@@ -161,6 +172,14 @@ import {
 } from '@/types/docs'
 
 type Mode = 'read' | 'history'
+
+/**
+ * 一次通读的终态。频道事件带 count；补查 GET /jobs/{id} 拼出来的没有，
+ * 用 null 表示「条数未知，按差集算」。
+ */
+type ReviewOutcome = Omit<DocumentReviewEvent, 'count'> & {
+  count: number | null
+}
 
 type DocumentPageProps = {
   /** 固定文档 id（临时体验页用，不走路由参数） */
@@ -370,6 +389,15 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   >({})
   const [menuBusy, setMenuBusy] = useState(false)
   const [focusToolbarRect, setFocusToolbarRect] = useState<DOMRect | null>(null)
+  // ---- 整体评审（让 AI 通读） -----------------------------------------------
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false)
+  const [reviewPending, setReviewPending] = useState(false)
+  const reviewJobIdRef = useRef<number | null>(null)
+  /** 已处理过终态的评审 job；实测服务端会把同一事件推两遍，按 job_id 去重 */
+  const settledReviewJobsRef = useRef<Set<number>>(new Set())
+  /** 「本次评审的 N 条」临时分组：进页内内存，切文档即清 */
+  const [reviewBatchIds, setReviewBatchIds] = useState<Set<string> | null>(null)
+  const annotationsBeforeReviewRef = useRef<Set<string>>(new Set())
   const articleRef = useRef<HTMLElement | null>(null)
   /** 文档列：独立滚动容器，侧栏不跟着滚 */
   const docColumnRef = useRef<HTMLDivElement | null>(null)
@@ -390,7 +418,15 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     setAnnotationReplyErrors({})
     setDeleteAnnotationTarget(null)
     setUnconfirmAnnotationTarget(null)
-  }, [docId])
+    // 通读可能跑几十秒，中途刷新不该把在飞的作业丢掉：把 job id 与差分快照
+    // 从 localStorage 捞回来，直接进转圈态，终态由频道或下面的补查补上。
+    const cachedReview = isDemo ? null : getCachedReviewJob(docId)
+    reviewJobIdRef.current = cachedReview?.jobId ?? null
+    annotationsBeforeReviewRef.current = new Set(cachedReview?.before ?? [])
+    settledReviewJobsRef.current = new Set()
+    setReviewPending(cachedReview != null)
+    setReviewBatchIds(null)
+  }, [docId, isDemo])
 
   const doc = docQuery.data
   const title = doc ? documentTitle(doc) : ''
@@ -513,6 +549,126 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     )
   }, [finishAnnotationReply])
 
+  // ---- 整体评审：终态处理 / 断线补查 / 发起 ----------------------------------
+
+  /**
+   * document_review 只给终态与条数：重拉一遍列表，拿差集做「本次评审的 N 条」
+   * 临时分组。count: 0 是真答案（这篇没找出问题），不是失败。
+   *
+   * count: null 表示这条终态是补查 GET /jobs/{id} 拼出来的 —— 作业本身不带条数，
+   * 此时用差集的长度当条数报给用户。
+   */
+  const finishDocumentReview = useCallback(
+    (event: ReviewOutcome, opts?: { announce?: boolean }) => {
+      // 同一 job 的终态事件可能重复推送；第二遍起只刷新，不再弹提示
+      if (settledReviewJobsRef.current.has(event.job_id)) return
+      settledReviewJobsRef.current.add(event.job_id)
+      if (settledReviewJobsRef.current.size > 100) {
+        const oldest = settledReviewJobsRef.current.values().next().value
+        if (typeof oldest === 'number') {
+          settledReviewJobsRef.current.delete(oldest)
+        }
+      }
+      const announce = opts?.announce ?? true
+      const ours = reviewJobIdRef.current === event.job_id
+      if (ours) {
+        reviewJobIdRef.current = null
+        setReviewPending(false)
+        clearCachedReviewJob(docId)
+      }
+      void (async () => {
+        // 只有本页发起的评审才有快照可差分；别处发起的只刷新列表
+        let batchIds: string[] = []
+        if (event.status === 'succeeded' && ours) {
+          try {
+            const fresh = await listAnnotations(docId, {})
+            batchIds = fresh.data
+              .map((a) => a.id)
+              .filter((id) => !annotationsBeforeReviewRef.current.has(id))
+          } catch {
+            /* 分组拿不到就算了，提示照常 */
+          }
+        }
+        await reloadAnnotations()
+        if (!announce) return
+        if (event.status === 'failed') {
+          flash.error(event.error ?? t('docs.review.failed'))
+          return
+        }
+        if (batchIds.length > 0) setReviewBatchIds(new Set(batchIds))
+        const count = event.count ?? batchIds.length
+        if (count === 0) {
+          flash.info(t('docs.review.doneEmpty'))
+        } else {
+          flash.success(t('docs.review.done', { n: count }))
+        }
+      })()
+    },
+    [docId, flash, reloadAnnotations, t],
+  )
+
+  // 频道断线重连后补查在飞评审的终态；查不到（已清队）就当结束
+  const reconcileDocumentReviewJob = useCallback(async () => {
+    const jobId = reviewJobIdRef.current
+    if (!jobId) return
+    try {
+      const job = await lookupJob(jobId)
+      if (job?.status === 'running') return
+      // 查不到（已清队）也当结束，否则转圈永远停不下来；但那种情况说不出
+      // 是成功还是失败，只静默收尾，不报条数。
+      finishDocumentReview(
+        {
+          job_id: jobId,
+          document_id: docId,
+          status: job?.status === 'failed' ? 'failed' : 'succeeded',
+          error: job?.error ?? null,
+          count: null,
+        },
+        { announce: job != null },
+      )
+    } catch {
+      // 保留 pending；下次频道重连继续核对。
+    }
+  }, [docId, finishDocumentReview])
+
+  const startReview = useCallback(
+    async (documentIds: readonly string[]) => {
+      if (!docId || isDemo) return
+      annotationsBeforeReviewRef.current = new Set(
+        (annotationsQuery.data ?? []).map((a) => a.id),
+      )
+      try {
+        const { data: job } = await requestReview(documentIds)
+        // 极快任务可能在 POST promise 落地前先到频道终态事件；此时提示已出、
+        // 列表已刷新，不要再置 pending（否则永远没人来清它）。
+        if (settledReviewJobsRef.current.has(job.id)) return
+        reviewJobIdRef.current = job.id
+        setReviewPending(true)
+        setCachedReviewJob(docId, job.id, [...annotationsBeforeReviewRef.current])
+        // 极快任务也可能在返回前就已终态（REST 直接拿到终态）
+        if (job.status !== 'running') {
+          finishDocumentReview({
+            job_id: job.id,
+            document_id: docId,
+            status: job.status === 'failed' ? 'failed' : 'succeeded',
+            error: job.error,
+            count: 0,
+          })
+        }
+      } catch (err) {
+        annotationsBeforeReviewRef.current = new Set()
+        throw err
+      }
+    },
+    [docId, isDemo, annotationsQuery.data, finishDocumentReview],
+  )
+
+  // 从缓存捞回在飞评审后立刻补一次终态：频道 onJoined 也会补，但 socket 连不上
+  // 时那条路走不到，转圈就永远停不下来。
+  useEffect(() => {
+    void reconcileDocumentReviewJob()
+  }, [reconcileDocumentReviewJob])
+
   // 进页拉一次最近 attempt；pending/running 直接进进度态
   useEffect(() => {
     if (!docId || isDemo) {
@@ -558,9 +714,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         setDecomposeReceivedOutput(true)
       },
       onAnnotationReply: finishAnnotationReply,
+      onDocumentReview: (event) => finishDocumentReview(event),
       onJoined: () => {
         // 频道消息不回放：重连后用手里的 job_id 补查终态。
         void reconcileAnnotationReplyJobs()
+        void reconcileDocumentReviewJob()
       },
     })
 
@@ -574,6 +732,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     applyDecomposition,
     finishAnnotationReply,
     reconcileAnnotationReplyJobs,
+    finishDocumentReview,
+    reconcileDocumentReviewJob,
   ])
 
   const startDecomposition = useCallback(async () => {
@@ -832,6 +992,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     for (const a of annotations) map.set(a.id, a)
     return map
   }, [annotations])
+  /** measureFocusToolbar 挂着 scroll/resize 监听，不能因批注变化重订阅 */
+  const annotationByIdRef = useRef(annotationById)
+  annotationByIdRef.current = annotationById
 
   const topicAnnotations = useMemo(() => {
     const ids = uniqueIds([
@@ -961,6 +1124,47 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     composeDrafts,
   ])
 
+  /**
+   * 整段锚定（无 selected_text）与失效锚点在正文里都没有 mark 可挂，
+   * 退而把整个 block 标出来 —— 否则这类批注在正文中完全没有痕迹，
+   * 侧栏点了也不知道它在说哪一段。
+   */
+  const blockToneByBlock = useMemo(() => {
+    const map = new Map<string, 'idle' | 'preview' | 'focus'>()
+    // 正在划选新建时，正文让位给待建批注的预览
+    if ((actionMenuOpen || composerOpen) && composeDrafts.length > 0) return map
+
+    const rank = { idle: 0, preview: 1, focus: 2 } as const
+    const liveBlockIds = new Set(blocks.map((b) => b.id))
+
+    for (const ann of visibleAnnotations) {
+      let tone: 'idle' | 'preview' | 'focus' = 'idle'
+      if (ann.id === focusedAnnotationId || contextAnnIdSet.has(ann.id)) {
+        tone = 'focus'
+      } else if (ann.id === hoveredAnnotationId) tone = 'preview'
+      else if (!showAnnMarks) continue
+
+      for (const a of ann.anchors) {
+        // 锚点还能定位到文字 → 由 mark 表现，不在这里画整段
+        if (!a.stale && a.selected_text?.trim()) continue
+        if (!liveBlockIds.has(a.block_id)) continue
+        const prev = map.get(a.block_id)
+        if (!prev || rank[tone] > rank[prev]) map.set(a.block_id, tone)
+      }
+    }
+    return map
+  }, [
+    visibleAnnotations,
+    blocks,
+    showAnnMarks,
+    focusedAnnotationId,
+    contextAnnIdSet,
+    hoveredAnnotationId,
+    actionMenuOpen,
+    composerOpen,
+    composeDrafts,
+  ])
+
   const setAnnotationDragMode = useCallback((active: boolean) => {
     // 不能通过 state 重渲染：浏览器在 mousedown 时就决定能否开始原生拖拽，
     // 此时替换 mark DOM 会让已识别的拖拽源失效。直接同步切属性才稳定。
@@ -1059,11 +1263,24 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     const root = articleRef.current
     if (!root) return
     const mark = findAnnotationMark(root, annId)
-    if (!mark) {
-      setFocusToolbarRect(null)
+    if (mark) {
+      setFocusToolbarRect(mark.getBoundingClientRect())
       return
     }
-    setFocusToolbarRect(mark.getBoundingClientRect())
+    // 整段锚定或锚点失效时正文里没有 mark：退到 block 本身。不退的话
+    // anchorRect 为 null，菜单会掉进「视口居中」的兜底位，飘得跟正文无关。
+    const ann = annotationByIdRef.current.get(annId)
+    const blockEl = ann
+      ? ann.anchors.reduce<HTMLElement | null>(
+          (found, a) =>
+            found ??
+            root.querySelector<HTMLElement>(
+              `[data-block-id="${CSS.escape(a.block_id)}"]`,
+            ),
+          null,
+        )
+      : null
+    setFocusToolbarRect(blockEl ? blockEl.getBoundingClientRect() : null)
   }, [])
 
   useEffect(() => {
@@ -2481,6 +2698,28 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                   <Highlighter className="size-3.5" />
                   {t('ann.marks.label')}
                 </button>
+                {!isDemo && !archived ? (
+                  <button
+                    type="button"
+                    title={t('docs.review.actionTitle')}
+                    aria-busy={reviewPending}
+                    disabled={reviewPending}
+                    onClick={() => setReviewDialogOpen(true)}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.84rem] transition-colors',
+                      reviewPending
+                        ? 'cursor-wait border-primary/30 bg-primary-soft font-semibold text-primary'
+                        : 'border-border bg-card text-muted-foreground hover:text-heading',
+                    )}
+                  >
+                    {reviewPending ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="size-3.5" />
+                    )}
+                    {reviewPending ? t('docs.review.pending') : t('docs.review.action')}
+                  </button>
+                ) : null}
               </>
             ) : null}
             <ReaderSettings value={settings} onChange={updateSettings} />
@@ -2757,6 +2996,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 )
               const blockProposals = proposalsByBlock.get(block.id) ?? []
               const blockContended = contentionBlockIds.has(block.id)
+              const blockTone = blockToneByBlock.get(block.id)
               return (
                 <div
                   key={block.id}
@@ -2764,6 +3004,12 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                   className={cn(
                     'doc-ann-block relative rounded-sm',
                     focusedHere && 'doc-ann-block--context',
+                    blockTone === 'focus' && 'doc-ann-block--focus',
+                    // 块内已有聚焦的 mark 时，别用整段的弱色把它压下去
+                    blockTone === 'preview' &&
+                      !focusedHere &&
+                      'doc-ann-block--preview',
+                    blockTone === 'idle' && !focusedHere && 'doc-ann-block--has',
                   )}
                 >
                   {blockProposals.length > 0 ? (
@@ -2883,6 +3129,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     fromAnnotationId: focusedAnnotationId ?? undefined,
                   })
                 }}
+                reviewFilter={reviewBatchIds}
+                onClearReviewFilter={() => setReviewBatchIds(null)}
+                onRequestReview={() => setReviewDialogOpen(true)}
                 className="min-h-0 flex-1"
               />
             </div>
@@ -2954,6 +3203,42 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 documentId: docId,
                 annotations,
               }}
+              headerSlot={
+                !isDemo && !draftConversation && activeConvId ? (
+                  <WorkingSetReviewButton
+                    conversationId={activeConvId}
+                    conversationTitle={conversationTitle(
+                      activeConversation,
+                      t('conv.untitled'),
+                    )}
+                    humanActorId={defaultActors.human?.id ?? null}
+                    onCommitted={(result) => {
+                      flash.success(
+                        t('proposal.workingSet.success', {
+                          n: result.proposals,
+                          docs: result.documents,
+                        }),
+                      )
+                      void Promise.all([
+                        docQuery.reload(),
+                        revisionsQuery.reload(),
+                        reloadAnnotations(),
+                        reloadProposals(),
+                        reloadContentions(),
+                      ])
+                    }}
+                    onResolveContention={(targetDocId, blockId) => {
+                      if (targetDocId === docId) {
+                        // 本篇：直接打开现有裁决视图
+                        setProposalDialogBlockId(blockId)
+                        setProposalDialogOpen(true)
+                      } else {
+                        navigate(`/documents/${targetDocId}`)
+                      }
+                    }}
+                  />
+                ) : null
+              }
               expanded={topicPanelExpanded}
               onToggleExpanded={() =>
                 setTopicPanelExpanded((expanded) => !expanded)
@@ -3019,10 +3304,25 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         />
       ) : null}
 
+      {!isDemo ? (
+        <ReviewRequestDialog
+          open={reviewDialogOpen}
+          currentDocumentId={docId}
+          onOpenChange={setReviewDialogOpen}
+          onSubmit={startReview}
+        />
+      ) : null}
+
       <SelectionActionMenu
         visible={
           (actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
-          (Boolean(focusedAnnotationId) && !actionMenuOpen && !composerOpen)
+          // 菜单的动作都是「复用同一锚点新建同级批注」，只在能指到具体文字
+          // 时才成立。整段锚定的批注造出来的还是整段锚定，正文里分不出是哪
+          // 条；删除侧栏卡片上本来就有，所以这种情况整个菜单不出。
+          (Boolean(focusedAnnotationId) &&
+            hasLocatableSelection(annotationById.get(focusedAnnotationId!)) &&
+            !actionMenuOpen &&
+            !composerOpen)
         }
         anchorRect={
           actionMenuOpen || composerOpen ? selectionRect : focusToolbarRect

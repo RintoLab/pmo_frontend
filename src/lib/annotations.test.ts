@@ -7,6 +7,7 @@ import {
   blockIdsFromSelection,
   focusQuote,
   groupByBlockId,
+  hasLocatableSelection,
   hasPartialStaleAnchors,
   joinedSelectedText,
   normalizeSelectionText,
@@ -104,6 +105,62 @@ describe('hasPartialStaleAnchors', () => {
         }),
       ),
     ).toBe(true)
+  })
+})
+
+describe('hasLocatableSelection', () => {
+  function anchor(partial: Partial<Annotation['anchors'][number]> = {}) {
+    return {
+      block_id: 'b1',
+      anchor_quote: 'block text',
+      selected_text: 'a phrase',
+      position: 0,
+      stale: false,
+      ...partial,
+    }
+  }
+
+  it('is true only when some anchor still points at real text', () => {
+    expect(hasLocatableSelection(ann({ id: '1', anchors: [anchor()] }))).toBe(true)
+  })
+
+  it('is false for AI 整段锚定 (selected_text 为 null)', () => {
+    expect(
+      hasLocatableSelection(ann({ id: '2', anchors: [anchor({ selected_text: null })] })),
+    ).toBe(false)
+  })
+
+  it('is false when the quote no longer matches the block', () => {
+    expect(
+      hasLocatableSelection(ann({ id: '3', anchors: [anchor({ stale: true })] })),
+    ).toBe(false)
+  })
+
+  it('treats whitespace-only selected_text as not locatable', () => {
+    expect(
+      hasLocatableSelection(ann({ id: '4', anchors: [anchor({ selected_text: '  ' })] })),
+    ).toBe(false)
+  })
+
+  it('is true when a live anchor sits alongside a stale/block-level one', () => {
+    expect(
+      hasLocatableSelection(
+        ann({
+          id: '5',
+          anchors: [
+            anchor({ block_id: 'b1', selected_text: null }),
+            anchor({ block_id: 'b2', stale: true }),
+            anchor({ block_id: 'b3' }),
+          ],
+        }),
+      ),
+    ).toBe(true)
+  })
+
+  it('is false for no anchors or no annotation', () => {
+    expect(hasLocatableSelection(ann({ id: '6', anchors: [] }))).toBe(false)
+    expect(hasLocatableSelection(undefined)).toBe(false)
+    expect(hasLocatableSelection(null)).toBe(false)
   })
 })
 

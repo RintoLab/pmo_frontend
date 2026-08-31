@@ -63,6 +63,9 @@ const SHORTCUT_KIND: Record<string, AnnotationKind> = {
  * - 新建选区：4 个意图按钮
  * - 已有批注：同上 + 删除批注（第 5 个）
  * 快捷键：隐藏 input 持焦接收 1–4（及可选 5 / Delete）/ Esc
+ *
+ * 动作的产物都是「复用同一锚点新建一条同级批注」，只在锚点能指到具体文字
+ * 时才成立；指不到时调用方直接不渲染本组件（见 DocumentPage 的 visible）。
  */
 export function SelectionActionMenu({
   visible,
@@ -104,8 +107,10 @@ export function SelectionActionMenu({
       setPos({ top: 96, left: Math.max(12, window.innerWidth / 2 - width / 2) })
       return
     }
+    // anchorRect 退到整个 block 时可能很高、顶部已滚出视口，夹住下界别让
+    // 菜单掉出视口。（原先的 `if (top < 8)` 分支在 Math.max 之后恒不成立。）
     let top = Math.max(8, anchorRect.top - 48)
-    if (top < 8) top = anchorRect.bottom + 8
+    top = Math.min(top, window.innerHeight - 56)
     let left = anchorRect.left + anchorRect.width / 2 - width / 2
     left = Math.min(window.innerWidth - width - 12, Math.max(12, left))
     setPos({ top, left })
