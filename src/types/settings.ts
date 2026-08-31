@@ -19,6 +19,11 @@ export type SystemSettings = {
    * 为空时“让 AI 回复”会被拒绝（没有回退）。
    */
   annotation_actor: Actor | null
+  /**
+   * 负责 AI read through 的 AI。
+   * 为空时 AI read through 会被拒绝（没有回退）。
+   */
+  review_actor: Actor | null
 }
 
 /** 系统角色 key；PUT /settings/:key */
@@ -27,6 +32,7 @@ export type SettingActorKey =
   | 'decomposition_actor'
   | 'estimation_actor'
   | 'annotation_actor'
+  | 'review_actor'
 
 export type SettingActorUpdateInput = {
   actor_id: string | null

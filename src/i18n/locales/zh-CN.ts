@@ -1017,7 +1017,7 @@ export default {
   'actors.aiPersonas': 'AI persona',
   'actors.taskAis': '系统任务 AI',
   'actors.taskAisDesc':
-    '为命名、拆解、估算和批注回复指定专用 AI。未指定时，部分任务会被直接拒绝。',
+    '为命名、拆解、估算、批注回复和 AI read through 指定专用 AI。未指定时，部分任务会被直接拒绝。',
   'actors.taskAisLoadFailed': '无法读取系统任务 AI 设置',
   'actors.titleActor': '话题命名 AI',
   'actors.titleActorDesc':
@@ -1046,6 +1046,13 @@ export default {
   'actors.annotationActorFallback': '（未指定）',
   'actors.annotationActorFallbackHint': '当前未指定；“让 AI 回复”会被拒绝。',
   'actors.annotationActorUpdated': '批注回复 AI 已更新',
+  'actors.reviewActor': '文档通读 AI',
+  'actors.reviewActorDesc':
+    '指定通读文档并给出审阅意见的 AI。不指定时 AI read through 会被拒绝。',
+  'actors.reviewActorSelect': '负责 AI read through 的 AI',
+  'actors.reviewActorFallback': '（未指定）',
+  'actors.reviewActorFallbackHint': '当前未指定；AI read through 会被拒绝。',
+  'actors.reviewActorUpdated': 'AI read through AI 已更新',
   'actors.note':
     'LLM 凭据不在这里配置——由服务器上的 pi 统一管理。设置页不会出现 API key 输入框。',
   'actors.created': 'AI persona 已创建',

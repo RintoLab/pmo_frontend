@@ -55,3 +55,8 @@ export function updateAnnotationActor(
 ) {
   return updateSettingActor('annotation_actor', actorId, signal)
 }
+
+/** 指定 AI read through 使用的 AI。传 null 表示清空；清空后请求会被拒绝。 */
+export function updateReviewActor(actorId: string | null, signal?: AbortSignal) {
+  return updateSettingActor('review_actor', actorId, signal)
+}
