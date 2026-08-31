@@ -372,7 +372,7 @@ function ScheduleDayCell({
           ))}
         </ul>
       ) : (
-        <p className="py-2 text-center text-[0.7rem] text-muted-foreground/70">
+        <p className="py-2 text-center text-[0.7rem] text-muted-foreground">
           {unavailable
             ? fullDayLeave
               ? calendar?.leave?.name ?? t('planning.leaveFullDay')

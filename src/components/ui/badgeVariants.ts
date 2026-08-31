@@ -9,13 +9,13 @@ export const badgeVariants = cva(
         // does not depend on whatever sits behind the badge (WCAG AA ≥4.5:1).
         muted: 'bg-muted text-muted-foreground',
         success:
-          'bg-[color-mix(in_oklab,var(--success)_10%,var(--bg-elevated))] text-success',
+          'bg-[color-mix(in_srgb,var(--success)_10%,var(--bg-elevated))] text-success',
         accent:
-          'bg-[color-mix(in_oklab,var(--accent)_10%,var(--bg-elevated))] text-primary',
+          'bg-[color-mix(in_srgb,var(--accent)_10%,var(--bg-elevated))] text-primary',
         danger:
-          'bg-[color-mix(in_oklab,var(--danger)_10%,var(--bg-elevated))] text-destructive',
+          'bg-[color-mix(in_srgb,var(--danger)_10%,var(--bg-elevated))] text-destructive',
         warning:
-          'bg-[color-mix(in_oklab,var(--warning)_10%,var(--bg-elevated))] text-[color-mix(in_oklab,var(--warning)_35%,var(--text-h))]',
+          'bg-[color-mix(in_srgb,var(--warning)_10%,var(--bg-elevated))] text-warning',
       },
     },
     defaultVariants: {

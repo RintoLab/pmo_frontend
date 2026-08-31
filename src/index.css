@@ -424,9 +424,9 @@ html[data-theme='flexoki-dark'] {
    * WCAG AA。语义主色向标题色收拢以保留色相并稳定达到 4.5:1；实心控件
    * 则使用卡片底色作为反色。原始色仍供 --accent-soft 与局部装饰使用。
    */
-  --color-primary: color-mix(in oklab, var(--accent) 60%, var(--text-h));
+  --color-primary: color-mix(in srgb, var(--accent) 60%, var(--text-h));
   --color-primary-foreground: var(--bg-elevated);
-  --color-primary-hover: color-mix(in oklab, var(--accent-hover) 50%, var(--text-h));
+  --color-primary-hover: color-mix(in srgb, var(--accent-hover) 50%, var(--text-h));
   --color-primary-soft: var(--accent-soft);
   --color-secondary: var(--bg-elevated);
   --color-secondary-foreground: var(--text-h);
@@ -435,14 +435,19 @@ html[data-theme='flexoki-dark'] {
   --color-muted-foreground: var(--text-muted);
   --color-accent: var(--bg-hover);
   --color-accent-foreground: var(--text-h);
-  --color-destructive: var(--danger);
+  --color-destructive: color-mix(in srgb, var(--danger) 30%, var(--text-h));
   --color-destructive-soft: var(--danger-soft);
   /* 状态文字同样需要比调色板原色更稳定的表面对比度。 */
-  --color-success: color-mix(in oklab, var(--success) 45%, var(--text-h));
+  --color-success: color-mix(in srgb, var(--success) 30%, var(--text-h));
   --color-success-soft: var(--success-soft);
-  --color-warning: var(--warning);
+  /*
+   * warning/danger/info 原色在部分主题直接作文字不足 4.5:1，同样向标题色收拢。
+   * 各自的混合比例取「在全部主题的 bg / bg-elevated / bg-muted 三种表面上，
+   * 叠加同色 soft 底纹后仍 >= 4.5:1」的最大值，尽量保留色相。
+   */
+  --color-warning: color-mix(in srgb, var(--warning) 25%, var(--text-h));
   --color-warning-soft: var(--warning-soft);
-  --color-info: var(--info);
+  --color-info: color-mix(in srgb, var(--info) 25%, var(--text-h));
   --color-info-soft: var(--info-soft);
   --color-border: var(--border);
   --color-input: var(--border-strong);

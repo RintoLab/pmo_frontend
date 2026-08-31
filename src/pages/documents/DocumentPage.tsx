@@ -2742,7 +2742,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                       )}
                     >
                       {blockContended ? (
-                        <span className="absolute top-1/2 left-1/2 flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-destructive text-[0.62rem] font-bold text-white shadow-sm">
+                        <span className="absolute top-1/2 left-1/2 flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-destructive text-[0.62rem] font-bold text-primary-foreground shadow-sm">
                           {blockProposals.length}
                         </span>
                       ) : null}
