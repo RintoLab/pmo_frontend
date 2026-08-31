@@ -47,7 +47,11 @@ import {
   toListItem,
 } from '@/lib/conversations'
 import { cn } from '@/lib/utils'
-import type { AiModelSelection } from '@/lib/aiModelSelection'
+import {
+  chatConversationInput,
+  conversationAiModelSelection,
+  type AiModelSelection,
+} from '@/lib/aiModelSelection'
 import type {
   Conversation,
   ConversationListItem,
@@ -186,14 +190,18 @@ export const ConversationChatPanel = forwardRef<
     id: '__new_conversation__',
     title: t('conv.new'),
     actor_id: null,
+    mode: 'chat',
     assistant_actor_id: null,
+    provider: aiSelection?.provider ?? null,
+    model: aiSelection?.model ?? null,
+    thinking_level: aiSelection?.thinking_level ?? null,
     pi_session_id: null,
     hot: false,
     inserted_at: draftStartedAtRef.current,
     updated_at: draftStartedAtRef.current,
     status: 'idle',
     annotation_ids: [],
-  }), [t])
+  }), [aiSelection, t])
 
   const resourceKey = JSON.stringify(resourceRefsFromTurns(turns))
 
@@ -617,6 +625,8 @@ export const ConversationChatPanel = forwardRef<
   )
 
   async function openConversation(id: string, seed?: Conversation) {
+    detachChannel()
+    setConnecting(true)
     activeIdRef.current = id
     setActiveId(id)
     setActiveMeta(seed ?? null)
@@ -664,7 +674,11 @@ export const ConversationChatPanel = forwardRef<
 
     setCreating(true)
     try {
-      const result = await createConversation({})
+      if (!aiSelection) {
+        flash.error(t('actors.modelsLoadFailed'))
+        return false
+      }
+      const result = await createConversation(chatConversationInput(aiSelection))
       void reloadConversations()
       void openConversation(result.data.id, result.data)
       return true
@@ -679,14 +693,25 @@ export const ConversationChatPanel = forwardRef<
   async function sendMessage(
     body: string,
     refs: MessageRefInput[] = [],
-    selection: AiModelSelection,
+    _selection: AiModelSelection | null,
   ) {
     const id = activeIdRef.current
     const client = channelRef.current
-    if (!id || !client?.isJoined) {
+    if (!id || !client?.isJoined || client.conversationId !== id) {
       const message = t('conv.notConnected')
       setChannelError(message)
       throw new Error(message)
+    }
+
+    if ((activeMeta?.mode ?? 'actor') !== 'chat' && !activeMeta?.assistant_actor_id) {
+      if (!_selection) throw new Error(t('actors.modelsLoadFailed'))
+      const updated = await updateConversation(id, {
+        mode: 'chat',
+        ..._selection,
+      })
+      if (activeIdRef.current !== id) throw new Error(t('conv.notConnected'))
+      setActiveMeta(updated.data)
+      void reloadConversations()
     }
 
     const localId = `local-${Date.now()}`
@@ -706,7 +731,6 @@ export const ConversationChatPanel = forwardRef<
     const result = await client.prompt({
       message: body,
       record: true,
-      ...selection,
       refs: refs.length > 0 ? refs : undefined,
     })
     if (!result.ok) {
@@ -722,8 +746,9 @@ export const ConversationChatPanel = forwardRef<
   async function sendDraftMessage(
     body: string,
     refs: MessageRefInput[] = [],
-    selection: AiModelSelection,
+    selection: AiModelSelection | null,
   ) {
+    if (!selection) throw new Error(t('actors.modelsLoadFailed'))
     if (creating) return
 
     setCreating(true)
@@ -731,7 +756,7 @@ export const ConversationChatPanel = forwardRef<
     try {
       let conversation = draftCreatedRef.current
       if (!conversation) {
-        const result = await createConversation({})
+        const result = await createConversation(chatConversationInput(selection))
         conversation = result.data
         draftCreatedRef.current = conversation
       }
@@ -790,6 +815,22 @@ export const ConversationChatPanel = forwardRef<
     }
   }
 
+  async function changeAiSelection(selection: AiModelSelection) {
+    setAiSelection(selection)
+    const id = activeIdRef.current
+    if (!id || view === 'draft' || activeMeta?.mode !== 'chat') return
+    try {
+      const result = await updateConversation(id, selection)
+      if (activeIdRef.current !== id) return
+      setActiveMeta(result.data)
+      setStreaming(false)
+      streamingTurnIdRef.current = null
+      await reloadConversations()
+    } catch (error) {
+      flash.error(errorText(error, t('common.saveFailed')))
+    }
+  }
+
   function showList() {
     detachChannel()
     activeIdRef.current = null
@@ -807,6 +848,10 @@ export const ConversationChatPanel = forwardRef<
 
   const displayedConversation = view === 'draft' ? draftConversation : activeConversation
   const isDraft = view === 'draft'
+  const displayedAiSelection = isDraft
+    ? aiSelection
+    : conversationAiModelSelection(activeMeta) ??
+      (!activeMeta?.assistant_actor_id ? aiSelection : null)
 
   const listPanel = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -864,9 +909,9 @@ export const ConversationChatPanel = forwardRef<
       onAnswerUi={(payload) => void answerUi(payload)}
       mentionContext={mentionContext}
       aiModelCatalog={aiModelCatalog}
-      aiSelection={aiSelection}
+      aiSelection={displayedAiSelection}
       attachmentActorId={defaults.human?.id ?? null}
-      onAiSelectionChange={setAiSelection}
+      onAiSelectionChange={(selection) => void changeAiSelection(selection)}
       onRename={isDraft ? undefined : renameConversation}
       expanded={expanded}
       onToggleExpanded={onToggleExpanded}

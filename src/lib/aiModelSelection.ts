@@ -1,4 +1,8 @@
 import type { AiProviderModels, ThinkingLevel } from '@/types/api'
+import type {
+  Conversation,
+  ConversationCreateInput,
+} from '@/types/conversations'
 
 export type AiModelSelection = {
   provider: string
@@ -7,6 +11,33 @@ export type AiModelSelection = {
 }
 
 export const CONVERSATION_AI_SELECTION_KEY = 'rinto-conversation-ai-selection'
+
+export function conversationAiModelSelection(
+  conversation: Conversation | null,
+): AiModelSelection | null {
+  if (
+    conversation?.mode !== 'chat' ||
+    !conversation.provider ||
+    !conversation.model ||
+    !conversation.thinking_level
+  ) return null
+  return {
+    provider: conversation.provider,
+    model: conversation.model,
+    thinking_level: conversation.thinking_level,
+  }
+}
+
+export function chatConversationInput(
+  selection: AiModelSelection,
+): ConversationCreateInput {
+  return {
+    mode: 'chat',
+    provider: selection.provider,
+    model: selection.model,
+    thinking_level: selection.thinking_level,
+  }
+}
 
 const PREFERRED_THINKING_LEVELS: ThinkingLevel[] = [
   'medium',

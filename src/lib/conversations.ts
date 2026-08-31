@@ -125,6 +125,10 @@ export function messageToTurn(msg: ConversationMessage): ConversationTurn {
     role: msg.role === 'assistant' ? 'ai' : 'user',
     body: msg.content,
     refs: msg.refs?.length ? msg.refs : undefined,
+    actor_id: msg.actor_id,
+    provider: msg.provider,
+    model: msg.model,
+    thinking_level: msg.thinking_level,
     inserted_at: msg.inserted_at,
   }
 }
@@ -163,12 +167,33 @@ function mergeRefs(
  * 后端 tool loop 会落多条 assistant；流式若短暂丢了 streaming id 也会误拆。
  * 截图里「同一段 thinking 复制成多个块」就是这类碎片。
  */
+function sameAssistantSnapshot(
+  left: ConversationTurn,
+  right: ConversationTurn,
+): boolean {
+  return (
+    (left.actor_id ?? null) === (right.actor_id ?? null) &&
+    (left.provider ?? null) === (right.provider ?? null) &&
+    (left.model ?? null) === (right.model ?? null) &&
+    (left.thinking_level ?? null) === (right.thinking_level ?? null)
+  )
+}
+
 export function coalesceAdjacentAiTurns(turns: ConversationTurn[]): ConversationTurn[] {
   if (turns.length <= 1) return turns
   const out: ConversationTurn[] = []
   for (const turn of turns) {
     const prev = out[out.length - 1]
-    if (!prev || prev.role !== 'ai' || turn.role !== 'ai') {
+    const snapshotsConflict =
+      prev?.position != null &&
+      turn.position != null &&
+      !sameAssistantSnapshot(prev, turn)
+    if (
+      !prev ||
+      prev.role !== 'ai' ||
+      turn.role !== 'ai' ||
+      snapshotsConflict
+    ) {
       out.push(turn)
       continue
     }
@@ -180,6 +205,10 @@ export function coalesceAdjacentAiTurns(turns: ConversationTurn[]): Conversation
       body: mergeThinkingSegments(prev.body, turn.body),
       thinking: mergeThinkingSegments(prev.thinking, turn.thinking) || undefined,
       refs: mergeRefs(prev.refs, turn.refs),
+      actor_id: turn.actor_id ?? prev.actor_id,
+      provider: turn.provider ?? prev.provider,
+      model: turn.model ?? prev.model,
+      thinking_level: turn.thinking_level ?? prev.thinking_level,
       streaming: Boolean(prev.streaming || turn.streaming),
       incomplete: Boolean(prev.incomplete || turn.incomplete),
       inserted_at: prev.inserted_at,

@@ -444,7 +444,7 @@ export function ConversationDetail({
   onSend: (
     body: string,
     refs: MessageRefInput[] | undefined,
-    aiSelection: AiModelSelection,
+    aiSelection: AiModelSelection | null,
   ) => Promise<void>
   onAnswerUi: (payload: PiAnswerPayload) => Promise<void> | void
   onOpenAnnotation?: (annotationId: string) => void
@@ -526,7 +526,13 @@ export function ConversationDetail({
   )
   const selectedModel = selectedModelOption?.model
   const thinkingLevels = selectedModel?.thinking_levels ?? []
+  const declaredConversationMode = conversation.mode ?? 'actor'
+  // 旧前端创建的无 Actor 草稿无法发送；在当前普通聊天 UI 中把它作为 chat 待迁移。
+  const usesChatModel = declaredConversationMode === 'chat' || !conversation.assistant_actor_id
   const modelSelectionReady = Boolean(aiSelection && selectedModel)
+  const assistantSelectionReady = usesChatModel
+    ? modelSelectionReady
+    : Boolean(conversation.assistant_actor_id)
   const backLabel = backToAnnotation ? t('conv.backToAnn') : t('conv.back')
   // 详情头部只提示当前交互阶段；hot/cold/idle 是后台资源状态，
   // 不应在会话内作为用户可见状态展示。
@@ -702,8 +708,7 @@ export function ConversationDetail({
       sending ||
       connecting ||
       attachmentBlocked ||
-      !aiSelection ||
-      !modelSelectionReady
+      !assistantSelectionReady
     ) return
     const compacted = compactInlineRefs(body, composerRefs)
     const attachmentRefs: MessageRefInput[] = composerAttachments.flatMap((item) =>
@@ -715,7 +720,7 @@ export function ConversationDetail({
       await onSend(
         compacted.content,
         [...compacted.refs.map((item) => item.ref), ...attachmentRefs],
-        aiSelection,
+        usesChatModel ? aiSelection : null,
       )
       setComposer('')
       setComposerRefs([])
@@ -984,7 +989,7 @@ export function ConversationDetail({
 
       {/* composer */}
       <div className="shrink-0 border-t border-border px-3 pt-2 pb-3">
-        {aiModelOptions.length > 0 ? (
+        {usesChatModel && aiModelOptions.length > 0 ? (
           <div className="mb-2 grid min-w-0 grid-cols-[minmax(0,1.8fr)_minmax(0,0.8fr)] gap-1.5">
             <Select
               aria-label={`${t('actors.provider')} / ${t('actors.model')}`}
@@ -1180,7 +1185,7 @@ export function ConversationDetail({
               !composer.trim() ||
               sending ||
               composerAttachments.some((item) => item.status !== 'ready') ||
-              !modelSelectionReady
+              !assistantSelectionReady
             }
             loading={sending}
             aria-label={t('conv.send')}
@@ -1415,6 +1420,12 @@ function MessageBubble({
       </span>
       <div className="min-w-0 max-w-[92%] flex-1">
         <div className="rounded-2xl rounded-bl-md border border-border bg-background px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-card-foreground">
+          {msg.model ? (
+            <div className="mb-1.5 text-[0.7rem] font-medium text-muted-foreground">
+              {msg.provider ? `${msg.provider} / ` : ''}{msg.model}
+              {msg.thinking_level ? ` · ${msg.thinking_level}` : ''}
+            </div>
+          ) : null}
           {msg.thinking ? (
             <ThinkingBlock text={msg.thinking} streaming={Boolean(msg.streaming)} />
           ) : null}

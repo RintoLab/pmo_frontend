@@ -177,6 +177,31 @@ describe('coalesceAdjacentAiTurns', () => {
       'The user is asking me to write a document. Let me check the skill.\n\nThe CLI is not in PATH.',
     )
   })
+
+  it('does not merge persisted assistant rows with different model snapshots', () => {
+    const turns = [
+      turn({
+        id: 'a1',
+        position: 1,
+        role: 'ai',
+        body: 'first model',
+        provider: 'openai',
+        model: 'gpt-5.4',
+        thinking_level: 'medium',
+      }),
+      turn({
+        id: 'a2',
+        position: 2,
+        role: 'ai',
+        body: 'second model',
+        provider: 'anthropic',
+        model: 'claude-opus-4',
+        thinking_level: 'high',
+      }),
+    ]
+
+    expect(coalesceAdjacentAiTurns(turns)).toEqual(turns)
+  })
 })
 
 describe('patchTrailingAiTurn', () => {

@@ -5,7 +5,10 @@
  * 话题不挂 document_id / annotation_id；与批注的关系由 message refs 派生。
  */
 
+import type { ThinkingLevel } from '@/types/api'
+
 export type ConversationTitleSource = 'auto' | 'manual'
+export type ConversationMode = 'chat' | 'actor'
 
 export type Conversation = {
   id: string
@@ -16,8 +19,14 @@ export type Conversation = {
   title_generated_at?: string | null
   /** 发起人 */
   actor_id: string | null
-  /** 对话的 AI 人格；未设则发消息会被拒 */
+  /** 省略仅兼容迁移前响应；未返回时按 actor 处理。 */
+  mode?: ConversationMode
+  /** Actor 模式下的 AI 人格；chat 模式必须为空。 */
   assistant_actor_id: string | null
+  /** chat 模式的模型配置；actor 模式下均为空。 */
+  provider?: string | null
+  model?: string | null
+  thinking_level?: ThinkingLevel | null
   /** 声称在承载的 pi 进程；非空只是声称，请用 hot */
   pi_session_id: string | null
   /** 是否真有活进程 */
@@ -106,8 +115,13 @@ export type MessageRef = {
 export type ConversationMessage = {
   id: string
   conversation_id: string
-  actor_id: string
+  /** 普通 chat 的 assistant 消息没有 actor。 */
+  actor_id: string | null
   role: MessageRole
+  /** 消息产生时的模型快照；迁移前消息可能均为空。 */
+  provider: string | null
+  model: string | null
+  thinking_level: ThinkingLevel | null
   /** 原始文本，不是展开后的 prelude */
   content: string
   position: number
@@ -132,6 +146,11 @@ export type ConversationTurn = {
   incomplete?: boolean
   /** 本轮携带的 refs（用户消息常见；流式中通常为空） */
   refs?: MessageRef[]
+  /** 持久化消息的作者 / 模型快照；热态流式中可暂缺。 */
+  actor_id?: string | null
+  provider?: string | null
+  model?: string | null
+  thinking_level?: ThinkingLevel | null
   inserted_at: string
 }
 
@@ -143,15 +162,36 @@ export type ConversationResourceRef = {
   document_id: string | null
 }
 
-export type ConversationCreateInput = {
+type ConversationCreateBase = {
   title?: string | null
   actor_id?: string | null
-  assistant_actor_id?: string | null
 }
+
+export type ConversationCreateInput = ConversationCreateBase &
+  (
+    | {
+        mode: 'chat'
+        provider: string
+        model: string
+        thinking_level: ThinkingLevel
+        assistant_actor_id?: never
+      }
+    | {
+        mode: 'actor'
+        assistant_actor_id?: string | null
+        provider?: never
+        model?: never
+        thinking_level?: never
+      }
+  )
 
 export type ConversationUpdateInput = {
   title?: string | null
+  mode?: ConversationMode
   assistant_actor_id?: string | null
+  provider?: string | null
+  model?: string | null
+  thinking_level?: ThinkingLevel | null
 }
 
 export type MessageCreateInput = {

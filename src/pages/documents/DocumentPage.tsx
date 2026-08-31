@@ -105,7 +105,11 @@ import {
   type TextMarkSpec,
 } from '@/lib/annotations'
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
-import type { AiModelSelection } from '@/lib/aiModelSelection'
+import {
+  chatConversationInput,
+  conversationAiModelSelection,
+  type AiModelSelection,
+} from '@/lib/aiModelSelection'
 import {
   annotationIdsFromMessages,
   annotationIdsFromRefInputs,
@@ -795,6 +799,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     streamingConv,
     annIdsByConv,
   ])
+  const activeAiSelection = draftConversation
+    ? aiSelection
+    : conversationAiModelSelection(activeConvMeta) ??
+      (!activeConvMeta?.assistant_actor_id ? aiSelection : null)
   const contextAnnIdSet = useMemo(
     () => new Set(contextAnnotationIds),
     [contextAnnotationIds],
@@ -1829,6 +1837,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       fromAnnotationId?: string
     },
   ) {
+    detachChannel()
+    setConnectingConv(true)
     draftCreatedRef.current = null
     setDraftConversation(null)
     activeConvIdRef.current = id
@@ -1900,6 +1910,27 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     }
   }
 
+  async function handleAiSelectionChange(selection: AiModelSelection) {
+    setAiSelection(selection)
+    if (draftConversation || !activeConvId || activeConvMeta?.mode !== 'chat') return
+    try {
+      const result = await updateConversation(activeConvId, selection)
+      if (activeConvIdRef.current !== activeConvId) return
+      setActiveConvMeta(result.data)
+      setStreamingConv(false)
+      streamingTurnIdRef.current = null
+      await reloadConversations()
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('common.saveFailed'),
+      )
+    }
+  }
+
   function handleNewConversation(refs: MessageRefInput[] = []) {
     // 已在新话题草稿中时只重新打开；重复点击不重置、更不会请求后端。
     if (draftConversation) {
@@ -1931,7 +1962,11 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       id: `__new_document_conversation__:${globalThis.crypto?.randomUUID?.() ?? now}`,
       title: t('conv.new'),
       actor_id: null,
+      mode: 'chat',
       assistant_actor_id: null,
+      provider: aiSelection?.provider ?? null,
+      model: aiSelection?.model ?? null,
+      thinking_level: aiSelection?.thinking_level ?? null,
       pi_session_id: null,
       hot: false,
       inserted_at: now,
@@ -1992,7 +2027,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         document_id: docId,
       }))
       const refs = [...proposalRefs, ...annotationRefs]
-      const created = await createConversation({})
+      if (!aiSelection) throw new Error(t('actors.modelsLoadFailed'))
+      const created = await createConversation(chatConversationInput(aiSelection))
       const conv = created.data
       setLocalDocConvIds((prev) => new Set(prev).add(conv.id))
       await reloadConversations()
@@ -2044,10 +2080,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     refs?: MessageRefInput[]
     onMissingRefs?: 'skip'
     localId: string
-    aiSelection: AiModelSelection
   }) {
     const client = channelRef.current
-    if (!client?.isJoined) {
+    if (!client?.isJoined || client.conversationId !== opts.conversationId) {
       setChannelError(t('conv.notConnected'))
       throw new Error(t('conv.notConnected'))
     }
@@ -2055,7 +2090,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     const result = await client.prompt({
       message: opts.body,
       record: true,
-      ...opts.aiSelection,
       refs: opts.refs && opts.refs.length > 0 ? opts.refs : undefined,
       on_missing_refs: opts.onMissingRefs,
     })
@@ -2121,16 +2155,17 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   async function handleSendMessage(
     body: string,
     droppedRefs: MessageRefInput[] = [],
-    selection: AiModelSelection,
+    selection: AiModelSelection | null,
   ) {
     const sendingDraft = Boolean(draftConversation)
+    if (sendingDraft && !selection) throw new Error(t('actors.modelsLoadFailed'))
     let conversationId = activeConvIdRef.current
 
     if (sendingDraft) {
       let conversation = draftCreatedRef.current
       if (!conversation) {
         try {
-          const created = await createConversation({})
+          const created = await createConversation(chatConversationInput(selection!))
           conversation = created.data
           draftCreatedRef.current = conversation
           setLocalDocConvIds((prev) => new Set(prev).add(created.data.id))
@@ -2158,6 +2193,22 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     }
 
     if (!conversationId) throw new Error(t('conv.notConnected'))
+
+    if (
+      (activeConvMeta?.mode ?? 'actor') !== 'chat' &&
+      !activeConvMeta?.assistant_actor_id
+    ) {
+      if (!selection) throw new Error(t('actors.modelsLoadFailed'))
+      const updated = await updateConversation(conversationId, {
+        mode: 'chat',
+        ...selection,
+      })
+      if (activeConvIdRef.current !== conversationId) {
+        throw new Error(t('conv.notConnected'))
+      }
+      setActiveConvMeta(updated.data)
+      void reloadConversations()
+    }
 
     // 输入框里的 refs 已由 [type](reference#N) 定位，必须保持在数组前部。
     // 开话题时预填、但没有光标位置的 refs 追加到正文末尾并补上 link。
@@ -2194,13 +2245,12 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       body: messageBody,
       refs,
       localId,
-      aiSelection: selection,
     })
     if (sendingDraft) finishDraftConversation(conversationId)
   }
 
   async function handleSkipMissingRefsAndResend() {
-    if (!missingRefsPrompt || !activeConvId || !aiSelection) return
+    if (!missingRefsPrompt || !activeConvId) return
 
     const { message, refs } = missingRefsPrompt
     const localId = `local-${Date.now()}`
@@ -2225,7 +2275,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         refs,
         onMissingRefs: 'skip',
         localId,
-        aiSelection,
       })
       setMissingRefsPrompt(null)
       if (draftConversation) finishDraftConversation(activeConvId)
@@ -2896,9 +2945,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 leaveTopicToAnnotation(annId)
               }}
               aiModelCatalog={aiModelCatalog}
-              aiSelection={aiSelection}
+              aiSelection={activeAiSelection}
               attachmentActorId={defaultActors.human?.id ?? null}
-              onAiSelectionChange={setAiSelection}
+              onAiSelectionChange={(selection) => void handleAiSelectionChange(selection)}
               onRename={draftConversation ? undefined : handleConversationRename}
               mentionContext={{
                 kind: 'document',

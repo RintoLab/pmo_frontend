@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { resolveAiModelSelection } from '@/lib/aiModelSelection'
+import {
+  chatConversationInput,
+  conversationAiModelSelection,
+  resolveAiModelSelection,
+} from '@/lib/aiModelSelection'
 import type { AiProviderModels } from '@/types/api'
+import type { Conversation } from '@/types/conversations'
 
 const catalog: AiProviderModels[] = [
   {
@@ -32,6 +37,50 @@ const catalog: AiProviderModels[] = [
     ],
   },
 ]
+
+describe('conversation model config', () => {
+  const base: Conversation = {
+    id: 'conversation-1',
+    title: null,
+    actor_id: 'human-1',
+    assistant_actor_id: null,
+    pi_session_id: null,
+    hot: false,
+    inserted_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+
+  it('reads chat config from the conversation and builds a chat create payload', () => {
+    const selection = conversationAiModelSelection({
+      ...base,
+      mode: 'chat',
+      provider: 'alpha',
+      model: 'one',
+      thinking_level: 'high',
+    })
+    expect(selection).toEqual({
+      provider: 'alpha',
+      model: 'one',
+      thinking_level: 'high',
+    })
+    expect(chatConversationInput(selection!)).toEqual({
+      mode: 'chat',
+      provider: 'alpha',
+      model: 'one',
+      thinking_level: 'high',
+    })
+  })
+
+  it('does not read free model config from actor conversations', () => {
+    expect(
+      conversationAiModelSelection({
+        ...base,
+        mode: 'actor',
+        assistant_actor_id: 'ai-1',
+      }),
+    ).toBeNull()
+  })
+})
 
 describe('resolveAiModelSelection', () => {
   it('keeps a cached selection when the catalog still supports it', () => {

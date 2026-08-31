@@ -10,6 +10,7 @@ import {
   documentRef,
   mergeAnnotationIdMaps,
   messageRefsFromInputs,
+  messageToTurn,
   missingRefsFromDetails,
   refsFromAnnotationIds,
   resourceRefsFromTurns,
@@ -44,8 +45,35 @@ function msg(
     inserted_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...partial,
+    provider: partial.provider ?? null,
+    model: partial.model ?? null,
+    thinking_level: partial.thinking_level ?? null,
   }
 }
+
+describe('message snapshots', () => {
+  it('keeps the assistant model snapshot instead of using current conversation config', () => {
+    expect(
+      messageToTurn(
+        msg({
+          id: 'assistant-1',
+          refs: [],
+          actor_id: null,
+          role: 'assistant',
+          provider: 'openai',
+          model: 'gpt-5.4',
+          thinking_level: 'medium',
+        }),
+      ),
+    ).toMatchObject({
+      role: 'ai',
+      actor_id: null,
+      provider: 'openai',
+      model: 'gpt-5.4',
+      thinking_level: 'medium',
+    })
+  })
+})
 
 describe('refs builders', () => {
   it('builds annotation and document refs', () => {
