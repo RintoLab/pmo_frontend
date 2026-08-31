@@ -260,7 +260,6 @@ const dict: Record<MessageKey, string> = {
   'home.workspace.tabsAria': 'Task workspace views',
   'home.workspace.tab.board': 'Task lanes',
   'home.workspace.tab.gantt': 'Gantt schedule',
-  'home.workspace.fullPlanning': 'Full planning',
   'home.workspace.tasksLoadFailed': 'Failed to load tasks',
   'home.gantt.title': 'Schedule',
   'home.gantt.subtitle':

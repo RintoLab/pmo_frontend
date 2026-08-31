@@ -192,7 +192,10 @@ export function HomePage() {
         </section>
 
         <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
-          <div className="flex items-start gap-3 border-b border-border bg-muted/20 px-5 py-4">
+          <Link
+            to="/planning"
+            className="flex items-start gap-3 border-b border-border bg-muted/20 px-5 py-4 transition-colors hover:bg-muted/35 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          >
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
               <LayoutGrid className="size-4" />
             </span>
@@ -204,7 +207,7 @@ export function HomePage() {
                 {t('home.workspace.subtitle')}
               </p>
             </div>
-          </div>
+          </Link>
 
           <Tabs
             className="gap-3 p-5"
@@ -257,9 +260,6 @@ export function HomePage() {
                     }}
                   />
                 </div>
-                <Button asChild size="sm" variant="secondary" className="shrink-0">
-                  <Link to="/planning">{t('home.workspace.fullPlanning')}</Link>
-                </Button>
               </div>
             </div>
 

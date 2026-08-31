@@ -246,7 +246,6 @@ export default {
   'home.workspace.tabsAria': '任务工作台视图',
   'home.workspace.tab.board': '任务泳道',
   'home.workspace.tab.gantt': '甘特排期',
-  'home.workspace.fullPlanning': '完整排期',
   'home.workspace.tasksLoadFailed': '任务数据加载失败',
   'home.gantt.title': '排期',
   'home.gantt.subtitle': '跨项目查看计划与实际进度；打开排期可以拖拽改周。',
