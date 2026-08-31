@@ -4,6 +4,7 @@ import {
   updateAnnotationActor,
   updateDecompositionActor,
   updateEstimationActor,
+  updateReviewActor,
   updateTitleActor,
 } from '@/api/settings'
 import type { Actor } from '@/types/api'
@@ -29,6 +30,7 @@ const emptySettings: SystemSettings = {
   decomposition_actor: null,
   estimation_actor: null,
   annotation_actor: null,
+  review_actor: null,
 }
 
 function jsonResponse(body: unknown) {
@@ -60,6 +62,7 @@ describe('settings API', () => {
     ['decomposition_actor', updateDecompositionActor],
     ['estimation_actor', updateEstimationActor],
     ['annotation_actor', updateAnnotationActor],
+    ['review_actor', updateReviewActor],
   ] as const)('updates %s and supports clearing it', async (key, update) => {
     const settings: SystemSettings = { ...emptySettings, [key]: actor }
     const fetchMock = vi.fn(async () => jsonResponse({ data: settings }))

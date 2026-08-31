@@ -1091,7 +1091,7 @@ const dict: Record<MessageKey, string> = {
   'actors.aiPersonas': 'AI personas',
   'actors.taskAis': 'System task AIs',
   'actors.taskAisDesc':
-    'Assign the AI used for naming, breakdown, estimation, and annotation replies. Some jobs are refused if none is selected.',
+    'Assign the AI used for naming, breakdown, estimation, annotation replies, and AI read through. Some jobs are refused if none is selected.',
   'actors.taskAisLoadFailed': 'Could not load system task AI settings',
   'actors.titleActor': 'Topic naming AI',
   'actors.titleActorDesc':
@@ -1123,6 +1123,13 @@ const dict: Record<MessageKey, string> = {
   'actors.annotationActorFallback': '(None)',
   'actors.annotationActorFallbackHint': 'None selected; asking AI to reply will be refused.',
   'actors.annotationActorUpdated': 'Annotation reply AI updated',
+  'actors.reviewActor': 'Document read-through AI',
+  'actors.reviewActorDesc':
+    'Choose the AI that reads through documents and provides review feedback. With none selected, AI read through is refused.',
+  'actors.reviewActorSelect': 'AI responsible for AI read through',
+  'actors.reviewActorFallback': '(None)',
+  'actors.reviewActorFallbackHint': 'None selected; AI read through will be refused.',
+  'actors.reviewActorUpdated': 'AI read through AI updated',
   'actors.note':
     'LLM credentials are not configured here — they are managed by pi on the server. No API key inputs appear in settings.',
   'actors.created': 'AI persona created',

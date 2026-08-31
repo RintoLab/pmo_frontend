@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  BookOpenText,
   Gauge,
   ListTree,
   MessageSquareReply,
@@ -107,6 +108,16 @@ const ROLE_DEFS: RoleDef[] = [
     fallbackKey: 'actors.annotationActorFallback',
     fallbackHintKey: 'actors.annotationActorFallbackHint',
     updatedKey: 'actors.annotationActorUpdated',
+  },
+  {
+    key: 'review_actor',
+    icon: BookOpenText,
+    titleKey: 'actors.reviewActor',
+    descKey: 'actors.reviewActorDesc',
+    selectKey: 'actors.reviewActorSelect',
+    fallbackKey: 'actors.reviewActorFallback',
+    fallbackHintKey: 'actors.reviewActorFallbackHint',
+    updatedKey: 'actors.reviewActorUpdated',
   },
 ]
 
