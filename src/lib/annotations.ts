@@ -29,6 +29,52 @@ export function partitionAnnotations(
   return { unconfirmed, confirmed }
 }
 
+/**
+ * 按批注在正文中的位置排序。
+ *
+ * 后端按写入时间返回，跟正文先后无关；侧栏要能顺着文章从上往下读，就得在
+ * 前端重排。多锚点取最靠前的那个锚点定位；同一 block 内按选区在段落里的
+ * 偏移排，整段锚定（无 selected_text）视作该段最前。
+ *
+ * 定位不到的（锚点 block 已不在正文里）排到末尾而不是丢掉。等值时按
+ * inserted_at、再按 id 兜底，保证排序稳定、不随重取抖动。
+ */
+export function sortByDocumentOrder(
+  annotations: readonly Annotation[],
+  orderedBlockIds: readonly string[],
+): Annotation[] {
+  const rank = new Map(orderedBlockIds.map((id, index) => [id, index]))
+
+  function positionOf(ann: Annotation): { block: number; offset: number } {
+    let best = { block: Infinity, offset: -1 }
+    for (const a of ann.anchors) {
+      const block = rank.get(a.block_id)
+      if (block === undefined) continue
+      // 整段锚定用 -1，排在同段落里那些有选区的批注前面
+      const needle = a.selected_text?.trim()
+      const found = needle ? a.anchor_quote.indexOf(needle) : -1
+      const offset = needle && found >= 0 ? found : -1
+      if (block < best.block || (block === best.block && offset < best.offset)) {
+        best = { block, offset }
+      }
+    }
+    return best
+  }
+
+  return [...annotations]
+    .map((ann) => ({ ann, pos: positionOf(ann) }))
+    .sort((a, b) => {
+      // 两边都定位不到时 block 同为 Infinity，不会走到相减
+      if (a.pos.block !== b.pos.block) return a.pos.block - b.pos.block
+      if (a.pos.offset !== b.pos.offset) return a.pos.offset - b.pos.offset
+      if (a.ann.inserted_at !== b.ann.inserted_at) {
+        return a.ann.inserted_at < b.ann.inserted_at ? -1 : 1
+      }
+      return a.ann.id < b.ann.id ? -1 : a.ann.id > b.ann.id ? 1 : 0
+    })
+    .map((entry) => entry.ann)
+}
+
 /** 是否有部分锚点失效（仍有效，但需展示 anchor_quote） */
 export function hasPartialStaleAnchors(ann: Annotation): boolean {
   if (ann.anchors.length === 0) return false

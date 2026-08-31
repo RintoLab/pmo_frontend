@@ -15,6 +15,7 @@ import {
   orderDrafts,
   partitionAnnotations,
   pickMarkKind,
+  sortByDocumentOrder,
   truncateQuote,
 } from './annotations'
 import type { Annotation } from '@/types/docs'
@@ -105,6 +106,102 @@ describe('hasPartialStaleAnchors', () => {
         }),
       ),
     ).toBe(true)
+  })
+})
+
+describe('sortByDocumentOrder', () => {
+  const BLOCKS = ['b0', 'b1', 'b2', 'b3']
+
+  function at(
+    id: string,
+    block_id: string,
+    opts: {
+      selected_text?: string | null
+      anchor_quote?: string
+      inserted_at?: string
+    } = {},
+  ) {
+    return ann({
+      id,
+      inserted_at: opts.inserted_at ?? '2026-01-01T00:00:00Z',
+      anchors: [
+        {
+          block_id,
+          anchor_quote: opts.anchor_quote ?? 'alpha beta gamma',
+          selected_text:
+            opts.selected_text === undefined ? null : opts.selected_text,
+          position: 0,
+          stale: false,
+        },
+      ],
+    })
+  }
+
+  const ids = (list: Annotation[]) => list.map((a) => a.id)
+
+  it('orders by block position in the document, not by insertion time', () => {
+    const list = [at('c', 'b2'), at('a', 'b0'), at('d', 'b3'), at('b', 'b1')]
+    expect(ids(sortByDocumentOrder(list, BLOCKS))).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('orders within one block by where the quote sits in the paragraph', () => {
+    const quote = 'alpha beta gamma'
+    const list = [
+      at('gamma', 'b1', { selected_text: 'gamma', anchor_quote: quote }),
+      at('alpha', 'b1', { selected_text: 'alpha', anchor_quote: quote }),
+      at('beta', 'b1', { selected_text: 'beta', anchor_quote: quote }),
+    ]
+    expect(ids(sortByDocumentOrder(list, BLOCKS))).toEqual([
+      'alpha',
+      'beta',
+      'gamma',
+    ])
+  })
+
+  it('puts a whole-block annotation before the selections inside that block', () => {
+    const list = [
+      at('sel', 'b1', { selected_text: 'alpha' }),
+      at('block', 'b1'),
+    ]
+    expect(ids(sortByDocumentOrder(list, BLOCKS))).toEqual(['block', 'sel'])
+  })
+
+  it('uses the topmost anchor for a multi-anchor annotation', () => {
+    const multi = ann({
+      id: 'multi',
+      anchors: [
+        { block_id: 'b3', anchor_quote: 'q', selected_text: null, position: 0, stale: false },
+        { block_id: 'b0', anchor_quote: 'q', selected_text: null, position: 1, stale: false },
+      ],
+    })
+    expect(ids(sortByDocumentOrder([at('b1', 'b1'), multi], BLOCKS))).toEqual([
+      'multi',
+      'b1',
+    ])
+  })
+
+  it('keeps annotations whose block is gone, parked at the end', () => {
+    const list = [at('orphan', 'removed-block'), at('a', 'b0')]
+    expect(ids(sortByDocumentOrder(list, BLOCKS))).toEqual(['a', 'orphan'])
+  })
+
+  it('falls back to inserted_at then id so the order is stable', () => {
+    const list = [
+      at('z', 'b1', { inserted_at: '2026-01-02T00:00:00Z' }),
+      at('y', 'b1', { inserted_at: '2026-01-01T00:00:00Z' }),
+      at('x', 'b1', { inserted_at: '2026-01-01T00:00:00Z' }),
+    ]
+    expect(ids(sortByDocumentOrder(list, BLOCKS))).toEqual(['x', 'y', 'z'])
+    // 同一批输入重排两次结果一致
+    const once = sortByDocumentOrder(list, BLOCKS)
+    expect(ids(sortByDocumentOrder(once, BLOCKS))).toEqual(ids(once))
+  })
+
+  it('does not mutate the input and tolerates an empty block list', () => {
+    const list = [at('b', 'b1'), at('a', 'b0')]
+    const snapshot = ids(list)
+    expect(ids(sortByDocumentOrder(list, []))).toEqual(['a', 'b']) // 全不可定位 → 按 id 兜底
+    expect(ids(list)).toEqual(snapshot)
   })
 })
 
