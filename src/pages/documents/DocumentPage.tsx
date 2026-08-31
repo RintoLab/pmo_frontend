@@ -13,9 +13,7 @@ import {
   GitCommitHorizontal,
   Highlighter,
   History,
-  LoaderCircle,
   MessagesSquare,
-  Sparkles,
   Stamp,
 } from 'lucide-react'
 import {
@@ -2696,69 +2694,58 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
               ))}
             </div>
             {mode === 'read' && hasContent ? (
-              <>
-                <button
-                  type="button"
-                  title={t('ann.marks.toggle')}
-                  aria-pressed={showAnnMarks}
-                  onClick={() => {
-                    if (showAnnMarks) {
-                      clearFocusedAnnotation()
-                      setShowAnnMarks(false)
-                      return
-                    }
-                    setShowAnnMarks(true)
-                  }}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.84rem] transition-colors',
-                    showAnnMarks
-                      ? 'border-primary/30 bg-primary-soft font-semibold text-primary'
-                      : 'border-border bg-card text-muted-foreground hover:text-heading',
-                  )}
-                >
-                  <Highlighter className="size-3.5" />
-                  {t('ann.marks.label')}
-                </button>
-                {!isDemo && !archived ? (
-                  <button
-                    type="button"
-                    title={t('docs.review.actionTitle')}
-                    aria-busy={reviewStarting || reviewPending}
-                    disabled={reviewStarting || reviewPending}
-                    onClick={() => void startReview()}
-                    className={cn(
-                      'flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.84rem] transition-colors',
-                      reviewStarting || reviewPending
-                        ? 'cursor-wait border-primary/30 bg-primary-soft font-semibold text-primary'
-                        : 'border-border bg-card text-muted-foreground hover:text-heading',
-                    )}
-                  >
-                    {reviewStarting || reviewPending ? (
-                      <LoaderCircle className="size-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="size-3.5" />
-                    )}
-                    {reviewStarting || reviewPending
-                      ? t('docs.review.pending')
-                      : t('docs.review.action')}
-                  </button>
-                ) : null}
-              </>
+              <button
+                type="button"
+                title={t('ann.marks.toggle')}
+                aria-pressed={showAnnMarks}
+                onClick={() => {
+                  if (showAnnMarks) {
+                    clearFocusedAnnotation()
+                    setShowAnnMarks(false)
+                    return
+                  }
+                  setShowAnnMarks(true)
+                }}
+                className={cn(
+                  'flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.84rem] transition-colors',
+                  showAnnMarks
+                    ? 'border-primary/30 bg-primary-soft font-semibold text-primary'
+                    : 'border-border bg-card text-muted-foreground hover:text-heading',
+                )}
+              >
+                <Highlighter className="size-3.5" />
+                {t('ann.marks.label')}
+              </button>
             ) : null}
             <ReaderSettings value={settings} onChange={updateSettings} />
-            {!isDemo &&
-            !archived &&
-            doc.status === 'formal' &&
-            decompositionReady ? (
+            {!isDemo && !archived ? (
               <DocumentActionsMenu
                 decomposition={decomposition}
                 output={decomposeOutput}
                 receivedOutput={decomposeReceivedOutput}
+                decompositionEnabled={
+                  doc.status === 'formal' && decompositionReady
+                }
                 decomposeBusy={decomposeBusy}
                 fileBusy={fileBusy}
-                onStartDecomposition={() => void startDecomposition()}
-                onRetryDecomposition={() => void startDecomposition()}
-                onFile={() => setFileConfirmOpen(true)}
+                reviewBusy={reviewStarting || reviewPending}
+                reviewDisabled={!hasContent}
+                onReview={() => void startReview()}
+                onStartDecomposition={
+                  doc.status === 'formal' && decompositionReady
+                    ? () => void startDecomposition()
+                    : undefined
+                }
+                onRetryDecomposition={
+                  doc.status === 'formal' && decompositionReady
+                    ? () => void startDecomposition()
+                    : undefined
+                }
+                onFile={
+                  doc.status === 'formal' && decompositionReady
+                    ? () => setFileConfirmOpen(true)
+                    : undefined
+                }
               />
             ) : null}
           </div>
