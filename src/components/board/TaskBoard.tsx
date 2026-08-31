@@ -312,8 +312,9 @@ function BoardColumn({
     <section
       className={cn(
         'flex w-[min(260px,78vw)] shrink-0 flex-col rounded-lg sm:w-0 sm:min-w-0 sm:flex-1',
-        isCancelled ? 'bg-muted/30 opacity-75' : 'bg-muted/55',
-        status === 'done' && 'opacity-90',
+        // 用底色深浅表达「弱化」，不要用 opacity：整段透明会把 text-muted
+        // 往页面底色上混，正文对比度掉到 WCAG AA 4.5:1 以下。
+        isCancelled ? 'bg-muted/25' : status === 'done' ? 'bg-muted/40' : 'bg-muted/55',
       )}
       aria-label={`${title} (${cards.length})`}
     >
