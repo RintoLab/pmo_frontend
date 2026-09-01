@@ -29,6 +29,8 @@ export interface AiProviderModels {
 export interface Actor {
   id: string
   kind: ActorKind
+  /** 系统自动维护的 AI 署名身份；不能用作可执行 assistant。 */
+  default: boolean
   name: string
   description: string | null
   enabled: boolean

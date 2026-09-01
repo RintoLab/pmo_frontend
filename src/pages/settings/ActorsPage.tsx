@@ -21,6 +21,7 @@ import { useFlash } from '@/components/ui/flashContext'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
+import { selectableAiActors } from '@/lib/conversations'
 import { cn } from '@/lib/utils'
 import type { MessageKey } from '@/i18n'
 import { useI18n } from '@/i18n/context'
@@ -202,8 +203,12 @@ export function ActorsPage() {
     selected: Actor | null,
     emptyLabel: string,
   ): Array<{ value: string; label: string }> {
-    const candidates = ais.filter((actor) => actor.enabled)
-    if (selected && !candidates.some((actor) => actor.id === selected.id)) {
+    const candidates = selectableAiActors(ais).filter((actor) => actor.enabled)
+    if (
+      selected &&
+      !selected.default &&
+      !candidates.some((actor) => actor.id === selected.id)
+    ) {
       candidates.unshift(selected)
     }
     return [
@@ -347,16 +352,24 @@ export function ActorsPage() {
 
     try {
       if (editing) {
-        await updateActor(editing.id, {
-          kind: 'ai',
-          name: form.name.trim(),
-          description: form.description.trim() || null,
-          enabled: form.enabled,
-          provider: form.provider.trim(),
-          model: form.model.trim(),
-          thinking_level: form.thinking_level,
-          system_prompt: form.system_prompt.trim() || null,
-        })
+        await updateActor(
+          editing.id,
+          editing.default
+            ? {
+                name: form.name.trim(),
+                description: form.description.trim() || null,
+              }
+            : {
+                kind: 'ai',
+                name: form.name.trim(),
+                description: form.description.trim() || null,
+                enabled: form.enabled,
+                provider: form.provider.trim(),
+                model: form.model.trim(),
+                thinking_level: form.thinking_level,
+                system_prompt: form.system_prompt.trim() || null,
+              },
+        )
         flash.success(t('actors.updated'))
       } else {
         const payload: ActorCreateInput = {
@@ -478,7 +491,13 @@ export function ActorsPage() {
 
       <Modal
         open={open}
-        title={editing ? t('actors.editAiTitle') : t('actors.addAi')}
+        title={
+          editing?.default
+            ? t('actors.defaultEditTitle')
+            : editing
+              ? t('actors.editAiTitle')
+              : t('actors.addAi')
+        }
         onClose={() => !submitting && setOpen(false)}
         wide
         footer={
@@ -522,87 +541,93 @@ export function ActorsPage() {
             />
           </Field>
 
-          <label className="inline-flex items-center gap-2 text-[0.92rem] text-heading">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
-              checked={form.enabled}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, enabled: e.target.checked }))
-              }
-            />
-            <span>{t('actors.enabled')}</span>
-          </label>
+          {editing?.default ? (
+            <Alert>{t('actors.defaultDesc')}</Alert>
+          ) : (
+            <>
+              <label className="inline-flex items-center gap-2 text-[0.92rem] text-heading">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={form.enabled}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, enabled: e.target.checked }))
+                  }
+                />
+                <span>{t('actors.enabled')}</span>
+              </label>
 
-          {modelsError ? (
-            <Alert variant="error" title={t('actors.modelsLoadFailed')}>
-              {modelsError.summary}
-              <div className="mt-2">
-                <Button size="sm" onClick={() => void reloadModels()}>
-                  {t('common.retry')}
-                </Button>
+              {modelsError ? (
+                <Alert variant="error" title={t('actors.modelsLoadFailed')}>
+                  {modelsError.summary}
+                  <div className="mt-2">
+                    <Button size="sm" onClick={() => void reloadModels()}>
+                      {t('common.retry')}
+                    </Button>
+                  </div>
+                </Alert>
+              ) : null}
+
+              {modelsStatus === 'loading' && !modelsCatalog ? <Spinner /> : null}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label={t('actors.provider')} error={formError?.fieldErrors.provider}>
+                  <Select
+                    value={form.provider}
+                    onValueChange={onProviderChange}
+                    options={providerOptions}
+                    placeholder={t('actors.providerPlaceholder')}
+                    disabled={providerOptions.length === 0}
+                  />
+                </Field>
+                <Field label={t('actors.model')} error={formError?.fieldErrors.model}>
+                  <Select
+                    value={form.model}
+                    onValueChange={onModelChange}
+                    options={modelOptions}
+                    placeholder={t('actors.modelPlaceholder')}
+                    disabled={!form.provider || modelOptions.length === 0}
+                  />
+                </Field>
               </div>
-            </Alert>
-          ) : null}
-
-          {modelsStatus === 'loading' && !modelsCatalog ? <Spinner /> : null}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label={t('actors.provider')} error={formError?.fieldErrors.provider}>
-              <Select
-                value={form.provider}
-                onValueChange={onProviderChange}
-                options={providerOptions}
-                placeholder={t('actors.providerPlaceholder')}
-                disabled={providerOptions.length === 0}
-              />
-            </Field>
-            <Field label={t('actors.model')} error={formError?.fieldErrors.model}>
-              <Select
-                value={form.model}
-                onValueChange={onModelChange}
-                options={modelOptions}
-                placeholder={t('actors.modelPlaceholder')}
-                disabled={!form.provider || modelOptions.length === 0}
-              />
-            </Field>
-          </div>
-          <Field
-            label={t('actors.thinkingLevel')}
-            hint={
-              form.model && thinkingLevels.length === 0
-                ? t('actors.noThinkingLevels')
-                : undefined
-            }
-            error={formError?.fieldErrors.thinking_level}
-          >
-            <Select
-              value={form.thinking_level}
-              onValueChange={(thinking_level) =>
-                setForm((p) => ({
-                  ...p,
-                  thinking_level: thinking_level as ThinkingLevel,
-                }))
-              }
-              options={thinkingLevelOptions}
-              placeholder={t('actors.thinkingLevelPlaceholder')}
-              disabled={!form.model || thinkingLevelOptions.length === 0}
-            />
-          </Field>
-          <Field
-            label={t('actors.systemPrompt')}
-            hint={t('actors.systemPromptHint')}
-            error={formError?.fieldErrors.system_prompt}
-          >
-            <TextArea
-              value={form.system_prompt}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, system_prompt: e.target.value }))
-              }
-              rows={5}
-              placeholder={t('actors.systemPromptPlaceholder')}
-            />
-          </Field>
+              <Field
+                label={t('actors.thinkingLevel')}
+                hint={
+                  form.model && thinkingLevels.length === 0
+                    ? t('actors.noThinkingLevels')
+                    : undefined
+                }
+                error={formError?.fieldErrors.thinking_level}
+              >
+                <Select
+                  value={form.thinking_level}
+                  onValueChange={(thinking_level) =>
+                    setForm((p) => ({
+                      ...p,
+                      thinking_level: thinking_level as ThinkingLevel,
+                    }))
+                  }
+                  options={thinkingLevelOptions}
+                  placeholder={t('actors.thinkingLevelPlaceholder')}
+                  disabled={!form.model || thinkingLevelOptions.length === 0}
+                />
+              </Field>
+              <Field
+                label={t('actors.systemPrompt')}
+                hint={t('actors.systemPromptHint')}
+                error={formError?.fieldErrors.system_prompt}
+              >
+                <TextArea
+                  value={form.system_prompt}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, system_prompt: e.target.value }))
+                  }
+                  rows={5}
+                  placeholder={t('actors.systemPromptPlaceholder')}
+                />
+              </Field>
+            </>
+          )}
         </form>
       </Modal>
     </div>
@@ -715,34 +740,45 @@ function ActorCard({
         <div className="flex flex-wrap items-center gap-2">
           <h3>{actor.name}</h3>
           <Badge variant="accent">{t('actors.kindAi')}</Badge>
+          {actor.default ? <Badge>{t('actors.defaultBadge')}</Badge> : null}
           {!actor.enabled ? <Badge>{t('actors.disabled')}</Badge> : null}
         </div>
         <div className="flex justify-end gap-0.5 whitespace-nowrap">
           <Button size="sm" variant="ghost" onClick={onEdit}>
             {t('common.edit')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={onToggle}>
-            {actor.enabled ? t('actors.disable') : t('actors.enable')}
-          </Button>
+          {!actor.default ? (
+            <Button size="sm" variant="ghost" onClick={onToggle}>
+              {actor.enabled ? t('actors.disable') : t('actors.enable')}
+            </Button>
+          ) : null}
         </div>
       </div>
       {actor.description ? (
         <p className="text-[0.9rem] text-muted-foreground">{actor.description}</p>
       ) : null}
-      <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-4 gap-y-3">
-        <div>
-          <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.provider')}</dt>
-          <dd className="text-heading">{actor.provider ?? '—'}</dd>
-        </div>
-        <div>
-          <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.model')}</dt>
-          <dd className="font-mono text-[0.86em] text-heading">{actor.model ?? '—'}</dd>
-        </div>
-        <div>
-          <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.thinkingLevel')}</dt>
-          <dd className="text-heading">{actor.thinking_level ?? '—'}</dd>
-        </div>
-      </dl>
+      {actor.default ? (
+        <p className="mt-3 text-[0.84rem] leading-relaxed text-muted-foreground">
+          {t('actors.defaultDesc')}
+        </p>
+      ) : (
+        <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-4 gap-y-3">
+          <div>
+            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.provider')}</dt>
+            <dd className="text-heading">{actor.provider ?? '—'}</dd>
+          </div>
+          <div>
+            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.model')}</dt>
+            <dd className="font-mono text-[0.86em] text-heading">{actor.model ?? '—'}</dd>
+          </div>
+          <div>
+            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">
+              {t('actors.thinkingLevel')}
+            </dt>
+            <dd className="text-heading">{actor.thinking_level ?? '—'}</dd>
+          </div>
+        </dl>
+      )}
     </article>
   )
 }

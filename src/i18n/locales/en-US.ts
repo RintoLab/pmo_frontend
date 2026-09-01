@@ -52,6 +52,8 @@ const dict: Record<MessageKey, string> = {
     'No one is assigned to run estimates — pick one in Settings',
   'error.code.no_annotation_actor':
     'No one is assigned to reply to annotations — pick one in Settings',
+  'error.code.default_assistant_missing':
+    'The system default AI byline is missing; ask an administrator to run mix rinto.actors.setup_human',
   'error.code.no_documents': 'A review needs at least one document',
   'error.code.too_many_documents':
     'A single review takes at most {limit} documents',
@@ -1130,6 +1132,10 @@ const dict: Record<MessageKey, string> = {
   'actors.reviewActorFallback': '(None)',
   'actors.reviewActorFallbackHint': 'None selected; AI read through will be refused.',
   'actors.reviewActorUpdated': 'AI read through AI updated',
+  'actors.defaultBadge': 'Default byline',
+  'actors.defaultDesc':
+    'AI-written document content is credited to this identity. In a plain chat, the model you select still writes the content; this row only says “this was written by AI” and does not generate anything.',
+  'actors.defaultEditTitle': 'Edit default AI byline',
   'actors.note':
     'LLM credentials are not configured here — they are managed by pi on the server. No API key inputs appear in settings.',
   'actors.created': 'AI persona created',

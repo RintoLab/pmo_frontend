@@ -44,6 +44,8 @@ export default {
   'error.code.nothing_to_estimate': '没有还没填的任务可估',
   'error.code.no_estimation_actor': '还没指定谁来估时，请先在设置里选定',
   'error.code.no_annotation_actor': '还没指定谁来回复批注，请先在设置里选定',
+  'error.code.default_assistant_missing':
+    '系统默认 AI 署名不存在，请管理员运行 mix rinto.actors.setup_human 完成部署初始化',
   'error.code.no_documents': '整体评审至少要选一篇文档',
   'error.code.too_many_documents': '一次整体评审最多 {limit} 篇文档',
   'error.code.duplicate_document': '同一篇文档在一次提交里出现了两次',
@@ -1053,6 +1055,10 @@ export default {
   'actors.reviewActorFallback': '（未指定）',
   'actors.reviewActorFallbackHint': '当前未指定；AI read through 会被拒绝。',
   'actors.reviewActorUpdated': 'AI read through AI 已更新',
+  'actors.defaultBadge': '默认署名',
+  'actors.defaultDesc':
+    'AI 写入文档的内容署名于此。纯聊天里正文由你选择的模型生成，这一行只表示“这段不是人写的”，不参与内容生成。',
+  'actors.defaultEditTitle': '编辑默认 AI 署名',
   'actors.note':
     'LLM 凭据不在这里配置——由服务器上的 pi 统一管理。设置页不会出现 API key 输入框。',
   'actors.created': 'AI persona 已创建',

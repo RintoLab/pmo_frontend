@@ -13,6 +13,7 @@ import type { SystemSettings } from '@/types/settings'
 const actor: Actor = {
   id: '01900000-0000-7000-8000-000000000001',
   kind: 'ai',
+  default: false,
   name: '标题助手',
   description: null,
   enabled: true,

@@ -570,13 +570,18 @@ export function missingRefsFromDetails(details: unknown): unknown[] {
 
 // ── actors ────────────────────────────────────────────────────────────
 
+/** 可实际运行模型的 AI；系统默认署名 actor 不属于 assistant 候选。 */
+export function selectableAiActors(actors: readonly Actor[]): Actor[] {
+  return actors.filter((actor) => actor.kind === 'ai' && !actor.default)
+}
+
 /** 选默认 human / AI actor：优先 enabled，其次按更新时间。 */
 export function pickDefaultActors(actors: Actor[]): {
   human: Actor | null
   assistant: Actor | null
 } {
   const humans = actors.filter((a) => a.kind === 'human')
-  const ais = actors.filter((a) => a.kind === 'ai')
+  const ais = selectableAiActors(actors)
   const pick = (list: Actor[]) => {
     const enabled = list.filter((a) => a.enabled)
     const pool = enabled.length > 0 ? enabled : list
@@ -623,12 +628,13 @@ export function resolveActors(actors: Actor[]): {
   assistant: Actor | null
 } {
   const prefs = loadActorPrefs()
+  const ais = selectableAiActors(actors)
   const human =
     (prefs.humanId && actors.find((a) => a.id === prefs.humanId && a.kind === 'human')) ||
     pickDefaultActors(actors).human
   const assistant =
     (prefs.assistantId &&
-      actors.find((a) => a.id === prefs.assistantId && a.kind === 'ai')) ||
+      ais.find((a) => a.id === prefs.assistantId)) ||
     pickDefaultActors(actors).assistant
   return { human: human ?? null, assistant: assistant ?? null }
 }
