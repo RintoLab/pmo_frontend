@@ -20,6 +20,7 @@ import {
   Plus,
   SendHorizontal,
   Snowflake,
+  User,
   X,
 } from 'lucide-react'
 import { deleteAttachment, uploadAttachment } from '@/api/attachments'
@@ -1375,7 +1376,7 @@ function MessageBodyWithReferences({
           <span
             key={`${segment.index}:${index}`}
             title={refPlaceholderTitle(ref, fallback)}
-            className="mx-0.5 inline-flex max-w-52 items-center gap-1 rounded-md border border-primary-foreground/50 px-1.5 py-0.5 align-baseline text-[0.78rem] font-medium leading-tight"
+            className="mx-0.5 inline-flex max-w-52 items-center gap-1 rounded-md border border-border bg-background/70 px-1.5 py-0.5 align-baseline text-[0.78rem] font-medium leading-tight text-heading"
           >
             <Link2 className="size-3 shrink-0" />
             <span className="truncate">{refPlaceholderTitle(ref, fallback)}</span>
@@ -1398,21 +1399,24 @@ function MessageBubble({
 
   if (msg.role === 'user') {
     return (
-      <div className="flex justify-end">
-        <div className="max-w-[92%] rounded-2xl rounded-br-md bg-primary-hover px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-primary-foreground">
+      <div className="flex justify-end gap-2">
+        <div className="max-w-[92%] rounded-2xl rounded-br-md border border-border bg-muted px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-card-foreground shadow-sm">
           {refCount > 0 ? (
             <div className="mb-1.5">
-              <span className="rounded-md border border-primary-foreground/50 px-1.5 py-0.5 text-[0.72rem] font-medium">
+              <span className="rounded-md border border-border bg-background/70 px-1.5 py-0.5 text-[0.72rem] font-medium text-muted-foreground">
                 {t('conv.refs', { n: refCount })}
               </span>
             </div>
           ) : null}
           <MessageAttachments refs={msg.refs} />
           <MessageBodyWithReferences body={msg.body} refs={msg.refs} />
-          <div className="mt-1 text-right text-[0.68rem] text-primary-foreground">
+          <div className="mt-1 text-right text-[0.68rem] text-muted-foreground">
             {formatDateTime(msg.inserted_at, locale)}
           </div>
         </div>
+        <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted-foreground text-background">
+          <User className="size-3.5" />
+        </span>
       </div>
     )
   }

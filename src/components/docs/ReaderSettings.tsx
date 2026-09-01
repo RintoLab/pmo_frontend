@@ -217,7 +217,7 @@ export function ReaderSettings({
           type="button"
           aria-label={t('doc.reader.settings')}
           title={t('doc.reader.settings')}
-          className="flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-[0.88rem] text-muted-foreground transition-colors hover:text-heading"
+          className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[0.88rem] text-muted-foreground transition-colors hover:text-heading"
         >
           <Type className="size-4" />
           {t('doc.reader.settings')}

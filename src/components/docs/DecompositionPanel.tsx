@@ -98,7 +98,10 @@ export function DocumentActionsMenu({
           aria-busy={
             reviewBusy || decomposeBusy || fileBusy || formalizeBusy || undefined
           }
-          className={cn('data-[state=open]:bg-muted-hover', className)}
+          className={cn(
+            'h-9 border-border px-3.5 text-[0.88rem] font-normal text-muted-foreground hover:text-heading data-[state=open]:bg-muted-hover',
+            className,
+          )}
         >
           <Ellipsis className="size-3.5" aria-hidden />
           {t('common.actions')}

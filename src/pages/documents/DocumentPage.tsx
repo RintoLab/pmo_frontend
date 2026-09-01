@@ -2784,7 +2784,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   setShowAnnMarks(true)
                 }}
                 className={cn(
-                  'flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.84rem] transition-colors',
+                  'flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[0.88rem] transition-colors',
                   showAnnMarks
                     ? 'border-primary/30 bg-primary-soft font-semibold text-primary'
                     : 'border-border bg-card text-muted-foreground hover:text-heading',
