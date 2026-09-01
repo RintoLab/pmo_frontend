@@ -1013,6 +1013,7 @@ export default {
   'conv.panel.collapse': '收起聊天',
   'conv.streaming': '输出中',
   'conv.incomplete': '回复未完成',
+  'conv.errorDetails': '查看错误详情',
   'conv.question.pending': 'AI 在等你回答',
   'conv.question.answered': '已回答',
   'conv.question.yourAnswer': '你的选择：{a}',

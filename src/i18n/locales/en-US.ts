@@ -1089,6 +1089,7 @@ const dict: Record<MessageKey, string> = {
   'conv.panel.collapse': 'Collapse chat',
   'conv.streaming': 'Streaming',
   'conv.incomplete': 'Reply incomplete',
+  'conv.errorDetails': 'View error details',
   'conv.question.pending': 'AI is waiting for you',
   'conv.question.answered': 'Answered',
   'conv.question.yourAnswer': 'Your choice: {a}',

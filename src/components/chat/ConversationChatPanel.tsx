@@ -40,6 +40,7 @@ import { useT } from '@/i18n/context'
 import {
   finalizeStreamingTurns,
   latestMessagePosition,
+  mergeRuntimeErrorTurns,
   mergeTurnsFromHistoryDelta,
   messageRefsFromInputs,
   messagesToTurns,
@@ -55,6 +56,7 @@ import {
   conversationAiModelSelection,
   type AiModelSelection,
 } from '@/lib/aiModelSelection'
+import { parseMessagesPayload } from '@/lib/piChatMessages'
 import type {
   Conversation,
   ConversationListItem,
@@ -403,6 +405,7 @@ export const ConversationChatPanel = forwardRef<
               thinking: thinking || undefined,
               streaming: true,
               incomplete: Boolean(message.errorMessage),
+              errorMessage: message.errorMessage,
             }
           },
           () => {
@@ -416,6 +419,7 @@ export const ConversationChatPanel = forwardRef<
               inserted_at: insertedAt,
               streaming: phase !== 'end',
               incomplete: Boolean(message.errorMessage),
+              errorMessage: message.errorMessage,
             }
           },
         )
@@ -621,8 +625,21 @@ export const ConversationChatPanel = forwardRef<
         setChannelError(t('conv.channelError', { reason: result.reason }))
         return false
       }
-      const requests = await client.fetchPendingUi()
-      if (activeIdRef.current === id) setPendingUi(requests)
+      const [requests, runtimeMessages] = await Promise.all([
+        client.fetchPendingUi(),
+        client.getMessages(),
+      ])
+      if (activeIdRef.current === id) {
+        setPendingUi(requests)
+        if (runtimeMessages.ok) {
+          setTurns((previous) =>
+            mergeRuntimeErrorTurns(
+              previous,
+              parseMessagesPayload(runtimeMessages.response),
+            ),
+          )
+        }
+      }
       return true
     },
     [detachChannel, handleChannelEvent, refreshActiveMeta, reloadConversations, t],

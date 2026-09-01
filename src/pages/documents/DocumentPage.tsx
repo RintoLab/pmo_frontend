@@ -121,6 +121,7 @@ import {
   finalizeStreamingTurns,
   latestMessagePosition,
   mergeAnnotationIdMaps,
+  mergeRuntimeErrorTurns,
   mergeTurnsFromHistoryDelta,
   messageRefsFromInputs,
   messagesToTurns,
@@ -136,6 +137,7 @@ import { getFontOption } from '@/lib/docFonts'
 import { conversationWaitingCount } from '@/lib/conversations'
 import { formatDateTime } from '@/lib/format'
 import { inlineRefToken } from '@/lib/inlineRefs'
+import { parseMessagesPayload } from '@/lib/piChatMessages'
 import {
   clearCachedReviewJob,
   getCachedReviewJob,
@@ -1804,6 +1806,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               // message 结束不收起：整 turn 结束才折叠 thinking
               streaming: true,
               incomplete: Boolean(message.errorMessage),
+              errorMessage: message.errorMessage,
             }
           },
           () => {
@@ -1817,6 +1820,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               inserted_at: insertedAt,
               streaming: phase !== 'end',
               incomplete: Boolean(message.errorMessage),
+              errorMessage: message.errorMessage,
             }
           },
         )
@@ -2050,8 +2054,21 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       }
 
       // join 后 pending_ui 会推一次；再主动拉一次兜底
-      const pending = await client.fetchPendingUi()
-      if (activeConvIdRef.current === id) setPendingUi(pending)
+      const [pending, runtimeMessages] = await Promise.all([
+        client.fetchPendingUi(),
+        client.getMessages(),
+      ])
+      if (activeConvIdRef.current === id) {
+        setPendingUi(pending)
+        if (runtimeMessages.ok) {
+          setActiveTurns((previous) =>
+            mergeRuntimeErrorTurns(
+              previous,
+              parseMessagesPayload(runtimeMessages.response),
+            ),
+          )
+        }
+      }
       return true
     },
     [detachChannel, handleChannelEvent, reloadConversations, t],

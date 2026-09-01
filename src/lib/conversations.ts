@@ -14,7 +14,12 @@ import type {
   MessageRef,
   MessageRefInput,
 } from '@/types/conversations'
-import { mergeThinkingSegments } from '@/types/piSession'
+import type { PiAgentMessage } from '@/types/piSession'
+import {
+  extractTextContent,
+  extractThinkingContent,
+  mergeThinkingSegments,
+} from '@/types/piSession'
 
 const STATUS_SORT: Record<ConversationUiStatus, number> = {
   waiting: 0,
@@ -139,6 +144,47 @@ export function messagesToTurns(messages: ConversationMessage[]): ConversationTu
   )
 }
 
+/**
+ * pi 的失败回复不会被 Recorder 落库，但热会话的 get_messages 仍保留它们。
+ * 将这些错误合回 REST transcript，重新打开话题后仍能看到具体原因。
+ */
+export function mergeRuntimeErrorTurns(
+  turns: ConversationTurn[],
+  messages: PiAgentMessage[],
+): ConversationTurn[] {
+  const runtimeErrors: ConversationTurn[] = []
+
+  messages.forEach((message, index) => {
+    if (message.role !== 'assistant' || !message.errorMessage?.trim()) return
+    const rawTimestamp = message.timestamp ?? Date.now()
+    const timestamp = rawTimestamp < 1_000_000_000_000
+      ? rawTimestamp * 1000
+      : rawTimestamp
+
+    runtimeErrors.push({
+      id: `runtime-error-${rawTimestamp}-${index}`,
+      role: 'ai',
+      body: extractTextContent(message.content),
+      thinking: extractThinkingContent(message.content) || undefined,
+      incomplete: true,
+      errorMessage: message.errorMessage,
+      provider: message.provider ?? null,
+      model: message.model ?? null,
+      thinking_level: null,
+      inserted_at: new Date(timestamp).toISOString(),
+    })
+  })
+
+  if (runtimeErrors.length === 0) return turns
+  const existingIds = new Set(turns.map((turn) => turn.id))
+  const missing = runtimeErrors.filter((turn) => !existingIds.has(turn.id))
+  if (missing.length === 0) return turns
+
+  return [...turns, ...missing].sort((left, right) =>
+    left.inserted_at.localeCompare(right.inserted_at),
+  )
+}
+
 function nonEmptyThinking(value: string | undefined): string | undefined {
   const t = value?.trim()
   return t ? value : undefined
@@ -211,6 +257,7 @@ export function coalesceAdjacentAiTurns(turns: ConversationTurn[]): Conversation
       thinking_level: turn.thinking_level ?? prev.thinking_level,
       streaming: Boolean(prev.streaming || turn.streaming),
       incomplete: Boolean(prev.incomplete || turn.incomplete),
+      errorMessage: turn.errorMessage ?? prev.errorMessage,
       inserted_at: prev.inserted_at,
     }
   }

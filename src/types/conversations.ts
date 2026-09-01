@@ -144,6 +144,8 @@ export type ConversationTurn = {
   thinking?: string
   streaming?: boolean
   incomplete?: boolean
+  /** AI 流式回复失败时由运行时返回的原始错误；仅热会话期间可用。 */
+  errorMessage?: string
   /** 本轮携带的 refs（用户消息常见；流式中通常为空） */
   refs?: MessageRef[]
   /** 持久化消息的作者 / 模型快照；热态流式中可暂缺。 */

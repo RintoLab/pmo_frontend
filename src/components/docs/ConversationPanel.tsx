@@ -1450,9 +1450,21 @@ function MessageBubble({
             </span>
           ) : null}
           {msg.incomplete ? (
-            <div className="mt-2 flex items-center gap-2 rounded-lg bg-warning-soft/50 px-2 py-1.5 text-[0.78rem] text-heading">
-              <AlertTriangle className="size-3.5 text-warning" />
-              {t('conv.incomplete')}
+            <div className="mt-2 rounded-lg bg-warning-soft/50 px-2 py-1.5 text-[0.78rem] text-heading">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="size-3.5 shrink-0 text-warning" />
+                <span>{t('conv.incomplete')}</span>
+              </div>
+              {msg.errorMessage ? (
+                <details className="mt-1.5 border-t border-warning/20 pt-1.5">
+                  <summary className="cursor-pointer select-none text-[0.72rem] font-medium text-muted-foreground hover:text-heading">
+                    {t('conv.errorDetails')}
+                  </summary>
+                  <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background/70 px-2 py-1.5 font-mono text-[0.7rem] leading-relaxed text-card-foreground">
+                    {msg.errorMessage}
+                  </pre>
+                </details>
+              ) : null}
             </div>
           ) : null}
           <div className="mt-1 text-[0.68rem] text-muted-foreground">

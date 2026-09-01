@@ -42,6 +42,7 @@ export type PiUserMessage = {
 export type PiAssistantMessage = {
   role: 'assistant'
   content: (PiTextContent | PiThinkingContent | PiToolCallContent)[]
+  provider?: string
   model?: string
   stopReason?: string
   errorMessage?: string

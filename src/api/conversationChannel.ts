@@ -145,6 +145,13 @@ export class ConversationChannelClient {
     return result.ok ? { ok: true } : { ok: false, reason: result.reason }
   }
 
+  /** 读取仍在运行的 pi 会话历史；用于恢复未落库的运行时错误。 */
+  async getMessages(): Promise<
+    { ok: true; response: unknown } | { ok: false; reason: string; details?: unknown }
+  > {
+    return this.pushRaw('command', { type: 'get_messages' })
+  }
+
   async fetchPendingUi(): Promise<PiUiRequest[]> {
     const result = await this.pushRaw('pending_ui', {})
     if (!result.ok) return []

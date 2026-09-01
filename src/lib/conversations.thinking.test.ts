@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   coalesceAdjacentAiTurns,
+  mergeRuntimeErrorTurns,
   mergeTurnsFromHistoryDelta,
   mergeTurnsPreservingThinking,
   patchTrailingAiTurn,
@@ -63,6 +64,39 @@ describe('mergeTurnsPreservingThinking', () => {
     // 尾部对齐先拿到 draft（无 thinking），再靠 fallback 贴回
     const merged = mergeTurnsPreservingThinking(prev, next, 'plan')
     expect(merged[0]?.thinking).toBe('plan')
+  })
+})
+
+describe('mergeRuntimeErrorTurns', () => {
+  it('restores non-persisted provider errors in timestamp order', () => {
+    const turns = [
+      turn({
+        id: 'db-user',
+        role: 'user',
+        body: 'hello',
+        inserted_at: '2026-01-01T00:00:00.000Z',
+      }),
+    ]
+
+    const merged = mergeRuntimeErrorTurns(turns, [
+      {
+        role: 'assistant',
+        content: [],
+        provider: 'openai-codex',
+        model: 'gpt-test',
+        errorMessage: 'Provided authentication token is expired.',
+        timestamp: Date.parse('2026-01-01T00:00:01.000Z'),
+      },
+    ])
+
+    expect(merged).toHaveLength(2)
+    expect(merged[1]).toMatchObject({
+      role: 'ai',
+      incomplete: true,
+      errorMessage: 'Provided authentication token is expired.',
+      provider: 'openai-codex',
+      model: 'gpt-test',
+    })
   })
 })
 
@@ -139,6 +173,24 @@ describe('mergeTurnsFromHistoryDelta', () => {
 })
 
 describe('coalesceAdjacentAiTurns', () => {
+  it('keeps the runtime error details when adjacent assistant segments are merged', () => {
+    const turns = [
+      turn({
+        id: 'a1',
+        role: 'ai',
+        body: 'partial',
+        incomplete: true,
+        errorMessage: 'Provider request timed out',
+      }),
+      turn({ id: 'a2', role: 'ai', body: '' }),
+    ]
+
+    expect(coalesceAdjacentAiTurns(turns)[0]).toMatchObject({
+      incomplete: true,
+      errorMessage: 'Provider request timed out',
+    })
+  })
+
   it('merges progressive snapshots of the same thinking into one bubble', () => {
     const turns = [
       turn({ id: 'u1', role: 'user', body: 'q' }),
