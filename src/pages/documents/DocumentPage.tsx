@@ -2714,7 +2714,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       <PageHeader
         title={title}
         description={
-          <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] border border-border bg-card/70 py-1 pr-1 pl-3 text-[0.82rem] text-muted-foreground">
+          <div className="flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] border border-border bg-card/70 py-1 pr-1 pl-3 text-[0.82rem] text-muted-foreground">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {isDemo ? (
                 <Badge variant="accent">{t('demo.ann.badge')}</Badge>
