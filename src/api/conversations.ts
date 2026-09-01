@@ -13,9 +13,13 @@ import type {
   MessageCreateInput,
 } from '@/types/conversations'
 
-export function listConversations(params?: { actor_id?: string }, signal?: AbortSignal) {
+export function listConversations(
+  params?: { actor_id?: string; document_id?: string },
+  signal?: AbortSignal,
+) {
   const qs = new URLSearchParams()
   if (params?.actor_id) qs.set('actor_id', params.actor_id)
+  if (params?.document_id) qs.set('document_id', params.document_id)
   const suffix = qs.size > 0 ? `?${qs}` : ''
   return api.get<ListResponse<Conversation>>(`/conversations${suffix}`, signal)
 }

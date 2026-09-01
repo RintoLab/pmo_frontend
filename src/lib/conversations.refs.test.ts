@@ -14,7 +14,9 @@ import {
   missingRefsFromDetails,
   refsFromAnnotationIds,
   resourceRefsFromTurns,
+  uniqueRefInputs,
   uniqueIds,
+  withDocumentRef,
 } from '@/lib/conversations'
 import type {
   ConversationMessage,
@@ -246,6 +248,37 @@ describe('maps', () => {
         { type: 'project', slug: 'p' },
       ]),
     ).toEqual(['a1'])
+  })
+
+  it('keeps every resource type when adding document context and deduplicates by identity', () => {
+    const refs = withDocumentRef('d1', [
+      { type: 'annotation', id: 'a1', document_id: 'd1' },
+      { type: 'proposal', id: 'pr1', document_id: 'd1' },
+      { type: 'project', slug: 'pmo' },
+      { type: 'attachment', id: 'image-1' },
+      { type: 'custom', id: 'custom-1', scope: 'future' },
+      { type: 'document', id: 'd1' },
+      { type: 'proposal', id: 'pr1', document_id: 'd1' },
+    ])
+
+    expect(refs).toEqual([
+      { type: 'document', id: 'd1' },
+      { type: 'annotation', id: 'a1', document_id: 'd1' },
+      { type: 'proposal', id: 'pr1', document_id: 'd1' },
+      { type: 'project', slug: 'pmo' },
+      { type: 'attachment', id: 'image-1' },
+      { type: 'custom', id: 'custom-1', scope: 'future' },
+    ])
+  })
+
+  it('does not merge the same scoped id across documents or resource types', () => {
+    expect(
+      uniqueRefInputs([
+        { type: 'annotation', id: 'same', document_id: 'd1' },
+        { type: 'annotation', id: 'same', document_id: 'd2' },
+        { type: 'proposal', id: 'same', document_id: 'd1' },
+      ]),
+    ).toHaveLength(3)
   })
 })
 

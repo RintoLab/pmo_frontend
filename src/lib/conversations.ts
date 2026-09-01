@@ -357,6 +357,40 @@ export function documentRef(documentId: string): DocumentRefInput {
   return { type: 'document', id: documentId }
 }
 
+function refInputKey(ref: MessageRefInput): string {
+  const id = 'id' in ref && typeof ref.id === 'string' ? ref.id : null
+  const documentId =
+    'document_id' in ref && typeof ref.document_id === 'string'
+      ? ref.document_id
+      : null
+  const slug = 'slug' in ref && typeof ref.slug === 'string' ? ref.slug : null
+
+  if (id) return `${ref.type}:${documentId ? `${documentId}:` : ''}${id}`
+  if (slug) return `${ref.type}:${slug}`
+  return JSON.stringify(ref)
+}
+
+/** 按资源身份有序去重；保留 annotation/proposal 的文档作用域。 */
+export function uniqueRefInputs(refs: readonly MessageRefInput[]): MessageRefInput[] {
+  const out: MessageRefInput[] = []
+  const seen = new Set<string>()
+  for (const ref of refs) {
+    const key = refInputKey(ref)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(ref)
+  }
+  return out
+}
+
+/** 文档工作台首轮上下文：当前文档固定在前，其余资源原序保留。 */
+export function withDocumentRef(
+  documentId: string,
+  refs: readonly MessageRefInput[] = [],
+): MessageRefInput[] {
+  return uniqueRefInputs([documentRef(documentId), ...refs])
+}
+
 export function annotationRef(
   documentId: string,
   annotationId: string,

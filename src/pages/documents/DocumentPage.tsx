@@ -130,6 +130,8 @@ import {
   resolveActors,
   toListItem,
   uniqueIds,
+  uniqueRefInputs,
+  withDocumentRef,
 } from '@/lib/conversations'
 import { getFontOption } from '@/lib/docFonts'
 import { conversationWaitingCount } from '@/lib/conversations'
@@ -185,28 +187,10 @@ type DocumentPageProps = {
   forcedDocId?: string
 }
 
-function refInputKey(ref: MessageRefInput): string {
-  return ref.type === 'annotation'
-    ? `annotation:${ref.document_id}:${ref.id}`
-    : JSON.stringify(ref)
-}
-
 function detailString(details: unknown, key: string): string | null {
   if (!details || typeof details !== 'object' || Array.isArray(details)) return null
   const value = (details as Record<string, unknown>)[key]
   return typeof value === 'string' ? value : null
-}
-
-function uniqueRefInputs(refs: readonly MessageRefInput[]): MessageRefInput[] {
-  const out: MessageRefInput[] = []
-  const seen = new Set<string>()
-  for (const ref of refs) {
-    const key = refInputKey(ref)
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(ref)
-  }
-  return out
 }
 
 export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
@@ -239,8 +223,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     [docId],
   )
   const conversationsQuery = useAsync(
-    async (signal) => (await listConversations(undefined, signal)).data,
-    [],
+    async (signal) =>
+      (await listConversations({ document_id: docId }, signal)).data,
+    [docId],
   )
   const reloadConversations = conversationsQuery.reload
   const actorsQuery = useAsync(
@@ -359,8 +344,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [localAnnIdsByConv, setLocalAnnIdsByConv] = useState<Record<string, string[]>>(
     () => ({}),
   )
-  /** 本页新建、反查尚未覆盖的话题 id（保证立刻出现在文档列表） */
-  const [localDocConvIds, setLocalDocConvIds] = useState<Set<string>>(() => new Set())
   /** 从某条批注跳进话题：详情返回时回到该批注 */
   const [entryAnnotationId, setEntryAnnotationId] = useState<string | null>(null)
   /** 从话题跳进批注：批注侧栏显示「返回话题」 */
@@ -977,16 +960,12 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   const conversations = useMemo((): ConversationListItem[] => {
     const list = conversationsQuery.data ?? []
-    const knownIds = new Set<string>([
-      ...annIdsByConv.keys(),
-      ...localDocConvIds,
-    ])
-    if (activeConvId) knownIds.add(activeConvId)
+    const source =
+      activeConvId && activeConvMeta && !list.some((c) => c.id === activeConvId)
+        ? [activeConvMeta, ...list]
+        : list
 
-    // 文档级过滤：只保留与本篇批注有 refs 关联的话题（+ 本页新建 / 当前打开）
-    const filtered = list.filter((c) => knownIds.has(c.id))
-
-    return filtered.map((c) => {
+    return source.map((c) => {
       const annotation_ids = annIdsByConv.get(c.id) ?? []
       if (c.id === activeConvId) {
         return toListItem(activeConvMeta ?? c, {
@@ -1000,7 +979,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }, [
     conversationsQuery.data,
     annIdsByConv,
-    localDocConvIds,
     activeConvId,
     activeConvMeta,
     pendingUi.length,
@@ -2215,12 +2193,16 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }
 
   function handleNewConversation(refs: MessageRefInput[] = []) {
+    const contextualRefs = withDocumentRef(docId, refs)
+
     // 已在新话题草稿中时只重新打开；重复点击不重置、更不会请求后端。
     if (draftConversation) {
-      if (refs.length > 0) {
-        setPendingTopicRefs((current) => uniqueRefInputs([...current, ...refs]))
+      if (contextualRefs.length > 0) {
+        setPendingTopicRefs((current) =>
+          uniqueRefInputs([...current, ...contextualRefs]),
+        )
         setContextAnnotationIds((current) =>
-          uniqueIds([...current, ...annotationIdsFromRefInputs(refs)]),
+          uniqueIds([...current, ...annotationIdsFromRefInputs(contextualRefs)]),
         )
       }
       setSidebarView('detail')
@@ -2258,8 +2240,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       annotation_ids: [],
     })
 
-    const annotationIds = annotationIdsFromRefInputs(refs)
-    setPendingTopicRefs(refs)
+    const annotationIds = annotationIdsFromRefInputs(contextualRefs)
+    setPendingTopicRefs(contextualRefs)
     setContextAnnotationIds(annotationIds)
     setEntryAnnotationId(null)
     setReturnConversationId(null)
@@ -2304,11 +2286,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         id,
         document_id: docId,
       }))
-      const refs = [...proposalRefs, ...annotationRefs]
+      const refs = withDocumentRef(docId, [...proposalRefs, ...annotationRefs])
       if (!aiSelection) throw new Error(t('actors.modelsLoadFailed'))
       const created = await createConversation(chatConversationInput(aiSelection))
       const conv = created.data
-      setLocalDocConvIds((prev) => new Set(prev).add(conv.id))
       await reloadConversations()
       await openConversation(conv.id, conv, { pendingRefs: refs })
     } catch (err) {
@@ -2463,7 +2444,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           const created = await createConversation(chatConversationInput(selection!))
           conversation = created.data
           draftCreatedRef.current = conversation
-          setLocalDocConvIds((prev) => new Set(prev).add(created.data.id))
         } catch (err) {
           const message =
             err instanceof ApiError
@@ -2508,11 +2488,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     // 输入框里的 refs 已由 [type](reference#N) 定位，必须保持在数组前部。
     // 开话题时预填、但没有光标位置的 refs 追加到正文末尾并补上 link。
     const inlineRefs = uniqueRefInputs(droppedRefs)
-    const inlineKeys = new Set(inlineRefs.map(refInputKey))
-    const pendingOnly = uniqueRefInputs(pendingTopicRefs).filter(
-      (ref) => !inlineKeys.has(refInputKey(ref)),
-    )
-    const mergedRefs = [...inlineRefs, ...pendingOnly]
+    const mergedRefs = uniqueRefInputs([...inlineRefs, ...pendingTopicRefs])
+    const pendingOnly = mergedRefs.slice(inlineRefs.length)
     const pendingMarkers = pendingOnly.map((ref, index) =>
       inlineRefToken(inlineRefs.length + index, ref.type),
     )

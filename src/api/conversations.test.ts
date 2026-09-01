@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listCompletedTurnMessages } from '@/api/conversations'
+import { listCompletedTurnMessages, listConversations } from '@/api/conversations'
 import type { ConversationMessage } from '@/types/conversations'
 
 function message(role: 'user' | 'assistant', position: number): ConversationMessage {
@@ -79,5 +79,19 @@ describe('listCompletedTurnMessages', () => {
       complete: true,
     })
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('listConversations', () => {
+  it('passes actor and document filters together', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await listConversations({ actor_id: 'actor-1', document_id: 'document-1' })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/conversations?actor_id=actor-1&document_id=document-1',
+      expect.objectContaining({ method: 'GET' }),
+    )
   })
 })
