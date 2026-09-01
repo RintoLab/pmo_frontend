@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
   BookOpenText,
+  Folder,
   GitCommitHorizontal,
   Highlighter,
   History,
@@ -2665,61 +2666,61 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       <div className="mx-auto flex min-h-0 w-full max-w-[1360px] flex-1 flex-col px-5 pt-5 pb-3">
       <div className="shrink-0 space-y-3">
       <PageHeader
-        crumbs={
-          <>
-            {isDemo ? (
-              <>
-                <Link to="/">{t('nav.home')}</Link>
-                <span>/</span>
-                <span>{t('demo.ann.crumb')}</span>
-              </>
-            ) : (
-              <>
-                <Link to="/documents">{t('docs.title')}</Link>
-                <span>/</span>
-                {project ? (
-                  <>
-                    <Link to={`/projects/${project.slug}`}>{project.name}</Link>
-                    <span>/</span>
-                  </>
-                ) : null}
-                <span>{title}</span>
-              </>
-            )}
-          </>
-        }
         title={title}
         description={
-          <div className="flex flex-wrap items-center gap-2">
-            {isDemo ? <Badge variant="accent">{t('demo.ann.badge')}</Badge> : null}
-            {doc.status === 'draft' ? (
-              <Badge variant="warning">{t('docs.status.draft')}</Badge>
-            ) : null}
-            {doc.status === 'formal' ? (
-              <Badge variant="accent">{t('docs.status.formal')}</Badge>
-            ) : null}
-            {doc.status === 'applied' ? (
-              <Badge variant="muted">{t('docs.status.applied')}</Badge>
-            ) : null}
-            {archived ? (
-              <Badge variant="muted">{t('docs.reader.archived')}</Badge>
-            ) : null}
-            {!isDemo && project ? (
-              <Badge variant="accent">{project.name}</Badge>
-            ) : null}
-            {!isDemo && !project ? (
-              <Badge variant="muted">{t('docs.reader.noProject')}</Badge>
-            ) : null}
-            {revisions.length > 0 ? (
-              <span className="text-[0.88rem] text-muted-foreground">
-                {t('docs.reader.revisions', { n: revisions.length })}
+          <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] border border-border bg-card/70 py-1 pr-1 pl-3 text-[0.82rem] text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {isDemo ? (
+                <Badge variant="accent">{t('demo.ann.badge')}</Badge>
+              ) : null}
+              <span className="inline-flex items-center gap-2 font-semibold text-heading">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'size-1.5 rounded-full ring-[3px]',
+                    doc.status === 'draft' &&
+                      'bg-warning ring-[color-mix(in_srgb,var(--warning)_12%,transparent)]',
+                    doc.status === 'formal' &&
+                      'bg-primary ring-[color-mix(in_srgb,var(--accent)_12%,transparent)]',
+                    doc.status === 'applied' &&
+                      'bg-muted-foreground ring-[color-mix(in_srgb,var(--text-muted)_12%,transparent)]',
+                  )}
+                />
+                {doc.status === 'draft' ? t('docs.status.draft') : null}
+                {doc.status === 'formal' ? t('docs.status.formal') : null}
+                {doc.status === 'applied' ? t('docs.status.applied') : null}
               </span>
-            ) : null}
-            {unconfirmedCount > 0 ? (
-              <Badge variant="accent">
-                {t('ann.unconfirmedCount', { n: unconfirmedCount })}
-              </Badge>
-            ) : null}
+              {archived ? (
+                <span className="border-l border-border pl-3">
+                  {t('docs.reader.archived')}
+                </span>
+              ) : null}
+              {!isDemo && project ? (
+                <Link
+                  to={`/projects/${project.slug}`}
+                  className="inline-flex items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <Folder className="size-3.5" aria-hidden="true" />
+                  {project.name}
+                </Link>
+              ) : null}
+              {!isDemo && !project ? (
+                <span className="inline-flex items-center gap-1.5 border-l border-border pl-3">
+                  <Folder className="size-3.5" aria-hidden="true" />
+                  {t('docs.reader.noProject')}
+                </span>
+              ) : null}
+              {revisions.length > 0 ? (
+                <span className="border-l border-border pl-3">
+                  {t('docs.reader.revisions', { n: revisions.length })}
+                </span>
+              ) : null}
+              {unconfirmedCount > 0 ? (
+                <Badge variant="accent">
+                  {t('ann.unconfirmedCount', { n: unconfirmedCount })}
+                </Badge>
+              ) : null}
+            </div>
           </div>
         }
         actions={
