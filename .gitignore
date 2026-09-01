@@ -28,3 +28,6 @@ pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .api-probe/
+
+# Local documentation is maintained outside Git history.
+/docs/
