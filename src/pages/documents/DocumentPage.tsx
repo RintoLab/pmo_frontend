@@ -9,11 +9,9 @@ import {
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   AlertTriangle,
-  BookOpenText,
   Folder,
   GitCommitHorizontal,
   Highlighter,
-  History,
   MessagesSquare,
   Stamp,
 } from 'lucide-react'
@@ -2711,9 +2709,14 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 </span>
               ) : null}
               {revisions.length > 0 ? (
-                <span className="border-l border-border pl-3">
+                <button
+                  type="button"
+                  aria-pressed={mode === 'history'}
+                  onClick={() => setMode('history')}
+                  className="cursor-pointer border-l border-border pl-3 transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
                   {t('docs.reader.revisions', { n: revisions.length })}
-                </span>
+                </button>
               ) : null}
               {unconfirmedCount > 0 ? (
                 <Badge variant="accent">
@@ -2725,35 +2728,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         }
         actions={
           <div className="flex items-center gap-2">
-            <div
-              className="flex rounded-full border border-border bg-card p-0.5"
-              role="tablist"
-              aria-label={t('doc.mode.label')}
-            >
-              {(
-                [
-                  { id: 'read' as const, label: t('doc.mode.read'), icon: BookOpenText },
-                  { id: 'history' as const, label: t('doc.mode.history'), icon: History },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === item.id}
-                  onClick={() => setMode(item.id)}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[0.88rem] transition-colors',
-                    mode === item.id
-                      ? 'bg-primary-soft font-semibold text-primary'
-                      : 'text-muted-foreground hover:text-heading',
-                  )}
-                >
-                  <item.icon className="size-4" />
-                  {item.label}
-                </button>
-              ))}
-            </div>
             {mode === 'read' && hasContent ? (
               <button
                 type="button"
