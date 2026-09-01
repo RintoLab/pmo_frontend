@@ -1192,6 +1192,62 @@ const dict: Record<MessageKey, string> = {
   'actors.systemPromptPlaceholder':
     'You are a technical writer who values architectural clarity…',
 
+  // OpenAI Codex Device OAuth
+  'codexAuth.title': 'OpenAI Codex authorization',
+  'codexAuth.desc':
+    'Device OAuth is completed by Pi on the server. The frontend only displays the verification URL, user code, and status; it never handles account credentials.',
+  'codexAuth.authorized': 'Authorized',
+  'codexAuth.unauthorized': 'Not authorized',
+  'codexAuth.pending': 'Awaiting authorization',
+  'codexAuth.failed': 'Authorization failed',
+  'codexAuth.expired': 'Code expired',
+  'codexAuth.cancelled': 'Authorization cancelled',
+  'codexAuth.connect': 'Connect OpenAI Codex',
+  'codexAuth.reauthorize': 'Authorize again',
+  'codexAuth.getNewCode': 'Get a new code',
+  'codexAuth.cancel': 'Cancel authorization',
+  'codexAuth.logout': 'Log out',
+  'codexAuth.logoutConfirmTitle': 'Log out of OpenAI Codex?',
+  'codexAuth.logoutConfirmBody':
+    'The server will remove the current OpenAI Codex authorization.',
+  'codexAuth.loadFailed': 'Could not load authorization status',
+  'codexAuth.completedDesc': 'OpenAI Codex is connected and available to Pi.',
+  'codexAuth.expiredDesc': 'This verification code has expired. Request a new one.',
+  'codexAuth.cancelledDesc': 'This authorization attempt was cancelled.',
+  'codexAuth.pendingInstructions':
+    'Open the authorization page, then enter the verification code below.',
+  'codexAuth.verificationUrl': 'Authorization page',
+  'codexAuth.userCode': 'Verification code',
+  'codexAuth.timeRemaining': 'Time remaining',
+  'codexAuth.openVerification': 'Open authorization page',
+  'codexAuth.copyCode': 'Copy code',
+  'codexAuth.copied': 'Copied',
+  'codexAuth.copySuccess': 'Verification code copied',
+  'codexAuth.copyFailed': 'Could not copy the code; select and copy it manually',
+  'codexAuth.invalidVerificationUrl':
+    'The server returned an invalid authorization URL. Refresh the status and try again.',
+  'codexAuth.refreshStatus': 'Refresh status',
+  'codexAuth.pollRetrying': 'Status sync temporarily unavailable',
+  'codexAuth.pollRetryingDesc': 'The code is preserved and the app will retry automatically.',
+  'codexAuth.pollingPaused': 'Automatic refresh paused',
+  'codexAuth.pollingPausedDesc':
+    'The server could not be reached several times. Check your network and refresh manually.',
+  'codexAuth.error.authFailed': 'OpenAI did not complete authorization. Please try again.',
+  'codexAuth.error.authCancelled': 'Authorization was cancelled. Please start again.',
+  'codexAuth.error.authExpired': 'The authorization code expired. Request a new one.',
+  'codexAuth.error.helperUnavailable': 'The Pi authorization helper is currently unavailable.',
+  'codexAuth.error.helperCrashed': 'The Pi authorization helper stopped unexpectedly. Try again.',
+  'codexAuth.error.malformedHelperOutput':
+    'The Pi authorization helper returned an unrecognized result. Check the server logs.',
+  'codexAuth.error.credentialMissing':
+    'Authorization completed, but the server could not find a valid credential. Authorize again.',
+  'codexAuth.error.piSdkUnavailable': 'The server could not load the Pi SDK. Check its installation.',
+  'codexAuth.error.logoutFailed': 'The server could not clear the OpenAI Codex authorization. Try again.',
+  'codexAuth.error.unavailable':
+    'The server cannot start the Pi authorization helper. Check the Pi/Node/Bun installation.',
+  'codexAuth.error.unknown':
+    'Authorization failed. Try again, or check the server logs if the problem continues.',
+
   // Repo credentials
   'credentials.title': 'Repo credentials',
   'credentials.desc':

@@ -4,6 +4,7 @@ import {
   Gauge,
   ListTree,
   MessageSquareReply,
+  Plus,
   Sparkles,
   type LucideIcon,
 } from 'lucide-react'
@@ -13,16 +14,14 @@ import { getSettings, updateSettingActor } from '@/api/settings'
 import { ApiError } from '@/api/errors'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
 import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
 import { useFlash } from '@/components/ui/flashContext'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
+import { OpenAICodexAuthCard } from '@/components/settings/OpenAICodexAuthCard'
 import { useAsync } from '@/hooks/useAsync'
 import { selectableAiActors } from '@/lib/conversations'
-import { cn } from '@/lib/utils'
 import type { MessageKey } from '@/i18n'
 import { useI18n } from '@/i18n/context'
 import type {
@@ -37,7 +36,6 @@ import type { SettingActorKey, SystemSettings } from '@/types/settings'
 type AiFormState = {
   name: string
   description: string
-  enabled: boolean
   provider: string
   model: string
   thinking_level: ThinkingLevel
@@ -162,7 +160,6 @@ function defaultAiFields(catalog: AiProviderModels[]): Pick<
 const emptyAiForm = (catalog: AiProviderModels[] = []): AiFormState => ({
   name: '',
   description: '',
-  enabled: true,
   ...defaultAiFields(catalog),
   system_prompt: '',
 })
@@ -198,6 +195,7 @@ export function ActorsPage() {
   const [submitting, setSubmitting] = useState(false)
 
   const ais = (data ?? []).filter((a) => a.kind === 'ai')
+  const personas = ais.filter((actor) => !actor.default)
 
   function actorOptions(
     selected: Actor | null,
@@ -301,7 +299,6 @@ export function ActorsPage() {
     setForm({
       name: actor.name,
       description: actor.description ?? '',
-      enabled: actor.enabled,
       provider,
       model,
       thinking_level,
@@ -363,7 +360,6 @@ export function ActorsPage() {
                 kind: 'ai',
                 name: form.name.trim(),
                 description: form.description.trim() || null,
-                enabled: form.enabled,
                 provider: form.provider.trim(),
                 model: form.model.trim(),
                 thinking_level: form.thinking_level,
@@ -376,7 +372,6 @@ export function ActorsPage() {
           kind: 'ai',
           name: form.name.trim(),
           description: form.description.trim() || null,
-          enabled: form.enabled,
           provider: form.provider.trim(),
           model: form.model.trim(),
           thinking_level: form.thinking_level,
@@ -395,15 +390,6 @@ export function ActorsPage() {
       )
     } finally {
       setSubmitting(false)
-    }
-  }
-
-  async function toggleEnabled(actor: Actor) {
-    try {
-      await updateActor(actor.id, { kind: actor.kind, enabled: !actor.enabled })
-      await Promise.all([reload(), reloadSettings()])
-    } catch (err) {
-      flash.error(err instanceof ApiError ? err.summary : t('actors.toggleFailed'))
     }
   }
 
@@ -429,21 +415,6 @@ export function ActorsPage() {
       <PageHeader
         title={t('actors.title')}
         description={t('actors.desc')}
-        actions={
-          <Button variant="primary" onClick={openCreate}>
-            {t('actors.addAi')}
-          </Button>
-        }
-      />
-
-      <RoleAssignments
-        settings={settings}
-        settingsStatus={settingsStatus}
-        settingsError={settingsError}
-        reloadSettings={reloadSettings}
-        busyKeys={busyKeys}
-        optionsFor={optionsFor}
-        onChange={changeRoleActor}
       />
 
       {error ? (
@@ -459,35 +430,46 @@ export function ActorsPage() {
 
       {status === 'loading' && !data ? <Spinner /> : null}
 
-      {ais.length > 0 ? (
-        <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-          <h2 className="mb-2">{t('actors.aiPersonas')}</h2>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
-            {ais.map((actor) => (
+      <RoleAssignments
+        settings={settings}
+        settingsStatus={settingsStatus}
+        settingsError={settingsError}
+        reloadSettings={reloadSettings}
+        busyKeys={busyKeys}
+        optionsFor={optionsFor}
+        onChange={changeRoleActor}
+      />
+
+      {data ? (
+        <section className="rounded-lg border border-border bg-card p-3 shadow-card">
+          <h2 className="mb-2.5">{t('actors.aiPersonas')}</h2>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2">
+            {personas.map((actor) => (
               <ActorCard
                 key={actor.id}
                 actor={actor}
                 onEdit={() => openEdit(actor)}
-                onToggle={() => void toggleEnabled(actor)}
               />
             ))}
+            <button
+              type="button"
+              className="group flex min-h-20 w-full cursor-pointer items-center justify-center rounded-md border border-dashed border-primary/35 bg-primary-soft/25 p-2.5 outline-none transition-colors hover:border-primary/60 hover:bg-primary-soft/50 focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/20"
+              aria-label={t('actors.addAi')}
+              onClick={openCreate}
+            >
+              <span className="flex size-9 items-center justify-center rounded-full bg-primary-soft text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <Plus className="size-4" aria-hidden />
+              </span>
+            </button>
           </div>
         </section>
-      ) : data ? (
-        <EmptyState
-          title={t('actors.emptyAiTitle')}
-          description={t('actors.emptyAiDesc')}
-          action={
-            <Button variant="primary" onClick={openCreate}>
-              {t('actors.addAi')}
-            </Button>
-          }
-        />
       ) : null}
 
       <section className="rounded-lg border border-border bg-muted px-5 py-4">
         <p className="text-[0.9rem] text-muted-foreground">{t('actors.note')}</p>
       </section>
+
+      <OpenAICodexAuthCard />
 
       <Modal
         open={open}
@@ -545,18 +527,6 @@ export function ActorsPage() {
             <Alert>{t('actors.defaultDesc')}</Alert>
           ) : (
             <>
-              <label className="inline-flex items-center gap-2 text-[0.92rem] text-heading">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary"
-                  checked={form.enabled}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, enabled: e.target.checked }))
-                  }
-                />
-                <span>{t('actors.enabled')}</span>
-              </label>
-
               {modelsError ? (
                 <Alert variant="error" title={t('actors.modelsLoadFailed')}>
                   {modelsError.summary}
@@ -654,14 +624,21 @@ function RoleAssignments({
   const { t } = useI18n()
 
   return (
-    <section className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card">
-      <h2>{t('actors.taskAis')}</h2>
-      <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
-        {t('actors.taskAisDesc')}
-      </p>
+    <section className="overflow-hidden rounded-lg border border-primary/20 bg-card shadow-card">
+      <div className="flex items-start gap-3 border-b border-border bg-primary-soft/55 px-5 py-4">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
+          <Sparkles className="size-4" aria-hidden />
+        </span>
+        <div>
+          <h2>{t('actors.taskAis')}</h2>
+          <p className="mt-0.5 max-w-[68ch] text-[0.84rem] leading-snug text-muted-foreground">
+            {t('actors.taskAisDesc')}
+          </p>
+        </div>
+      </div>
 
       {settingsError ? (
-        <div className="mt-4">
+        <div className="p-4">
           <Alert variant="error" title={t('actors.taskAisLoadFailed')}>
             {settingsError.summary}
             <div className="mt-2">
@@ -672,36 +649,36 @@ function RoleAssignments({
           </Alert>
         </div>
       ) : settingsStatus === 'loading' && !settings ? (
-        <div className="mt-4">
+        <div className="p-4">
           <Spinner />
         </div>
       ) : settings ? (
-        <div className="mt-3 divide-y divide-border">
+        <div className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-3">
           {ROLE_DEFS.map((role) => {
             const Icon = role.icon
             const actor = settings[role.key]
             return (
               <div
                 key={role.key}
-                className="flex flex-col gap-3 py-3.5 first:pt-2 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+                className="flex min-h-36 flex-col rounded-md border border-border bg-background p-3.5 transition-colors hover:border-primary/30"
               >
                 <div className="flex min-w-0 items-start gap-3">
-                  <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
                     <Icon className="size-4" />
                   </span>
                   <div className="min-w-0">
                     <h3 className="text-[0.95rem]">{t(role.titleKey)}</h3>
-                    <p className="mt-0.5 text-[0.82rem] leading-snug text-muted-foreground">
+                    <p className="mt-1 line-clamp-2 text-[0.8rem] leading-snug text-muted-foreground">
                       {t(role.descKey)}
                     </p>
                     {!actor ? (
-                      <p className="mt-1 text-[0.78rem] text-muted-foreground">
+                      <p className="mt-1 text-[0.75rem] text-warning">
                         {t(role.fallbackHintKey)}
                       </p>
                     ) : null}
                   </div>
                 </div>
-                <div className="min-w-0 sm:w-[260px] sm:shrink-0">
+                <div className="mt-auto min-w-0 pt-3">
                   <Select
                     value={actor?.id ?? ''}
                     onValueChange={(value) => onChange(role, value)}
@@ -722,63 +699,45 @@ function RoleAssignments({
 function ActorCard({
   actor,
   onEdit,
-  onToggle,
 }: {
   actor: Actor
   onEdit: () => void
-  onToggle: () => void
 }) {
   const { t } = useI18n()
   return (
     <article
-      className={cn(
-        'rounded-md border border-border bg-background p-3.5',
-        !actor.enabled && 'opacity-65',
-      )}
+      className="cursor-pointer rounded-md border border-border bg-background p-2.5 outline-none transition-colors hover:border-primary/40 hover:bg-muted/35 focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/20"
+      role="button"
+      tabIndex={0}
+      aria-label={`${t('common.edit')} ${actor.name}`}
+      onClick={onEdit}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onEdit()
+        }
+      }}
     >
-      <div className="mb-2 flex items-start justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3>{actor.name}</h3>
-          <Badge variant="accent">{t('actors.kindAi')}</Badge>
-          {actor.default ? <Badge>{t('actors.defaultBadge')}</Badge> : null}
-          {!actor.enabled ? <Badge>{t('actors.disabled')}</Badge> : null}
-        </div>
-        <div className="flex justify-end gap-0.5 whitespace-nowrap">
-          <Button size="sm" variant="ghost" onClick={onEdit}>
-            {t('common.edit')}
-          </Button>
-          {!actor.default ? (
-            <Button size="sm" variant="ghost" onClick={onToggle}>
-              {actor.enabled ? t('actors.disable') : t('actors.enable')}
-            </Button>
-          ) : null}
+      <div className="flex items-start gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          <h3 className="truncate text-[0.92rem]">{actor.name}</h3>
         </div>
       </div>
       {actor.description ? (
-        <p className="text-[0.9rem] text-muted-foreground">{actor.description}</p>
-      ) : null}
-      {actor.default ? (
-        <p className="mt-3 text-[0.84rem] leading-relaxed text-muted-foreground">
-          {t('actors.defaultDesc')}
+        <p className="mt-0.5 line-clamp-1 text-[0.78rem] leading-snug text-muted-foreground">
+          {actor.description}
         </p>
-      ) : (
-        <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-x-4 gap-y-3">
-          <div>
-            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.provider')}</dt>
-            <dd className="text-heading">{actor.provider ?? '—'}</dd>
-          </div>
-          <div>
-            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">{t('actors.model')}</dt>
-            <dd className="font-mono text-[0.86em] text-heading">{actor.model ?? '—'}</dd>
-          </div>
-          <div>
-            <dt className="mb-0.5 text-[0.78rem] text-muted-foreground">
-              {t('actors.thinkingLevel')}
-            </dt>
-            <dd className="text-heading">{actor.thinking_level ?? '—'}</dd>
-          </div>
-        </dl>
-      )}
+      ) : null}
+      <div className="mt-1.5 flex min-w-0 items-center gap-1.5 overflow-hidden text-[0.72rem] text-muted-foreground">
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-heading"
+          title={[actor.provider, actor.model].filter(Boolean).join(' / ')}
+        >
+          {[actor.provider, actor.model].filter(Boolean).join(' / ') || '—'}
+        </span>
+        <span aria-hidden>·</span>
+        <span className="shrink-0">{actor.thinking_level ?? '—'}</span>
+      </div>
     </article>
   )
 }

@@ -118,4 +118,7 @@ export const api = {
 
   delete: (path: string, signal?: AbortSignal) =>
     apiRequest<void>(path, { method: 'DELETE', expectEmpty: true, signal }),
+
+  deleteJson: <T>(path: string, signal?: AbortSignal) =>
+    apiRequest<T>(path, { method: 'DELETE', signal }),
 }
