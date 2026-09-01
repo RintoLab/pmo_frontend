@@ -5,6 +5,11 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   validation_error: 'error.code.validation_error',
   not_found: 'error.code.not_found',
   stale_document: 'error.code.stale_document',
+  stale_proposal: 'error.code.stale_proposal',
+  rebase_conflict: 'error.code.rebase_conflict',
+  no_change_proposed: 'error.code.no_change_proposed',
+  conflicting_commit: 'error.code.conflicting_commit',
+  invalid_scope: 'error.code.invalid_scope',
   unresolved_contention: 'error.code.unresolved_contention',
   nothing_to_commit: 'error.code.nothing_to_commit',
   unknown_block: 'error.code.unknown_block',
@@ -203,9 +208,10 @@ export async function parseApiError(response: Response): Promise<ApiError> {
     (body && 'message' in body && typeof body.message === 'string' && body.message) ||
     null
 
-  const message =
-    messageFromBody ||
-    mapErrorCode(code, defaultStatusMessage(status))
+  const message = mapErrorCode(
+    code,
+    messageFromBody || defaultStatusMessage(status),
+  )
 
   return new ApiError({
     status,

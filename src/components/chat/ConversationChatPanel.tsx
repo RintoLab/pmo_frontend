@@ -923,7 +923,6 @@ export const ConversationChatPanel = forwardRef<
               displayedConversation,
               t('conv.untitled'),
             )}
-            humanActorId={defaults.human?.id ?? null}
             onCommitted={() => void reloadConversations()}
             onResolveContention={(documentId) => {
               // 全局页面没有就地裁决视图：跳到那篇文档的工作台

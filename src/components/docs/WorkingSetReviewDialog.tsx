@@ -28,7 +28,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
-import type { Annotation } from '@/types/docs'
+import type { Annotation, BlockProposal } from '@/types/docs'
 import type {
   ConversationWorkingSet,
   WorkingSetEntry,
@@ -72,7 +72,6 @@ export function WorkingSetReviewDialog({
   open,
   conversationId,
   conversationTitle,
-  humanActorId,
   onOpenChange,
   onCommitted,
   onResolveContention,
@@ -80,13 +79,11 @@ export function WorkingSetReviewDialog({
   open: boolean
   conversationId: string
   conversationTitle: string
-  /** 署名提交的人类参与者；缺省时禁用提交 */
-  humanActorId: string | null
   onOpenChange: (open: boolean) => void
   /** 提交成功后回调（页面负责重拉提案 / 批注 / 文档） */
   onCommitted?: (result: { documents: number; proposals: number }) => void
   /** 点「去裁决」：默认跳该文档页；文档页可传入打开本地裁决视图 */
-  onResolveContention?: (documentId: string, blockId: string) => void
+  onResolveContention?: (documentId: string, proposal: BlockProposal) => void
 }) {
   const { t } = useI18n()
   const [workingSet, setWorkingSet] = useState<ConversationWorkingSet | null>(null)
@@ -122,7 +119,11 @@ export function WorkingSetReviewDialog({
       setWorkingSet(next)
       setSelectedProposals(new Map(next.documents.map((entry) => [
         entry.document.id,
-        new Set(entry.proposals.filter((p) => !p.contended).map((p) => p.id)),
+        new Set(
+          entry.proposals
+            .filter((p) => !p.contended && p.scope !== 'document')
+            .map((p) => p.id),
+        ),
       ])))
       setSelectedAnnotations(new Map(next.documents.map((entry) => [entry.document.id, new Set()])))
       setExpanded(new Set())
@@ -179,8 +180,22 @@ export function WorkingSetReviewDialog({
     setSelectedProposals((previous) => {
       const next = new Map(previous)
       const set = new Set(next.get(docId) ?? [])
-      if (set.has(proposalId)) set.delete(proposalId)
-      else set.add(proposalId)
+      if (set.has(proposalId)) {
+        set.delete(proposalId)
+      } else {
+        const entry = workingSet?.documents.find((item) => item.document.id === docId)
+        const proposal = entry?.proposals.find((item) => item.id === proposalId)
+        if (proposal?.scope === 'document') {
+          set.clear()
+        } else if (entry) {
+          for (const selectedId of set) {
+            if (entry.proposals.find((item) => item.id === selectedId)?.scope === 'document') {
+              set.delete(selectedId)
+            }
+          }
+        }
+        set.add(proposalId)
+      }
       next.set(docId, set)
       return next
     })
@@ -208,14 +223,6 @@ export function WorkingSetReviewDialog({
 
   async function commit() {
     if (!workingSet || selectedProposalCount === 0 || committing) return
-    if (!humanActorId) {
-      setFailure({
-        docTitle: null,
-        message: t('proposal.workingSet.needHumanActor'),
-        stale: false,
-      })
-      return
-    }
     setCommitting(true)
     setFailure(null)
     const entries = workingSet.documents
@@ -225,16 +232,35 @@ export function WorkingSetReviewDialog({
         const selected = entry.proposals.filter((p) => proposalIds.has(p.id))
         if (selected.length === 0) return null
         const annotationIds = selectedAnnotations.get(entry.document.id)
-        return {
+        const documentProposal = selected.find((proposal) => proposal.scope === 'document')
+        const titleProposal = entry.proposals.find(
+          (proposal) => proposal.scope === 'title' && !proposal.contended,
+        )
+        const input = {
           document_id: entry.document.id,
-          actor_id: humanActorId,
           base_revision_id: entry.document.latest_revision.id,
-          block_ids: [...new Set(selected.map((p) => p.block_id))],
           confirm_annotation_ids:
             annotationIds && annotationIds.size > 0 ? [...annotationIds] : undefined,
           source_conversation_id: conversationId,
           change_summary: changeSummary.trim() || null,
         }
+        const selectedTitle = selected.some((proposal) => proposal.scope === 'title')
+        if (titleProposal && !selectedTitle) {
+          Object.assign(input, { title: entry.document.latest_revision.title })
+        }
+        if (documentProposal) {
+          Object.assign(input, { document_proposal_id: documentProposal.id })
+        } else {
+          Object.assign(input, {
+            block_ids: [...new Set(
+              selected
+                .filter((proposal) => proposal.scope === 'block')
+                .map((proposal) => proposal.block_id)
+                .filter((id): id is string => Boolean(id)),
+            )],
+          })
+        }
+        return input
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
     if (entries.length === 0) {
@@ -358,9 +384,7 @@ export function WorkingSetReviewDialog({
 
         <DialogFooter className="items-center">
           <span className="mr-auto text-[0.82rem] text-muted-foreground">
-            {humanActorId
-              ? t('proposal.workingSet.selected', { n: selectedProposalCount })
-              : t('proposal.workingSet.needHumanActor')}
+            {t('proposal.workingSet.selected', { n: selectedProposalCount })}
           </span>
           <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={committing}>
             {t('common.cancel')}
@@ -368,7 +392,7 @@ export function WorkingSetReviewDialog({
           <Button
             variant="primary"
             loading={committing}
-            disabled={selectedProposalCount === 0 || committing || !humanActorId}
+            disabled={selectedProposalCount === 0 || committing}
             onClick={() => void commit()}
           >
             <GitCommitHorizontal />
@@ -399,7 +423,7 @@ function DocumentGroup({
   onToggleProposal: (docId: string, proposalId: string) => void
   onToggleAnnotation: (docId: string, annotationId: string) => void
   onToggleExpanded: (proposalId: string) => void
-  onResolveContention?: (documentId: string, blockId: string) => void
+  onResolveContention?: (documentId: string, proposal: BlockProposal) => void
 }) {
   const { t } = useI18n()
   const docTitle = entry.document.latest_revision.title?.trim() || entry.document.id
@@ -444,14 +468,26 @@ function DocumentGroup({
                       !isExpanded && 'line-clamp-2',
                     )}
                   >
-                    {proposal.content}
+                    <Badge variant="muted" className="mr-2">
+                      {proposal.scope === 'document'
+                        ? t('proposal.scope.document.label')
+                        : proposal.scope === 'title'
+                          ? t('proposal.scope.title.label')
+                          : t('proposal.scope.block.label')}
+                    </Badge>
+                    {proposal.scope === 'title'
+                      ? t('proposal.scope.title.change', {
+                          from: docTitle,
+                          to: proposal.content,
+                        })
+                      : proposal.change_summary || proposal.content}
                   </p>
                 </button>
                 {proposal.contended ? (
                   <Button
                     size="sm"
                     onClick={() =>
-                      onResolveContention?.(entry.document.id, proposal.block_id)
+                      onResolveContention?.(entry.document.id, proposal)
                     }
                   >
                     {t('proposal.workingSet.goResolve')}
@@ -474,7 +510,11 @@ function DocumentGroup({
               ) : null}
               {isExpanded && !proposal.contended ? (
                 <div className="doc-reader mt-3 rounded-lg bg-primary-soft/35 px-3 py-2.5 text-[0.88rem]">
-                  <BlockView block={{ content: proposal.content }} />
+                  {proposal.scope === 'title' ? (
+                    <p className="font-semibold text-heading">{proposal.content}</p>
+                  ) : (
+                    <BlockView block={{ content: proposal.content }} />
+                  )}
                 </div>
               ) : null}
             </div>
@@ -525,15 +565,13 @@ function DocumentGroup({
 export function WorkingSetReviewButton({
   conversationId,
   conversationTitle,
-  humanActorId,
   onCommitted,
   onResolveContention,
 }: {
   conversationId: string
   conversationTitle: string
-  humanActorId: string | null
   onCommitted?: (result: { documents: number; proposals: number }) => void
-  onResolveContention?: (documentId: string, blockId: string) => void
+  onResolveContention?: (documentId: string, proposal: BlockProposal) => void
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -553,7 +591,6 @@ export function WorkingSetReviewButton({
         open={open}
         conversationId={conversationId}
         conversationTitle={conversationTitle}
-        humanActorId={humanActorId}
         onOpenChange={setOpen}
         onCommitted={onCommitted}
         onResolveContention={onResolveContention}

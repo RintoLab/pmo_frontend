@@ -1,0 +1,96 @@
+import { computeDocDiff } from '@/lib/docDiff'
+import type {
+  BlockProposal,
+  DocBlock,
+  DocDiff,
+  DocumentBlockOperation,
+} from '@/types/docs'
+
+function indexOfBlock(blocks: readonly DocBlock[], blockId: string): number {
+  return blocks.findIndex((block) => block.id === blockId)
+}
+
+function insertionIndex(blocks: readonly DocBlock[], afterBlockId: string | null): number {
+  if (afterBlockId === null) return 0
+  const index = indexOfBlock(blocks, afterBlockId)
+  return index < 0 ? -1 : index + 1
+}
+
+/**
+ * Replays the server-owned operation list for preview only. Inserted blocks get
+ * deterministic temporary ids; the server assigns their durable ids at commit.
+ */
+export function previewDocumentProposal(
+  baseBlocks: readonly DocBlock[],
+  proposal: Pick<BlockProposal, 'id' | 'scope' | 'block_ops'>,
+): DocBlock[] | null {
+  if (proposal.scope !== 'document' || !proposal.block_ops) return null
+  const result = baseBlocks.map((block) => ({ ...block }))
+
+  for (const [operationIndex, operation] of proposal.block_ops.entries()) {
+    if (!applyOperation(result, operation, `${proposal.id}:insert:${operationIndex}`)) {
+      return null
+    }
+  }
+
+  return result.map((block, position) => ({ ...block, position }))
+}
+
+function applyOperation(
+  blocks: DocBlock[],
+  operation: DocumentBlockOperation,
+  insertedBlockId: string,
+): boolean {
+  switch (operation.op) {
+    case 'update': {
+      const index = indexOfBlock(blocks, operation.block_id)
+      if (index < 0) return false
+      blocks[index] = {
+        ...blocks[index],
+        actor_id: operation.actor_id,
+        content: operation.content,
+      }
+      return true
+    }
+    case 'insert_after': {
+      const index = insertionIndex(blocks, operation.after_block_id)
+      if (index < 0) return false
+      blocks.splice(index, 0, {
+        id: insertedBlockId,
+        actor_id: operation.actor_id,
+        content: operation.content,
+        position: index,
+      })
+      return true
+    }
+    case 'move_after': {
+      if (operation.block_id === operation.after_block_id) return false
+      const currentIndex = indexOfBlock(blocks, operation.block_id)
+      if (currentIndex < 0) return false
+      const [block] = blocks.splice(currentIndex, 1)
+      const nextIndex = insertionIndex(blocks, operation.after_block_id)
+      if (nextIndex < 0) return false
+      blocks.splice(nextIndex, 0, block)
+      return true
+    }
+    case 'delete': {
+      const index = indexOfBlock(blocks, operation.block_id)
+      if (index < 0) return false
+      blocks.splice(index, 1)
+      return true
+    }
+  }
+}
+
+export function documentProposalDiff(
+  baseBlocks: readonly DocBlock[],
+  proposal: Pick<BlockProposal, 'id' | 'scope' | 'block_ops'>,
+): DocDiff | null {
+  const preview = previewDocumentProposal(baseBlocks, proposal)
+  if (!preview) return null
+  return {
+    from: 0,
+    to: 1,
+    changes: computeDocDiff([...baseBlocks], preview),
+  }
+}

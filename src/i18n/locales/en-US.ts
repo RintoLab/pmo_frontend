@@ -29,6 +29,15 @@ const dict: Record<MessageKey, string> = {
   'error.code.not_found': 'Resource not found; it may have been archived or deleted',
   'error.code.stale_document':
     'The document was updated by someone else; retry based on the latest version',
+  'error.code.stale_proposal':
+    'This whole-document proposal is based on an older revision. Update it to the current document before committing.',
+  'error.code.rebase_conflict':
+    'The proposal and the current document changed the same block. Resolve the conflict before committing.',
+  'error.code.no_change_proposed':
+    'The current document already contains this proposed change; there is nothing left to commit.',
+  'error.code.conflicting_commit':
+    'A whole-document rewrite cannot be committed together with block proposals. Choose one path.',
+  'error.code.invalid_scope': 'The proposal scope is invalid.',
   'error.code.unresolved_contention':
     'A selected block still has competing proposals. Decide it or deselect it first.',
   'error.code.nothing_to_commit': 'There are no changes to commit.',
@@ -808,6 +817,8 @@ const dict: Record<MessageKey, string> = {
   'proposal.bar.changes': '{n} changes ready',
   'proposal.bar.contentions': '{n} contentions',
   'proposal.bar.review': 'Review and commit',
+  'proposal.bar.document': 'Whole-document rewrite',
+  'proposal.bar.title': 'Title change',
   'proposal.bar.loading': 'Loading proposals…',
   'proposal.marker.change': 'This block has 1 pending proposal',
   'proposal.marker.contention': 'This block has {n} competing versions',
@@ -816,8 +827,10 @@ const dict: Record<MessageKey, string> = {
   'proposal.preview.desc': 'This text is not in the document yet. People choose; they do not edit the body directly.',
   'proposal.contention.title': 'Block {n} has competing versions',
   'proposal.contention.desc': '{n} topics proposed different versions. Adopt one, or start a neutral topic to decide.',
+  'proposal.contention.scopeDesc': '{n} topics proposed different versions. A decision only settles the contention; a commit is still required.',
   'proposal.contention.count': '{n} versions',
   'proposal.contention.pending': 'This block has competing versions and cannot be committed until it is decided.',
+  'proposal.contention.scopePending': 'This document-level slot has competing versions and cannot be committed until it is decided.',
   'proposal.contention.go': 'Decide',
   'proposal.source.missing': 'Source topic archived',
   'proposal.actor.unknown': 'Unknown actor',
@@ -836,6 +849,7 @@ const dict: Record<MessageKey, string> = {
   'proposal.review.desc': 'Choose the changes for a new revision of “{title}”.',
   'proposal.review.contentionTitle': 'Contentions still need decisions',
   'proposal.review.contentionDesc': '{n} blocks cannot be selected yet. Other changes can still be committed.',
+  'proposal.review.contentionAllDesc': '{n} changes cannot be selected yet. Other changes can still be committed.',
   'proposal.review.changes': 'Pending changes',
   'proposal.review.changesHint': 'Uncontended changes are selected by default. Expand to compare the complete versions.',
   'proposal.review.selectBlock': 'Select block {n}',
@@ -849,6 +863,19 @@ const dict: Record<MessageKey, string> = {
   'proposal.review.commit': 'Commit {n} changes',
   'proposal.review.success': 'Created a new revision with {n} changes',
   'proposal.review.failed': 'Commit failed',
+  'proposal.scope.documentLevel': 'Document-level',
+  'proposal.scope.block.label': 'Block change',
+  'proposal.scope.document.label': 'Whole-document rewrite',
+  'proposal.scope.document.title': 'Whole-document rewrite',
+  'proposal.scope.document.select': 'Select whole-document rewrite',
+  'proposal.scope.document.summary': 'This proposal changes the document’s complete block sequence.',
+  'proposal.scope.document.exclusive': 'A whole-document rewrite cannot be committed with block proposals. Selecting it clears selected blocks.',
+  'proposal.scope.document.diffUnavailable': 'Block-by-block comparison unavailable',
+  'proposal.scope.document.diffUnavailableDesc': 'The operation list is unavailable, so the complete proposed document is shown below.',
+  'proposal.scope.title.label': 'Title change',
+  'proposal.scope.title.title': 'Document title change',
+  'proposal.scope.title.select': 'Select title change',
+  'proposal.scope.title.change': '“{from}” → “{to}”',
 
   // Cross-document review surface (conversation working set, one commit for N docs)
   'proposal.workingSet.entry': 'Review & commit',

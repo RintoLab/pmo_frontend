@@ -54,6 +54,7 @@ import {
   decideProposal,
   listContentions,
   listProposals,
+  rebaseProposal,
 } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { lookupJob } from '@/api/jobs'
@@ -152,6 +153,7 @@ import type {
   AnnotationKind,
   BlockProposal,
   Decomposition,
+  ProposalScope,
 } from '@/types/docs'
 import type { PiAnswerPayload, PiEventFrame, PiUiRequest } from '@/types/piSession'
 import {
@@ -273,10 +275,28 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const reloadProposals = proposalsQuery.reload
   const contentionsQuery = useAsync(
     async (signal) =>
-      isDemo ? [] : (await listContentions(docId, signal)).data,
+      isDemo
+        ? { blocks: [], documentScopes: [] }
+        : await listContentions(docId, signal),
     [docId, isDemo],
   )
   const reloadContentions = contentionsQuery.reload
+
+  // Proposal creation has no document-channel event. Returning to this page is
+  // therefore an explicit refresh boundary, alongside turn_end below.
+  useEffect(() => {
+    if (isDemo) return
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      void Promise.all([reloadProposals(), reloadContentions()])
+    }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [isDemo, reloadProposals, reloadContentions])
 
   /** 本篇批注 → 话题反查（派生 annotation_ids / 文档级过滤） */
   const annotationIdKey = useMemo(
@@ -314,6 +334,9 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   const [mode, setMode] = useState<Mode>('read')
   const [proposalDialogOpen, setProposalDialogOpen] = useState(false)
   const [proposalDialogBlockId, setProposalDialogBlockId] = useState<string | null>(null)
+  const [proposalDialogScope, setProposalDialogScope] = useState<
+    Exclude<ProposalScope, 'block'> | null
+  >(null)
 
   const [composeDrafts, setComposeDrafts] = useState<SelectionAnchorDraft[]>([])
   const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(null)
@@ -890,12 +913,17 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     [proposalsQuery.data],
   )
   const contentions = useMemo(
-    () => contentionsQuery.data ?? [],
+    () => contentionsQuery.data?.blocks ?? [],
+    [contentionsQuery.data],
+  )
+  const scopeContentions = useMemo(
+    () => contentionsQuery.data?.documentScopes ?? [],
     [contentionsQuery.data],
   )
   const proposalsByBlock = useMemo(() => {
     const map = new Map<string, BlockProposal[]>()
     for (const proposal of liveProposals) {
+      if (proposal.scope !== 'block' || !proposal.block_id) continue
       const list = map.get(proposal.block_id) ?? []
       list.push(proposal)
       map.set(proposal.block_id, list)
@@ -912,6 +940,26 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
       ]),
     [contentions, proposalsByBlock],
   )
+  const proposalsByScope = useMemo(
+    () => ({
+      document: liveProposals.filter((proposal) => proposal.scope === 'document'),
+      title: liveProposals.filter((proposal) => proposal.scope === 'title'),
+    }),
+    [liveProposals],
+  )
+  const contentionScopes = useMemo(
+    () => new Set<Exclude<ProposalScope, 'block'>>([
+      ...scopeContentions.map((item) => item.scope),
+      ...(['document', 'title'] as const).filter(
+        (scope) => proposalsByScope[scope].length > 1,
+      ),
+    ]),
+    [scopeContentions, proposalsByScope],
+  )
+  const proposalSlotCount =
+    proposalsByBlock.size +
+    Number(proposalsByScope.document.length > 0) +
+    Number(proposalsByScope.title.length > 0)
   const revisions = useMemo(() => revisionsQuery.data ?? [], [revisionsQuery.data])
   // 后端按写入时间返回；侧栏要顺着文章从上往下读，在这里统一重排，
   // 下游（侧栏分组、批次过滤、正文 mark）都跟着走同一个顺序。
@@ -2222,13 +2270,8 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }
 
   async function handleDecideProposal(proposalId: string) {
-    const human = defaultActors.human
-    if (!human) {
-      flash.error(t('conv.needActors'))
-      throw new Error(t('conv.needActors'))
-    }
     try {
-      await decideProposal(docId, proposalId, human.id)
+      await decideProposal(docId, proposalId)
       await Promise.all([proposalsQuery.reload(), contentionsQuery.reload()])
       flash.success(t('proposal.adopted'))
     } catch (err) {
@@ -2282,14 +2325,31 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
   }
 
   async function handleCommitProposals(input: ProposalCommitDraft) {
-    const human = defaultActors.human
-    if (!human) {
-      flash.error(t('conv.needActors'))
-      throw new Error(t('conv.needActors'))
-    }
-    const count = input.block_ids?.length ?? 0
+    const count =
+      (input.document_proposal_id ? 1 : input.block_ids?.length ?? 0) +
+      (input.title === undefined &&
+      proposalsByScope.title.length === 1 &&
+      !contentionScopes.has('title')
+        ? 1
+        : 0)
     try {
-      await commitDocument(docId, { ...input, actor_id: human.id })
+      const commitInput = { ...input }
+      try {
+        await commitDocument(docId, commitInput)
+      } catch (err) {
+        if (
+          !(err instanceof ApiError) ||
+          err.code !== 'stale_proposal' ||
+          !input.document_proposal_id
+        ) {
+          throw err
+        }
+        const rebased = await rebaseProposal(docId, input.document_proposal_id)
+        await commitDocument(docId, {
+          ...commitInput,
+          base_revision_id: rebased.data.base_revision_id,
+        })
+      }
       await Promise.all([
         docQuery.reload(),
         revisionsQuery.reload(),
@@ -2850,7 +2910,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             </ul>
           )}
         </section>
-      ) : !hasContent ? (
+      ) : !hasContent && liveProposals.length === 0 ? (
         <section className="mt-4 rounded-lg border border-border bg-card px-5 py-8">
           <EmptyState
             title={t('doc.empty.title')}
@@ -2883,22 +2943,67 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     articleRef.current
                       ?.querySelector(`[data-block-id="${firstBlockId}"]`)
                       ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  } else {
+                    const firstScope = proposalsByScope.document.length > 0
+                      ? 'document'
+                      : proposalsByScope.title.length > 0
+                        ? 'title'
+                        : null
+                    if (firstScope) {
+                      setProposalDialogBlockId(null)
+                      setProposalDialogScope(firstScope)
+                      setProposalDialogOpen(true)
+                    }
                   }
                 }}
               >
-                {t('proposal.bar.changes', { n: proposalsByBlock.size })}
+                {t('proposal.bar.changes', { n: proposalSlotCount })}
               </button>
-              {contentionBlockIds.size > 0 ? (
+              {proposalsByScope.document.length > 0 ? (
+                <button
+                  type="button"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-[0.78rem] font-semibold text-primary hover:bg-primary-soft/75"
+                  onClick={() => {
+                    setProposalDialogBlockId(null)
+                    setProposalDialogScope('document')
+                    setProposalDialogOpen(true)
+                  }}
+                >
+                  {t('proposal.bar.document')}
+                  {proposalsByScope.document.length > 1 ? ` ${proposalsByScope.document.length}` : ''}
+                </button>
+              ) : null}
+              {proposalsByScope.title.length > 0 ? (
+                <button
+                  type="button"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-[0.78rem] font-semibold text-primary hover:bg-primary-soft/75"
+                  onClick={() => {
+                    setProposalDialogBlockId(null)
+                    setProposalDialogScope('title')
+                    setProposalDialogOpen(true)
+                  }}
+                >
+                  {t('proposal.bar.title')}
+                  {proposalsByScope.title.length > 1 ? ` ${proposalsByScope.title.length}` : ''}
+                </button>
+              ) : null}
+              {contentionBlockIds.size + contentionScopes.size > 0 ? (
                 <button
                   type="button"
                   className="flex cursor-pointer items-center gap-1 font-semibold text-destructive hover:underline"
                   onClick={() => {
-                    setProposalDialogBlockId(contentionBlockIds.values().next().value ?? null)
+                    const blockId = contentionBlockIds.values().next().value ?? null
+                    setProposalDialogBlockId(blockId)
+                    setProposalDialogScope(
+                      blockId ? null : contentionScopes.values().next().value ?? null,
+                    )
                     setProposalDialogOpen(true)
                   }}
                 >
                   <AlertTriangle className="size-4" />
-                  {t('proposal.bar.contentions', { n: contentionBlockIds.size })}
+                  {t('proposal.bar.contentions', {
+                    n: contentionBlockIds.size + contentionScopes.size,
+                  })}
                 </button>
               ) : null}
               <button
@@ -2906,6 +3011,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[0.88rem] font-semibold text-primary-foreground hover:bg-primary-hover"
                 onClick={() => {
                   setProposalDialogBlockId(null)
+                  setProposalDialogScope(null)
                   setProposalDialogOpen(true)
                 }}
               >
@@ -3043,6 +3149,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                       }
                       onClick={() => {
                         setProposalDialogBlockId(block.id)
+                        setProposalDialogScope(null)
                         setProposalDialogOpen(true)
                       }}
                       className={cn(
@@ -3227,7 +3334,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                       activeConversation,
                       t('conv.untitled'),
                     )}
-                    humanActorId={defaultActors.human?.id ?? null}
                     onCommitted={(result) => {
                       flash.success(
                         t('proposal.workingSet.success', {
@@ -3243,10 +3349,15 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                         reloadContentions(),
                       ])
                     }}
-                    onResolveContention={(targetDocId, blockId) => {
+                    onResolveContention={(targetDocId, proposal) => {
                       if (targetDocId === docId) {
                         // 本篇：直接打开现有裁决视图
-                        setProposalDialogBlockId(blockId)
+                        setProposalDialogBlockId(
+                          proposal.scope === 'block' ? proposal.block_id : null,
+                        )
+                        setProposalDialogScope(
+                          proposal.scope === 'block' ? null : proposal.scope,
+                        )
                         setProposalDialogOpen(true)
                       } else {
                         navigate(`/documents/${targetDocId}`)
@@ -3302,8 +3413,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
         <ProposalReviewDialog
           open={proposalDialogOpen}
           initialBlockId={proposalDialogBlockId}
+          initialScope={proposalDialogScope}
           proposals={liveProposals}
           contentions={contentions}
+          scopeContentions={scopeContentions}
           blocks={blocks}
           actors={actorsQuery.data ?? []}
           conversations={conversationsQuery.data ?? []}
@@ -3312,7 +3425,10 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           documentTitle={title}
           onOpenChange={(open) => {
             setProposalDialogOpen(open)
-            if (!open) setProposalDialogBlockId(null)
+            if (!open) {
+              setProposalDialogBlockId(null)
+              setProposalDialogScope(null)
+            }
           }}
           onDecide={handleDecideProposal}
           onDiscuss={handleDiscussProposals}

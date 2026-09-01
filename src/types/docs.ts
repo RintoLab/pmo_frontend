@@ -118,15 +118,44 @@ export type DocumentCreateInput = {
 // ---- 提案 / 争用 / 提交 ------------------------------------------------------
 
 export type ProposalStatus = 'live' | 'accepted' | 'rejected' | 'superseded'
+export type ProposalScope = 'block' | 'document' | 'title'
 
-/** 某个话题对一个稳定 block 提出的完整替换文本。 */
+export type DocumentBlockOperation =
+  | {
+      op: 'update'
+      block_id: string
+      actor_id: string
+      content: string
+    }
+  | {
+      op: 'insert_after'
+      after_block_id: string | null
+      actor_id: string
+      content: string
+    }
+  | {
+      op: 'move_after'
+      block_id: string
+      after_block_id: string | null
+    }
+  | {
+      op: 'delete'
+      block_id: string
+    }
+
+/** 某个话题在一个 block / 整篇正文 / 标题槽位上提出的改动。 */
 export interface BlockProposal {
   id: string
   document_id: string
-  block_id: string
+  scope: ProposalScope
+  /** 只有 scope=block 时有值。 */
+  block_id: string | null
   conversation_id: string | null
   actor_id: string
   content: string
+  /** 只有 scope=document 时有值；由服务端从整篇 Markdown 编译。 */
+  block_ops: DocumentBlockOperation[] | null
+  change_summary: string | null
   base_revision_id: string
   status: ProposalStatus
   decided_by_actor_id: string | null
@@ -135,12 +164,20 @@ export interface BlockProposal {
   updated_at: string
 }
 
-export type BlockProposalCreateInput = {
-  block_id: string
+type ProposalCreateBase = {
   conversation_id: string
-  actor_id: string
+  actor_id?: string
   content: string
 }
+
+export type BlockProposalCreateInput =
+  | (ProposalCreateBase & { scope?: 'block'; block_id: string })
+  | (ProposalCreateBase & { scope: 'title'; block_id?: never })
+  | (ProposalCreateBase & {
+      scope: 'document'
+      block_id?: never
+      change_summary?: string | null
+    })
 
 export type ProposedResponse = {
   data: BlockProposal
@@ -153,10 +190,22 @@ export type Contention = {
   proposals: BlockProposal[]
 }
 
+export type DocumentScopeContention = {
+  scope: Exclude<ProposalScope, 'block'>
+  proposals: BlockProposal[]
+}
+
+export type ProposalContentions = {
+  blocks: Contention[]
+  documentScopes: DocumentScopeContention[]
+}
+
 export type DocumentCommitInput = {
-  actor_id: string
+  /** @deprecated 服务端以 token actor 记账；新调用方不要发送。 */
+  actor_id?: string
   base_revision_id: string
   block_ids?: string[]
+  document_proposal_id?: string
   confirm_annotation_ids?: string[]
   source_conversation_id?: string | null
   title?: string

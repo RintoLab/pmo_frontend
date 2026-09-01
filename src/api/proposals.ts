@@ -12,6 +12,8 @@ import type {
   DocRevisionSummary,
   Document,
   DocumentCommitInput,
+  DocumentScopeContention,
+  ProposalContentions,
   ProposalStatus,
   ProposedResponse,
   WorkingSetEntry,
@@ -67,23 +69,41 @@ export function proposeBlock(
   )
 }
 
-export function listContentions(documentId: string, signal?: AbortSignal) {
-  return api.get<ListResponse<Contention>>(
-    `${documentPath(documentId)}/contentions`,
-    signal,
-  )
+export async function listContentions(
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<ProposalContentions> {
+  const response = await api.get<{
+    data: Contention[]
+    document_scopes?: DocumentScopeContention[]
+  }>(`${documentPath(documentId)}/contentions`, signal)
+  return {
+    blocks: response.data,
+    documentScopes: response.document_scopes ?? [],
+  }
 }
 
 /** 采用该版；其余 live 提案转 rejected，赢家仍为 live，尚未提交。 */
 export function decideProposal(
   documentId: string,
   proposalId: string,
-  actorId: string,
   signal?: AbortSignal,
 ) {
   return api.post<DataResponse<BlockProposal>>(
     `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}/decide`,
-    { actor_id: actorId },
+    undefined,
+    signal,
+  )
+}
+
+export function rebaseProposal(
+  documentId: string,
+  proposalId: string,
+  signal?: AbortSignal,
+) {
+  return api.post<DataResponse<BlockProposal>>(
+    `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}/rebase`,
+    undefined,
     signal,
   )
 }
@@ -135,8 +155,17 @@ export function parseWorkingSet(raw: unknown): ConversationWorkingSet | null {
     for (const proposal of proposals) {
       if (!proposal || typeof proposal !== 'object') return null
       const p = proposal as Record<string, unknown>
-      if (typeof p.id !== 'string' || typeof p.block_id !== 'string') return null
-      parsedProposals.push({ ...(proposal as BlockProposal), contended: p.contended === true })
+      const scope = p.scope === 'document' || p.scope === 'title' ? p.scope : 'block'
+      if (
+        typeof p.id !== 'string' ||
+        (scope === 'block' && typeof p.block_id !== 'string') ||
+        (scope !== 'block' && p.block_id !== null)
+      ) return null
+      parsedProposals.push({
+        ...(proposal as BlockProposal),
+        scope,
+        contended: p.contended === true,
+      })
     }
     entries.push({ document, proposals: parsedProposals })
   }

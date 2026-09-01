@@ -4,6 +4,7 @@ import {
   commitMany,
   decideProposal,
   getConversationWorkingSet,
+  listContentions,
   listProposals,
   parseWorkingSet,
 } from '@/api/proposals'
@@ -40,15 +41,28 @@ describe('proposal API', () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: { status: 'live' } }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await decideProposal('doc-1', 'proposal/1', 'human-1')
+    await decideProposal('doc-1', 'proposal/1')
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/documents/doc-1/proposals/proposal%2F1/decide',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ actor_id: 'human-1' }),
+        body: undefined,
       }),
     )
+  })
+
+  it('keeps document-level contentions separate from block contentions', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      data: [{ block_id: 'block-1', proposals: [] }],
+      document_scopes: [{ scope: 'title', proposals: [] }],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await listContentions('doc-1')
+
+    expect(result.blocks[0].block_id).toBe('block-1')
+    expect(result.documentScopes[0].scope).toBe('title')
   })
 
   it('sends block and annotation selections in one commit', async () => {
@@ -112,6 +126,25 @@ describe('conversation working set', () => {
     expect(res.data.documents[0].proposals[1].contended).toBe(true)
     // contended 缺席时按 false 归一
     expect(res.data.documents[1].proposals[0].contended).toBe(false)
+  })
+
+  it('accepts document and title proposals with a null block id', () => {
+    const parsed = parseWorkingSet({
+      document_count: 1,
+      proposal_count: 2,
+      documents: [{
+        document: workingSetBody.documents[0].document,
+        proposals: [
+          { id: 'p-doc', scope: 'document', block_id: null, contended: false },
+          { id: 'p-title', scope: 'title', block_id: null, contended: true },
+        ],
+      }],
+    })
+
+    expect(parsed?.documents[0].proposals.map((proposal) => proposal.scope)).toEqual([
+      'document',
+      'title',
+    ])
   })
 
   it('rejects malformed working sets instead of passing them through', () => {
