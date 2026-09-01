@@ -2,22 +2,19 @@ import { describe, expect, it } from 'vitest'
 import {
   isSupportedImportFile,
   parseImportDocument,
-  splitImportedMarkdown,
 } from './documentImport'
 
 describe('document import', () => {
-  it('uses a leading H1 as the title and keeps section Markdown', () => {
+  it('uses a leading H1 as the title and keeps the body unsplit', () => {
     const parsed = parseImportDocument(
       '# Architecture\n\nIntro.\n\n## Context\n\nText\n\n### Detail\n\nMore',
       'fallback.md',
     )
 
     expect(parsed.title).toBe('Architecture')
-    expect(parsed.blocks).toEqual([
-      'Intro.',
-      '## Context\n\nText',
-      '### Detail\n\nMore',
-    ])
+    expect(parsed.markdown).toBe(
+      'Intro.\n\n## Context\n\nText\n\n### Detail\n\nMore',
+    )
   })
 
   it('uses front matter title and removes front matter from content', () => {
@@ -27,23 +24,23 @@ describe('document import', () => {
     )
 
     expect(parsed.title).toBe('Imported plan')
-    expect(parsed.blocks).toEqual(['## Goal\nShip it'])
+    expect(parsed.markdown).toBe('## Goal\nShip it')
   })
 
   it('falls back to the Markdown filename when there is no title', () => {
     expect(parseImportDocument('Some notes', 'meeting-notes.md')).toEqual({
       title: 'meeting-notes',
-      blocks: ['Some notes'],
+      markdown: 'Some notes',
     })
   })
 
-  it('does not split heading-like lines inside fenced code', () => {
+  it('preserves fenced code and all heading boundaries in one Markdown body', () => {
     expect(
-      splitImportedMarkdown('## Example\n\n```md\n## Not a section\n```\n\n## Real'),
-    ).toEqual([
-      '## Example\n\n```md\n## Not a section\n```',
-      '## Real',
-    ])
+      parseImportDocument(
+        '## Example\n\n```md\n## Not a section\n```\n\n## Real',
+        'example.md',
+      ).markdown,
+    ).toBe('## Example\n\n```md\n## Not a section\n```\n\n## Real')
   })
 
   it('accepts only Markdown filenames', () => {

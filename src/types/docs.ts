@@ -104,18 +104,15 @@ export interface DocumentDetail extends Document {
   latest_revision: DocRevision
 }
 
-export type DocumentCreateBlockInput = {
-  actor_id: string
-  /** 完整 Markdown 片段。 */
-  content: string
-}
-
 export type DocumentCreateInput = {
   title: string
   /** 可空：未归属任何项目 */
   project_id?: string | null
   change_summary?: string | null
-  blocks?: DocumentCreateBlockInput[]
+  /** 正文作者；正文非空时必传。 */
+  actor_id?: string
+  /** 未切分的完整 Markdown 正文，由服务端决定 block 边界。 */
+  markdown?: string
 }
 
 // ---- 提案 / 争用 / 提交 ------------------------------------------------------

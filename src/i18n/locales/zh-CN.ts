@@ -555,7 +555,7 @@ export default {
   'docs.import.dropHint': '将文件拖到这里，或从设备中选择',
   'docs.import.choose': '选择文件',
   'docs.import.replace': '更换文件',
-  'docs.import.fileMeta': '{size} KB · 将导入为 {blocks} 个内容块',
+  'docs.import.fileMeta': '{size} KB',
   'docs.import.unsupported': '不支持这种文件格式。请选择 Markdown 文件。',
   'docs.import.empty': '文件中没有可导入的正文内容。',
   'docs.import.readFailed': '无法读取这个文件，请确认文件未损坏。',

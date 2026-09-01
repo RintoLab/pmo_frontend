@@ -599,7 +599,7 @@ const dict: Record<MessageKey, string> = {
   'docs.import.dropHint': 'Drop a file here, or choose one from your device',
   'docs.import.choose': 'Choose file',
   'docs.import.replace': 'Replace file',
-  'docs.import.fileMeta': '{size} KB · imports as {blocks} content blocks',
+  'docs.import.fileMeta': '{size} KB',
   'docs.import.unsupported':
     'Unsupported file format. Choose a Markdown file.',
   'docs.import.empty': 'The file has no body content to import.',

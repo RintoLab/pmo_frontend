@@ -82,8 +82,11 @@ export async function createDocument(
   if (input.change_summary) {
     body.change_summary = input.change_summary
   }
-  if (input.blocks) {
-    body.blocks = input.blocks
+  if (input.actor_id) {
+    body.actor_id = input.actor_id
+  }
+  if (input.markdown !== undefined) {
+    body.markdown = input.markdown
   }
   return api.post<DataResponse<DocumentDetail>>('/documents', body, signal)
 }

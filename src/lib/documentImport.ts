@@ -1,6 +1,6 @@
 export type ParsedImportDocument = {
   title: string
-  blocks: string[]
+  markdown: string
 }
 
 const SUPPORTED_EXTENSIONS = ['.md', '.markdown'] as const
@@ -63,47 +63,6 @@ function extractLeadingTitle(source: string): { source: string; title: string | 
   }
 }
 
-/**
- * Split imported Markdown into stable editing blocks at H2/H3 boundaries.
- * Fenced code is kept intact, including lines that look like headings.
- */
-export function splitImportedMarkdown(source: string): string[] {
-  const lines = source.split('\n')
-  const blocks: string[] = []
-  let current: string[] = []
-  let fence: { marker: '`' | '~'; length: number } | null = null
-
-  const pushCurrent = () => {
-    const content = current.join('\n').trim()
-    if (content) blocks.push(content)
-    current = []
-  }
-
-  for (const line of lines) {
-    const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})/)
-    if (fenceMatch) {
-      const token = fenceMatch[1]
-      const marker = token[0] as '`' | '~'
-      if (!fence) {
-        fence = { marker, length: token.length }
-      } else if (marker === fence.marker && token.length >= fence.length) {
-        fence = null
-      }
-      current.push(line)
-      continue
-    }
-
-    const startsSection = !fence && /^\s{0,3}#{2,3}(?!#)\s+/.test(line)
-    if (startsSection && current.some((item) => item.trim().length > 0)) {
-      pushCurrent()
-    }
-    current.push(line)
-  }
-
-  pushCurrent()
-  return blocks
-}
-
 /** Parse UTF-8 Markdown for the document create API. */
 export function parseImportDocument(
   source: string,
@@ -118,7 +77,7 @@ export function parseImportDocument(
 
   return {
     title: withoutFrontMatter.title ?? withoutHeading.title ?? fileStem(filename),
-    blocks: splitImportedMarkdown(withoutHeading.source),
+    markdown: withoutHeading.source.trim(),
   }
 }
 

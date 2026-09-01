@@ -36,7 +36,7 @@ export function DocumentImportModal({
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [projectId, setProjectId] = useState(initialProjectId)
-  const [blocks, setBlocks] = useState<string[]>([])
+  const [markdown, setMarkdown] = useState('')
   const [dragging, setDragging] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<ApiError | string | null>(null)
@@ -46,7 +46,7 @@ export function DocumentImportModal({
     setFile(null)
     setTitle('')
     setProjectId(initialProjectId)
-    setBlocks([])
+    setMarkdown('')
     setDragging(false)
     setError(null)
   }, [open, initialProjectId])
@@ -57,7 +57,7 @@ export function DocumentImportModal({
 
     if (!isSupportedImportFile(nextFile.name)) {
       setFile(null)
-      setBlocks([])
+      setMarkdown('')
       setError(t('docs.import.unsupported'))
       return
     }
@@ -66,20 +66,20 @@ export function DocumentImportModal({
       const parsed = parseImportDocument(await nextFile.text(), nextFile.name)
       setFile(nextFile)
       setTitle(parsed.title)
-      setBlocks(parsed.blocks)
-      if (parsed.blocks.length === 0) {
+      setMarkdown(parsed.markdown)
+      if (!parsed.markdown.trim()) {
         setError(t('docs.import.empty'))
       }
     } catch {
       setFile(null)
-      setBlocks([])
+      setMarkdown('')
       setError(t('docs.import.readFailed'))
     }
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (!file || !title.trim() || !projectId || blocks.length === 0) return
+    if (!file || !title.trim() || !projectId || !markdown.trim()) return
 
     setSubmitting(true)
     setError(null)
@@ -95,7 +95,8 @@ export function DocumentImportModal({
         title: title.trim(),
         project_id: projectId,
         change_summary: t('docs.import.changeSummary'),
-        blocks: blocks.map((content) => ({ actor_id: actor.id, content })),
+        actor_id: actor.id,
+        markdown,
       })
       onImported(data)
     } catch (err) {
@@ -118,7 +119,7 @@ export function DocumentImportModal({
           <Button
             variant="primary"
             loading={submitting}
-            disabled={!file || !title.trim() || !projectId || blocks.length === 0}
+            disabled={!file || !title.trim() || !projectId || !markdown.trim()}
             onClick={(e) => {
               e.preventDefault()
               const form = document.getElementById(
@@ -176,7 +177,6 @@ export function DocumentImportModal({
                 <span className="text-[0.8rem] text-muted-foreground">
                   {t('docs.import.fileMeta', {
                     size: Math.max(1, Math.round(file.size / 1024)),
-                    blocks: blocks.length,
                   })}
                 </span>
               </div>
