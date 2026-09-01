@@ -6,9 +6,8 @@ import {
   useState,
   type CSSProperties,
 } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
-  AlertTriangle,
   Folder,
   GitCommitHorizontal,
   Highlighter,
@@ -185,6 +184,8 @@ type ReviewOutcome = Omit<DocumentReviewEvent, 'count'> & {
 type DocumentPageProps = {
   /** 固定文档 id（临时体验页用，不走路由参数） */
   forcedDocId?: string
+  /** 独立的提案审阅 / 提交页面 */
+  reviewMode?: boolean
 }
 
 function detailString(details: unknown, key: string): string | null {
@@ -193,13 +194,31 @@ function detailString(details: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null
 }
 
-export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
+export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPageProps = {}) {
   const { docId: routeDocId = '' } = useParams()
+  const [searchParams] = useSearchParams()
   const docId = forcedDocId || routeDocId
   const isDemo = isDemoAnnotationDoc(docId)
   const { t, locale } = useI18n()
   const flash = useFlash()
   const navigate = useNavigate()
+  const reviewBlockId = reviewMode ? searchParams.get('block') : null
+  const reviewScopeParam = reviewMode ? searchParams.get('scope') : null
+  const reviewScope =
+    reviewScopeParam === 'document' || reviewScopeParam === 'title'
+      ? reviewScopeParam
+      : null
+
+  function openProposalReview(target?: {
+    blockId?: string | null
+    scope?: Exclude<ProposalScope, 'block'> | null
+  }) {
+    const params = new URLSearchParams()
+    if (target?.blockId) params.set('block', target.blockId)
+    if (target?.scope) params.set('scope', target.scope)
+    const query = params.size > 0 ? `?${params.toString()}` : ''
+    navigate(`/documents/${encodeURIComponent(docId)}/review${query}`)
+  }
 
   const docQuery = useAsync(
     async (signal) => (await getDocument(docId, signal)).data,
@@ -316,11 +335,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
 
   const { settings, updateSettings } = useDocReaderSettings()
   const [mode, setMode] = useState<Mode>('read')
-  const [proposalDialogOpen, setProposalDialogOpen] = useState(false)
-  const [proposalDialogBlockId, setProposalDialogBlockId] = useState<string | null>(null)
-  const [proposalDialogScope, setProposalDialogScope] = useState<
-    Exclude<ProposalScope, 'block'> | null
-  >(null)
 
   const [composeDrafts, setComposeDrafts] = useState<SelectionAnchorDraft[]>([])
   const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(null)
@@ -2624,6 +2638,46 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
     )
   }
 
+  if (reviewMode && !isDemo) {
+    return (
+      <div className="flex min-h-0 w-full flex-1 flex-col">
+        <div className="mx-auto flex min-h-0 w-full max-w-[1080px] flex-1 flex-col px-5 py-5">
+          <nav className="mb-3 flex shrink-0 items-center gap-2 text-[0.88rem] text-muted-foreground">
+            <Link
+              to={`/documents/${encodeURIComponent(docId)}`}
+              className="text-muted-foreground hover:text-primary"
+            >
+              {title}
+            </Link>
+            <span>/</span>
+            <span>{t('proposal.review.title')}</span>
+          </nav>
+          <ProposalReviewDialog
+            presentation="page"
+            open
+            initialBlockId={reviewBlockId}
+            initialScope={reviewScope}
+            proposals={liveProposals}
+            contentions={contentions}
+            scopeContentions={scopeContentions}
+            blocks={blocks}
+            actors={actorsQuery.data ?? []}
+            conversations={conversationsQuery.data ?? []}
+            annotations={annotations}
+            baseRevisionId={doc.latest_revision.id}
+            documentTitle={title}
+            onOpenChange={(open) => {
+              if (!open) navigate(`/documents/${encodeURIComponent(docId)}`)
+            }}
+            onDecide={handleDecideProposal}
+            onDiscuss={handleDiscussProposals}
+            onCommit={handleCommitProposals}
+          />
+        </div>
+      </div>
+    )
+  }
+
   const readerStyle = {
     '--doc-font-body': getFontOption(settings.body).stack ?? undefined,
     '--doc-font-heading': getFontOption(settings.heading).stack ?? undefined,
@@ -2701,6 +2755,17 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 </Badge>
               ) : null}
             </div>
+            {!isDemo && liveProposals.length > 0 ? (
+              <Link
+                to={`/documents/${encodeURIComponent(docId)}/review`}
+                aria-label={t('proposal.bar.review')}
+                className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-2.5 py-1.5 font-semibold text-primary transition-colors hover:bg-primary-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <GitCommitHorizontal className="size-3.5" aria-hidden="true" />
+                {t('proposal.bar.changes', { n: proposalSlotCount })}
+                <span aria-hidden="true">→</span>
+              </Link>
+            ) : null}
           </div>
         }
         actions={
@@ -2883,94 +2948,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
             aria-label={t('docs.reader.bodyRegion')}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
           >
-          {liveProposals.length > 0 ? (
-            <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-primary/25 bg-card/95 px-4 py-3 shadow-card backdrop-blur">
-              <GitCommitHorizontal className="size-5 text-primary" />
-              <button
-                type="button"
-                className="cursor-pointer font-semibold text-heading hover:text-primary"
-                onClick={() => {
-                  const firstBlockId = proposalsByBlock.keys().next().value ?? null
-                  if (firstBlockId) {
-                    articleRef.current
-                      ?.querySelector(`[data-block-id="${firstBlockId}"]`)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                  } else {
-                    const firstScope = proposalsByScope.document.length > 0
-                      ? 'document'
-                      : proposalsByScope.title.length > 0
-                        ? 'title'
-                        : null
-                    if (firstScope) {
-                      setProposalDialogBlockId(null)
-                      setProposalDialogScope(firstScope)
-                      setProposalDialogOpen(true)
-                    }
-                  }
-                }}
-              >
-                {t('proposal.bar.changes', { n: proposalSlotCount })}
-              </button>
-              {proposalsByScope.document.length > 0 ? (
-                <button
-                  type="button"
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-[0.78rem] font-semibold text-primary hover:bg-primary-soft/75"
-                  onClick={() => {
-                    setProposalDialogBlockId(null)
-                    setProposalDialogScope('document')
-                    setProposalDialogOpen(true)
-                  }}
-                >
-                  {t('proposal.bar.document')}
-                  {proposalsByScope.document.length > 1 ? ` ${proposalsByScope.document.length}` : ''}
-                </button>
-              ) : null}
-              {proposalsByScope.title.length > 0 ? (
-                <button
-                  type="button"
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-[0.78rem] font-semibold text-primary hover:bg-primary-soft/75"
-                  onClick={() => {
-                    setProposalDialogBlockId(null)
-                    setProposalDialogScope('title')
-                    setProposalDialogOpen(true)
-                  }}
-                >
-                  {t('proposal.bar.title')}
-                  {proposalsByScope.title.length > 1 ? ` ${proposalsByScope.title.length}` : ''}
-                </button>
-              ) : null}
-              {contentionBlockIds.size + contentionScopes.size > 0 ? (
-                <button
-                  type="button"
-                  className="flex cursor-pointer items-center gap-1 font-semibold text-destructive hover:underline"
-                  onClick={() => {
-                    const blockId = contentionBlockIds.values().next().value ?? null
-                    setProposalDialogBlockId(blockId)
-                    setProposalDialogScope(
-                      blockId ? null : contentionScopes.values().next().value ?? null,
-                    )
-                    setProposalDialogOpen(true)
-                  }}
-                >
-                  <AlertTriangle className="size-4" />
-                  {t('proposal.bar.contentions', {
-                    n: contentionBlockIds.size + contentionScopes.size,
-                  })}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-[0.88rem] font-semibold text-primary-foreground hover:bg-primary-hover"
-                onClick={() => {
-                  setProposalDialogBlockId(null)
-                  setProposalDialogScope(null)
-                  setProposalDialogOpen(true)
-                }}
-              >
-                {t('proposal.bar.review')}
-              </button>
-            </div>
-          ) : null}
           <article
             ref={articleRef}
             className="doc-reader min-w-0 rounded-lg border border-border bg-card px-5 py-5 sm:px-7"
@@ -3099,11 +3076,7 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                           ? t('proposal.marker.contention', { n: blockProposals.length })
                           : t('proposal.marker.change')
                       }
-                      onClick={() => {
-                        setProposalDialogBlockId(block.id)
-                        setProposalDialogScope(null)
-                        setProposalDialogOpen(true)
-                      }}
+                      onClick={() => openProposalReview({ blockId: block.id })}
                       className={cn(
                         'absolute top-1 bottom-1 -left-[1.35rem] w-3 cursor-pointer rounded-full border-l-4 transition-all hover:w-4 focus-visible:outline-2 focus-visible:outline-offset-2',
                         blockContended
@@ -3303,16 +3276,17 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                     }}
                     onResolveContention={(targetDocId, proposal) => {
                       if (targetDocId === docId) {
-                        // 本篇：直接打开现有裁决视图
-                        setProposalDialogBlockId(
-                          proposal.scope === 'block' ? proposal.block_id : null,
-                        )
-                        setProposalDialogScope(
-                          proposal.scope === 'block' ? null : proposal.scope,
-                        )
-                        setProposalDialogOpen(true)
+                        openProposalReview({
+                          blockId: proposal.scope === 'block' ? proposal.block_id : null,
+                          scope: proposal.scope === 'block' ? null : proposal.scope,
+                        })
                       } else {
-                        navigate(`/documents/${targetDocId}`)
+                        const query = proposal.scope === 'block' && proposal.block_id
+                          ? `?block=${encodeURIComponent(proposal.block_id)}`
+                          : proposal.scope !== 'block'
+                            ? `?scope=${proposal.scope}`
+                            : ''
+                        navigate(`/documents/${encodeURIComponent(targetDocId)}/review${query}`)
                       }
                     }}
                   />
@@ -3360,33 +3334,6 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
           )}
         </aside>
       </FloatingConversationWindow>
-
-      {!isDemo ? (
-        <ProposalReviewDialog
-          open={proposalDialogOpen}
-          initialBlockId={proposalDialogBlockId}
-          initialScope={proposalDialogScope}
-          proposals={liveProposals}
-          contentions={contentions}
-          scopeContentions={scopeContentions}
-          blocks={blocks}
-          actors={actorsQuery.data ?? []}
-          conversations={conversationsQuery.data ?? []}
-          annotations={annotations}
-          baseRevisionId={doc.latest_revision.id}
-          documentTitle={title}
-          onOpenChange={(open) => {
-            setProposalDialogOpen(open)
-            if (!open) {
-              setProposalDialogBlockId(null)
-              setProposalDialogScope(null)
-            }
-          }}
-          onDecide={handleDecideProposal}
-          onDiscuss={handleDiscussProposals}
-          onCommit={handleCommitProposals}
-        />
-      ) : null}
 
       <SelectionActionMenu
         visible={

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react'
 import {
   AlertTriangle,
   Check,
@@ -45,6 +52,7 @@ export type ProposalCommitDraft = Omit<DocumentCommitInput, 'actor_id'>
 
 type Props = {
   open: boolean
+  presentation?: 'dialog' | 'page'
   initialBlockId?: string | null
   initialScope?: Exclude<ProposalScope, 'block'> | null
   proposals: BlockProposal[]
@@ -60,6 +68,48 @@ type Props = {
   onDecide: (proposalId: string) => Promise<void>
   onDiscuss: (proposals: BlockProposal[]) => Promise<void>
   onCommit: (input: ProposalCommitDraft) => Promise<void>
+}
+
+function ProposalReviewFrame({
+  presentation,
+  open,
+  busy,
+  title,
+  description,
+  onOpenChange,
+  children,
+}: {
+  presentation: 'dialog' | 'page'
+  open: boolean
+  busy: boolean
+  title: ReactNode
+  description: ReactNode
+  onOpenChange: (open: boolean) => void
+  children: ReactNode
+}) {
+  if (presentation === 'page') {
+    return (
+      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+        <header className="flex flex-col gap-1 border-b border-border px-[18px] pt-5 pb-4">
+          <h1 className="font-serif text-[1.35rem] font-semibold text-heading">{title}</h1>
+          <p className="text-sm text-muted-foreground">{description}</p>
+        </header>
+        {children}
+      </section>
+    )
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
+      <DialogContent className="max-w-[min(1080px,calc(100vw-32px))]">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {children}
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 function blockProposalGroups(proposals: readonly BlockProposal[]) {
@@ -90,6 +140,7 @@ function scopeViewKey(scope: Exclude<ProposalScope, 'block'>) {
 
 export function ProposalReviewDialog({
   open,
+  presentation = 'dialog',
   initialBlockId,
   initialScope,
   proposals,
@@ -320,31 +371,30 @@ export function ProposalReviewDialog({
     contendedScopes,
   ])
   const totalContentions = contendedBlockIds.size + contendedScopes.size
+  const heading = viewed
+    ? viewed.scope === 'block'
+      ? viewed.contended
+        ? t('proposal.contention.title', { n: blockNumber.get(viewed.blockId) ?? 0 })
+        : t('proposal.preview.title', { n: blockNumber.get(viewed.blockId) ?? 0 })
+      : viewed.scope === 'document'
+        ? t('proposal.scope.document.title')
+        : t('proposal.scope.title.title')
+    : t('proposal.review.title')
+  const description = viewed
+    ? viewed.contended
+      ? t('proposal.contention.scopeDesc', { n: viewed.proposals.length })
+      : t('proposal.preview.desc')
+    : t('proposal.review.desc', { title: documentTitle })
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="max-w-[min(1080px,calc(100vw-32px))]">
-        <DialogHeader>
-          <DialogTitle>
-            {viewed
-              ? viewed.scope === 'block'
-                ? viewed.contended
-                  ? t('proposal.contention.title', { n: blockNumber.get(viewed.blockId) ?? 0 })
-                  : t('proposal.preview.title', { n: blockNumber.get(viewed.blockId) ?? 0 })
-                : viewed.scope === 'document'
-                  ? t('proposal.scope.document.title')
-                  : t('proposal.scope.title.title')
-              : t('proposal.review.title')}
-          </DialogTitle>
-          <DialogDescription>
-            {viewed
-              ? viewed.contended
-                ? t('proposal.contention.scopeDesc', { n: viewed.proposals.length })
-                : t('proposal.preview.desc')
-              : t('proposal.review.desc', { title: documentTitle })}
-          </DialogDescription>
-        </DialogHeader>
-
+    <ProposalReviewFrame
+      presentation={presentation}
+      open={open}
+      busy={Boolean(busy)}
+      title={heading}
+      description={description}
+      onOpenChange={onOpenChange}
+    >
         <DialogBody className="min-h-0 space-y-4">
           {viewed ? (
             <ProposalVersions
@@ -522,8 +572,7 @@ export function ProposalReviewDialog({
             </>
           )}
         </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </ProposalReviewFrame>
   )
 }
 

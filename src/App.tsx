@@ -24,6 +24,7 @@ export default function App() {
         <Route path="demo/board" element={<BoardDemoPage />} />
         <Route path="documents" element={<Navigate to="/" replace />} />
         <Route path="documents/:docId" element={<DocumentPage />} />
+        <Route path="documents/:docId/review" element={<DocumentPage reviewMode />} />
         <Route path="projects" element={<Navigate to="/" replace />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />
         <Route path="planning" element={<PlanningRoute />} />
