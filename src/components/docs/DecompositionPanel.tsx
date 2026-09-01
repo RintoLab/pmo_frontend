@@ -8,6 +8,7 @@ import {
   PackageCheck,
   RotateCcw,
   Sparkles,
+  Stamp,
 } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -42,11 +43,13 @@ type DocumentActionsMenuProps = {
   decompositionEnabled?: boolean
   decomposeBusy?: boolean
   fileBusy?: boolean
+  formalizeBusy?: boolean
   reviewBusy?: boolean
   reviewDisabled?: boolean
   onStartDecomposition?: () => void
   onRetryDecomposition?: () => void
   onFile?: () => void
+  onFormalize?: () => void
   onReview?: () => void
   className?: string
 }
@@ -61,11 +64,13 @@ export function DocumentActionsMenu({
   decompositionEnabled = false,
   decomposeBusy = false,
   fileBusy = false,
+  formalizeBusy = false,
   reviewBusy = false,
   reviewDisabled = false,
   onStartDecomposition,
   onRetryDecomposition,
   onFile,
+  onFormalize,
   onReview,
   className,
 }: DocumentActionsMenuProps) {
@@ -90,7 +95,9 @@ export function DocumentActionsMenu({
           variant="secondary"
           size="sm"
           aria-label={t('common.actions')}
-          aria-busy={reviewBusy || decomposeBusy || fileBusy || undefined}
+          aria-busy={
+            reviewBusy || decomposeBusy || fileBusy || formalizeBusy || undefined
+          }
           className={cn('data-[state=open]:bg-muted-hover', className)}
         >
           <Ellipsis className="size-3.5" aria-hidden />
@@ -114,9 +121,24 @@ export function DocumentActionsMenu({
           </DropdownMenuItem>
         ) : null}
 
-        {decompositionEnabled ? (
+        {onFormalize ? (
           <>
             {onReview ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuItem
+              disabled={formalizeBusy}
+              title={t('docs.formalize.hint')}
+              aria-busy={formalizeBusy || undefined}
+              onSelect={() => onFormalize()}
+            >
+              <Stamp />
+              {t('docs.formalize.action')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+
+        {decompositionEnabled ? (
+          <>
+            {onReview || onFormalize ? <DropdownMenuSeparator /> : null}
 
             {status === 'succeeded' && decomposition?.result_document_id ? (
               <DropdownMenuItem asChild>

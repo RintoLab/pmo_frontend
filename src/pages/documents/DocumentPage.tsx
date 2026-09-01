@@ -2728,9 +2728,15 @@ export function DocumentPage({ forcedDocId }: DocumentPageProps = {}) {
                 }
                 decomposeBusy={decomposeBusy}
                 fileBusy={fileBusy}
+                formalizeBusy={formalizeBusy}
                 reviewBusy={reviewStarting || reviewPending}
                 reviewDisabled={!hasContent}
                 onReview={() => void startReview()}
+                onFormalize={
+                  doc.status === 'draft'
+                    ? () => setFormalizeConfirmOpen(true)
+                    : undefined
+                }
                 onStartDecomposition={
                   doc.status === 'formal' && decompositionReady
                     ? () => void startDecomposition()
