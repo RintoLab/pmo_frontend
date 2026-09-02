@@ -12,6 +12,7 @@ import type {
   DocBlock,
   DocDetail,
   DocDiff,
+  DocRevision,
   DocRevisionSummary,
   DocSummary,
   DocVersion,
@@ -392,4 +393,25 @@ export async function mockListDocumentRevisions(
   })
 
   return clone(rows.reverse())
+}
+
+export async function mockGetDocumentRevision(
+  docId: string,
+  revisionId: string,
+): Promise<DocRevision> {
+  const doc = findDoc(docId)
+  const index = versionMeta.findIndex((version) => version.id === revisionId)
+  const meta = versionMeta[index]
+  const blocks = meta ? versionsByNumber[meta.number] : null
+  if (!meta || !blocks) throw new Error(`mock: 修订不存在 ${revisionId}`)
+  const parent = index > 0 ? versionMeta[index - 1] : null
+  return clone({
+    id: meta.id,
+    document_id: doc.id,
+    title: doc.title,
+    change_summary: meta.summary,
+    parent_id: parent?.id ?? null,
+    inserted_at: meta.inserted_at,
+    blocks,
+  })
 }

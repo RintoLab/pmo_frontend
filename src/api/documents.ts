@@ -17,6 +17,7 @@
 import { api } from '@/api/client'
 import {
   isDemoAnnotationDoc,
+  mockGetDocumentRevision,
   mockGetDocumentDetail,
   mockListDocumentRevisions,
 } from '@/api/mock/documents'
@@ -184,6 +185,10 @@ export async function getRevision(
   revisionId: string,
   signal?: AbortSignal,
 ): Promise<DataResponse<DocRevision>> {
+  if (isDemoAnnotationDoc(docId)) {
+    void signal
+    return { data: await mockGetDocumentRevision(docId, revisionId) }
+  }
   return api.get<DataResponse<DocRevision>>(
     `/documents/${encodeURIComponent(docId)}/revisions/${encodeURIComponent(revisionId)}`,
     signal,

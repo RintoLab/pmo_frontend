@@ -8,8 +8,10 @@ import {
 } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
+  ArrowLeft,
   Folder,
   GitCommitHorizontal,
+  GitCompareArrows,
   Highlighter,
   MessagesSquare,
   Stamp,
@@ -43,6 +45,7 @@ import {
   formalizeDocument,
   getDecomposition,
   getDocument,
+  getRevision,
   listRevisions,
 } from '@/api/documents'
 import { DocumentChannelClient, type DocumentReviewEvent } from '@/api/documentChannel'
@@ -73,6 +76,7 @@ import {
 } from '@/components/docs/ConversationPanel'
 import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
 import { BlockView } from '@/components/docs/BlockView'
+import { DiffView } from '@/components/docs/DiffView'
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import {
   ProposalReviewDialog,
@@ -134,6 +138,7 @@ import {
   withDocumentRef,
 } from '@/lib/conversations'
 import { getFontOption } from '@/lib/docFonts'
+import { computeDocDiff } from '@/lib/docDiff'
 import { conversationWaitingCount } from '@/lib/conversations'
 import { formatDateTime } from '@/lib/format'
 import { inlineRefToken } from '@/lib/inlineRefs'
@@ -171,9 +176,11 @@ import {
   documentBlocks,
   documentTitle,
   isDocumentArchived,
+  revisionBlocks,
 } from '@/types/docs'
 
 type Mode = 'read' | 'history'
+type HistoryDisplay = 'snapshot' | 'diff'
 
 /**
  * 一次通读的终态。频道事件带 count；补查 GET /jobs/{id} 拼出来的没有，
@@ -337,6 +344,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   const { settings, updateSettings } = useDocReaderSettings()
   const [mode, setMode] = useState<Mode>('read')
+  const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null)
+  const [historyDisplay, setHistoryDisplay] = useState<HistoryDisplay>('snapshot')
 
   const [composeDrafts, setComposeDrafts] = useState<SelectionAnchorDraft[]>([])
   const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(null)
@@ -959,6 +968,81 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     Number(proposalsByScope.document.length > 0) +
     Number(proposalsByScope.title.length > 0)
   const revisions = useMemo(() => revisionsQuery.data ?? [], [revisionsQuery.data])
+  const selectedRevisionSummary = useMemo(
+    () =>
+      revisions.find((revision) => revision.id === selectedRevisionId) ??
+      revisions[0] ??
+      null,
+    [revisions, selectedRevisionId],
+  )
+  const previousRevisionSummary = useMemo(
+    () =>
+      selectedRevisionSummary?.parent_id
+        ? revisions.find(
+            (revision) => revision.id === selectedRevisionSummary.parent_id,
+          ) ?? null
+        : null,
+    [revisions, selectedRevisionSummary],
+  )
+  const selectedRevisionQuery = useAsync(
+    async (signal) =>
+      selectedRevisionSummary
+        ? (await getRevision(docId, selectedRevisionSummary.id, signal)).data
+        : null,
+    [docId, selectedRevisionSummary?.id],
+  )
+  const previousRevisionQuery = useAsync(
+    async (signal) =>
+      historyDisplay === 'diff' && previousRevisionSummary
+        ? (await getRevision(docId, previousRevisionSummary.id, signal)).data
+        : null,
+    [docId, historyDisplay, previousRevisionSummary?.id],
+  )
+  const selectedRevisionBlocks = useMemo(
+    () =>
+      selectedRevisionQuery.data
+        ? revisionBlocks(selectedRevisionQuery.data)
+        : [],
+    [selectedRevisionQuery.data],
+  )
+  const previousRevisionBlocks = useMemo(
+    () =>
+      previousRevisionQuery.data
+        ? revisionBlocks(previousRevisionQuery.data)
+        : [],
+    [previousRevisionQuery.data],
+  )
+  const revisionDiff = useMemo(() => {
+    if (
+      historyDisplay !== 'diff' ||
+      !selectedRevisionSummary ||
+      !previousRevisionSummary ||
+      !selectedRevisionQuery.data ||
+      !previousRevisionQuery.data
+    ) {
+      return null
+    }
+    const fromIndex = revisions.findIndex(
+      (revision) => revision.id === previousRevisionSummary.id,
+    )
+    const toIndex = revisions.findIndex(
+      (revision) => revision.id === selectedRevisionSummary.id,
+    )
+    return {
+      from: fromIndex < 0 ? 0 : revisions.length - fromIndex,
+      to: toIndex < 0 ? 0 : revisions.length - toIndex,
+      changes: computeDocDiff(previousRevisionBlocks, selectedRevisionBlocks),
+    }
+  }, [
+    historyDisplay,
+    previousRevisionBlocks,
+    previousRevisionQuery.data,
+    previousRevisionSummary,
+    revisions,
+    selectedRevisionBlocks,
+    selectedRevisionQuery.data,
+    selectedRevisionSummary,
+  ])
   // 后端按写入时间返回；侧栏要顺着文章从上往下读，在这里统一重排，
   // 下游（侧栏分组、批次过滤、正文 mark）都跟着走同一个顺序。
   const annotations = useMemo(
@@ -2666,6 +2750,26 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     unconfirmedAnnotationsQuery.data?.length ??
     annotations.filter((annotation) => annotation.confirmed_at === null).length
   const archived = isDocumentArchived(doc)
+  const selectedRevisionIndex = selectedRevisionSummary
+    ? revisions.findIndex((revision) => revision.id === selectedRevisionSummary.id)
+    : -1
+  const selectedRevisionNumber =
+    selectedRevisionIndex < 0 ? 0 : revisions.length - selectedRevisionIndex
+  const previousRevisionIndex = previousRevisionSummary
+    ? revisions.findIndex((revision) => revision.id === previousRevisionSummary.id)
+    : -1
+  const previousRevisionNumber =
+    previousRevisionIndex < 0 ? 0 : revisions.length - previousRevisionIndex
+  const selectedRevisionLabel =
+    selectedRevisionIndex === 0
+      ? t('docs.history.currentVersion')
+      : selectedRevisionIndex === revisions.length - 1
+        ? t('docs.history.initialVersion')
+        : t('docs.history.revisionNumber', { n: selectedRevisionNumber })
+  const previousRevisionLabel =
+    previousRevisionIndex === revisions.length - 1
+      ? t('docs.history.initialVersion')
+      : t('docs.history.revisionNumber', { n: previousRevisionNumber })
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
@@ -2761,7 +2865,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 <button
                   type="button"
                   aria-pressed={mode === 'history'}
-                  onClick={() => setMode('history')}
+                  onClick={() => {
+                    setMode('history')
+                    setHistoryDisplay('snapshot')
+                  }}
                   className="cursor-pointer border-l border-border pl-3 transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   {t('docs.reader.revisions', { n: revisions.length })}
@@ -2788,6 +2895,16 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         }
         actions={
           <div className="flex items-center gap-2">
+            {mode === 'history' ? (
+              <button
+                type="button"
+                onClick={() => setMode('read')}
+                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[0.88rem] font-semibold text-muted-foreground transition-colors hover:text-heading"
+              >
+                <ArrowLeft className="size-3.5" />
+                {t('docs.history.backToReading')}
+              </button>
+            ) : null}
             {mode === 'read' && hasContent ? (
               <button
                 type="button"
@@ -2813,7 +2930,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               </button>
             ) : null}
             <ReaderSettings value={settings} onChange={updateSettings} />
-            {!isDemo && !archived ? (
+            {mode === 'read' && !isDemo && !archived ? (
               <DocumentActionsMenu
                 decomposition={decomposition}
                 output={decomposeOutput}
@@ -2911,38 +3028,204 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
       {mode === 'history' ? (
         <section
-          tabIndex={0}
           aria-label={t('docs.reader.historyRegion')}
-          className="mt-4 min-h-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+          className="mt-4 grid min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:grid-cols-[19rem_minmax(0,1fr)]"
         >
           {revisionsQuery.status === 'loading' && revisions.length === 0 ? (
-            <div className="p-5">
+            <div className="p-5 lg:col-span-2">
               <Spinner />
             </div>
           ) : revisions.length === 0 ? (
-            <div className="p-5">
+            <div className="p-5 lg:col-span-2">
               <EmptyState
                 title={t('doc.version.none')}
                 description={t('doc.empty.desc')}
               />
             </div>
           ) : (
-            <ul className="flex flex-col divide-y divide-border">
-              {revisions.map((rev, index) => (
-                <li key={rev.id} className="flex flex-col gap-1 px-5 py-3.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-heading">{rev.title}</span>
-                    {index === 0 ? (
-                      <Badge variant="accent">{t('docs.reader.latest')}</Badge>
-                    ) : null}
+            <>
+              <aside className="min-h-0 overflow-y-auto border-b border-border bg-muted/35 lg:border-r lg:border-b-0">
+                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-muted/90 px-5 py-3.5 backdrop-blur-sm">
+                  <h2 className="text-[0.92rem] font-semibold text-heading">
+                    {t('docs.reader.historyRegion')}
+                  </h2>
+                  <span className="text-[0.72rem] text-muted-foreground">
+                    {t('docs.history.latestFirst')}
+                  </span>
+                </div>
+                <ol className="divide-y divide-border/70">
+                  {revisions.map((revision, index) => {
+                    const active = revision.id === selectedRevisionSummary?.id
+                    const number = revisions.length - index
+                    const label =
+                      index === 0
+                        ? t('docs.history.currentVersion')
+                        : index === revisions.length - 1
+                          ? t('docs.history.initialVersion')
+                          : t('docs.history.revisionNumber', { n: number })
+                    return (
+                      <li key={revision.id}>
+                        <button
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            setSelectedRevisionId(revision.id)
+                            setHistoryDisplay('snapshot')
+                          }}
+                          className={cn(
+                            'group relative flex w-full cursor-pointer gap-3 border-l-[3px] px-4 py-3.5 text-left transition-colors',
+                            active
+                              ? 'border-primary bg-primary-soft/70'
+                              : 'border-transparent hover:bg-muted',
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              'mt-1.5 size-2.5 shrink-0 rounded-full border-2 bg-card ring-4 ring-muted',
+                              active
+                                ? 'border-primary bg-primary ring-primary-soft'
+                                : 'border-muted-foreground/60 group-hover:border-primary/70',
+                            )}
+                          />
+                          <span className="flex min-w-0 flex-1 flex-col gap-1">
+                            <span className="flex items-center justify-between gap-2">
+                              <strong className="text-[0.88rem] font-semibold text-heading">
+                                {label}
+                              </strong>
+                              <span className="text-[0.7rem] text-muted-foreground">
+                                v{number}
+                              </span>
+                            </span>
+                            <time className="text-[0.75rem] text-muted-foreground">
+                              {formatDateTime(revision.inserted_at, locale)}
+                            </time>
+                            <span
+                              className={cn(
+                                'mt-0.5 line-clamp-2 text-[0.78rem] leading-relaxed',
+                                revision.change_summary
+                                  ? 'text-muted-foreground'
+                                  : 'italic text-muted-foreground/65',
+                              )}
+                            >
+                              {revision.change_summary ?? t('docs.history.noSummary')}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ol>
+              </aside>
+
+              <div className="flex min-h-0 min-w-0 flex-col">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5 sm:px-6">
+                  <div className="min-w-0">
+                    <p className="text-[0.68rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                      {historyDisplay === 'diff'
+                        ? t('docs.history.diffRegion')
+                        : t('docs.history.viewingSnapshot')}
+                    </p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                      <strong className="text-[0.95rem] text-heading">
+                        {historyDisplay === 'diff'
+                          ? t('docs.history.compareHeading', {
+                              from: previousRevisionLabel,
+                              to: selectedRevisionLabel,
+                            })
+                          : selectedRevisionLabel}
+                      </strong>
+                      {selectedRevisionIndex === 0 ? (
+                        <Badge variant="accent">{t('docs.reader.latest')}</Badge>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-3 text-[0.85rem] text-muted-foreground">
-                    <span>{formatDateTime(rev.inserted_at, locale)}</span>
-                    {rev.change_summary ? <span>{rev.change_summary}</span> : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                  {historyDisplay === 'diff' ? (
+                    <button
+                      type="button"
+                      onClick={() => setHistoryDisplay('snapshot')}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-[0.82rem] font-semibold text-muted-foreground transition-colors hover:text-heading"
+                    >
+                      <ArrowLeft className="size-3.5" />
+                      {t('docs.history.backToSnapshot')}
+                    </button>
+                  ) : previousRevisionSummary ? (
+                    <button
+                      type="button"
+                      onClick={() => setHistoryDisplay('diff')}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-[0.82rem] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+                    >
+                      <GitCompareArrows className="size-3.5" />
+                      {t('docs.history.comparePrevious')}
+                    </button>
+                  ) : null}
+                </div>
+
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label={
+                    historyDisplay === 'diff'
+                      ? t('docs.history.diffRegion')
+                      : t('docs.history.snapshotRegion')
+                  }
+                  className={cn(
+                    'min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                    historyDisplay === 'diff'
+                      ? 'bg-background/35 px-5 py-5 sm:px-7'
+                      : 'bg-card',
+                  )}
+                >
+                  {selectedRevisionQuery.status === 'loading' &&
+                  !selectedRevisionQuery.data ? (
+                    <div className="flex justify-center py-10">
+                      <Spinner />
+                    </div>
+                  ) : selectedRevisionQuery.error ? (
+                    <Alert variant="error" title={t('common.loadFailed')}>
+                      {selectedRevisionQuery.error.summary}
+                    </Alert>
+                  ) : historyDisplay === 'diff' ? (
+                    previousRevisionQuery.status === 'loading' || !revisionDiff ? (
+                      previousRevisionQuery.error ? (
+                        <Alert variant="error" title={t('common.loadFailed')}>
+                          {previousRevisionQuery.error.summary}
+                        </Alert>
+                      ) : (
+                        <div className="flex justify-center py-10">
+                          <Spinner />
+                        </div>
+                      )
+                    ) : (
+                      <div className="mx-auto max-w-[860px]">
+                        <DiffView diff={revisionDiff} />
+                      </div>
+                    )
+                  ) : selectedRevisionQuery.data ? (
+                    <article
+                      className="doc-reader min-h-full bg-card px-[clamp(24px,7vw,72px)] py-12"
+                      style={readerStyle}
+                    >
+                      <h2 className="mb-9 font-serif text-[1.75rem] font-bold text-heading">
+                        {selectedRevisionQuery.data.title}
+                      </h2>
+                      {selectedRevisionBlocks.length > 0 ? (
+                        selectedRevisionBlocks.map((block) => (
+                          <div key={block.id} data-block-id={block.id}>
+                            <BlockView block={block} />
+                          </div>
+                        ))
+                      ) : (
+                        <EmptyState
+                          title={t('doc.empty.title')}
+                          description={t('doc.empty.desc')}
+                        />
+                      )}
+                    </article>
+                  ) : null}
+                </div>
+              </div>
+            </>
           )}
         </section>
       ) : !hasContent && liveProposals.length === 0 ? (

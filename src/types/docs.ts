@@ -448,8 +448,9 @@ export function normalizeDocBlock(raw: DocBlock | ApiDocumentBlock | Record<stri
   return { id, content, position, actor_id, kind, heading_level }
 }
 
-export function documentBlocks(doc: DocumentDetail): DocBlock[] {
-  const raw = doc.latest_revision?.blocks ?? []
+function normalizedBlocks(
+  raw: Array<DocBlock | ApiDocumentBlock>,
+): DocBlock[] {
   return [...raw]
     .map((b) => normalizeDocBlock(b as DocBlock | ApiDocumentBlock))
     .filter((b) => b.id.length > 0)
@@ -463,6 +464,15 @@ export function documentBlocks(doc: DocumentDetail): DocBlock[] {
       if (cmp !== 0) return cmp
       return a.id.localeCompare(b.id)
     })
+}
+
+export function documentBlocks(doc: DocumentDetail): DocBlock[] {
+  return normalizedBlocks(doc.latest_revision?.blocks ?? [])
+}
+
+/** 历史修订与当前文档使用同一套 block 归一化与排序规则。 */
+export function revisionBlocks(revision: DocRevision): DocBlock[] {
+  return normalizedBlocks(revision.blocks ?? [])
 }
 
 export function isDocumentArchived(doc: Document): boolean {
