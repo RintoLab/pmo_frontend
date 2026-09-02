@@ -4,6 +4,7 @@ import { AnnotationDemoPage } from '@/pages/demo/AnnotationDemoPage'
 import { BoardDemoPage } from '@/pages/demo/BoardDemoPage'
 import { DocumentListPage } from '@/pages/documents/DocumentListPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
+import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
 import { HomePage } from '@/pages/HomePage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
 import { ActorsPage } from '@/pages/settings/ActorsPage'
@@ -25,6 +26,10 @@ export default function App() {
         <Route path="demo/board" element={<BoardDemoPage />} />
         <Route path="documents" element={<DocumentListPage />} />
         <Route path="documents/:docId" element={<DocumentPage />} />
+        <Route
+          path="documents/:docId/proposals/:proposalId"
+          element={<ProposalReferencePage />}
+        />
         <Route path="documents/:docId/review" element={<DocumentPage reviewMode />} />
         <Route path="projects" element={<Navigate to="/" replace />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />

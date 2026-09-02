@@ -82,9 +82,9 @@ describe('reference routes', () => {
     ).toBe('/documents/doc%2F1?annotation=child%2F1')
   })
 
-  it('routes proposals to the parent document', () => {
-    expect(referenceRoute(resolved('proposal', 'rinto://proposal/child-1', 'doc-1'))).toBe(
-      '/documents/doc-1',
+  it('opens a proposal-specific preview within its parent document', () => {
+    expect(referenceRoute(resolved('proposal', 'rinto://proposal/child/1', 'doc/1'))).toBe(
+      '/documents/doc%2F1/proposals/child%2F1',
     )
     expect(referenceRoute(resolved('attachment', 'rinto://attachment/file-1'))).toBeNull()
   })
