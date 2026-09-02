@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -80,6 +79,10 @@ import { BacklinksDialog } from '@/components/docs/BacklinksDialog'
 import { DiffView } from '@/components/docs/DiffView'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { DocumentToc } from '@/components/docs/DocumentToc'
+import {
+  DOCUMENT_READER_SURFACE_CLASS_NAME,
+  getDocumentReaderStyle,
+} from '@/components/docs/documentReaderStyles'
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import {
   ProposalReviewDialog,
@@ -140,7 +143,6 @@ import {
   uniqueRefInputs,
   withDocumentRef,
 } from '@/lib/conversations'
-import { getFontOption } from '@/lib/docFonts'
 import { computeDocDiff } from '@/lib/docDiff'
 import { conversationWaitingCount } from '@/lib/conversations'
 import { formatDateTime } from '@/lib/format'
@@ -2943,12 +2945,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     )
   }
 
-  const readerStyle = {
-    '--doc-font-body': getFontOption(settings.body).stack ?? undefined,
-    '--doc-font-heading': getFontOption(settings.heading).stack ?? undefined,
-    '--doc-font-size': `${settings.size}px`,
-    '--doc-heading-size': `${settings.headingSize}px`,
-  } as CSSProperties
+  const readerStyle = getDocumentReaderStyle(settings)
 
   const unconfirmedCount =
     unconfirmedAnnotationsQuery.data?.length ??
@@ -2979,44 +2976,32 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     <div className="flex min-h-0 w-full flex-1 flex-col">
       <div
         className={cn(
-          'mx-auto flex min-h-0 w-full flex-1 flex-col px-5',
-          reviewMode && !isDemo ? 'max-w-[1480px] py-5' : 'pt-5 pb-3',
+          'mx-auto flex min-h-0 w-full flex-1 flex-col',
+          reviewMode && !isDemo ? null : 'px-5 pt-5 pb-3',
         )}
       >
       {reviewMode && !isDemo ? (
-        <>
-          <nav className="mb-3 flex shrink-0 items-center gap-2 text-[0.88rem] text-muted-foreground">
-            <Link
-              to={`/documents/${encodeURIComponent(docId)}`}
-              className="text-muted-foreground hover:text-primary"
-            >
-              {title}
-            </Link>
-            <span>/</span>
-            <span>{t('proposal.review.title')}</span>
-          </nav>
-          <ProposalReviewDialog
-            presentation="page"
-            open
-            initialBlockId={reviewBlockId}
-            initialScope={reviewScope}
-            proposals={liveProposals}
-            contentions={contentions}
-            scopeContentions={scopeContentions}
-            blocks={blocks}
-            actors={actorsQuery.data ?? []}
-            conversations={conversationsQuery.data ?? []}
-            annotations={annotations}
-            baseRevisionId={doc.latest_revision.id}
-            documentTitle={title}
-            onOpenChange={(open) => {
-              if (!open) navigate(`/documents/${encodeURIComponent(docId)}`)
-            }}
-            onDecide={handleDecideProposal}
-            onDiscuss={handleDiscussProposals}
-            onCommit={handleCommitProposals}
-          />
-        </>
+        <ProposalReviewDialog
+          presentation="page"
+          open
+          initialBlockId={reviewBlockId}
+          initialScope={reviewScope}
+          proposals={liveProposals}
+          contentions={contentions}
+          scopeContentions={scopeContentions}
+          blocks={blocks}
+          actors={actorsQuery.data ?? []}
+          conversations={conversationsQuery.data ?? []}
+          annotations={annotations}
+          baseRevisionId={doc.latest_revision.id}
+          documentTitle={title}
+          onOpenChange={(open) => {
+            if (!open) navigate(`/documents/${encodeURIComponent(docId)}`)
+          }}
+          onDecide={handleDecideProposal}
+          onDiscuss={handleDiscussProposals}
+          onCommit={handleCommitProposals}
+        />
       ) : (
         <>
       <div className="shrink-0 space-y-3">
@@ -3277,7 +3262,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           ) : (
             <>
               <aside className="min-h-0 overflow-y-auto border-b border-border bg-muted/35 lg:border-r lg:border-b-0">
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-muted/90 px-5 py-3.5 backdrop-blur-sm">
+                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-muted/90 px-5 py-3.5 backdrop-blur-sm lg:h-[4.5rem]">
                   <h2 className="text-[0.92rem] font-semibold text-heading">
                     {t('docs.reader.historyRegion')}
                   </h2>
@@ -3351,7 +3336,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               </aside>
 
               <div className="flex min-h-0 min-w-0 flex-col">
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5 sm:px-6">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-background px-5 py-3.5 sm:px-6 lg:h-[4.5rem]">
                   <div className="min-w-0">
                     <p className="text-[0.68rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
                       {historyDisplay === 'diff'
@@ -3401,12 +3386,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                       ? t('docs.history.diffRegion')
                       : t('docs.history.snapshotRegion')
                   }
-                  className={cn(
-                    'min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
-                    historyDisplay === 'diff'
-                      ? 'bg-background/35 px-5 py-5 sm:px-7'
-                      : 'bg-card',
-                  )}
+                  className="min-h-0 flex-1 overflow-y-auto bg-background outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                 >
                   {selectedRevisionQuery.status === 'loading' &&
                   !selectedRevisionQuery.data ? (
@@ -3429,14 +3409,23 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                         </div>
                       )
                     ) : (
-                      <div className="mx-auto max-w-[860px]">
+                      <div
+                        className={cn(
+                          DOCUMENT_READER_SURFACE_CLASS_NAME,
+                          'mx-auto max-w-[860px]',
+                        )}
+                        style={readerStyle}
+                      >
                         <DiffView diff={revisionDiff} />
                       </div>
                     )
                   ) : selectedRevisionQuery.data ? (
                     <ReferenceResolutionProvider sources={selectedRevisionBlocks}>
                       <article
-                        className="doc-reader min-h-full bg-card px-[clamp(24px,7vw,72px)] py-12"
+                        className={cn(
+                          DOCUMENT_READER_SURFACE_CLASS_NAME,
+                          'min-h-full',
+                        )}
                         style={readerStyle}
                       >
                         <h2 className="mb-9 font-serif text-[1.75rem] font-bold text-heading">
@@ -3490,7 +3479,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             <ReferenceResolutionProvider sources={blocks}>
             <article
               ref={articleRef}
-              className="doc-reader w-full min-w-0 px-5 py-5 sm:px-8 xl:px-10 2xl:px-14"
+              className={DOCUMENT_READER_SURFACE_CLASS_NAME}
               style={readerStyle}
               onPointerDownCapture={(event) => {
               // keydown 可能与按鼠标发生在同一帧；在浏览器判定 drag source 前再同步兜底。

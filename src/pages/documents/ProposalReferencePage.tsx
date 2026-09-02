@@ -3,13 +3,19 @@ import { Link, useParams } from 'react-router-dom'
 import { getDocument } from '@/api/documents'
 import { getProposal } from '@/api/proposals'
 import { BlockView } from '@/components/docs/BlockView'
+import {
+  DOCUMENT_READER_SURFACE_CLASS_NAME,
+  getDocumentReaderStyle,
+} from '@/components/docs/documentReaderStyles'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Spinner } from '@/components/ui/spinner'
+import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import type { ProposalStatus } from '@/types/docs'
 import { documentTitle } from '@/types/docs'
 
@@ -29,6 +35,8 @@ function statusVariant(status: ProposalStatus) {
 export function ProposalReferencePage() {
   const { docId = '', proposalId = '' } = useParams()
   const { t, locale } = useI18n()
+  const { settings } = useDocReaderSettings()
+  const readerStyle = getDocumentReaderStyle(settings)
   const query = useAsync(
     async (signal) => {
       const [documentResponse, proposalResponse] = await Promise.all([
@@ -111,9 +119,15 @@ export function ProposalReferencePage() {
           ) : null}
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-7">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-background px-5 py-5 sm:px-8 sm:py-7">
           <ReferenceResolutionProvider sources={[{ content: proposal.content }]}>
-            <article className="doc-reader mx-auto max-w-[860px] rounded-xl border border-border bg-background px-5 py-5 sm:px-8 sm:py-7">
+            <article
+              className={cn(
+                DOCUMENT_READER_SURFACE_CLASS_NAME,
+                'mx-auto max-w-[860px] rounded-xl border border-border',
+              )}
+              style={readerStyle}
+            >
               <p className="mb-4 text-[0.68rem] font-bold tracking-wide text-muted-foreground uppercase">
                 {t('proposal.proposed')}
               </p>

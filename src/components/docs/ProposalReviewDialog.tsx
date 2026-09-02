@@ -12,6 +12,10 @@ import {
 } from 'lucide-react'
 import { BlockView } from '@/components/docs/BlockView'
 import { DiffView } from '@/components/docs/DiffView'
+import {
+  DOCUMENT_READER_SURFACE_CLASS_NAME,
+  getDocumentReaderStyle,
+} from '@/components/docs/documentReaderStyles'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -26,6 +30,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
+import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
 import { conversationTitle } from '@/lib/conversations'
 import {
@@ -105,14 +110,7 @@ function ProposalReviewFrame({
 }) {
   if (presentation === 'page') {
     return (
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-card">
-        <header className="flex shrink-0 flex-wrap items-center gap-4 border-b border-border px-5 py-4">
-          <div className="min-w-0">
-            <h1 className="font-serif text-[1.35rem] font-semibold text-heading">{title}</h1>
-            <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
-          </div>
-          {headerActions ? <div className="ml-auto shrink-0">{headerActions}</div> : null}
-        </header>
+      <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
         {children}
       </section>
     )
@@ -129,6 +127,26 @@ function ProposalReviewFrame({
         <div className="flex min-h-0 flex-1">{children}</div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function ProposalReviewToolbar({
+  title,
+  description,
+  actions,
+}: {
+  title: ReactNode
+  description: ReactNode
+  actions?: ReactNode
+}) {
+  return (
+    <header className="flex shrink-0 flex-wrap items-center gap-4 border-b border-border/60 bg-background px-5 py-4 lg:h-[6.25rem]">
+      <div className="min-w-0">
+        <h1 className="font-serif text-[1.35rem] font-semibold text-heading">{title}</h1>
+        <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+      </div>
+      {actions ? <div className="ml-auto shrink-0">{actions}</div> : null}
+    </header>
   )
 }
 
@@ -568,23 +586,26 @@ export function ProposalReviewDialog({
   }, [blocks, selectedBlockProposals, selectedDocumentProposal])
   const releaseTitle = selectedTitle && titleProposal ? titleProposal.content : documentTitle
   const unconfirmedAnnotations = annotations.filter((item) => item.confirmed_at === null)
+  const reviewTitle = t('proposal.assembly.title')
+  const reviewDescription = t('proposal.assembly.desc', { title: documentTitle })
+  const previewModeActions = (
+    <PreviewModeSwitch
+      mode={previewMode}
+      onModeChange={(mode) => {
+        if (!viewed?.contended) setViewKey(null)
+        setPreviewMode(mode)
+      }}
+    />
+  )
 
   return (
     <ProposalReviewFrame
       presentation={presentation}
       open={open}
       busy={Boolean(busy)}
-      title={t('proposal.assembly.title')}
-      description={t('proposal.assembly.desc', { title: documentTitle })}
-      headerActions={
-        <PreviewModeSwitch
-          mode={previewMode}
-          onModeChange={(mode) => {
-            if (!viewed?.contended) setViewKey(null)
-            setPreviewMode(mode)
-          }}
-        />
-      }
+      title={reviewTitle}
+      description={reviewDescription}
+      headerActions={previewModeActions}
       onOpenChange={onOpenChange}
     >
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -625,50 +646,64 @@ export function ProposalReviewDialog({
           onResolve={openConflict}
           onDiscuss={(candidate) => void discuss(candidate.proposals)}
           onPublish={() => setPublishOpen(true)}
+          onBack={() => onOpenChange(false)}
         />
 
         <main
-          className={cn(
-            'min-h-0 overflow-auto',
-            viewed && !viewed.contended ? 'bg-muted/50 px-4 py-4 xl:px-7' : 'bg-card',
-          )}
+          className="flex min-h-0 flex-col overflow-hidden bg-background"
         >
-          {viewed && !viewed.contended ? (
-            <ContentionResolver
-              proposals={viewed.proposals}
-              scope={viewed.scope}
-              originalBlock={viewed.blockId ? blockById.get(viewed.blockId) ?? null : null}
-              blocks={blocks}
-              documentTitle={documentTitle}
-              sourceLabel={sourceLabel}
-              actorLabel={actorLabel}
-              busy={busy}
-              contended={viewed.contended}
-              onBack={() => setViewKey(null)}
-              onDecide={decide}
+          {presentation === 'page' ? (
+            <ProposalReviewToolbar
+              title={reviewTitle}
+              description={reviewDescription}
+              actions={previewModeActions}
             />
-          ) : (
-            <RevisionPreview
-              mode={previewMode}
-              documentTitle={documentTitle}
-              releaseTitle={releaseTitle}
-              baseBlocks={blocks}
-              releaseBlocks={releaseBlocks}
-              blockGroups={blockGroups}
-              contendedBlockIds={contendedBlockIds}
-              selectedBlocks={selectedBlocks}
-              conflictPreviewProposal={conflictPreviewProposal}
-              conflictPreviewScope={activeConflictCandidate?.scope ?? null}
-              conflictPreviewBlockId={activeConflictCandidate?.blockId ?? null}
-              selectedDocumentProposal={selectedDocumentProposal}
-              onResolveBlock={(blockId) => {
-                const candidate = candidates.find(
-                  (item) => item.scope === 'block' && item.blockId === blockId,
-                )
-                if (candidate) openConflict(candidate)
-              }}
-            />
-          )}
+          ) : null}
+          <div
+            className={cn(
+              'min-h-0 flex-1 overflow-auto',
+              viewed && !viewed.contended
+                ? 'bg-muted/50 px-4 py-4 xl:px-7'
+                : 'bg-background',
+            )}
+          >
+            {viewed && !viewed.contended ? (
+              <ContentionResolver
+                proposals={viewed.proposals}
+                scope={viewed.scope}
+                originalBlock={viewed.blockId ? blockById.get(viewed.blockId) ?? null : null}
+                blocks={blocks}
+                documentTitle={documentTitle}
+                sourceLabel={sourceLabel}
+                actorLabel={actorLabel}
+                busy={busy}
+                contended={viewed.contended}
+                onBack={() => setViewKey(null)}
+                onDecide={decide}
+              />
+            ) : (
+              <RevisionPreview
+                mode={previewMode}
+                documentTitle={documentTitle}
+                releaseTitle={releaseTitle}
+                baseBlocks={blocks}
+                releaseBlocks={releaseBlocks}
+                blockGroups={blockGroups}
+                contendedBlockIds={contendedBlockIds}
+                selectedBlocks={selectedBlocks}
+                conflictPreviewProposal={conflictPreviewProposal}
+                conflictPreviewScope={activeConflictCandidate?.scope ?? null}
+                conflictPreviewBlockId={activeConflictCandidate?.blockId ?? null}
+                selectedDocumentProposal={selectedDocumentProposal}
+                onResolveBlock={(blockId) => {
+                  const candidate = candidates.find(
+                    (item) => item.scope === 'block' && item.blockId === blockId,
+                  )
+                  if (candidate) openConflict(candidate)
+                }}
+              />
+            )}
+          </div>
         </main>
       </div>
       <PublishRevisionDialog
@@ -708,6 +743,7 @@ function CandidateRail({
   onResolve,
   onDiscuss,
   onPublish,
+  onBack,
 }: {
   candidates: Candidate[]
   allCount: number
@@ -729,6 +765,7 @@ function CandidateRail({
   onResolve: (candidate: Candidate) => void
   onDiscuss: (candidate: Candidate) => void
   onPublish: () => void
+  onBack: () => void
 }) {
   const { t } = useI18n()
   const selectedConflictProposal =
@@ -739,11 +776,22 @@ function CandidateRail({
       ) ?? -1) + 1
     : 0
   return (
-    <aside className="flex min-h-0 flex-col border-r border-border bg-card">
-      <div className="shrink-0 border-b border-border px-3 py-3.5">
+    <aside className="flex min-h-0 flex-col border-r border-border/60 bg-muted/20">
+      <div className="shrink-0 border-b border-border/60 px-3 py-3.5 lg:h-[6.25rem]">
         <div className="flex items-center justify-between gap-2 px-1">
+          <Button
+            variant="secondary"
+            size="icon"
+            className="shrink-0"
+            aria-label={t('proposal.reference.back')}
+            title={t('proposal.reference.back')}
+            disabled={busy}
+            onClick={onBack}
+          >
+            <ArrowLeft />
+          </Button>
           <h2 className="text-sm font-semibold text-heading">{t('proposal.assembly.candidates')}</h2>
-          <Badge variant="accent" className="ring-1 ring-primary/15">
+          <Badge variant="accent" className="ml-auto ring-1 ring-primary/15">
             {allCount}
           </Badge>
         </div>
@@ -775,22 +823,16 @@ function CandidateRail({
               aria-label={label}
               title={label}
               className={cn(
-                'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-muted-foreground transition-all [&_svg]:size-3.5',
-                value === 'selected' &&
-                  'border-primary/20 bg-primary-soft/30 text-primary hover:bg-primary-soft/55',
-                value === 'deferred' &&
-                  'border-border bg-muted/45 text-muted-foreground hover:bg-muted/75 hover:text-heading',
-                value === 'contended' &&
-                  'border-warning/25 bg-warning-soft/30 text-warning hover:bg-warning-soft/55',
+                'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card text-muted-foreground transition-colors hover:text-heading [&_svg]:size-3.5',
                 filter === 'selected' &&
                   value === 'selected' &&
-                  'border-primary/45 bg-primary-soft shadow-sm ring-2 ring-primary/15',
+                  'border-primary/30 bg-primary-soft font-semibold text-primary',
                 filter === 'deferred' &&
                   value === 'deferred' &&
-                  'border-muted-foreground/35 bg-muted text-heading shadow-sm ring-2 ring-muted-foreground/10',
+                  'border-border-strong bg-muted font-semibold text-heading',
                 filter === 'contended' &&
                   value === 'contended' &&
-                  'border-warning/50 bg-warning-soft shadow-sm ring-2 ring-warning/15',
+                  'border-warning/35 bg-warning-soft font-semibold text-warning',
               )}
               onClick={() => onFilter(filter === value ? null : value)}
             >
@@ -1024,7 +1066,7 @@ function PreviewModeSwitch({
 }) {
   const { t } = useI18n()
   return (
-    <div className="flex rounded-lg border border-border bg-muted/35 p-1">
+    <div className="flex rounded-full border border-border bg-muted p-0.5">
       {([
         ['release', t('proposal.assembly.view.release')],
         ['candidates', t('proposal.assembly.view.candidates')],
@@ -1036,8 +1078,8 @@ function PreviewModeSwitch({
           aria-pressed={mode === value}
           title={t(`proposal.assembly.viewHint.${value}`)}
           className={cn(
-            'cursor-pointer rounded-md px-2.5 py-1.5 text-[0.72rem] text-muted-foreground transition-colors hover:text-heading',
-            mode === value && 'bg-card font-semibold text-primary shadow-sm',
+            'cursor-pointer rounded-full px-3 py-1.5 text-[0.82rem] text-muted-foreground transition-colors hover:text-heading',
+            mode === value && 'bg-card font-semibold text-heading shadow-sm',
           )}
           onClick={() => onModeChange(value)}
         >
@@ -1078,6 +1120,8 @@ function RevisionPreview({
   onResolveBlock: (blockId: string) => void
 }) {
   const { t } = useI18n()
+  const { settings } = useDocReaderSettings()
+  const readerStyle = getDocumentReaderStyle(settings)
   const previewedConflict = mode === 'candidates' ? conflictPreviewProposal : null
   const blocks = useMemo(() => {
     if (mode === 'base') return baseBlocks
@@ -1129,7 +1173,10 @@ function RevisionPreview({
   return (
     <div className="w-full">
       <ReferenceResolutionProvider sources={blocks}>
-        <article className="doc-reader min-h-full bg-card px-[clamp(24px,7vw,72px)] py-12">
+        <article
+          className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'min-h-full')}
+          style={readerStyle}
+        >
           <div className="mb-9 flex items-start gap-3">
             <h1 className="m-0 flex-1 font-serif text-[1.75rem] font-bold text-heading">{title}</h1>
             {mode !== 'base' && title !== documentTitle ? (
