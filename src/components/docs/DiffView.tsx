@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, MoveVertical } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { BlockView } from '@/components/docs/BlockView'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
+import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import { diffLines, pairDiffLines, type WordSegment } from '@/lib/lineDiff'
@@ -102,7 +103,9 @@ function ModifiedBody({ change }: { change: BlockChange }) {
             ) : mono ? (
               row.text
             ) : (
-              <InlineMarkdown text={row.text} />
+              // Word-level diff can split a Markdown link into partial tokens. Until
+              // links are atomic diff tokens, references must stay plain in modified rows.
+              <InlineMarkdown text={row.text} renderRintoReferences={false} />
             )}
           </span>
         </div>
@@ -214,6 +217,12 @@ export function DiffView({ diff }: { diff: DocDiff }) {
   const [collapsed, setCollapsed] = useState(true)
   const rows = useMemo(() => foldRows(diff.changes, collapsed), [diff.changes, collapsed])
   const hasChanges = diff.changes.some((c) => c.change !== 'unchanged')
+  const referenceSources = diff.changes.flatMap((change) => {
+    // Modified rows are deliberately excluded for the same atomic-token reason as above.
+    if (change.change === 'modified') return []
+    const content = change.change === 'removed' ? change.before : change.after
+    return content ? [{ content, kind: change.kind }] : []
+  })
 
   if (!hasChanges) {
     return (
@@ -224,32 +233,34 @@ export function DiffView({ diff }: { diff: DocDiff }) {
   }
 
   return (
-    <div className="flex flex-col gap-2.5">
-      {rows.map((row) =>
-        row.kind === 'collapsed' ? (
+    <ReferenceResolutionProvider sources={referenceSources}>
+      <div className="flex flex-col gap-2.5">
+        {rows.map((row) =>
+          row.kind === 'collapsed' ? (
+            <button
+              key={`collapsed-${row.key}`}
+              type="button"
+              onClick={() => setCollapsed(false)}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed border-border py-1.5 text-[0.82rem] text-muted-foreground transition-colors hover:bg-muted hover:text-heading"
+            >
+              <ChevronDown className="size-3.5" />
+              {t('doc.diff.unchangedExpand', { n: row.count })}
+            </button>
+          ) : (
+            <ChangeRow key={row.change.block_id} change={row.change} />
+          ),
+        )}
+        {!collapsed ? (
           <button
-            key={`collapsed-${row.key}`}
             type="button"
-            onClick={() => setCollapsed(false)}
+            onClick={() => setCollapsed(true)}
             className="flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed border-border py-1.5 text-[0.82rem] text-muted-foreground transition-colors hover:bg-muted hover:text-heading"
           >
-            <ChevronDown className="size-3.5" />
-            {t('doc.diff.unchangedExpand', { n: row.count })}
+            <ChevronUp className="size-3.5" />
+            {t('doc.diff.unchangedCollapse')}
           </button>
-        ) : (
-          <ChangeRow key={row.change.block_id} change={row.change} />
-        ),
-      )}
-      {!collapsed ? (
-        <button
-          type="button"
-          onClick={() => setCollapsed(true)}
-          className="flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed border-border py-1.5 text-[0.82rem] text-muted-foreground transition-colors hover:bg-muted hover:text-heading"
-        >
-          <ChevronUp className="size-3.5" />
-          {t('doc.diff.unchangedCollapse')}
-        </button>
-      ) : null}
-    </div>
+        ) : null}
+      </div>
+    </ReferenceResolutionProvider>
   )
 }

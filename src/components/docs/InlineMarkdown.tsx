@@ -1,13 +1,14 @@
 import { Fragment, type ReactNode } from 'react'
+import { RintoReference } from '@/components/docs/ReferenceResolution'
 
 /**
  * 行内 Markdown 渲染：加粗、斜体、删除线、行内代码、链接。
  * 不支持嵌套，刻意保持小子集——block 内容由 AI 产出，复杂排版走块级。
  */
 const INLINE_RE =
-  /(\*\*[^*]+\*\*|\*[^*\n]+\*|__[^_]+__|~~[^~]+~~|`[^`]+`|\[[^\]\n]+\]\([^)\s]+\))/g
+  /(\*\*[^*]+\*\*|\*[^*\n]+\*|__[^_]+__|~~[^~]+~~|`[^`]+`|\[[^\]\n]+\]\([^)\s]+\)|<rinto:\/\/[^>\s]+>)/gi
 
-function renderToken(token: string, key: number): ReactNode {
+function renderToken(token: string, key: number, renderRintoReferences: boolean): ReactNode {
   if (token.startsWith('**') && token.endsWith('**')) {
     return (
       <strong key={key} className="font-semibold text-heading">
@@ -38,6 +39,13 @@ function renderToken(token: string, key: number): ReactNode {
   const link = token.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)
   if (link) {
     const [, text, href] = link
+    if (/^rinto:\/\//i.test(href)) {
+      return renderRintoReferences ? (
+        <RintoReference key={key} label={text} uri={href} fallback={text} />
+      ) : (
+        <span key={key}>{text}</span>
+      )
+    }
     const safe = /^https?:\/\//i.test(href)
     return safe ? (
       <a
@@ -53,15 +61,32 @@ function renderToken(token: string, key: number): ReactNode {
       <span key={key}>{text}</span>
     )
   }
+  const autolink = token.match(/^<(rinto:\/\/[^>\s]+)>$/i)
+  if (autolink) {
+    const uri = autolink[1]
+    return renderRintoReferences ? (
+      <RintoReference key={key} label={uri} uri={uri} fallback={token} />
+    ) : (
+      <span key={key}>{token}</span>
+    )
+  }
   return <Fragment key={key}>{token}</Fragment>
 }
 
-export function InlineMarkdown({ text }: { text: string }) {
+export function InlineMarkdown({
+  text,
+  renderRintoReferences = true,
+}: {
+  text: string
+  renderRintoReferences?: boolean
+}) {
   const parts = text.split(INLINE_RE)
   return (
     <>
       {parts.map((part, i) =>
-        i % 2 === 1 ? renderToken(part, i) : <Fragment key={i}>{part}</Fragment>,
+        i % 2 === 1
+          ? renderToken(part, i, renderRintoReferences)
+          : <Fragment key={i}>{part}</Fragment>,
       )}
     </>
   )

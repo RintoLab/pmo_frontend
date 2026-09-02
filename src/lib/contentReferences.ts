@@ -1,0 +1,63 @@
+import { parseMarkdownSegments } from '@/lib/markdownSegments'
+import type { BlockKind } from '@/types/docs'
+import type { ResolvedReference } from '@/types/references'
+
+export type ReferenceMarkdownSource = {
+  content: string
+  kind?: BlockKind | null
+}
+
+const RINTO_LINK_RE = /\[[^\]\n]+\]\((rinto:\/\/[^)\s]+)\)|<(rinto:\/\/[^>\s]+)>/gi
+const INLINE_CODE_RE = /`[^`\n]*`/g
+
+function inlineReferenceUris(text: string): string[] {
+  const visibleMarkdown = text.replace(INLINE_CODE_RE, '')
+  const uris: string[] = []
+  for (const match of visibleMarkdown.matchAll(RINTO_LINK_RE)) {
+    const uri = match[1] ?? match[2]
+    if (uri) uris.push(uri)
+  }
+  return uris
+}
+
+/** Extract link destinations that the block renderer can actually render. */
+export function referenceUrisFromMarkdown(source: ReferenceMarkdownSource): string[] {
+  if (source.kind === 'code') return []
+  return parseMarkdownSegments(source.content).flatMap((segment) =>
+    segment.kind === 'code' ? [] : inlineReferenceUris(segment.content),
+  )
+}
+
+export function collectReferenceUris(sources: readonly ReferenceMarkdownSource[]): string[] {
+  return sources.flatMap(referenceUrisFromMarkdown)
+}
+
+function addressedKey(uri: string): string | null {
+  const match = uri.match(/^rinto:\/\/[^/]+\/(.+)$/i)
+  return match?.[1] ?? null
+}
+
+/** First-phase routes deliberately omit block/annotation/proposal deep-link state. */
+export function referenceRoute(reference: ResolvedReference): string | null {
+  if (reference.state !== 'ok') return null
+  const key = addressedKey(reference.uri)
+  switch (reference.type) {
+    case 'document':
+      return key ? `/documents/${encodeURIComponent(key)}` : null
+    case 'block':
+    case 'annotation':
+    case 'proposal':
+      return reference.document_id
+        ? `/documents/${encodeURIComponent(reference.document_id)}`
+        : null
+    case 'project':
+      return key ? `/projects/${encodeURIComponent(key)}` : null
+    case 'task':
+      return key ? `/planning?task=${encodeURIComponent(key)}` : null
+    case 'conversation':
+      return '/conversations'
+    case 'attachment':
+    default:
+      return null
+  }
+}

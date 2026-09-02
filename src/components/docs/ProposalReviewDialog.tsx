@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { BlockView } from '@/components/docs/BlockView'
 import { DiffView } from '@/components/docs/DiffView'
+import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -1127,15 +1128,16 @@ function RevisionPreview({
 
   return (
     <div className="w-full">
-      <article className="doc-reader min-h-full bg-card px-[clamp(24px,7vw,72px)] py-12">
-        <div className="mb-9 flex items-start gap-3">
-          <h1 className="m-0 flex-1 font-serif text-[1.75rem] font-bold text-heading">{title}</h1>
-          {mode !== 'base' && title !== documentTitle ? (
-            <Badge variant="accent">{t('proposal.scope.title.label')}</Badge>
-          ) : null}
-        </div>
-        <div className="space-y-3">
-          {blocks.map((block) => {
+      <ReferenceResolutionProvider sources={blocks}>
+        <article className="doc-reader min-h-full bg-card px-[clamp(24px,7vw,72px)] py-12">
+          <div className="mb-9 flex items-start gap-3">
+            <h1 className="m-0 flex-1 font-serif text-[1.75rem] font-bold text-heading">{title}</h1>
+            {mode !== 'base' && title !== documentTitle ? (
+              <Badge variant="accent">{t('proposal.scope.title.label')}</Badge>
+            ) : null}
+          </div>
+          <div className="space-y-3">
+            {blocks.map((block) => {
             const group = blockGroups.get(block.id)
             const contended = contendedBlockIds.has(block.id)
             const selected = selectedBlocks.has(block.id)
@@ -1181,9 +1183,10 @@ function RevisionPreview({
                 <BlockView block={renderBlock} />
               </section>
             )
-          })}
-        </div>
-      </article>
+            })}
+          </div>
+        </article>
+      </ReferenceResolutionProvider>
     </div>
   )
 }
@@ -1396,7 +1399,9 @@ function DocumentFallback({ content }: { content: string }) {
       <Alert variant="warning" title={t('proposal.scope.document.diffUnavailable')}>
         {t('proposal.scope.document.diffUnavailableDesc')}
       </Alert>
-      <div className="doc-reader mt-3"><BlockView block={{ content }} /></div>
+      <ReferenceResolutionProvider sources={[{ content }]}>
+        <div className="doc-reader mt-3"><BlockView block={{ content }} /></div>
+      </ReferenceResolutionProvider>
     </div>
   )
 }

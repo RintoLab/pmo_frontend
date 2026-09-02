@@ -77,6 +77,7 @@ import {
 import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
 import { BlockView } from '@/components/docs/BlockView'
 import { DiffView } from '@/components/docs/DiffView'
+import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { DocumentToc } from '@/components/docs/DocumentToc'
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import {
@@ -3354,26 +3355,28 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                       </div>
                     )
                   ) : selectedRevisionQuery.data ? (
-                    <article
-                      className="doc-reader min-h-full bg-card px-[clamp(24px,7vw,72px)] py-12"
-                      style={readerStyle}
-                    >
-                      <h2 className="mb-9 font-serif text-[1.75rem] font-bold text-heading">
-                        {selectedRevisionQuery.data.title}
-                      </h2>
-                      {selectedRevisionBlocks.length > 0 ? (
-                        selectedRevisionBlocks.map((block) => (
-                          <div key={block.id} data-block-id={block.id}>
-                            <BlockView block={block} />
-                          </div>
-                        ))
-                      ) : (
-                        <EmptyState
-                          title={t('doc.empty.title')}
-                          description={t('doc.empty.desc')}
-                        />
-                      )}
-                    </article>
+                    <ReferenceResolutionProvider sources={selectedRevisionBlocks}>
+                      <article
+                        className="doc-reader min-h-full bg-card px-[clamp(24px,7vw,72px)] py-12"
+                        style={readerStyle}
+                      >
+                        <h2 className="mb-9 font-serif text-[1.75rem] font-bold text-heading">
+                          {selectedRevisionQuery.data.title}
+                        </h2>
+                        {selectedRevisionBlocks.length > 0 ? (
+                          selectedRevisionBlocks.map((block) => (
+                            <div key={block.id} data-block-id={block.id}>
+                              <BlockView block={block} />
+                            </div>
+                          ))
+                        ) : (
+                          <EmptyState
+                            title={t('doc.empty.title')}
+                            description={t('doc.empty.desc')}
+                          />
+                        )}
+                      </article>
+                    </ReferenceResolutionProvider>
                   ) : null}
                 </div>
               </div>
@@ -3405,11 +3408,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             aria-label={t('docs.reader.bodyRegion')}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
           >
-          <article
-            ref={articleRef}
-            className="doc-reader w-full min-w-0 px-5 py-5 sm:px-8 xl:px-10 2xl:px-14"
-            style={readerStyle}
-            onPointerDownCapture={(event) => {
+            <ReferenceResolutionProvider sources={blocks}>
+            <article
+              ref={articleRef}
+              className="doc-reader w-full min-w-0 px-5 py-5 sm:px-8 xl:px-10 2xl:px-14"
+              style={readerStyle}
+              onPointerDownCapture={(event) => {
               // keydown 可能与按鼠标发生在同一帧；在浏览器判定 drag source 前再同步兜底。
               setAnnotationDragMode(event.shiftKey)
             }}
@@ -3557,7 +3561,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 </div>
               )
             })}
-          </article>
+            </article>
+            </ReferenceResolutionProvider>
 
           </div>
 

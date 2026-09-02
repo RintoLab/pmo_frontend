@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import {
+  collectReferenceUris,
+  referenceRoute,
+  referenceUrisFromMarkdown,
+} from '@/lib/contentReferences'
+import type { ResolvedReference } from '@/types/references'
+
+function resolved(
+  type: ResolvedReference['type'],
+  uri: string,
+  documentId: string | null = null,
+): ResolvedReference {
+  return {
+    uri,
+    type,
+    state: 'ok',
+    title: 'Target',
+    subtitle: null,
+    excerpt: null,
+    document_id: documentId,
+    document_title: documentId ? 'Parent' : null,
+    archived: false,
+  }
+}
+
+describe('content reference extraction', () => {
+  it('keeps occurrences in order, including duplicates and autolinks', () => {
+    const uri = 'rinto://document/doc-1'
+    expect(
+      referenceUrisFromMarkdown({
+        content: `[one](${uri}) then <${uri}> then [two](rinto://task/task-1)`,
+      }),
+    ).toEqual([uri, uri, 'rinto://task/task-1'])
+  })
+
+  it('does not collect references from fenced, typed, or inline code', () => {
+    const sources = [
+      {
+        content: [
+          '[visible](rinto://document/doc-1)',
+          '',
+          '```markdown',
+          '[fenced](rinto://document/doc-2)',
+          '```',
+          '',
+          '`[inline](rinto://document/doc-3)`',
+        ].join('\n'),
+      },
+      { kind: 'code' as const, content: '[typed](rinto://document/doc-4)' },
+    ]
+    expect(collectReferenceUris(sources)).toEqual(['rinto://document/doc-1'])
+  })
+})
+
+describe('reference routes', () => {
+  it('routes full resources to their existing screens', () => {
+    expect(referenceRoute(resolved('document', 'rinto://document/doc-1'))).toBe(
+      '/documents/doc-1',
+    )
+    expect(referenceRoute(resolved('project', 'rinto://project/my project'))).toBe(
+      '/projects/my%20project',
+    )
+    expect(referenceRoute(resolved('task', 'rinto://task/task-1'))).toBe(
+      '/planning?task=task-1',
+    )
+    expect(referenceRoute(resolved('conversation', 'rinto://conversation/topic-1'))).toBe(
+      '/conversations',
+    )
+  })
+
+  it('routes nested resources only to the parent document in phase one', () => {
+    for (const type of ['block', 'annotation', 'proposal'] as const) {
+      expect(referenceRoute(resolved(type, `rinto://${type}/child-1`, 'doc-1'))).toBe(
+        '/documents/doc-1',
+      )
+    }
+    expect(referenceRoute(resolved('attachment', 'rinto://attachment/file-1'))).toBeNull()
+  })
+})

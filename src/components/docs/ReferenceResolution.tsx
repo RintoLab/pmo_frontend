@@ -1,0 +1,231 @@
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import { Link } from 'react-router-dom'
+import {
+  Archive,
+  FileText,
+  Folder,
+  ListTodo,
+  MessageSquare,
+  MessagesSquare,
+  Paperclip,
+  Pilcrow,
+  GitPullRequestArrow,
+} from 'lucide-react'
+import {
+  MAX_REFERENCES_PER_REQUEST,
+  resolveReferences,
+} from '@/api/references'
+import { useT } from '@/i18n/context'
+import {
+  collectReferenceUris,
+  referenceRoute,
+  type ReferenceMarkdownSource,
+} from '@/lib/contentReferences'
+import { cn } from '@/lib/utils'
+import type { ResolvedReference } from '@/types/references'
+
+const ReferenceResolutionContext = createContext<ReadonlyMap<string, ResolvedReference> | null>(
+  null,
+)
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const result: T[][] = []
+  for (let start = 0; start < items.length; start += size) {
+    result.push(items.slice(start, start + size))
+  }
+  return result
+}
+
+export function ReferenceResolutionProvider({
+  sources,
+  children,
+}: {
+  sources: readonly ReferenceMarkdownSource[]
+  children: ReactNode
+}) {
+  const occurrences = collectReferenceUris(sources)
+  const occurrenceKey = JSON.stringify(occurrences)
+  const uris = useMemo(() => {
+    const parsed = JSON.parse(occurrenceKey) as string[]
+    // We intentionally give up the resolver's occurrence-by-occurrence positional
+    // alignment here. Rendering is keyed by URI, so one request per distinct URI is
+    // enough; the response's echoed `uri` (never our request string) is the Map key.
+    return [...new Set(parsed)]
+  }, [occurrenceKey])
+  const [resolved, setResolved] = useState<ReadonlyMap<string, ResolvedReference>>(
+    () => new Map(),
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setResolved(new Map())
+    if (uris.length === 0) return () => controller.abort()
+
+    void Promise.all(
+      chunks(uris, MAX_REFERENCES_PER_REQUEST).map((batch) =>
+        resolveReferences(batch, controller.signal),
+      ),
+    )
+      .then((responses) => {
+        if (controller.signal.aborted) return
+        const next = new Map<string, ResolvedReference>()
+        for (const response of responses) {
+          for (const reference of response.data) next.set(reference.uri, reference)
+        }
+        setResolved(next)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResolved(new Map())
+      })
+
+    return () => controller.abort()
+  }, [uris])
+
+  return (
+    <ReferenceResolutionContext.Provider value={resolved}>
+      {children}
+    </ReferenceResolutionContext.Provider>
+  )
+}
+
+function ReferenceIcon({ type }: { type: string | null }) {
+  const className = 'size-4 shrink-0 text-primary'
+  switch (type) {
+    case 'project':
+      return <Folder className={className} aria-hidden="true" />
+    case 'task':
+      return <ListTodo className={className} aria-hidden="true" />
+    case 'conversation':
+      return <MessagesSquare className={className} aria-hidden="true" />
+    case 'block':
+      return <Pilcrow className={className} aria-hidden="true" />
+    case 'annotation':
+      return <MessageSquare className={className} aria-hidden="true" />
+    case 'proposal':
+      return <GitPullRequestArrow className={className} aria-hidden="true" />
+    case 'attachment':
+      return <Paperclip className={className} aria-hidden="true" />
+    case 'document':
+    default:
+      return <FileText className={className} aria-hidden="true" />
+  }
+}
+
+function ReferencePreview({ reference }: { reference: ResolvedReference }) {
+  const t = useT()
+  const location =
+    reference.document_title &&
+    (reference.type === 'block' ||
+      reference.type === 'annotation' ||
+      reference.type === 'proposal')
+      ? t('reference.preview.inDocument', { title: reference.document_title })
+      : reference.subtitle
+
+  return (
+    <span
+      role="tooltip"
+      className="pointer-events-none absolute top-full left-0 z-40 mt-2 hidden w-72 max-w-[min(18rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-3 text-left font-sans text-[0.82rem] leading-relaxed font-normal text-popover-foreground no-underline shadow-card group-hover:block group-focus-within:block"
+    >
+      <span className="flex items-start gap-2">
+        <ReferenceIcon type={reference.type} />
+        <span className="min-w-0">
+          <strong className="block break-words font-semibold text-heading">
+            {reference.title}
+          </strong>
+          {location ? (
+            <span className="mt-0.5 block break-words text-[0.75rem] text-muted-foreground">
+              {location}
+            </span>
+          ) : null}
+        </span>
+      </span>
+      {reference.excerpt ? (
+        <span className="mt-2 block break-words text-muted-foreground">
+          {reference.excerpt}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+export function RintoReference({
+  label,
+  uri,
+  fallback = label,
+}: {
+  label: string
+  uri: string
+  /** Preserves untouched BlockView surfaces that do not mount the phase-one provider. */
+  fallback?: string
+}) {
+  const t = useT()
+  const references = useContext(ReferenceResolutionContext)
+  if (!references) return <>{fallback}</>
+  const reference = references.get(uri)
+
+  if (!reference || reference.state === 'unknown_type' || reference.state === 'invalid') {
+    return <>{label}</>
+  }
+
+  if (reference.state === 'broken') {
+    return (
+      <span className="inline-flex max-w-full items-baseline gap-1 break-all text-muted-foreground line-through decoration-destructive/55">
+        <span>{label}</span>
+        <span className="shrink-0 text-[0.72em] font-semibold text-destructive no-underline">
+          {t('reference.deleted')}
+        </span>
+      </span>
+    )
+  }
+
+  const display = label === uri && reference.title ? reference.title : label
+  const route = referenceRoute(reference)
+  const archived = reference.archived
+
+  if (!route || reference.type === 'attachment') {
+    return (
+      <span
+        className={cn(
+          'inline-flex max-w-full items-baseline gap-1 break-all',
+          archived && 'opacity-65',
+        )}
+      >
+        <span>{display}</span>
+        {archived ? (
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-[0.72em] text-muted-foreground">
+            <Archive className="size-3" aria-hidden="true" />
+            {t('reference.archived')}
+          </span>
+        ) : null}
+      </span>
+    )
+  }
+
+  return (
+    <span className="group relative inline-flex max-w-full items-baseline gap-1">
+      <Link
+        to={route}
+        className={cn(
+          'max-w-full break-all text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary',
+          archived && 'opacity-65',
+        )}
+      >
+        {display}
+      </Link>
+      {archived ? (
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-[0.72em] text-muted-foreground">
+          <Archive className="size-3" aria-hidden="true" />
+          {t('reference.archived')}
+        </span>
+      ) : null}
+      <ReferencePreview reference={reference} />
+    </span>
+  )
+}
