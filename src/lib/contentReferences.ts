@@ -32,14 +32,14 @@ export function collectReferenceUris(sources: readonly ReferenceMarkdownSource[]
   return sources.flatMap(referenceUrisFromMarkdown)
 }
 
-function addressedKey(uri: string): string | null {
+export function referenceKey(uri: string): string | null {
   const match = uri.match(/^rinto:\/\/[^/]+\/(.+)$/i)
   return match?.[1] ?? null
 }
 
 export function referenceRoute(reference: ResolvedReference): string | null {
   if (reference.state !== 'ok') return null
-  const key = addressedKey(reference.uri)
+  const key = referenceKey(reference.uri)
   switch (reference.type) {
     case 'document':
       return key ? `/documents/${encodeURIComponent(key)}` : null

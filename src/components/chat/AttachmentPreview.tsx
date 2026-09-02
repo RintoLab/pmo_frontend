@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Image as ImageIcon, Loader2 } from 'lucide-react'
 import { getAttachmentContent } from '@/api/attachments'
 import { Modal } from '@/components/ui/modal'
@@ -11,20 +11,24 @@ export function AttachmentPreview({
   src,
   alt,
   className,
+  trigger,
 }: {
   attachmentId?: string
   src?: string
   alt?: string
   className?: string
+  /** Optional inline trigger; thumbnails remain the default for chat surfaces. */
+  trigger?: ReactNode
 }) {
   const t = useT()
   const [remoteSrc, setRemoteSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const imageSrc = src ?? remoteSrc
+  const hasCustomTrigger = trigger !== undefined
 
   useEffect(() => {
-    if (src || !attachmentId) return
+    if (src || !attachmentId || (hasCustomTrigger && !open)) return
     const controller = new AbortController()
     let objectUrl: string | null = null
     let cancelled = false
@@ -44,7 +48,7 @@ export function AttachmentPreview({
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [attachmentId, src])
+  }, [attachmentId, hasCustomTrigger, open, src])
 
   const label = alt?.trim() || t('conv.image.preview')
 
@@ -53,15 +57,19 @@ export function AttachmentPreview({
       <button
         type="button"
         className={cn(
-          'group relative flex aspect-square size-16 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/50',
+          hasCustomTrigger
+            ? 'inline-flex max-w-full cursor-zoom-in items-baseline text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary'
+            : 'group relative flex aspect-square size-16 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/50',
           className,
         )}
-        disabled={!imageSrc || failed}
+        disabled={!hasCustomTrigger && (!imageSrc || failed)}
         aria-label={label}
         title={label}
         onClick={() => setOpen(true)}
       >
-        {imageSrc && !failed ? (
+        {hasCustomTrigger ? (
+          trigger
+        ) : imageSrc && !failed ? (
           <img
             src={imageSrc}
             alt={alt ?? ''}
@@ -79,13 +87,22 @@ export function AttachmentPreview({
       </button>
 
       <Modal open={open} title={label} wide onClose={() => setOpen(false)}>
-        {imageSrc ? (
+        {imageSrc && !failed ? (
           <img
             src={imageSrc}
             alt={alt ?? ''}
             className="mx-auto max-h-[68vh] max-w-full rounded-lg object-contain"
           />
-        ) : null}
+        ) : failed ? (
+          <div role="alert" className="flex min-h-40 flex-col items-center justify-center gap-2 text-sm text-destructive">
+            <ImageIcon className="size-6" />
+            {t('conv.image.loadFailed')}
+          </div>
+        ) : (
+          <div role="status" className="flex min-h-40 items-center justify-center">
+            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          </div>
+        )}
       </Modal>
     </>
   )

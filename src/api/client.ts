@@ -86,7 +86,7 @@ export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob>
   let response: Response
   try {
     response = await fetch(buildUrl(path), {
-      headers: buildHeaders(false, 'image/png, image/jpeg, image/gif, image/webp'),
+      headers: buildHeaders(false, '*/*'),
       signal,
     })
   } catch (err) {

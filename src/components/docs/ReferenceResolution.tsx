@@ -18,6 +18,7 @@ import {
   Pilcrow,
   GitPullRequestArrow,
 } from 'lucide-react'
+import { AttachmentPreview } from '@/components/chat/AttachmentPreview'
 import {
   MAX_REFERENCES_PER_REQUEST,
   resolveReferences,
@@ -25,6 +26,7 @@ import {
 import { useT } from '@/i18n/context'
 import {
   collectReferenceUris,
+  referenceKey,
   referenceRoute,
   type ReferenceMarkdownSource,
 } from '@/lib/contentReferences'
@@ -189,7 +191,29 @@ export function RintoReference({
   const route = referenceRoute(reference)
   const archived = reference.archived
 
-  if (!route || reference.type === 'attachment') {
+  if (reference.type === 'attachment') {
+    const attachmentId = referenceKey(reference.uri)
+    if (!attachmentId) return <>{display}</>
+    return (
+      <span className="group relative inline-flex max-w-full items-baseline gap-1">
+        <AttachmentPreview
+          attachmentId={attachmentId}
+          alt={reference.title || display}
+          trigger={<span className="max-w-full break-all">{display}</span>}
+          className={archived ? 'opacity-65' : undefined}
+        />
+        {archived ? (
+          <span className="inline-flex shrink-0 items-center gap-0.5 text-[0.72em] text-muted-foreground">
+            <Archive className="size-3" aria-hidden="true" />
+            {t('reference.archived')}
+          </span>
+        ) : null}
+        <ReferencePreview reference={reference} />
+      </span>
+    )
+  }
+
+  if (!route) {
     return (
       <span
         className={cn(
