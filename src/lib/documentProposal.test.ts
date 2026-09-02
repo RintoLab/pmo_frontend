@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { previewDocumentProposal } from '@/lib/documentProposal'
+import { previewBlockProposals, previewDocumentProposal } from '@/lib/documentProposal'
 import type { BlockProposal, DocBlock, DocumentBlockOperation } from '@/types/docs'
 
 const base: DocBlock[] = [
@@ -48,5 +48,39 @@ describe('previewDocumentProposal', () => {
     expect(previewDocumentProposal(base, proposal([
       { op: 'delete', block_id: 'missing' },
     ]))).toBeNull()
+  })
+})
+
+describe('previewBlockProposals', () => {
+  it('replaces only selected block slots while preserving document order', () => {
+    const base = [
+      { id: 'a', content: 'A', position: 0, actor_id: 'human' },
+      { id: 'b', content: 'B', position: 1, actor_id: 'human' },
+      { id: 'c', content: 'C', position: 2, actor_id: 'human' },
+    ]
+
+    expect(
+      previewBlockProposals(base, [
+        {
+          scope: 'block',
+          block_id: 'b',
+          content: 'B proposed',
+          actor_id: 'ai',
+        },
+      ]),
+    ).toEqual([
+      base[0],
+      { ...base[1], content: 'B proposed', actor_id: 'ai' },
+      base[2],
+    ])
+  })
+
+  it('ignores proposals outside a block slot', () => {
+    const base = [{ id: 'a', content: 'A', position: 0 }]
+    expect(
+      previewBlockProposals(base, [
+        { scope: 'title', block_id: null, content: 'New title', actor_id: 'ai' },
+      ]),
+    ).toEqual(base)
   })
 })

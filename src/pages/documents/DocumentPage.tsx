@@ -2655,10 +2655,28 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     )
   }
 
-  if (reviewMode && !isDemo) {
-    return (
-      <div className="flex min-h-0 w-full flex-1 flex-col">
-        <div className="mx-auto flex min-h-0 w-full max-w-[1080px] flex-1 flex-col px-5 py-5">
+  const readerStyle = {
+    '--doc-font-body': getFontOption(settings.body).stack ?? undefined,
+    '--doc-font-heading': getFontOption(settings.heading).stack ?? undefined,
+    '--doc-font-size': `${settings.size}px`,
+    '--doc-heading-size': `${settings.headingSize}px`,
+  } as CSSProperties
+
+  const unconfirmedCount =
+    unconfirmedAnnotationsQuery.data?.length ??
+    annotations.filter((annotation) => annotation.confirmed_at === null).length
+  const archived = isDocumentArchived(doc)
+
+  return (
+    <div className="flex min-h-0 w-full flex-1 flex-col">
+      <div
+        className={cn(
+          'mx-auto flex min-h-0 w-full flex-1 flex-col px-5',
+          reviewMode && !isDemo ? 'max-w-[1480px] py-5' : 'max-w-[1360px] pt-5 pb-3',
+        )}
+      >
+      {reviewMode && !isDemo ? (
+        <>
           <nav className="mb-3 flex shrink-0 items-center gap-2 text-[0.88rem] text-muted-foreground">
             <Link
               to={`/documents/${encodeURIComponent(docId)}`}
@@ -2690,26 +2708,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             onDiscuss={handleDiscussProposals}
             onCommit={handleCommitProposals}
           />
-        </div>
-      </div>
-    )
-  }
-
-  const readerStyle = {
-    '--doc-font-body': getFontOption(settings.body).stack ?? undefined,
-    '--doc-font-heading': getFontOption(settings.heading).stack ?? undefined,
-    '--doc-font-size': `${settings.size}px`,
-    '--doc-heading-size': `${settings.headingSize}px`,
-  } as CSSProperties
-
-  const unconfirmedCount =
-    unconfirmedAnnotationsQuery.data?.length ??
-    annotations.filter((annotation) => annotation.confirmed_at === null).length
-  const archived = isDocumentArchived(doc)
-
-  return (
-    <div className="flex min-h-0 w-full flex-1 flex-col">
-      <div className="mx-auto flex min-h-0 w-full max-w-[1360px] flex-1 flex-col px-5 pt-5 pb-3">
+        </>
+      ) : (
+        <>
       <div className="shrink-0 space-y-3">
       <PageHeader
         title={title}
@@ -3202,6 +3203,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             </div>
           ) : null}
         </div>
+      )}
+        </>
       )}
 
       <FloatingConversationWindow

@@ -94,3 +94,26 @@ export function documentProposalDiff(
     changes: computeDocDiff([...baseBlocks], preview),
   }
 }
+
+/**
+ * Builds the document readers will get when the selected singleton block
+ * proposals are committed. Contended slots never reach this helper: the
+ * assembly UI keeps their base block until a winner has been decided.
+ */
+export function previewBlockProposals(
+  baseBlocks: readonly DocBlock[],
+  proposals: readonly Pick<BlockProposal, 'scope' | 'block_id' | 'content' | 'actor_id'>[],
+): DocBlock[] {
+  const byBlockId = new Map(
+    proposals.flatMap((proposal) =>
+      proposal.scope === 'block' && proposal.block_id ? [[proposal.block_id, proposal] as const] : [],
+    ),
+  )
+
+  return baseBlocks.map((block) => {
+    const proposal = byBlockId.get(block.id)
+    return proposal
+      ? { ...block, content: proposal.content, actor_id: proposal.actor_id }
+      : { ...block }
+  })
+}

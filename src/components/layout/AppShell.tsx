@@ -8,11 +8,11 @@ import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
 import { useI18n } from '@/i18n/context'
 
 function isDocumentWorkspacePath(pathname: string): boolean {
-  // /documents/:id 与批注 demo：需要侧栏始终落在视口内，故 full-bleed
+  // 文档正文与独立审阅页都需要内部面板占满剩余视口，故 full-bleed。
   if (pathname === '/demo/annotations') return true
   if (pathname.startsWith('/documents/')) {
-    const rest = pathname.slice('/documents/'.length)
-    return rest.length > 0 && !rest.includes('/')
+    const segments = pathname.slice('/documents/'.length).split('/').filter(Boolean)
+    return segments.length === 1 || (segments.length === 2 && segments[1] === 'review')
   }
   return false
 }
