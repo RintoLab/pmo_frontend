@@ -227,6 +227,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const flash = useFlash()
   const navigate = useNavigate()
   const deepLinkBlockId = reviewMode ? null : searchParams.get('block')
+  const deepLinkAnnotationId = reviewMode ? null : searchParams.get('annotation')
   const reviewBlockId = reviewMode ? searchParams.get('block') : null
   const reviewScopeParam = reviewMode ? searchParams.get('scope') : null
   const reviewScope =
@@ -448,6 +449,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   /** 文档列：独立滚动容器，侧栏不跟着滚 */
   const docColumnRef = useRef<HTMLDivElement | null>(null)
   const focusedAnnotationIdRef = useRef<string | null>(null)
+  const handledAnnotationDeepLinkRef = useRef<string | null>(null)
   focusedAnnotationIdRef.current = focusedAnnotationId
   const composeDraftsRef = useRef<SelectionAnchorDraft[]>([])
   composeDraftsRef.current = composeDrafts
@@ -1628,6 +1630,60 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     },
     [measureFocusToolbar, clearFocusedAnnotation],
   )
+
+  useEffect(() => {
+    if (!deepLinkAnnotationId) {
+      handledAnnotationDeepLinkRef.current = null
+      return
+    }
+    if (mode !== 'read') return
+    const deepLinkKey = `${docId}:${deepLinkAnnotationId}`
+    if (handledAnnotationDeepLinkRef.current === deepLinkKey) return
+    const annotation = annotationById.get(deepLinkAnnotationId)
+    if (!annotation) return
+
+    handledAnnotationDeepLinkRef.current = deepLinkKey
+    setSidebarView('annotations')
+    setTopicPanelOpen(false)
+    setShowAnnMarks(true)
+    focusAnnotation(annotation)
+
+    const blockId = annotation.anchors.find((anchor) => !anchor.stale)?.block_id
+    let measureFrame = 0
+    const frame = requestAnimationFrame(() => {
+      if (blockId) {
+        const container = docColumnRef.current
+        const block = articleRef.current?.querySelector<HTMLElement>(
+          `[data-block-id="${CSS.escape(blockId)}"]`,
+        )
+        if (container && block) {
+          const containerRect = container.getBoundingClientRect()
+          const blockRect = block.getBoundingClientRect()
+          const centeredTop =
+            container.scrollTop +
+            blockRect.top -
+            containerRect.top -
+            Math.max(0, (container.clientHeight - blockRect.height) / 2)
+          container.scrollTo({ top: centeredTop, behavior: 'smooth' })
+        }
+      }
+      document
+        .getElementById(`annotation-${annotation.id}`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      measureFrame = requestAnimationFrame(() => measureFocusToolbar(annotation.id))
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      cancelAnimationFrame(measureFrame)
+    }
+  }, [
+    annotationById,
+    deepLinkAnnotationId,
+    docId,
+    focusAnnotation,
+    measureFocusToolbar,
+    mode,
+  ])
 
   async function handleSelectionAction(kind: AnnotationKind) {
     if (selectionActionLockRef.current) return

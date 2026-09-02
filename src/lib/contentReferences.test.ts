@@ -76,12 +76,16 @@ describe('reference routes', () => {
     )
   })
 
-  it('routes the remaining nested resources to the parent document', () => {
-    for (const type of ['annotation', 'proposal'] as const) {
-      expect(referenceRoute(resolved(type, `rinto://${type}/child-1`, 'doc-1'))).toBe(
-        '/documents/doc-1',
-      )
-    }
+  it('deep-links annotations within their parent document', () => {
+    expect(
+      referenceRoute(resolved('annotation', 'rinto://annotation/child/1', 'doc/1')),
+    ).toBe('/documents/doc%2F1?annotation=child%2F1')
+  })
+
+  it('routes proposals to the parent document', () => {
+    expect(referenceRoute(resolved('proposal', 'rinto://proposal/child-1', 'doc-1'))).toBe(
+      '/documents/doc-1',
+    )
     expect(referenceRoute(resolved('attachment', 'rinto://attachment/file-1'))).toBeNull()
   })
 })

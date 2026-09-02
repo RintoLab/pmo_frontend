@@ -48,6 +48,9 @@ export function referenceRoute(reference: ResolvedReference): string | null {
         ? `/documents/${encodeURIComponent(reference.document_id)}?block=${encodeURIComponent(key)}`
         : null
     case 'annotation':
+      return reference.document_id && key
+        ? `/documents/${encodeURIComponent(reference.document_id)}?annotation=${encodeURIComponent(key)}`
+        : null
     case 'proposal':
       return reference.document_id
         ? `/documents/${encodeURIComponent(reference.document_id)}`
