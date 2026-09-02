@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowUpRight, MessageCircle, MessageSquarePlus, X } from 'lucide-react'
+import { MessageCircle, MessageSquarePlus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/i18n/context'
 import {
@@ -114,18 +113,6 @@ export function FloatingConversationWindow({
             onDropRefs(refs)
           }}
         >
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            aria-label={t('conv.new')}
-            onClick={onStart}
-            loading={starting}
-            className="shrink-0 rounded-xl"
-          >
-            <MessageSquarePlus className="size-3.5" />
-            {t('conv.new')}
-          </Button>
           <button
             type="button"
             aria-label={open ? t('chat.collapse') : t('chat.open')}
@@ -144,19 +131,16 @@ export function FloatingConversationWindow({
             )}
           </button>
           <Button
-            asChild
-            variant="ghost"
+            type="button"
+            variant="primary"
             size="sm"
-            className="shrink-0 rounded-xl text-muted-foreground"
+            aria-label={t('conv.new')}
+            onClick={onStart}
+            loading={starting}
+            className="shrink-0 rounded-xl"
           >
-            <Link
-              to="/conversations"
-              aria-label={t('conv.openPage')}
-              title={t('conv.openPage')}
-            >
-              <span>{t('conv.tab')}</span>
-              <ArrowUpRight className="size-3.5 opacity-70" />
-            </Link>
+            <MessageSquarePlus className="size-3.5" />
+            {t('conv.new')}
           </Button>
         </div>
       </div>
