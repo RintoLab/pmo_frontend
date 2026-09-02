@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 import { AppShell } from '@/components/layout/AppShell'
 import { AnnotationDemoPage } from '@/pages/demo/AnnotationDemoPage'
 import { BoardDemoPage } from '@/pages/demo/BoardDemoPage'
+import { DocumentListPage } from '@/pages/documents/DocumentListPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { HomePage } from '@/pages/HomePage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
@@ -22,7 +23,7 @@ export default function App() {
         <Route path="demo/annotations" element={<AnnotationDemoPage />} />
         {/* 临时：看板 backlog 列体验页（本地 mock，后端状态机就绪前） */}
         <Route path="demo/board" element={<BoardDemoPage />} />
-        <Route path="documents" element={<Navigate to="/" replace />} />
+        <Route path="documents" element={<DocumentListPage />} />
         <Route path="documents/:docId" element={<DocumentPage />} />
         <Route path="documents/:docId/review" element={<DocumentPage reviewMode />} />
         <Route path="projects" element={<Navigate to="/" replace />} />
