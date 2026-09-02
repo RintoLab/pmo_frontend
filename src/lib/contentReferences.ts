@@ -37,7 +37,6 @@ function addressedKey(uri: string): string | null {
   return match?.[1] ?? null
 }
 
-/** First-phase routes deliberately omit block/annotation/proposal deep-link state. */
 export function referenceRoute(reference: ResolvedReference): string | null {
   if (reference.state !== 'ok') return null
   const key = addressedKey(reference.uri)
@@ -45,6 +44,9 @@ export function referenceRoute(reference: ResolvedReference): string | null {
     case 'document':
       return key ? `/documents/${encodeURIComponent(key)}` : null
     case 'block':
+      return reference.document_id && key
+        ? `/documents/${encodeURIComponent(reference.document_id)}?block=${encodeURIComponent(key)}`
+        : null
     case 'annotation':
     case 'proposal':
       return reference.document_id

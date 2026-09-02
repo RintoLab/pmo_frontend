@@ -226,6 +226,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const { t, locale } = useI18n()
   const flash = useFlash()
   const navigate = useNavigate()
+  const deepLinkBlockId = reviewMode ? null : searchParams.get('block')
   const reviewBlockId = reviewMode ? searchParams.get('block') : null
   const reviewScopeParam = reviewMode ? searchParams.get('scope') : null
   const reviewScope =
@@ -484,6 +485,26 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   )
   const hasContent = blocks.length > 0
   const orderedBlockIds = useMemo(() => blocks.map((b) => b.id), [blocks])
+
+  useEffect(() => {
+    if (!deepLinkBlockId || mode !== 'read') return
+    const frame = requestAnimationFrame(() => {
+      const container = docColumnRef.current
+      const block = articleRef.current?.querySelector<HTMLElement>(
+        `[data-block-id="${CSS.escape(deepLinkBlockId)}"]`,
+      )
+      if (!container || !block) return
+      const containerRect = container.getBoundingClientRect()
+      const blockRect = block.getBoundingClientRect()
+      const centeredTop =
+        container.scrollTop +
+        blockRect.top -
+        containerRect.top -
+        Math.max(0, (container.clientHeight - blockRect.height) / 2)
+      container.scrollTo({ top: centeredTop, behavior: 'smooth' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [deepLinkBlockId, mode, orderedBlockIds])
 
   // ---- 拆解任务（formal → 任务文档 draft） ------------------------------------
   const [decomposition, setDecomposition] = useState<Decomposition | null>(null)
@@ -3514,6 +3535,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   data-block-id={block.id}
                   className={cn(
                     'doc-ann-block relative rounded-sm',
+                    deepLinkBlockId === block.id &&
+                      'bg-primary-soft/30 ring-2 ring-primary/35 ring-inset',
                     focusedHere && 'doc-ann-block--context',
                     blockTone === 'focus' && 'doc-ann-block--focus',
                     // 块内已有聚焦的 mark 时，别用整段的弱色把它压下去

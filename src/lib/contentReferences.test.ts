@@ -70,8 +70,14 @@ describe('reference routes', () => {
     )
   })
 
-  it('routes nested resources only to the parent document in phase one', () => {
-    for (const type of ['block', 'annotation', 'proposal'] as const) {
+  it('deep-links blocks within their parent document', () => {
+    expect(referenceRoute(resolved('block', 'rinto://block/child/1', 'doc/1'))).toBe(
+      '/documents/doc%2F1?block=child%2F1',
+    )
+  })
+
+  it('routes the remaining nested resources to the parent document', () => {
+    for (const type of ['annotation', 'proposal'] as const) {
       expect(referenceRoute(resolved(type, `rinto://${type}/child-1`, 'doc-1'))).toBe(
         '/documents/doc-1',
       )
