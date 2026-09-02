@@ -25,3 +25,37 @@ export interface ResolvedReference {
 export type ResolveReferencesResponse = {
   data: ResolvedReference[]
 }
+
+export type BacklinkSourceType =
+  | 'document_block'
+  | 'annotation'
+  | 'annotation_reply'
+  | 'task'
+  | 'message'
+
+export interface Backlink {
+  source_type: BacklinkSourceType
+  source_id: string
+  document_id: string | null
+  document_title: string | null
+  title: string | null
+  excerpt: string | null
+  label: string
+  position: number
+  archived: boolean
+}
+
+export interface BacklinkGroup {
+  source_type: BacklinkSourceType
+  count: number
+  entries: Backlink[]
+}
+
+export type Backlinks = {
+  total: number
+  groups: BacklinkGroup[]
+}
+
+export type BacklinksResponse = {
+  data: Backlinks
+}

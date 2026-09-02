@@ -1,6 +1,6 @@
 import { parseMarkdownSegments } from '@/lib/markdownSegments'
 import type { BlockKind } from '@/types/docs'
-import type { ResolvedReference } from '@/types/references'
+import type { Backlink, ResolvedReference } from '@/types/references'
 
 export type ReferenceMarkdownSource = {
   content: string
@@ -57,6 +57,23 @@ export function referenceRoute(reference: ResolvedReference): string | null {
     case 'conversation':
       return '/conversations'
     case 'attachment':
+    default:
+      return null
+  }
+}
+
+/** Backlink responses do not expose a conversation id for message sources. */
+export function backlinkRoute(backlink: Backlink): string | null {
+  switch (backlink.source_type) {
+    case 'document_block':
+    case 'annotation':
+    case 'annotation_reply':
+      return backlink.document_id
+        ? `/documents/${encodeURIComponent(backlink.document_id)}`
+        : null
+    case 'task':
+      return `/planning?task=${encodeURIComponent(backlink.source_id)}`
+    case 'message':
     default:
       return null
   }

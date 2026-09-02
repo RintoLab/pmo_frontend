@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  backlinkRoute,
   collectReferenceUris,
   referenceRoute,
   referenceUrisFromMarkdown,
 } from '@/lib/contentReferences'
-import type { ResolvedReference } from '@/types/references'
+import type { Backlink, ResolvedReference } from '@/types/references'
 
 function resolved(
   type: ResolvedReference['type'],
@@ -76,5 +77,49 @@ describe('reference routes', () => {
       )
     }
     expect(referenceRoute(resolved('attachment', 'rinto://attachment/file-1'))).toBeNull()
+  })
+})
+
+describe('backlink routes', () => {
+  const base: Backlink = {
+    source_type: 'document_block',
+    source_id: 'block-1',
+    document_id: 'doc-1',
+    document_title: 'Source',
+    title: 'Source',
+    excerpt: null,
+    label: 'target',
+    position: 0,
+    archived: false,
+  }
+
+  it('opens document-backed and task sources on existing screens', () => {
+    expect(backlinkRoute(base)).toBe('/documents/doc-1')
+    expect(
+      backlinkRoute({
+        ...base,
+        source_type: 'annotation_reply',
+        source_id: 'reply-1',
+      }),
+    ).toBe('/documents/doc-1')
+    expect(
+      backlinkRoute({
+        ...base,
+        source_type: 'task',
+        source_id: 'task/1',
+        document_id: null,
+      }),
+    ).toBe('/planning?task=task%2F1')
+  })
+
+  it('keeps message sources display-only without a conversation id', () => {
+    expect(
+      backlinkRoute({
+        ...base,
+        source_type: 'message',
+        source_id: 'message-1',
+        document_id: null,
+      }),
+    ).toBeNull()
   })
 })

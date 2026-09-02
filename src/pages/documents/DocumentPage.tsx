@@ -76,6 +76,7 @@ import {
 } from '@/components/docs/ConversationPanel'
 import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
 import { BlockView } from '@/components/docs/BlockView'
+import { BacklinksDialog } from '@/components/docs/BacklinksDialog'
 import { DiffView } from '@/components/docs/DiffView'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { DocumentToc } from '@/components/docs/DocumentToc'
@@ -3018,6 +3019,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   {t('docs.reader.revisions', { n: revisions.length })}
                 </button>
               ) : null}
+              {!isDemo ? <BacklinksDialog documentId={docId} /> : null}
               {unconfirmedCount > 0 ? (
                 <Badge variant="accent">
                   {t('ann.unconfirmedCount', { n: unconfirmedCount })}
