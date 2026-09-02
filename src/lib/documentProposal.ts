@@ -36,6 +36,18 @@ export function previewDocumentProposal(
   return result.map((block, position) => ({ ...block, position }))
 }
 
+/** Blocks whose text or existence is already settled by a document proposal. */
+export function documentProposalSettledBlockIds(
+  proposal: Pick<BlockProposal, 'scope' | 'block_ops'> | null,
+): Set<string> {
+  if (proposal?.scope !== 'document') return new Set()
+  return new Set(
+    (proposal.block_ops ?? []).flatMap((operation) =>
+      operation.op === 'update' || operation.op === 'delete' ? [operation.block_id] : [],
+    ),
+  )
+}
+
 function applyOperation(
   blocks: DocBlock[],
   operation: DocumentBlockOperation,
@@ -116,4 +128,19 @@ export function previewBlockProposals(
       ? { ...block, content: proposal.content, actor_id: proposal.actor_id }
       : { ...block }
   })
+}
+
+/** Replays the exact order used by a combined backend commit. */
+export function previewProposalSelection(
+  baseBlocks: readonly DocBlock[],
+  documentProposal: Pick<BlockProposal, 'id' | 'scope' | 'block_ops'> | null,
+  blockProposals: readonly Pick<
+    BlockProposal,
+    'scope' | 'block_id' | 'content' | 'actor_id'
+  >[],
+): DocBlock[] | null {
+  const structural = documentProposal
+    ? previewDocumentProposal(baseBlocks, documentProposal)
+    : baseBlocks.map((block) => ({ ...block }))
+  return structural ? previewBlockProposals(structural, blockProposals) : null
 }

@@ -14,4 +14,5 @@ export type TopicResourceRef = {
   subtitle?: string
   href?: string
   confirmed?: boolean
+  status?: 'decision_pending' | 'ready' | 'accepted' | 'rejected' | 'superseded'
 }

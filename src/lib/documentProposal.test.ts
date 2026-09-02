@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { previewBlockProposals, previewDocumentProposal } from '@/lib/documentProposal'
+import {
+  documentProposalSettledBlockIds,
+  previewBlockProposals,
+  previewDocumentProposal,
+  previewProposalSelection,
+} from '@/lib/documentProposal'
 import type { BlockProposal, DocBlock, DocumentBlockOperation } from '@/types/docs'
 
 const base: DocBlock[] = [
@@ -49,6 +54,17 @@ describe('previewDocumentProposal', () => {
       { op: 'delete', block_id: 'missing' },
     ]))).toBeNull()
   })
+
+  it('identifies only document operations that settle block content or existence', () => {
+    const settled = documentProposalSettledBlockIds(proposal([
+      { op: 'update', block_id: 'a', actor_id: 'actor', content: 'A2' },
+      { op: 'insert_after', after_block_id: 'b', actor_id: 'actor', content: 'X' },
+      { op: 'move_after', block_id: 'b', after_block_id: 'c' },
+      { op: 'delete', block_id: 'c' },
+    ]))
+
+    expect([...settled]).toEqual(['a', 'c'])
+  })
 })
 
 describe('previewBlockProposals', () => {
@@ -82,5 +98,25 @@ describe('previewBlockProposals', () => {
         { scope: 'title', block_id: null, content: 'New title', actor_id: 'ai' },
       ]),
     ).toEqual(base)
+  })
+})
+
+describe('previewProposalSelection', () => {
+  it('shows an inserted section and selected block rewrites together', () => {
+    const documentChange = proposal([
+      { op: 'insert_after', after_block_id: 'c', actor_id: 'document-ai', content: 'D' },
+    ])
+
+    const preview = previewProposalSelection(base, documentChange, [
+      { scope: 'block', block_id: 'b', content: 'B2', actor_id: 'block-ai' },
+      { scope: 'block', block_id: 'c', content: 'C2', actor_id: 'block-ai' },
+    ])
+
+    expect(preview?.map(({ id, content, actor_id }) => ({ id, content, actor_id }))).toEqual([
+      { id: 'a', content: 'A', actor_id: undefined },
+      { id: 'b', content: 'B2', actor_id: 'block-ai' },
+      { id: 'c', content: 'C2', actor_id: 'block-ai' },
+      { id: 'proposal:insert:0', content: 'D', actor_id: 'document-ai' },
+    ])
   })
 })

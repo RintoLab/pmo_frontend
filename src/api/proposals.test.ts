@@ -84,6 +84,23 @@ describe('proposal API', () => {
       expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
     )
   })
+
+  it('sends a document proposal and explicit block selections together', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: {} }, 201))
+    vi.stubGlobal('fetch', fetchMock)
+    const input = {
+      base_revision_id: 'revision-1',
+      document_proposal_id: 'document-proposal-1',
+      block_ids: ['block-2', 'block-3'],
+    }
+
+    await commitDocument('doc-1', input)
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/documents/doc-1/commit',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    )
+  })
 })
 
 describe('conversation working set', () => {

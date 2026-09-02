@@ -396,6 +396,7 @@ export function ConversationDetail({
   channelError,
   topicAnnotations = [],
   topicResources = [],
+  initialComposer = '',
   showTopicRefs = true,
   /** 从批注跳入时，返回应回到该批注 */
   backToAnnotation = false,
@@ -426,6 +427,8 @@ export function ConversationDetail({
   topicAnnotations?: TopicAnnotationRef[]
   /** 本话题关联的文档、批注、项目、附件等资源。 */
   topicResources?: TopicResourceRef[]
+  /** 创建话题时预填的可编辑 prompt；仅在切换到该话题时应用。 */
+  initialComposer?: string
   /** 是否展示关联资源区。 */
   showTopicRefs?: boolean
   backToAnnotation?: boolean
@@ -454,7 +457,9 @@ export function ConversationDetail({
   headerSlot?: ReactNode
 }) {
   const { t, locale } = useI18n()
-  const [composer, setComposer] = useState('')
+  const [composer, setComposer] = useState(initialComposer)
+  const initialComposerRef = useRef(initialComposer)
+  initialComposerRef.current = initialComposer
   const [sending, setSending] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameValue, setRenameValue] = useState('')
@@ -569,7 +574,7 @@ export function ConversationDetail({
 
   useEffect(() => {
     followLatest()
-    setComposer('')
+    setComposer(initialComposerRef.current)
     setComposerRefs([])
     const abandonedAttachments = composerAttachmentsRef.current
     composerAttachmentsRef.current = []
@@ -582,6 +587,11 @@ export function ConversationDetail({
     setRenameOpen(false)
     setRenameValue('')
   }, [conversation.id, followLatest])
+
+  useEffect(() => {
+    if (!initialComposer) return
+    setComposer((current) => current.trim() ? current : initialComposer)
+  }, [initialComposer])
 
   useEffect(
     () => () => {
@@ -883,7 +893,7 @@ export function ConversationDetail({
       {/* 无关联资源时不占空间；多个资源默认折叠，避免挤压消息区域。 */}
       {showTopicRefs && hasTopicRefs ? (
         <div className="shrink-0 border-b border-border px-3 py-2">
-          {resources.length > 1 ? (
+          {resources.length > 1 && !isEmpty ? (
             <button
               type="button"
               className={cn(
@@ -924,7 +934,7 @@ export function ConversationDetail({
               </span>
             </div>
           )}
-          {resources.length === 1 || resourcesExpanded ? (
+          {resources.length === 1 || resourcesExpanded || isEmpty ? (
             <TopicResourceList items={resources} onOpenAnnotation={onOpenAnnotation} />
           ) : null}
         </div>
@@ -1266,6 +1276,13 @@ function ResourceIcon({ type }: { type: string }) {
   return <Link2 className="size-3.5" />
 }
 
+function resourceStatusLabel(
+  status: NonNullable<TopicResourceRef['status']>,
+  t: ReturnType<typeof useI18n>['t'],
+): string {
+  return t(`conv.refStatus.${status}`)
+}
+
 function TopicResourceList({
   items,
   onOpenAnnotation,
@@ -1278,6 +1295,9 @@ function TopicResourceList({
     <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto" aria-label={t('conv.resources')}>
       {items.map((item) => {
         const confirmed = item.confirmed === true
+        const interactive = Boolean(
+          item.href || (item.type === 'annotation' && onOpenAnnotation),
+        )
         const content = (
           <>
             <span className="shrink-0 text-muted-foreground">
@@ -1297,13 +1317,29 @@ function TopicResourceList({
                 {t('conv.ref.confirmed')}
               </span>
             ) : null}
-            {item.href || (item.type === 'annotation' && onOpenAnnotation) ? (
+            {item.status ? (
+              <span
+                className={cn(
+                  'shrink-0 rounded-full px-1.5 py-0.5 text-[0.66rem] font-medium',
+                  item.status === 'decision_pending' && 'bg-warning-soft text-warning',
+                  item.status === 'ready' && 'bg-primary-soft text-primary',
+                  item.status === 'accepted' && 'bg-success-soft text-success',
+                  item.status === 'rejected' && 'bg-muted text-muted-foreground',
+                  item.status === 'superseded' && 'bg-muted text-muted-foreground',
+                )}
+              >
+                {resourceStatusLabel(item.status, t)}
+              </span>
+            ) : null}
+            {interactive ? (
               <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
             ) : null}
           </>
         )
-        const className =
-          'flex w-full items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left transition-colors hover:border-input hover:bg-muted'
+        const className = cn(
+          'flex w-full items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left',
+          interactive && 'transition-colors hover:border-input hover:bg-muted',
+        )
 
         return (
           <li key={`${item.type}:${item.id}`}>

@@ -53,6 +53,7 @@ import { ApiError } from '@/api/errors'
 import {
   commitDocument,
   decideProposal,
+  getProposal,
   listContentions,
   listProposals,
   rebaseProposal,
@@ -131,6 +132,7 @@ import {
   messagesToTurns,
   missingRefsFromDetails,
   patchTrailingAiTurn,
+  resourceRefsFromTurns,
   resolveActors,
   toListItem,
   uniqueIds,
@@ -201,6 +203,14 @@ function detailString(details: unknown, key: string): string | null {
   if (!details || typeof details !== 'object' || Array.isArray(details)) return null
   const value = (details as Record<string, unknown>)[key]
   return typeof value === 'string' ? value : null
+}
+
+function detailStrings(details: unknown, key: string): string[] {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return []
+  const value = (details as Record<string, unknown>)[key]
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+    ? value
+    : []
 }
 
 export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPageProps = {}) {
@@ -365,6 +375,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const [channelError, setChannelError] = useState<string | null>(null)
   /** 首条消息待发送的 refs（选批注开话题后预填，成功发送后清空） */
   const [pendingTopicRefs, setPendingTopicRefs] = useState<MessageRefInput[]>([])
+  /** 从定向动作进入话题时预填、允许用户发送前审阅和修改的 prompt。 */
+  const [pendingTopicPrompt, setPendingTopicPrompt] = useState('')
   /** 本页会话内学到的 conv → annotation_ids（打开话题 / 本地新建） */
   const [localAnnIdsByConv, setLocalAnnIdsByConv] = useState<Record<string, string[]>>(
     () => ({}),
@@ -1118,8 +1130,88 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     return (projectsQuery.data ?? []).find((p) => p.id === doc.project_id) ?? null
   }, [doc?.project_id, projectsQuery.data])
 
+  const referencedProposalIds = useMemo(
+    () => uniqueIds([
+      ...pendingTopicRefs.flatMap((ref) =>
+        ref.type === 'proposal' && 'id' in ref && typeof ref.id === 'string'
+          ? [ref.id]
+          : [],
+      ),
+      ...resourceRefsFromTurns(activeTurns).flatMap((ref) =>
+        ref.type === 'proposal' ? [ref.id] : [],
+      ),
+    ]),
+    [activeTurns, pendingTopicRefs],
+  )
+  const missingProposalIds = referencedProposalIds.filter(
+    (id) => !liveProposals.some((proposal) => proposal.id === id),
+  )
+  const missingProposalKey = missingProposalIds.join(',')
+  const referencedProposalQuery = useAsync(
+    async (signal) => {
+      const proposals = await Promise.all(
+        missingProposalIds.map((id) =>
+          getProposal(docId, id, signal)
+            .then((response) => response.data)
+            .catch(() => null),
+        ),
+      )
+      return proposals.filter((proposal): proposal is BlockProposal => proposal !== null)
+    },
+    [docId, missingProposalKey],
+  )
+  const decisionProposalIds = useMemo(
+    () => new Set([
+      ...contentions.flatMap((contention) =>
+        contention.proposals.map((proposal) => proposal.id),
+      ),
+      ...scopeContentions.flatMap((contention) =>
+        contention.proposals.map((proposal) => proposal.id),
+      ),
+    ]),
+    [contentions, scopeContentions],
+  )
+
   const topicResources = useMemo((): TopicResourceRef[] => {
     if (!doc) return []
+    const proposalsById = new Map(
+      [...liveProposals, ...(referencedProposalQuery.data ?? [])].map((proposal) => [
+        proposal.id,
+        proposal,
+      ]),
+    )
+    const proposalResources: TopicResourceRef[] = referencedProposalIds.map((id) => {
+      const proposal = proposalsById.get(id)
+      const rawTitle = proposal?.change_summary?.trim() || proposal?.content.trim() || id
+      const title = rawTitle.length > 72 ? `${rawTitle.slice(0, 72)}…` : rawTitle
+      const subtitle = proposal
+        ? proposal.scope === 'document'
+          ? t('proposal.scope.document.label')
+          : proposal.scope === 'title'
+            ? t('proposal.scope.title.label')
+            : t('proposal.scope.block.label')
+        : undefined
+      const decisionPending = decisionProposalIds.has(id)
+      const href = decisionPending && proposal
+        ? proposal.scope === 'block' && proposal.block_id
+          ? `/documents/${encodeURIComponent(doc.id)}/review?block=${encodeURIComponent(proposal.block_id)}`
+          : proposal.scope === 'title' || proposal.scope === 'document'
+            ? `/documents/${encodeURIComponent(doc.id)}/review?scope=${proposal.scope}`
+            : undefined
+        : undefined
+      const status: TopicResourceRef['status'] = decisionPending
+        ? 'decision_pending'
+        : proposal?.status === 'accepted'
+          ? 'accepted'
+          : proposal?.status === 'rejected'
+            ? 'rejected'
+            : proposal?.status === 'superseded'
+              ? 'superseded'
+              : proposal?.status === 'live'
+                ? 'ready'
+                : undefined
+      return { type: 'proposal', id, title, subtitle, href, status }
+    })
     return [
       {
         type: 'document',
@@ -1128,8 +1220,17 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         subtitle: project?.name,
         href: `/documents/${encodeURIComponent(doc.id)}`,
       },
+      ...proposalResources,
     ]
-  }, [doc, project?.name])
+  }, [
+    decisionProposalIds,
+    doc,
+    liveProposals,
+    project?.name,
+    referencedProposalIds,
+    referencedProposalQuery.data,
+    t,
+  ])
 
   const annotationById = useMemo(() => {
     const map = new Map<string, Annotation>()
@@ -2233,6 +2334,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
     const seedAnnIds = opts?.annotationIds ?? annotationIdsFromRefInputs(opts?.pendingRefs ?? [])
     setPendingTopicRefs(opts?.pendingRefs ?? [])
+    setPendingTopicPrompt('')
     setContextAnnotationIds(seedAnnIds)
     if (seedAnnIds.length > 0) rememberConvAnnotationIds(id, seedAnnIds)
 
@@ -2307,7 +2409,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }
 
-  function handleNewConversation(refs: MessageRefInput[] = []) {
+  function handleNewConversation(
+    refs: MessageRefInput[] = [],
+    initialPrompt = '',
+  ) {
     const contextualRefs = withDocumentRef(docId, refs)
 
     // 已在新话题草稿中时只重新打开；重复点击不重置、更不会请求后端。
@@ -2320,6 +2425,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           uniqueIds([...current, ...annotationIdsFromRefInputs(contextualRefs)]),
         )
       }
+      if (initialPrompt) setPendingTopicPrompt(initialPrompt)
       setSidebarView('detail')
       setTopicPanelOpen(true)
       return
@@ -2357,6 +2463,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
     const annotationIds = annotationIdsFromRefInputs(contextualRefs)
     setPendingTopicRefs(contextualRefs)
+    setPendingTopicPrompt(initialPrompt)
     setContextAnnotationIds(annotationIds)
     setEntryAnnotationId(null)
     setReturnConversationId(null)
@@ -2403,10 +2510,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       }))
       const refs = withDocumentRef(docId, [...proposalRefs, ...annotationRefs])
       if (!aiSelection) throw new Error(t('actors.modelsLoadFailed'))
-      const created = await createConversation(chatConversationInput(aiSelection))
-      const conv = created.data
-      await reloadConversations()
-      await openConversation(conv.id, conv, { pendingRefs: refs })
+      handleNewConversation(refs, t('proposal.assembly.mergePrompt'))
     } catch (err) {
       flash.error(
         err instanceof ApiError
@@ -2421,7 +2525,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   async function handleCommitProposals(input: ProposalCommitDraft) {
     const count =
-      (input.document_proposal_id ? 1 : input.block_ids?.length ?? 0) +
+      (input.document_proposal_id ? 1 : 0) +
+      (input.block_ids?.length ?? 0) +
       (input.title === undefined &&
       proposalsByScope.title.length === 1 &&
       !contentionScopes.has('title')
@@ -2454,8 +2559,18 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       ])
       flash.success(t('proposal.review.success', { n: count }))
     } catch (err) {
+      const conflictingIds =
+        err instanceof ApiError && err.code === 'conflicting_commit'
+          ? detailStrings(err.details, 'block_ids')
+          : []
+      const conflictingLabels = conflictingIds.map((id) => {
+        const index = blocks.findIndex((block) => block.id === id)
+        return index >= 0 ? t('proposal.block', { n: index + 1 }) : id
+      })
       flash.error(
-        err instanceof ApiError
+        conflictingLabels.length > 0
+          ? t('proposal.review.conflictingBlocks', { blocks: conflictingLabels.join(', ') })
+          : err instanceof ApiError
           ? err.summary
           : err instanceof Error
             ? err.message
@@ -2518,6 +2633,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         setContextAnnotationIds((prev) => uniqueIds([...prev, ...annIds]))
       }
       setPendingTopicRefs([])
+      setPendingTopicPrompt('')
       void reloadConvLinks()
     }
 
@@ -2698,6 +2814,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       setActiveTurns([])
       setContextAnnotationIds([])
       setPendingTopicRefs([])
+      setPendingTopicPrompt('')
       setMissingRefsPrompt(null)
       setPendingUi([])
       setChannelError(null)
@@ -3530,6 +3647,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               channelError={channelError}
               topicAnnotations={topicAnnotations}
               topicResources={topicResources}
+              initialComposer={pendingTopicPrompt}
               backToAnnotation={Boolean(entryAnnotationId)}
               onBack={() => {
                 if (entryAnnotationId) {

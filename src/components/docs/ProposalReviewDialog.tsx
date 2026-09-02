@@ -28,9 +28,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n/context'
 import { conversationTitle } from '@/lib/conversations'
 import {
+  documentProposalSettledBlockIds,
   documentProposalDiff,
   previewBlockProposals,
   previewDocumentProposal,
+  previewProposalSelection,
 } from '@/lib/documentProposal'
 import { cn } from '@/lib/utils'
 import type { Actor } from '@/types/api'
@@ -213,6 +215,10 @@ export function ProposalReviewDialog({
     !contendedScopes.has('document') && scopeGroups.document.length === 1
       ? scopeGroups.document[0]
       : null
+  const documentSettledBlockIds = useMemo(
+    () => documentProposalSettledBlockIds(documentProposal),
+    [documentProposal],
+  )
   const firstConflictTarget = useMemo(() => {
     for (const scope of ['document', 'title'] as const) {
       if (!contendedScopes.has(scope)) continue
@@ -323,7 +329,14 @@ export function ProposalReviewDialog({
   }
 
   function toggleBlock(blockId: string) {
-    setSelectedDocumentProposalId(null)
+    const selecting = !selectedBlocks.has(blockId)
+    if (
+      selecting &&
+      selectedDocumentProposalId &&
+      documentSettledBlockIds.has(blockId)
+    ) {
+      setSelectedDocumentProposalId(null)
+    }
     setSelectedBlocks((previous) => {
       const next = new Set(previous)
       if (next.has(blockId)) next.delete(blockId)
@@ -333,11 +346,14 @@ export function ProposalReviewDialog({
   }
 
   function toggleDocumentProposal(proposalId: string) {
-    setSelectedDocumentProposalId((current) => {
-      if (current === proposalId) return null
-      setSelectedBlocks(new Set())
-      return proposalId
-    })
+    if (selectedDocumentProposalId === proposalId) {
+      setSelectedDocumentProposalId(null)
+      return
+    }
+    setSelectedBlocks(
+      (previous) => new Set([...previous].filter((id) => !documentSettledBlockIds.has(id))),
+    )
+    setSelectedDocumentProposalId(proposalId)
   }
 
   function toggleAnnotation(annotationId: string) {
@@ -397,12 +413,12 @@ export function ProposalReviewDialog({
     try {
       const input: ProposalCommitDraft = {
         base_revision_id: baseRevisionId,
+        block_ids: [...selectedBlocks],
         confirm_annotation_ids: [...selectedAnnotations],
         source_conversation_id: sourceConversationId,
         change_summary: changeSummary.trim() || null,
       }
       if (selectedDocumentProposalId) input.document_proposal_id = selectedDocumentProposalId
-      else input.block_ids = [...selectedBlocks]
       if (titleProposal && !selectedTitle) input.title = documentTitle
       await onCommit(input)
       onOpenChange(false)
@@ -533,19 +549,21 @@ export function ProposalReviewDialog({
       ? documentProposal
       : null
   const releaseBlocks = useMemo(() => {
-    if (selectedDocumentProposal) {
-      return (
-        previewDocumentProposal(blocks, selectedDocumentProposal) ?? [
-          {
-            id: selectedDocumentProposal.id,
-            position: 0,
-            actor_id: selectedDocumentProposal.actor_id,
-            content: selectedDocumentProposal.content,
-          },
-        ]
-      )
-    }
-    return previewBlockProposals(blocks, selectedBlockProposals)
+    const preview = previewProposalSelection(
+      blocks,
+      selectedDocumentProposal,
+      selectedBlockProposals,
+    )
+    if (preview) return preview
+    if (!selectedDocumentProposal) return []
+    return [
+      {
+        id: selectedDocumentProposal.id,
+        position: 0,
+        actor_id: selectedDocumentProposal.actor_id,
+        content: selectedDocumentProposal.content,
+      },
+    ]
   }, [blocks, selectedBlockProposals, selectedDocumentProposal])
   const releaseTitle = selectedTitle && titleProposal ? titleProposal.content : documentTitle
   const unconfirmedAnnotations = annotations.filter((item) => item.confirmed_at === null)
@@ -950,6 +968,16 @@ function CandidateRail({
         {activeConflict ? (
           <div className="space-y-2">
             <Button
+              variant="secondary"
+              className="w-full"
+              loading={busyKey === 'discuss'}
+              disabled={busy}
+              onClick={() => onDiscuss(activeConflict)}
+            >
+              <Sparkles />
+              {t('proposal.assembly.resolveAi')}
+            </Button>
+            <Button
               variant="primary"
               className="w-full"
               loading={busyKey === `decide:${selectedConflictProposal?.id}`}
@@ -962,16 +990,6 @@ function CandidateRail({
               {selectedConflictProposal
                 ? t('proposal.assembly.adoptVersion', { n: selectedConflictVersion })
                 : t('proposal.assembly.selectVersion')}
-            </Button>
-            <Button
-              variant="secondary"
-              className="w-full"
-              loading={busyKey === 'discuss'}
-              disabled={busy}
-              onClick={() => onDiscuss(activeConflict)}
-            >
-              <Sparkles />
-              {t('proposal.assembly.resolveAi')}
             </Button>
           </div>
         ) : filter === 'contended' ? (
