@@ -32,11 +32,25 @@ const HEADING_STYLE: Record<number, string> = {
   6: 'mt-3 mb-1',
 }
 
-function HeadingBlock({ content, level }: { content: string; level: number }) {
+function HeadingBlock({
+  content,
+  level,
+  id,
+}: {
+  content: string
+  level: number
+  id?: string
+}) {
   const clamped = Math.min(Math.max(level, 1), 6)
   const Tag = `h${clamped}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
   return (
-    <Tag className={cn('font-serif font-bold text-heading', HEADING_STYLE[clamped])}>
+    <Tag
+      id={id}
+      className={cn(
+        'scroll-mt-5 font-serif font-bold text-heading',
+        HEADING_STYLE[clamped],
+      )}
+    >
       <InlineMarkdown text={content} />
     </Tag>
   )
@@ -245,10 +259,22 @@ function ImageBlock({ content }: { content: string }) {
   )
 }
 
-function TypedBlock({ block }: { block: RenderableBlock & { kind: BlockKind } }) {
+function TypedBlock({
+  block,
+  headingId,
+}: {
+  block: RenderableBlock & { kind: BlockKind }
+  headingId?: string
+}) {
   switch (block.kind) {
     case 'heading':
-      return <HeadingBlock content={block.content} level={block.heading_level ?? 2} />
+      return (
+        <HeadingBlock
+          content={block.content}
+          level={block.heading_level ?? 2}
+          id={headingId}
+        />
+      )
     case 'list':
       return <ListBlock content={block.content} />
     case 'code':
@@ -274,21 +300,40 @@ function TypedBlock({ block }: { block: RenderableBlock & { kind: BlockKind } })
  * - 真实 API：content 为 markdown 片段，无 kind → 块内拆段渲染
  * - 旧 mock：带 kind 的原子块 → 直接按 kind 渲染
  */
-export function BlockView({ block }: { block: RenderableBlock }) {
+export function BlockView({
+  block,
+  headingIds,
+}: {
+  block: RenderableBlock
+  headingIds?: readonly string[]
+}) {
   if (block.kind) {
-    return <TypedBlock block={{ ...block, kind: block.kind }} />
+    return (
+      <TypedBlock
+        block={{ ...block, kind: block.kind }}
+        headingId={block.kind === 'heading' ? headingIds?.[0] : undefined}
+      />
+    )
   }
 
   const segments = parseMarkdownSegments(block.content)
   if (segments.length === 0) return null
   if (segments.length === 1) {
-    return <TypedBlock block={segments[0]} />
+    return (
+      <TypedBlock
+        block={segments[0]}
+        headingId={segments[0].kind === 'heading' ? headingIds?.[0] : undefined}
+      />
+    )
   }
+  let headingIndex = 0
   return (
     <div className="doc-md-block flex flex-col">
-      {segments.map((seg, i) => (
-        <TypedBlock key={i} block={seg} />
-      ))}
+      {segments.map((seg, i) => {
+        const headingId =
+          seg.kind === 'heading' ? headingIds?.[headingIndex++] : undefined
+        return <TypedBlock key={i} block={seg} headingId={headingId} />
+      })}
     </div>
   )
 }

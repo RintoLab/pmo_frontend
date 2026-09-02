@@ -46,6 +46,7 @@ export function AnnotationSidebar({
   onClearReviewFilter,
   /** 空态入口：让 AI 通读一遍（冷启动最自然的方式） */
   onRequestReview,
+  presentation = 'card',
   className,
 }: {
   annotations: Annotation[]
@@ -75,6 +76,7 @@ export function AnnotationSidebar({
   reviewFilter?: ReadonlySet<string> | null
   onClearReviewFilter?: () => void
   onRequestReview?: () => void
+  presentation?: 'card' | 'rail'
   className?: string
 }) {
   const { t } = useI18n()
@@ -128,7 +130,10 @@ export function AnnotationSidebar({
     <aside
       className={cn(
         // overflow-hidden：外层 max-height 才能把内部列表压进可视区滚动
-        'flex min-h-0 max-h-[inherit] flex-col overflow-hidden rounded-lg border border-border bg-card',
+        'flex min-h-0 max-h-[inherit] flex-col overflow-hidden',
+        presentation === 'card'
+          ? 'rounded-lg border border-border bg-card'
+          : 'border-l border-border bg-transparent',
         className,
       )}
       aria-label={t('ann.sidebar.label')}
@@ -241,6 +246,7 @@ export function AnnotationSidebar({
               <EmptyState
                 title={t('ann.empty.title')}
                 description={t('ann.empty.desc')}
+                className={presentation === 'rail' ? 'bg-transparent' : undefined}
                 action={
                   onRequestReview ? (
                     <Button size="sm" variant="secondary" onClick={onRequestReview}>

@@ -14,7 +14,6 @@ import {
   GitCompareArrows,
   Highlighter,
   MessagesSquare,
-  Stamp,
 } from 'lucide-react'
 import {
   confirmAnnotation,
@@ -78,6 +77,7 @@ import {
 import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
 import { BlockView } from '@/components/docs/BlockView'
 import { DiffView } from '@/components/docs/DiffView'
+import { DocumentToc } from '@/components/docs/DocumentToc'
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import {
   ProposalReviewDialog,
@@ -89,7 +89,6 @@ import { TextHighlight } from '@/components/docs/TextHighlight'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
@@ -144,6 +143,10 @@ import { computeDocDiff } from '@/lib/docDiff'
 import { conversationWaitingCount } from '@/lib/conversations'
 import { formatDateTime } from '@/lib/format'
 import { inlineRefToken } from '@/lib/inlineRefs'
+import {
+  documentTocHeadings,
+  tocHeadingIdsByBlock,
+} from '@/lib/documentToc'
 import { parseMessagesPayload } from '@/lib/piChatMessages'
 import {
   clearCachedReviewJob,
@@ -472,6 +475,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const doc = docQuery.data
   const title = doc ? documentTitle(doc) : ''
   const blocks = useMemo(() => (doc ? documentBlocks(doc) : []), [doc])
+  const tocHeadings = useMemo(() => documentTocHeadings(blocks), [blocks])
+  const headingIdsByBlock = useMemo(
+    () => tocHeadingIdsByBlock(tocHeadings),
+    [tocHeadings],
+  )
   const hasContent = blocks.length > 0
   const orderedBlockIds = useMemo(() => blocks.map((b) => b.id), [blocks])
 
@@ -2893,7 +2901,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       <div
         className={cn(
           'mx-auto flex min-h-0 w-full flex-1 flex-col px-5',
-          reviewMode && !isDemo ? 'max-w-[1480px] py-5' : 'max-w-[1360px] pt-5 pb-3',
+          reviewMode && !isDemo ? 'max-w-[1480px] py-5' : 'pt-5 pb-3',
         )}
       >
       {reviewMode && !isDemo ? (
@@ -2935,29 +2943,47 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       <div className="shrink-0 space-y-3">
       <PageHeader
         title={title}
+        fullWidthDescription
         description={
-          <div className="flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] border border-border bg-card/70 py-1 pr-1 pl-3 text-[0.82rem] text-muted-foreground">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <div className="flex max-w-full items-center gap-3 overflow-hidden">
+            <div className="flex w-fit max-w-full shrink-0 items-center gap-x-3 whitespace-nowrap rounded-[10px] border border-border bg-card/70 px-3 py-1 text-[0.82rem] text-muted-foreground">
+              <div className="flex items-center gap-x-3">
               {isDemo ? (
                 <Badge variant="accent">{t('demo.ann.badge')}</Badge>
               ) : null}
-              <span className="inline-flex items-center gap-2 font-semibold text-heading">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    'size-1.5 rounded-full ring-[3px]',
-                    doc.status === 'draft' &&
-                      'bg-warning ring-[color-mix(in_srgb,var(--warning)_12%,transparent)]',
-                    doc.status === 'formal' &&
-                      'bg-primary ring-[color-mix(in_srgb,var(--accent)_12%,transparent)]',
-                    doc.status === 'applied' &&
-                      'bg-muted-foreground ring-[color-mix(in_srgb,var(--text-muted)_12%,transparent)]',
-                  )}
-                />
-                {doc.status === 'draft' ? t('docs.status.draft') : null}
-                {doc.status === 'formal' ? t('docs.status.formal') : null}
-                {doc.status === 'applied' ? t('docs.status.applied') : null}
-              </span>
+              {doc.status === 'draft' && !isDemo && !archived ? (
+                <button
+                  type="button"
+                  title={t('docs.formalize.action')}
+                  aria-haspopup="dialog"
+                  onClick={() => setFormalizeConfirmOpen(true)}
+                  className="inline-flex cursor-pointer items-center gap-2 font-semibold text-heading transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-warning ring-[3px] ring-[color-mix(in_srgb,var(--warning)_12%,transparent)]"
+                  />
+                  {t('docs.status.draft')}
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-2 font-semibold text-heading">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'size-1.5 rounded-full ring-[3px]',
+                      doc.status === 'draft' &&
+                        'bg-warning ring-[color-mix(in_srgb,var(--warning)_12%,transparent)]',
+                      doc.status === 'formal' &&
+                        'bg-primary ring-[color-mix(in_srgb,var(--accent)_12%,transparent)]',
+                      doc.status === 'applied' &&
+                        'bg-muted-foreground ring-[color-mix(in_srgb,var(--text-muted)_12%,transparent)]',
+                    )}
+                  />
+                  {doc.status === 'draft' ? t('docs.status.draft') : null}
+                  {doc.status === 'formal' ? t('docs.status.formal') : null}
+                  {doc.status === 'applied' ? t('docs.status.applied') : null}
+                </span>
+              )}
               {archived ? (
                 <span className="border-l border-border pl-3">
                   {t('docs.reader.archived')}
@@ -2996,17 +3022,26 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   {t('ann.unconfirmedCount', { n: unconfirmedCount })}
                 </Badge>
               ) : null}
+              </div>
+              {!isDemo && liveProposals.length > 0 ? (
+                <Link
+                  to={`/documents/${encodeURIComponent(docId)}/review`}
+                  aria-label={t('proposal.bar.review')}
+                  className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-2.5 py-1.5 font-semibold text-primary transition-colors hover:bg-primary-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <GitCommitHorizontal className="size-3.5" aria-hidden="true" />
+                  {t('proposal.bar.changes', { n: proposalSlotCount })}
+                  <span aria-hidden="true">→</span>
+                </Link>
+              ) : null}
             </div>
-            {!isDemo && liveProposals.length > 0 ? (
-              <Link
-                to={`/documents/${encodeURIComponent(docId)}/review`}
-                aria-label={t('proposal.bar.review')}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-2.5 py-1.5 font-semibold text-primary transition-colors hover:bg-primary-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            {mode === 'read' && hasContent ? (
+              <p
+                title={t('ann.reader.hint')}
+                className="min-w-0 flex-1 truncate text-[0.8rem] text-muted-foreground"
               >
-                <GitCommitHorizontal className="size-3.5" aria-hidden="true" />
-                {t('proposal.bar.changes', { n: proposalSlotCount })}
-                <span aria-hidden="true">→</span>
-              </Link>
+                {t('ann.reader.hint')}
+              </p>
             ) : null}
           </div>
         }
@@ -3358,7 +3393,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
          *（避免 sticky + max-height 在页头下方时底栏按钮掉出可视区）。
          * xl: [ 文档 | 侧栏 ]
          */
-        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 xl:flex-row">
+        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 border-t border-border xl:flex-row xl:gap-6 2xl:gap-8">
+          <DocumentToc
+            headings={tocHeadings}
+            scrollContainerRef={docColumnRef}
+          />
           <div
             ref={docColumnRef}
             tabIndex={0}
@@ -3368,7 +3407,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           >
           <article
             ref={articleRef}
-            className="doc-reader min-w-0 rounded-lg border border-border bg-card px-5 py-5 sm:px-7"
+            className="doc-reader w-full min-w-0 px-5 py-5 sm:px-8 xl:px-10 2xl:px-14"
             style={readerStyle}
             onPointerDownCapture={(event) => {
               // keydown 可能与按鼠标发生在同一帧；在浏览器判定 drag source 前再同步兜底。
@@ -3451,9 +3490,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
             }}
           >
-            <p className="mb-4 text-[0.8rem] text-muted-foreground">
-              {t('ann.reader.hint')}
-            </p>
             {blocks.map((block) => {
               const marks = marksByBlock.get(block.id) ?? []
               const focusedHere =
@@ -3513,42 +3549,16 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                     marks={marks}
                     contentKey={`${block.id}:${block.content}:${marks.map((m) => `${m.annotationId}:${m.className}`).join('|')}`}
                   >
-                    <BlockView block={block} />
+                    <BlockView
+                      block={block}
+                      headingIds={headingIdsByBlock.get(block.id)}
+                    />
                   </TextHighlight>
                 </div>
               )
             })}
           </article>
 
-          {!isDemo && !archived && doc.status === 'draft' ? (
-            <section
-              aria-label={t('docs.formalize.confirmTitle')}
-              className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-border border-l-primary bg-card px-4 py-3.5 shadow-card"
-            >
-              <span
-                className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary"
-                aria-hidden
-              >
-                <Stamp className="size-4.5" />
-              </span>
-              <div className="min-w-[14rem] flex-1 font-sans">
-                <p className="text-[0.92rem] font-semibold text-heading">
-                  {t('docs.formalize.confirmTitle')}
-                </p>
-                <p className="mt-0.5 max-w-[72ch] text-[0.82rem] leading-relaxed text-muted-foreground">
-                  {t('docs.formalize.hint')}
-                </p>
-              </div>
-              <Button
-                variant="primary"
-                size="sm"
-                className="rounded-md px-3.5 font-sans"
-                onClick={() => setFormalizeConfirmOpen(true)}
-              >
-                {t('docs.formalize.action')}
-              </Button>
-            </section>
-          ) : null}
           </div>
 
           {/* 批注固定留在文档侧栏；话题统一使用右下角浮动窗口。 */}
@@ -3560,6 +3570,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               )}
             >
               <AnnotationSidebar
+                presentation="rail"
                 annotations={annotations}
                 conversations={conversations}
                 loading={
