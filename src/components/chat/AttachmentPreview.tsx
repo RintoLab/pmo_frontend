@@ -76,7 +76,8 @@ export function AttachmentPreview({
         )}
         disabled={!hasCustomTrigger && !imageSrc && !failed}
         aria-label={label}
-        title={label}
+        // 文档内嵌大图本身已自明，hover 时不再弹原生 title 气泡
+        title={isDocumentImage ? undefined : label}
         onClick={() => {
           if (!hasCustomTrigger && failed) {
             retry()

@@ -219,7 +219,8 @@ export function RintoReference({
             {t('reference.archived')}
           </span>
         ) : null}
-        <ReferencePreview reference={reference} />
+        {/* 内嵌大图 hover 时保持干净，不再弹参考预览卡片 */}
+        {embed ? null : <ReferencePreview reference={reference} />}
       </span>
     )
   }

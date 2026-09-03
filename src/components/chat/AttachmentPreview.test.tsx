@@ -46,5 +46,23 @@ describe('AttachmentPreview', () => {
     expect(html).toContain('max-h-[70vh]')
     expect(html).toContain('object-contain')
     expect(html).not.toContain('object-cover')
+    // 文档内嵌大图 hover 时不再弹原生 title 气泡
+    expect(html).not.toContain('title=')
+  })
+
+  it('keeps the native title hint on chat thumbnails', () => {
+    const html = renderToStaticMarkup(
+      <I18nContext.Provider
+        value={{
+          locale: 'en-US',
+          setLocale: () => undefined,
+          t: (key) => key,
+        }}
+      >
+        <AttachmentPreview src="blob:thumb" alt="Roadmap image" />
+      </I18nContext.Provider>,
+    )
+
+    expect(html).toContain('title="Roadmap image"')
   })
 })
