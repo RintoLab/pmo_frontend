@@ -248,7 +248,9 @@ export function DiffView({
   const [collapsed, setCollapsed] = useState(collapseUnchanged)
   const changeElementsRef = useRef(new Map<string, HTMLDivElement>())
   const onActiveBlockChangeRef = useRef(onActiveBlockChange)
+  const focusBlockIdRef = useRef(focusBlockId)
   onActiveBlockChangeRef.current = onActiveBlockChange
+  focusBlockIdRef.current = focusBlockId
   const rows = useMemo(
     () => foldRows(diff.changes, collapseUnchanged && collapsed),
     [collapseUnchanged, collapsed, diff.changes],
@@ -265,13 +267,16 @@ export function DiffView({
     return content ? [{ content, kind: change.kind }] : []
   })
 
+  // focusBlockId also follows the scroll observer. Only an explicit focus request
+  // should move the document; otherwise observing a new block creates a scroll loop.
   useEffect(() => {
-    if (!focusBlockId) return
-    changeElementsRef.current.get(focusBlockId)?.scrollIntoView({
+    const requestedBlockId = focusBlockIdRef.current
+    if (!requestedBlockId) return
+    changeElementsRef.current.get(requestedBlockId)?.scrollIntoView({
       behavior: 'smooth',
       block: 'center',
     })
-  }, [focusBlockId, focusRequest])
+  }, [focusRequest])
 
   useEffect(() => {
     if (!onActiveBlockChangeRef.current || typeof IntersectionObserver === 'undefined') {
