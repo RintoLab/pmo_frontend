@@ -25,7 +25,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import { backlinkRoute } from '@/lib/contentReferences'
-import { cn } from '@/lib/utils'
 import type {
   Backlink,
   BacklinkSourceType,
@@ -151,10 +150,7 @@ export function BacklinksDialog({ documentId }: { documentId: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className={cn(
-          'inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-          Boolean(total) && 'font-semibold text-heading',
-        )}
+        className="inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         aria-label={
           total === undefined
             ? t('backlinks.open')

@@ -8,10 +8,13 @@ import {
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  FilePenLine,
   Folder,
   GitCommitHorizontal,
   GitCompareArrows,
   Highlighter,
+  History,
+  MessageSquareWarning,
   MessagesSquare,
 } from 'lucide-react'
 import {
@@ -2999,7 +3002,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         title={title}
         fullWidthDescription
         description={
-          <div className="flex max-w-full items-center gap-3 overflow-hidden">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             <div className="flex w-fit max-w-full shrink-0 items-center gap-x-3 whitespace-nowrap rounded-[10px] border border-border bg-card/70 px-3 py-1 text-[0.82rem] text-muted-foreground">
               <div className="flex items-center gap-x-3">
               {isDemo ? (
@@ -3011,12 +3014,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   title={t('docs.formalize.action')}
                   aria-haspopup="dialog"
                   onClick={() => setFormalizeConfirmOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-2 font-semibold text-heading transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="size-1.5 rounded-full bg-warning ring-[3px] ring-[color-mix(in_srgb,var(--warning)_12%,transparent)]"
-                  />
+                  <FilePenLine className="size-3.5" aria-hidden="true" />
                   {t('docs.status.draft')}
                 </button>
               ) : (
@@ -3066,29 +3066,33 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                     setMode('history')
                     setHistoryDisplay('snapshot')
                   }}
-                  className="cursor-pointer border-l border-border pl-3 transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  className="inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
+                  <History className="size-3.5" aria-hidden="true" />
                   {t('docs.reader.revisions', { n: revisions.length })}
                 </button>
               ) : null}
-              {!isDemo ? <BacklinksDialog documentId={docId} /> : null}
               {unconfirmedCount > 0 ? (
-                <Badge variant="accent">
+                <span className="inline-flex items-center gap-1.5 border-l border-border pl-3">
+                  <MessageSquareWarning className="size-3.5" aria-hidden="true" />
                   {t('ann.unconfirmedCount', { n: unconfirmedCount })}
-                </Badge>
+                </span>
               ) : null}
-              </div>
+              {!isDemo ? <BacklinksDialog documentId={docId} /> : null}
               {!isDemo && liveProposals.length > 0 ? (
-                <Link
-                  to={`/documents/${encodeURIComponent(docId)}/review`}
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(`/documents/${encodeURIComponent(docId)}/review`)
+                  }
                   aria-label={t('proposal.bar.review')}
-                  className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-primary-soft px-2.5 py-1.5 font-semibold text-primary transition-colors hover:bg-primary-soft/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  className="inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
                   <GitCommitHorizontal className="size-3.5" aria-hidden="true" />
                   {t('proposal.bar.changes', { n: proposalSlotCount })}
-                  <span aria-hidden="true">→</span>
-                </Link>
+                </button>
               ) : null}
+              </div>
             </div>
             {mode === 'read' && hasContent ? (
               <p

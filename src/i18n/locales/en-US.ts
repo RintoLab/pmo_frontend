@@ -860,7 +860,7 @@ const dict: Record<MessageKey, string> = {
   'doc.reader.mermaidTheme.redux-dark-color': 'Redux Dark Color',
 
   // Proposals / contentions / commit
-  'proposal.bar.changes': '{n} changes ready',
+  'proposal.bar.changes': '{n} changes',
   'proposal.bar.contentions': '{n} contentions',
   'proposal.bar.review': 'Review and commit',
   'proposal.bar.document': 'Whole-document rewrite',

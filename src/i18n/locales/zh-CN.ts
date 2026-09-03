@@ -796,7 +796,7 @@ export default {
   'doc.reader.mermaidTheme.redux-dark-color': 'Redux Dark Color',
 
   // 提案 / 争用 / 提交
-  'proposal.bar.changes': '{n} 处改动待提交',
+  'proposal.bar.changes': '{n} 处改动',
   'proposal.bar.contentions': '{n} 处争用',
   'proposal.bar.review': '审阅并提交',
   'proposal.bar.document': '整篇改写',
