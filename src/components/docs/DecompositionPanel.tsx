@@ -110,7 +110,10 @@ export function DocumentActionsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="w-[min(28rem,calc(100vw-2rem))] max-w-none"
+        className={cn(
+          decompositionEnabled &&
+            'w-[min(28rem,calc(100vw-2rem))] max-w-none',
+        )}
       >
         {onReview ? (
           <DropdownMenuItem
