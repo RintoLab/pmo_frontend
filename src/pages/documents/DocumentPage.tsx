@@ -82,6 +82,7 @@ import { BacklinksDialog } from '@/components/docs/BacklinksDialog'
 import { DiffView } from '@/components/docs/DiffView'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { DocumentToc } from '@/components/docs/DocumentToc'
+import { DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME } from '@/components/docs/documentToolbarStyles'
 import {
   DOCUMENT_READER_SURFACE_CLASS_NAME,
   getDocumentReaderStyle,
@@ -3094,90 +3095,81 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               ) : null}
               </div>
             </div>
-            {mode === 'read' && hasContent ? (
-              <p
-                title={t('ann.reader.hint')}
-                className="min-w-0 flex-1 truncate text-[0.8rem] text-muted-foreground"
-              >
-                {t('ann.reader.hint')}
-              </p>
-            ) : null}
+            <div className="ml-auto flex shrink-0 items-center gap-0.5 rounded-[10px] border border-border bg-card/70 p-0.5">
+              {mode === 'read' && hasContent ? (
+                <button
+                  type="button"
+                  title={t('ann.marks.toggle')}
+                  aria-pressed={showAnnMarks}
+                  onClick={() => {
+                    if (showAnnMarks) {
+                      clearFocusedAnnotation()
+                      setShowAnnMarks(false)
+                      return
+                    }
+                    setShowAnnMarks(true)
+                  }}
+                  className={cn(
+                    DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME,
+                    showAnnMarks &&
+                      'bg-primary-soft/65 text-primary hover:bg-primary-soft/85',
+                  )}
+                >
+                  <Highlighter className="size-3.5" />
+                  {t('ann.marks.label')}
+                </button>
+              ) : null}
+              <ReaderSettings value={settings} onChange={updateSettings} />
+              {mode === 'read' && !isDemo && !archived ? (
+                <DocumentActionsMenu
+                  decomposition={decomposition}
+                  output={decomposeOutput}
+                  receivedOutput={decomposeReceivedOutput}
+                  decompositionEnabled={
+                    doc.status === 'formal' && decompositionReady
+                  }
+                  decomposeBusy={decomposeBusy}
+                  fileBusy={fileBusy}
+                  formalizeBusy={formalizeBusy}
+                  reviewBusy={reviewStarting || reviewPending}
+                  reviewDisabled={!hasContent}
+                  onReview={() => void startReview()}
+                  onFormalize={
+                    doc.status === 'draft'
+                      ? () => setFormalizeConfirmOpen(true)
+                      : undefined
+                  }
+                  onStartDecomposition={
+                    doc.status === 'formal' && decompositionReady
+                      ? () => void startDecomposition()
+                      : undefined
+                  }
+                  onRetryDecomposition={
+                    doc.status === 'formal' && decompositionReady
+                      ? () => void startDecomposition()
+                      : undefined
+                  }
+                  onFile={
+                    doc.status === 'formal' && decompositionReady
+                      ? () => setFileConfirmOpen(true)
+                      : undefined
+                  }
+                />
+              ) : null}
+            </div>
           </div>
         }
         actions={
-          <div className="flex items-center gap-2">
-            {mode === 'history' ? (
-              <button
-                type="button"
-                onClick={() => setMode('read')}
-                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[0.88rem] font-semibold text-muted-foreground transition-colors hover:text-heading"
-              >
-                <ArrowLeft className="size-3.5" />
-                {t('docs.history.backToReading')}
-              </button>
-            ) : null}
-            {mode === 'read' && hasContent ? (
-              <button
-                type="button"
-                title={t('ann.marks.toggle')}
-                aria-pressed={showAnnMarks}
-                onClick={() => {
-                  if (showAnnMarks) {
-                    clearFocusedAnnotation()
-                    setShowAnnMarks(false)
-                    return
-                  }
-                  setShowAnnMarks(true)
-                }}
-                className={cn(
-                  'flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[0.88rem] transition-colors',
-                  showAnnMarks
-                    ? 'border-primary/30 bg-primary-soft font-semibold text-primary'
-                    : 'border-border bg-card text-muted-foreground hover:text-heading',
-                )}
-              >
-                <Highlighter className="size-3.5" />
-                {t('ann.marks.label')}
-              </button>
-            ) : null}
-            <ReaderSettings value={settings} onChange={updateSettings} />
-            {mode === 'read' && !isDemo && !archived ? (
-              <DocumentActionsMenu
-                decomposition={decomposition}
-                output={decomposeOutput}
-                receivedOutput={decomposeReceivedOutput}
-                decompositionEnabled={
-                  doc.status === 'formal' && decompositionReady
-                }
-                decomposeBusy={decomposeBusy}
-                fileBusy={fileBusy}
-                formalizeBusy={formalizeBusy}
-                reviewBusy={reviewStarting || reviewPending}
-                reviewDisabled={!hasContent}
-                onReview={() => void startReview()}
-                onFormalize={
-                  doc.status === 'draft'
-                    ? () => setFormalizeConfirmOpen(true)
-                    : undefined
-                }
-                onStartDecomposition={
-                  doc.status === 'formal' && decompositionReady
-                    ? () => void startDecomposition()
-                    : undefined
-                }
-                onRetryDecomposition={
-                  doc.status === 'formal' && decompositionReady
-                    ? () => void startDecomposition()
-                    : undefined
-                }
-                onFile={
-                  doc.status === 'formal' && decompositionReady
-                    ? () => setFileConfirmOpen(true)
-                    : undefined
-                }
-              />
-            ) : null}
-          </div>
+          mode === 'history' ? (
+            <button
+              type="button"
+              onClick={() => setMode('read')}
+              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[0.88rem] font-semibold text-muted-foreground transition-colors hover:text-heading"
+            >
+              <ArrowLeft className="size-3.5" />
+              {t('docs.history.backToReading')}
+            </button>
+          ) : undefined
         }
       />
 

@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME } from '@/components/docs/documentToolbarStyles'
 import {
   DOC_READER_SIZE,
   type DocReaderSettings,
@@ -217,20 +218,21 @@ export function ReaderSettings({
           type="button"
           aria-label={t('doc.reader.settings')}
           title={t('doc.reader.settings')}
-          className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[0.88rem] text-muted-foreground transition-colors hover:text-heading"
+          className={DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME}
         >
-          <Type className="size-4" />
+          <Type className="size-3.5" />
           {t('doc.reader.settings')}
         </button>
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="flex w-72 max-w-none flex-col gap-3"
+        sideOffset={6}
+        className="flex w-72 max-w-none flex-col gap-2 rounded-[10px] p-2"
         onInteractOutside={keepOpenForDropdown}
         onFocusOutside={keepOpenForDropdown}
       >
         <div
-          className="flex rounded-full border border-border bg-muted p-0.5"
+          className="flex rounded-md border border-border bg-muted/70 p-0.5"
           role="tablist"
           aria-label={t('doc.reader.settings')}
         >
@@ -242,9 +244,9 @@ export function ReaderSettings({
               aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
               className={cn(
-                'flex-1 cursor-pointer rounded-full px-2.5 py-1.5 text-[0.85rem] transition-colors',
+                'flex-1 cursor-pointer rounded-[5px] px-2.5 py-1.5 text-[0.82rem] transition-colors',
                 tab === item.id
-                  ? 'bg-card font-semibold text-heading shadow-sm'
+                  ? 'bg-card text-heading shadow-sm'
                   : 'text-muted-foreground hover:text-heading',
               )}
             >

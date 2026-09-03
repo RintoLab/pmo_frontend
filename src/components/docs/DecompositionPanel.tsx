@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME } from '@/components/docs/documentToolbarStyles'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -92,14 +93,14 @@ export function DocumentActionsMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="secondary"
+          variant="ghost"
           size="sm"
           aria-label={t('common.actions')}
           aria-busy={
             reviewBusy || decomposeBusy || fileBusy || formalizeBusy || undefined
           }
           className={cn(
-            'h-9 border-border px-3.5 text-[0.88rem] font-normal text-muted-foreground hover:text-heading data-[state=open]:bg-muted-hover',
+            DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME,
             className,
           )}
         >
@@ -110,7 +111,9 @@ export function DocumentActionsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
+        sideOffset={6}
         className={cn(
+          'rounded-[10px] p-2',
           decompositionEnabled &&
             'w-[min(28rem,calc(100vw-2rem))] max-w-none',
         )}
