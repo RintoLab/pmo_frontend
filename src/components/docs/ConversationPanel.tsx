@@ -84,6 +84,7 @@ import {
   parseInlineRefs,
   removeInlineRef,
 } from '@/lib/inlineRefs'
+import { isSvgImage, prepareImageUpload } from '@/lib/svgImage'
 import { cn } from '@/lib/utils'
 import type { AiProviderModels, Attachment } from '@/types/api'
 import type {
@@ -670,13 +671,13 @@ export function ConversationDetail({
 
   function addImages(files: FileList | readonly File[] | null) {
     if (!files || !attachmentActorId) return
-    for (const file of Array.from(files)) {
+    for (const sourceFile of Array.from(files)) {
       const clientId = globalThis.crypto?.randomUUID?.() ??
         `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`
       const item: ComposerAttachment = {
         clientId,
-        file,
-        previewUrl: URL.createObjectURL(file),
+        file: sourceFile,
+        previewUrl: isSvgImage(sourceFile) ? '' : URL.createObjectURL(sourceFile),
         status: 'uploading',
       }
       setComposerAttachments((previous) => {
@@ -684,8 +685,24 @@ export function ConversationDetail({
         composerAttachmentsRef.current = next
         return next
       })
-      void uploadAttachment(attachmentActorId, file)
-        .then(({ data }) => {
+      void prepareImageUpload(sourceFile)
+        .then((file) => {
+          if (cancelledUploadIdsRef.current.delete(clientId)) return null
+          const previewUrl = item.previewUrl || URL.createObjectURL(file)
+          setComposerAttachments((previous) => {
+            const next = previous.map((current): ComposerAttachment =>
+              current.clientId === clientId
+                ? { ...current, file, previewUrl }
+                : current,
+            )
+            composerAttachmentsRef.current = next
+            return next
+          })
+          return uploadAttachment(attachmentActorId, file)
+        })
+        .then((response) => {
+          if (!response) return
+          const { data } = response
           if (cancelledUploadIdsRef.current.delete(clientId)) {
             void deleteAttachment(data.id).catch(() => undefined)
             return
@@ -1110,7 +1127,7 @@ export function ConversationDetail({
             <input
               ref={attachmentInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/gif,image/webp"
+              accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
               multiple
               aria-label={t('conv.image.upload')}
               className="sr-only"
