@@ -7,9 +7,21 @@ import path from 'node:path'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const apiProxyTarget = env.API_PROXY_TARGET ?? 'http://localhost:4000'
+  const tidewaveAllowedOrigins = env.TIDEWAVE_ALLOWED_ORIGINS?.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
 
   return {
-    plugins: [react(), tailwindcss(), tidewave()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      tidewave({
+        allowRemoteAccess: true,
+        allowedOrigins: tidewaveAllowedOrigins?.length
+          ? tidewaveAllowedOrigins
+          : undefined,
+      }),
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),
@@ -24,6 +36,9 @@ export default defineConfig(({ mode }) => {
       ],
     },
     server: {
+      host: '0.0.0.0',
+      allowedHosts: true,
+      cors: true,
       proxy: {
         '/api': {
           target: apiProxyTarget,

@@ -69,6 +69,7 @@ pnpm dev
 | `API_BASE_URL` | API 基址 | `/api/v1` |
 | `API_TOKEN` | 临时使用的部署级共享 Token | 空 |
 | `API_PROXY_TARGET` | 开发代理目标 | `http://localhost:4000` |
+| `TIDEWAVE_ALLOWED_ORIGINS` | Tidewave 允许的来源，多个值用逗号分隔 | Tidewave 默认规则 |
 | `SOCKET_URL` | Phoenix Socket 地址 | `/socket` |
 
 `predev` / `prebuild` 会把允许提供给浏览器的配置生成为 `public/runtime-config.js`。
