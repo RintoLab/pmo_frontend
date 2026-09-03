@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronUp, MoveVertical } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { BlockView } from '@/components/docs/BlockView'
@@ -58,7 +58,7 @@ function WordText({ words, changedClass }: { words: WordSegment[]; changedClass:
 }
 
 /** modified block 内部：before/after 行级 diff + 配对行词级高亮 */
-function ModifiedBody({ change }: { change: BlockChange }) {
+function ModifiedBody({ change, flat = false }: { change: BlockChange; flat?: boolean }) {
   const rows = useMemo(
     () => pairDiffLines(diffLines(change.before ?? '', change.after ?? '')),
     [change.before, change.after],
@@ -67,7 +67,8 @@ function ModifiedBody({ change }: { change: BlockChange }) {
   return (
     <div
       className={cn(
-        'overflow-x-auto rounded-md border border-border bg-card text-[0.94em] leading-relaxed',
+        'w-full overflow-x-auto text-[0.94em] leading-relaxed',
+        !flat && 'rounded-md border border-border bg-card',
         mono && 'font-mono text-[0.87em]',
       )}
     >
@@ -120,7 +121,7 @@ function ChangeShell({
   children,
 }: {
   tone: 'added' | 'removed' | 'modified' | 'moved'
-  badge: ReactNode
+  badge: ReactNode | null
   children: ReactNode
 }) {
   return (
@@ -133,13 +134,21 @@ function ChangeShell({
         tone === 'moved' && 'border-primary bg-primary-soft/40',
       )}
     >
-      <div className="mb-1 flex items-center gap-2">{badge}</div>
+      {badge ? <div className="mb-1 flex items-center gap-2">{badge}</div> : null}
       {children}
     </div>
   )
 }
 
-function ChangeRow({ change }: { change: BlockChange }) {
+function ChangeRow({
+  change,
+  showBadge,
+  showShell,
+}: {
+  change: BlockChange
+  showBadge: boolean
+  showShell: boolean
+}) {
   const t = useT()
   const after = {
     kind: change.kind ?? null,
@@ -151,44 +160,48 @@ function ChangeRow({ change }: { change: BlockChange }) {
     content: change.before ?? '',
     heading_level: change.heading_level ?? null,
   }
+  const renderChange = (
+    tone: 'added' | 'removed' | 'modified' | 'moved',
+    badge: ReactNode | null,
+    body: ReactNode,
+  ) =>
+    showShell ? (
+      <ChangeShell tone={tone} badge={badge}>
+        {body}
+      </ChangeShell>
+    ) : (
+      body
+    )
 
   switch (change.change) {
     case 'added':
-      return (
-        <ChangeShell
-          tone="added"
-          badge={
-            <Badge variant="success">{t('doc.diff.added')}</Badge>
-          }
-        >
-          <BlockView block={after} />
-        </ChangeShell>
+      return renderChange(
+        'added',
+        showBadge ? <Badge variant="success">{t('doc.diff.added')}</Badge> : null,
+        showShell ? <BlockView block={after} /> : <ModifiedBody change={change} flat />,
       )
     case 'removed':
-      return (
-        <ChangeShell
-          tone="removed"
-          badge={<Badge variant="danger">{t('doc.diff.removed')}</Badge>}
-        >
+      return renderChange(
+        'removed',
+        showBadge ? <Badge variant="danger">{t('doc.diff.removed')}</Badge> : null,
+        showShell ? (
           <div className="opacity-70 [&_p]:my-1 [&_blockquote]:my-1 [&_figure]:my-1 [&_ul]:my-1 [&_ol]:my-1">
             <BlockView block={before} />
           </div>
-        </ChangeShell>
+        ) : (
+          <ModifiedBody change={change} flat />
+        ),
       )
     case 'modified':
-      return (
-        <ChangeShell
-          tone="modified"
-          badge={<Badge variant="warning">{t('doc.diff.modified')}</Badge>}
-        >
-          <ModifiedBody change={change} />
-        </ChangeShell>
+      return renderChange(
+        'modified',
+        showBadge ? <Badge variant="warning">{t('doc.diff.modified')}</Badge> : null,
+        <ModifiedBody change={change} flat={!showShell} />,
       )
     case 'moved':
-      return (
-        <ChangeShell
-          tone="moved"
-          badge={
+      return renderChange(
+        'moved',
+        showBadge ? (
             <>
               <Badge variant="accent">
                 <MoveVertical className="mr-0.5 size-3" />
@@ -201,10 +214,8 @@ function ChangeRow({ change }: { change: BlockChange }) {
                 })}
               </span>
             </>
-          }
-        >
-          <BlockView block={after} />
-        </ChangeShell>
+          ) : null,
+        <BlockView block={after} />,
       )
     case 'unchanged':
     default:
@@ -212,11 +223,41 @@ function ChangeRow({ change }: { change: BlockChange }) {
   }
 }
 
-export function DiffView({ diff }: { diff: DocDiff }) {
+type DiffViewProps = {
+  diff: DocDiff
+  collapseUnchanged?: boolean
+  focusBlockId?: string | null
+  focusRequest?: number
+  onActiveBlockChange?: (blockId: string) => void
+  showUnchangedWhenNoChanges?: boolean
+  showChangeBadges?: boolean
+  showChangeShells?: boolean
+}
+
+export function DiffView({
+  diff,
+  collapseUnchanged = true,
+  focusBlockId = null,
+  focusRequest = 0,
+  onActiveBlockChange,
+  showUnchangedWhenNoChanges = false,
+  showChangeBadges = true,
+  showChangeShells = true,
+}: DiffViewProps) {
   const t = useT()
-  const [collapsed, setCollapsed] = useState(true)
-  const rows = useMemo(() => foldRows(diff.changes, collapsed), [diff.changes, collapsed])
+  const [collapsed, setCollapsed] = useState(collapseUnchanged)
+  const changeElementsRef = useRef(new Map<string, HTMLDivElement>())
+  const onActiveBlockChangeRef = useRef(onActiveBlockChange)
+  onActiveBlockChangeRef.current = onActiveBlockChange
+  const rows = useMemo(
+    () => foldRows(diff.changes, collapseUnchanged && collapsed),
+    [collapseUnchanged, collapsed, diff.changes],
+  )
   const hasChanges = diff.changes.some((c) => c.change !== 'unchanged')
+  const changedBlockKey = diff.changes
+    .filter((change) => change.change !== 'unchanged')
+    .map((change) => change.block_id)
+    .join(',')
   const referenceSources = diff.changes.flatMap((change) => {
     // Modified rows are deliberately excluded for the same atomic-token reason as above.
     if (change.change === 'modified') return []
@@ -224,7 +265,38 @@ export function DiffView({ diff }: { diff: DocDiff }) {
     return content ? [{ content, kind: change.kind }] : []
   })
 
-  if (!hasChanges) {
+  useEffect(() => {
+    if (!focusBlockId) return
+    changeElementsRef.current.get(focusBlockId)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    })
+  }, [focusBlockId, focusRequest])
+
+  useEffect(() => {
+    if (!onActiveBlockChangeRef.current || typeof IntersectionObserver === 'undefined') {
+      return
+    }
+    const elements = [...changeElementsRef.current.values()]
+    if (elements.length === 0) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((left, right) => right.intersectionRatio - left.intersectionRatio)
+        const blockId = (visible[0]?.target as HTMLElement | undefined)?.dataset.diffBlockId
+        if (blockId) onActiveBlockChangeRef.current?.(blockId)
+      },
+      {
+        rootMargin: '-18% 0px -52% 0px',
+        threshold: [0, 0.25, 0.5, 0.75, 1],
+      },
+    )
+    elements.forEach((element) => observer.observe(element))
+    return () => observer.disconnect()
+  }, [changedBlockKey])
+
+  if (!hasChanges && !showUnchangedWhenNoChanges) {
     return (
       <p className="py-10 text-center text-[0.95rem] text-muted-foreground">
         {t('doc.diff.noChanges')}
@@ -247,10 +319,23 @@ export function DiffView({ diff }: { diff: DocDiff }) {
               {t('doc.diff.unchangedExpand', { n: row.count })}
             </button>
           ) : (
-            <ChangeRow key={row.change.block_id} change={row.change} />
+            <div
+              key={row.change.block_id}
+              data-diff-block-id={row.change.block_id}
+              ref={(element) => {
+                if (element) changeElementsRef.current.set(row.change.block_id, element)
+                else changeElementsRef.current.delete(row.change.block_id)
+              }}
+            >
+              <ChangeRow
+                change={row.change}
+                showBadge={showChangeBadges}
+                showShell={showChangeShells}
+              />
+            </div>
           ),
         )}
-        {!collapsed ? (
+        {collapseUnchanged && !collapsed ? (
           <button
             type="button"
             onClick={() => setCollapsed(true)}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,7 +17,6 @@ import {
   getDocumentReaderStyle,
 } from '@/components/docs/documentReaderStyles'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
-import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -33,6 +32,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
 import { conversationTitle } from '@/lib/conversations'
+import { computeDocDiff } from '@/lib/docDiff'
 import {
   documentProposalSettledBlockIds,
   documentProposalDiff,
@@ -45,9 +45,11 @@ import type { Actor } from '@/types/api'
 import type { Conversation } from '@/types/conversations'
 import type {
   Annotation,
+  BlockChangeKind,
   BlockProposal,
   Contention,
   DocBlock,
+  DocDiff,
   DocumentCommitInput,
   DocumentScopeContention,
   ProposalScope,
@@ -86,7 +88,7 @@ type Candidate = {
   selected: boolean
 }
 
-type PreviewMode = 'release' | 'candidates' | 'base'
+type PreviewMode = 'release' | 'candidates'
 type ChangeFilter = 'selected' | 'deferred' | 'contended' | null
 
 function ProposalReviewFrame({
@@ -95,7 +97,6 @@ function ProposalReviewFrame({
   busy,
   title,
   description,
-  headerActions,
   onOpenChange,
   children,
 }: {
@@ -104,7 +105,6 @@ function ProposalReviewFrame({
   busy: boolean
   title: ReactNode
   description: ReactNode
-  headerActions?: ReactNode
   onOpenChange: (open: boolean) => void
   children: ReactNode
 }) {
@@ -123,31 +123,16 @@ function ProposalReviewFrame({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        {headerActions ? <div className="px-[18px] pb-2">{headerActions}</div> : null}
         <div className="flex min-h-0 flex-1">{children}</div>
       </DialogContent>
     </Dialog>
   )
 }
 
-function ProposalReviewToolbar({
-  title,
-  description,
-  actions,
-}: {
-  title: ReactNode
-  description: ReactNode
-  actions?: ReactNode
-}) {
+function ProposalReviewToolbar({ context }: { context: ReactNode }) {
   return (
-    <header className="flex shrink-0 flex-col justify-center gap-1 border-b border-border/60 bg-background px-5 py-4 lg:h-[6.25rem]">
-      <div className="flex min-w-0 items-center gap-4">
-        <h1 className="min-w-0 truncate font-serif text-[1.35rem] font-semibold text-heading">
-          {title}
-        </h1>
-        {actions ? <div className="ml-auto shrink-0">{actions}</div> : null}
-      </div>
-      <p className="truncate text-sm text-muted-foreground">{description}</p>
+    <header className="flex shrink-0 items-center gap-4 border-b border-border/60 bg-background px-5 py-2 lg:h-12">
+      <div className="min-w-0 flex-1">{context}</div>
     </header>
   )
 }
@@ -187,7 +172,6 @@ export function ProposalReviewDialog({
   contentions,
   scopeContentions,
   blocks,
-  actors,
   conversations,
   annotations,
   baseRevisionId,
@@ -266,6 +250,8 @@ export function ProposalReviewDialog({
   ])
 
   const [viewKey, setViewKey] = useState<string | null>(null)
+  const [focusedCandidateKey, setFocusedCandidateKey] = useState<string | null>(null)
+  const [focusRequest, setFocusRequest] = useState(0)
   const [conflictPreviewProposalId, setConflictPreviewProposalId] = useState<string | null>(null)
   const [selectedBlocks, setSelectedBlocks] = useState<Set<string>>(new Set())
   const [selectedTitle, setSelectedTitle] = useState(false)
@@ -322,7 +308,9 @@ export function ProposalReviewDialog({
     )
     const nextConflict = shouldContinue ? firstConflictTarget : requestedConflict
     if (shouldContinue) continueConflictQueueRef.current = null
-    setViewKey(nextConflict?.key ?? requestedKey)
+    setViewKey(nextConflict?.key ?? null)
+    setFocusedCandidateKey(nextConflict ? null : requestedKey)
+    setFocusRequest((value) => value + 1)
     setConflictPreviewProposalId(nextConflict?.proposals[0]?.id ?? null)
     setPreviewMode(nextConflict ? 'candidates' : 'release')
     setChangeFilter(nextConflict ? 'contended' : shouldContinue ? 'selected' : null)
@@ -330,7 +318,6 @@ export function ProposalReviewDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey])
 
-  const actorById = useMemo(() => new Map(actors.map((actor) => [actor.id, actor])), [actors])
   const conversationById = useMemo(
     () => new Map(conversations.map((conversation) => [conversation.id, conversation])),
     [conversations],
@@ -343,10 +330,6 @@ export function ProposalReviewDialog({
     return conversation
       ? conversationTitle(conversation, t('conv.untitled'))
       : t('proposal.source.missing')
-  }
-
-  function actorLabel(proposal: BlockProposal) {
-    return actorById.get(proposal.actor_id)?.name ?? t('proposal.actor.unknown')
   }
 
   function toggleBlock(blockId: string) {
@@ -511,6 +494,8 @@ export function ProposalReviewDialog({
     (candidate) => !candidate.selected && !candidate.contended,
   ).length
   const totalContentions = contendedBlockIds.size + contendedScopes.size
+  const focusedCandidate =
+    candidates.find((candidate) => candidate.key === focusedCandidateKey) ?? null
 
   const viewed = useMemo(() => {
     if (!viewKey) return null
@@ -550,6 +535,7 @@ export function ProposalReviewDialog({
 
   function openConflict(candidate: Candidate) {
     setChangeFilter('contended')
+    setFocusedCandidateKey(null)
     setViewKey(candidate.key)
     setConflictPreviewProposalId(candidate.proposals[0]?.id ?? null)
     setPreviewMode('candidates')
@@ -562,6 +548,34 @@ export function ProposalReviewDialog({
     if (filter === 'contended') {
       const first = candidates.find((candidate) => candidate.contended)
       if (first) openConflict(first)
+    }
+  }
+
+  function focusCandidate(candidate: Candidate) {
+    if (candidate.contended) {
+      openConflict(candidate)
+      return
+    }
+    setViewKey(null)
+    setConflictPreviewProposalId(null)
+    setFocusedCandidateKey(candidate.key)
+    setFocusRequest((value) => value + 1)
+    setPreviewMode(candidate.selected ? 'release' : 'candidates')
+  }
+
+  function toggleCandidateSelection(candidate: Candidate) {
+    if (candidate.contended) {
+      openConflict(candidate)
+      return
+    }
+    focusCandidate(candidate)
+    setPreviewMode(candidate.selected ? 'candidates' : 'release')
+    if (candidate.scope === 'block' && candidate.blockId) {
+      toggleBlock(candidate.blockId)
+    } else if (candidate.scope === 'title') {
+      setSelectedTitle((value) => !value)
+    } else if (candidate.scope === 'document' && documentProposal) {
+      toggleDocumentProposal(documentProposal.id)
     }
   }
 
@@ -586,19 +600,130 @@ export function ProposalReviewDialog({
       },
     ]
   }, [blocks, selectedBlockProposals, selectedDocumentProposal])
-  const releaseTitle = selectedTitle && titleProposal ? titleProposal.content : documentTitle
+  const revisionTitle = selectedTitle && titleProposal ? titleProposal.content : documentTitle
   const unconfirmedAnnotations = annotations.filter((item) => item.confirmed_at === null)
   const reviewTitle = t('proposal.assembly.title')
   const reviewDescription = t('proposal.assembly.desc', { title: documentTitle })
-  const previewModeActions = (
-    <PreviewModeSwitch
-      mode={previewMode}
-      onModeChange={(mode) => {
-        if (!viewed?.contended) setViewKey(null)
-        setPreviewMode(mode)
-      }}
-    />
-  )
+  const localPreviewCandidate =
+    previewMode === 'candidates' &&
+    focusedCandidate &&
+    !focusedCandidate.selected &&
+    !focusedCandidate.contended &&
+    focusedCandidate.scope !== 'title'
+      ? focusedCandidate
+      : null
+  const toolbarProposal = focusedCandidate?.proposals[0] ?? null
+  const toolbarChangeKinds = useMemo(() => {
+    if (!focusedCandidate || !toolbarProposal) return []
+    let kinds: BlockChangeKind[] = []
+    if (focusedCandidate.scope === 'title') {
+      kinds = toolbarProposal.content === documentTitle ? [] : ['modified']
+    } else if (focusedCandidate.scope === 'block' && focusedCandidate.blockId) {
+      const original = blockById.get(focusedCandidate.blockId)
+      if (original) {
+        kinds = computeDocDiff(
+          [original],
+          [{ ...original, content: toolbarProposal.content }],
+        ).map((change) => change.change)
+      }
+    } else if (focusedCandidate.scope === 'document') {
+      kinds =
+        documentProposalDiff(blocks, toolbarProposal)?.changes.map(
+          (change) => change.change,
+        ) ?? []
+    }
+    return [...new Set(kinds.filter((kind) => kind !== 'unchanged'))]
+  }, [blockById, blocks, documentTitle, focusedCandidate, toolbarProposal])
+  const toolbarContext =
+    focusedCandidate && toolbarProposal ? (
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <button
+          type="button"
+          aria-pressed={focusedCandidate.selected}
+          aria-label={
+            focusedCandidate.selected
+              ? t('proposal.assembly.deferAction')
+              : t('proposal.assembly.includeAction')
+          }
+          title={
+            focusedCandidate.selected
+              ? t('proposal.assembly.deferAction')
+              : t('proposal.assembly.includeAction')
+          }
+          disabled={Boolean(busy)}
+          onClick={() => toggleCandidateSelection(focusedCandidate)}
+          className={cn(
+            'order-last ml-auto inline-flex h-6 shrink-0 cursor-pointer items-center overflow-hidden rounded-full border border-border bg-card transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50',
+            focusedCandidate.selected ? 'text-primary' : 'text-muted-foreground hover:text-heading',
+          )}
+        >
+          <span className="inline-flex size-6 shrink-0 items-center justify-center">
+            {focusedCandidate.selected ? (
+              <Check className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Clock3 className="size-3.5" aria-hidden="true" />
+            )}
+          </span>
+          {toolbarChangeKinds.map((kind) => (
+            <span
+              key={kind}
+              role="img"
+              aria-label={t(`doc.diff.${kind}`)}
+              className={cn(
+                'inline-flex h-full w-7 items-center justify-center gap-px border-l font-mono text-[0.72rem] font-black',
+                kind === 'added'
+                  ? 'border-success/20'
+                  : kind === 'removed'
+                    ? 'border-danger/20'
+                    : kind === 'modified'
+                      ? 'border-warning/20'
+                      : 'border-accent/20',
+              )}
+            >
+              {kind === 'moved' ? (
+                <span aria-hidden="true" style={{ color: 'var(--accent)' }}>
+                  ↕
+                </span>
+              ) : (
+                <>
+                  <span
+                    aria-hidden="true"
+                    style={{ color: kind === 'removed' ? 'var(--danger)' : 'var(--success)' }}
+                  >
+                    {kind === 'removed' ? '-' : '+'}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    style={{ color: kind === 'added' ? 'var(--success)' : 'var(--danger)' }}
+                  >
+                    {kind === 'added' ? '+' : '-'}
+                  </span>
+                </>
+              )}
+            </span>
+          ))}
+        </button>
+        {focusedCandidate.scope === 'title' ? (
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className="truncate rounded-sm bg-destructive-soft/70 px-1.5 py-0.5 text-sm text-destructive line-through">
+              {documentTitle}
+            </span>
+            <span className="shrink-0 text-xs text-muted-foreground" aria-hidden="true">
+              →
+            </span>
+            <strong className="truncate rounded-sm bg-success-soft/70 px-1.5 py-0.5 text-base text-success">
+              {toolbarProposal.content}
+            </strong>
+          </div>
+        ) : (
+          <strong className="min-w-0 flex-1 truncate text-base text-heading">
+            {revisionTitle}
+          </strong>
+        )}
+      </div>
+    ) : (
+      <strong className="block truncate text-base text-heading">{revisionTitle}</strong>
+    )
 
   return (
     <ProposalReviewFrame
@@ -607,13 +732,12 @@ export function ProposalReviewDialog({
       busy={Boolean(busy)}
       title={reviewTitle}
       description={reviewDescription}
-      headerActions={previewModeActions}
       onOpenChange={onOpenChange}
     >
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[280px_minmax(0,1fr)]">
         <CandidateRail
+          title={reviewTitle}
           candidates={filteredCandidates}
-          allCount={candidates.length}
           selectedCount={selectedCount}
           deferredCount={deferredCount}
           contentionCount={totalContentions}
@@ -622,6 +746,7 @@ export function ProposalReviewDialog({
           busyKey={busy}
           publishing={busy === 'commit'}
           sourceLabel={sourceLabel}
+          focusedCandidateKey={focusedCandidateKey}
           activeConflict={activeConflictCandidate}
           conflictPreviewProposalId={conflictPreviewProposalId}
           onFilter={filterChanges}
@@ -634,18 +759,8 @@ export function ProposalReviewDialog({
             setPreviewMode('candidates')
           }}
           onAdoptConflictProposal={(proposalId) => void decide(proposalId)}
-          onToggle={(candidate) => {
-            if (candidate.contended) {
-              openConflict(candidate)
-            } else if (candidate.scope === 'block' && candidate.blockId) {
-              toggleBlock(candidate.blockId)
-            } else if (candidate.scope === 'title') {
-              setSelectedTitle((value) => !value)
-            } else if (candidate.scope === 'document' && documentProposal) {
-              toggleDocumentProposal(documentProposal.id)
-            }
-          }}
-          onResolve={openConflict}
+          onToggle={toggleCandidateSelection}
+          onFocus={focusCandidate}
           onDiscuss={(candidate) => void discuss(candidate.proposals)}
           onPublish={() => setPublishOpen(true)}
           onBack={() => onOpenChange(false)}
@@ -655,54 +770,33 @@ export function ProposalReviewDialog({
           className="flex min-h-0 flex-col overflow-hidden bg-background"
         >
           {presentation === 'page' ? (
-            <ProposalReviewToolbar
-              title={reviewTitle}
-              description={reviewDescription}
-              actions={previewModeActions}
-            />
+            <ProposalReviewToolbar context={toolbarContext} />
           ) : null}
-          <div
-            className={cn(
-              'min-h-0 flex-1 overflow-auto',
-              viewed && !viewed.contended
-                ? 'bg-muted/50 px-4 py-4 xl:px-7'
-                : 'bg-background',
-            )}
-          >
-            {viewed && !viewed.contended ? (
-              <ContentionResolver
-                proposals={viewed.proposals}
-                scope={viewed.scope}
-                originalBlock={viewed.blockId ? blockById.get(viewed.blockId) ?? null : null}
-                blocks={blocks}
-                documentTitle={documentTitle}
-                sourceLabel={sourceLabel}
-                actorLabel={actorLabel}
-                busy={busy}
-                contended={viewed.contended}
-                onBack={() => setViewKey(null)}
-                onDecide={decide}
+          <div className="min-h-0 flex-1 overflow-auto bg-background">
+            {localPreviewCandidate ? (
+              <ProposalLocalPreview
+                candidate={localPreviewCandidate}
+                originalBlock={
+                  localPreviewCandidate.blockId
+                    ? blockById.get(localPreviewCandidate.blockId) ?? null
+                    : null
+                }
+                baseBlocks={blocks}
               />
             ) : (
               <RevisionPreview
                 mode={previewMode}
-                documentTitle={documentTitle}
-                releaseTitle={releaseTitle}
                 baseBlocks={blocks}
                 releaseBlocks={releaseBlocks}
                 blockGroups={blockGroups}
-                contendedBlockIds={contendedBlockIds}
                 selectedBlocks={selectedBlocks}
+                focusedCandidate={focusedCandidate}
+                focusRequest={focusRequest}
                 conflictPreviewProposal={conflictPreviewProposal}
                 conflictPreviewScope={activeConflictCandidate?.scope ?? null}
                 conflictPreviewBlockId={activeConflictCandidate?.blockId ?? null}
                 selectedDocumentProposal={selectedDocumentProposal}
-                onResolveBlock={(blockId) => {
-                  const candidate = candidates.find(
-                    (item) => item.scope === 'block' && item.blockId === blockId,
-                  )
-                  if (candidate) openConflict(candidate)
-                }}
+                onActiveCandidateChange={setFocusedCandidateKey}
               />
             )}
           </div>
@@ -725,8 +819,8 @@ export function ProposalReviewDialog({
 }
 
 function CandidateRail({
+  title,
   candidates,
-  allCount,
   selectedCount,
   deferredCount,
   contentionCount,
@@ -735,6 +829,7 @@ function CandidateRail({
   busyKey,
   publishing,
   sourceLabel,
+  focusedCandidateKey,
   activeConflict,
   conflictPreviewProposalId,
   onFilter,
@@ -742,13 +837,13 @@ function CandidateRail({
   onPreviewConflictProposal,
   onAdoptConflictProposal,
   onToggle,
-  onResolve,
+  onFocus,
   onDiscuss,
   onPublish,
   onBack,
 }: {
+  title: ReactNode
   candidates: Candidate[]
-  allCount: number
   selectedCount: number
   deferredCount: number
   contentionCount: number
@@ -757,6 +852,7 @@ function CandidateRail({
   busyKey: string | null
   publishing: boolean
   sourceLabel: (proposal: BlockProposal) => string
+  focusedCandidateKey: string | null
   activeConflict: Candidate | null
   conflictPreviewProposalId: string | null
   onFilter: (filter: ChangeFilter) => void
@@ -764,12 +860,13 @@ function CandidateRail({
   onPreviewConflictProposal: (proposalId: string) => void
   onAdoptConflictProposal: (proposalId: string) => void
   onToggle: (candidate: Candidate) => void
-  onResolve: (candidate: Candidate) => void
+  onFocus: (candidate: Candidate) => void
   onDiscuss: (candidate: Candidate) => void
   onPublish: () => void
   onBack: () => void
 }) {
   const { t } = useI18n()
+  const candidateElementsRef = useRef(new Map<string, HTMLDivElement>())
   const selectedConflictProposal =
     activeConflict?.proposals.find((proposal) => proposal.id === conflictPreviewProposalId) ?? null
   const selectedConflictVersion = selectedConflictProposal
@@ -777,14 +874,22 @@ function CandidateRail({
         (proposal) => proposal.id === selectedConflictProposal.id,
       ) ?? -1) + 1
     : 0
+
+  useEffect(() => {
+    if (!focusedCandidateKey) return
+    candidateElementsRef.current.get(focusedCandidateKey)?.scrollIntoView({
+      block: 'nearest',
+    })
+  }, [focusedCandidateKey])
+
   return (
     <aside className="flex min-h-0 flex-col border-r border-border/60 bg-muted/20">
-      <div className="shrink-0 border-b border-border/60 px-3 py-3.5 lg:h-[6.25rem]">
-        <div className="flex items-center justify-between gap-2 px-1">
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-2 py-2 lg:h-12">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <Button
-            variant="secondary"
+            variant="ghost"
             size="icon"
-            className="shrink-0"
+            className="size-7 shrink-0 [&_svg]:size-3.5"
             aria-label={t('proposal.reference.back')}
             title={t('proposal.reference.back')}
             disabled={busy}
@@ -792,12 +897,11 @@ function CandidateRail({
           >
             <ArrowLeft />
           </Button>
-          <h2 className="text-sm font-semibold text-heading">{t('proposal.assembly.candidates')}</h2>
-          <Badge variant="accent" className="ml-auto ring-1 ring-primary/15">
-            {allCount}
-          </Badge>
+          <h1 className="min-w-0 flex-1 truncate font-serif text-[0.92rem] font-semibold text-heading">
+            {title}
+          </h1>
         </div>
-        <div className="mt-3 grid grid-cols-3 gap-1.5">
+        <div className="flex shrink-0 items-center overflow-hidden rounded-full border border-border bg-card">
           {([
             [
               'selected',
@@ -825,21 +929,21 @@ function CandidateRail({
               aria-label={label}
               title={label}
               className={cn(
-                'inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card text-muted-foreground transition-colors hover:text-heading [&_svg]:size-3.5',
+                'inline-flex h-7 min-w-8 cursor-pointer items-center justify-center gap-0.5 border-l border-border px-1.5 text-muted-foreground transition-colors first:border-l-0 hover:bg-muted/60 hover:text-heading focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-primary [&_svg]:size-3',
                 filter === 'selected' &&
                   value === 'selected' &&
-                  'border-primary/30 bg-primary-soft font-semibold text-primary',
+                  'bg-primary-soft font-semibold text-primary',
                 filter === 'deferred' &&
                   value === 'deferred' &&
-                  'border-border-strong bg-muted font-semibold text-heading',
+                  'bg-muted font-semibold text-heading',
                 filter === 'contended' &&
                   value === 'contended' &&
-                  'border-warning/35 bg-warning-soft font-semibold text-warning',
+                  'bg-warning-soft font-semibold text-warning',
               )}
               onClick={() => onFilter(filter === value ? null : value)}
             >
               {icon}
-              <span className="min-w-4 rounded-full bg-card/80 px-1 py-0.5 text-center text-[0.6rem] leading-none font-bold text-heading">
+              <span className="min-w-2 text-center text-[0.58rem] leading-none font-bold text-heading">
                 {count}
               </span>
             </button>
@@ -940,6 +1044,10 @@ function CandidateRail({
               return (
                 <div
                   key={candidate.key}
+                  ref={(element) => {
+                    if (element) candidateElementsRef.current.set(candidate.key, element)
+                    else candidateElementsRef.current.delete(candidate.key)
+                  }}
                   className={cn(
                     'rounded-xl border px-2.5 py-2.5 transition-colors',
                     candidate.contended
@@ -947,6 +1055,8 @@ function CandidateRail({
                       : candidate.selected
                         ? 'border-primary/25 bg-primary-soft/35'
                         : 'border-transparent hover:border-border hover:bg-muted/35',
+                    focusedCandidateKey === candidate.key &&
+                      'border-primary/50 bg-card shadow-sm ring-2 ring-primary/10',
                   )}
                 >
                   <div className="flex items-start gap-2.5">
@@ -964,10 +1074,11 @@ function CandidateRail({
                     )}
                     <button
                       type="button"
-                      className="min-w-0 flex-1 cursor-pointer text-left"
-                      onClick={() =>
-                        candidate.contended ? onResolve(candidate) : onToggle(candidate)
+                      aria-current={
+                        focusedCandidateKey === candidate.key ? 'location' : undefined
                       }
+                      className="min-w-0 flex-1 cursor-pointer text-left"
+                      onClick={() => onFocus(candidate)}
                     >
                       <span className="flex items-center gap-1.5 text-[0.78rem] font-semibold text-heading">
                         {candidate.scope === 'document' ? (
@@ -1059,74 +1170,37 @@ function CandidateRail({
   )
 }
 
-function PreviewModeSwitch({
-  mode,
-  onModeChange,
-}: {
-  mode: PreviewMode
-  onModeChange: (mode: PreviewMode) => void
-}) {
-  const { t } = useI18n()
-  return (
-    <div className="flex shrink-0 rounded-full border border-border bg-muted p-0.5">
-      {([
-        ['release', t('proposal.assembly.view.release')],
-        ['candidates', t('proposal.assembly.view.candidates')],
-        ['base', t('proposal.assembly.view.base')],
-      ] as const).map(([value, label]) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={mode === value}
-          title={t(`proposal.assembly.viewHint.${value}`)}
-          className={cn(
-            'cursor-pointer whitespace-nowrap rounded-full px-3 py-1.5 text-[0.82rem] text-muted-foreground transition-colors hover:text-heading',
-            mode === value && 'bg-card font-semibold text-heading shadow-sm',
-          )}
-          onClick={() => onModeChange(value)}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 function RevisionPreview({
   mode,
-  documentTitle,
-  releaseTitle,
   baseBlocks,
   releaseBlocks,
   blockGroups,
-  contendedBlockIds,
   selectedBlocks,
+  focusedCandidate,
+  focusRequest,
   conflictPreviewProposal,
   conflictPreviewScope,
   conflictPreviewBlockId,
   selectedDocumentProposal,
-  onResolveBlock,
+  onActiveCandidateChange,
 }: {
   mode: PreviewMode
-  documentTitle: string
-  releaseTitle: string
   baseBlocks: DocBlock[]
   releaseBlocks: DocBlock[]
   blockGroups: Map<string, BlockProposal[]>
-  contendedBlockIds: Set<string>
   selectedBlocks: Set<string>
+  focusedCandidate: Candidate | null
+  focusRequest: number
   conflictPreviewProposal: BlockProposal | null
   conflictPreviewScope: ProposalScope | null
   conflictPreviewBlockId: string | null
   selectedDocumentProposal: BlockProposal | null
-  onResolveBlock: (blockId: string) => void
+  onActiveCandidateChange: (candidateKey: string) => void
 }) {
-  const { t } = useI18n()
   const { settings } = useDocReaderSettings()
   const readerStyle = getDocumentReaderStyle(settings)
   const previewedConflict = mode === 'candidates' ? conflictPreviewProposal : null
   const blocks = useMemo(() => {
-    if (mode === 'base') return baseBlocks
     if (!previewedConflict) return releaseBlocks
     if (conflictPreviewScope === 'document') {
       return (
@@ -1148,29 +1222,63 @@ function RevisionPreview({
     baseBlocks,
     conflictPreviewBlockId,
     conflictPreviewScope,
-    mode,
     previewedConflict,
     releaseBlocks,
   ])
-  const title =
-    mode === 'base'
-      ? documentTitle
-      : previewedConflict && conflictPreviewScope === 'title'
-        ? previewedConflict.content
-        : releaseTitle
-  const displayedDocumentProposal =
-    previewedConflict && conflictPreviewScope === 'document'
-      ? previewedConflict
-      : selectedDocumentProposal
-  const selectedDocumentChanges = useMemo(() => {
-    if (!displayedDocumentProposal) return new Set<string>()
-    const diff = documentProposalDiff(baseBlocks, displayedDocumentProposal)
-    return new Set(
-      diff?.changes
+  const fullDiff = useMemo<DocDiff>(
+    () => ({ from: 0, to: 1, changes: computeDocDiff(baseBlocks, blocks) }),
+    [baseBlocks, blocks],
+  )
+  const documentChangeBlockIds = useMemo(() => {
+    if (!selectedDocumentProposal) return []
+    return (
+      documentProposalDiff(baseBlocks, selectedDocumentProposal)?.changes
         .filter((change) => change.change !== 'unchanged')
-        .map((change) => change.block_id) ?? [],
+        .map((change) => change.block_id) ?? []
     )
-  }, [baseBlocks, displayedDocumentProposal])
+  }, [baseBlocks, selectedDocumentProposal])
+  const candidateKeyByBlockId = useMemo(() => {
+    const result = new Map<string, string>()
+    for (const blockId of documentChangeBlockIds) {
+      result.set(blockId, scopeViewKey('document'))
+    }
+    for (const blockId of selectedBlocks) {
+      if (blockGroups.has(blockId)) result.set(blockId, blockViewKey(blockId))
+    }
+    if (previewedConflict && conflictPreviewScope === 'block' && conflictPreviewBlockId) {
+      result.set(conflictPreviewBlockId, blockViewKey(conflictPreviewBlockId))
+    }
+    if (previewedConflict && conflictPreviewScope === 'document') {
+      const conflictDiff = documentProposalDiff(baseBlocks, previewedConflict)
+      for (const change of conflictDiff?.changes ?? []) {
+        if (change.change !== 'unchanged') {
+          result.set(change.block_id, scopeViewKey('document'))
+        }
+      }
+    }
+    return result
+  }, [
+    baseBlocks,
+    blockGroups,
+    conflictPreviewBlockId,
+    conflictPreviewScope,
+    documentChangeBlockIds,
+    previewedConflict,
+    selectedBlocks,
+  ])
+  const focusBlockId = useMemo(() => {
+    if (focusedCandidate?.scope === 'block') return focusedCandidate.blockId
+    if (focusedCandidate?.scope === 'document') return documentChangeBlockIds[0] ?? null
+    return null
+  }, [documentChangeBlockIds, focusedCandidate])
+
+  const handleActiveBlockChange = useCallback(
+    (blockId: string) => {
+      const candidateKey = candidateKeyByBlockId.get(blockId)
+      if (candidateKey) onActiveCandidateChange(candidateKey)
+    },
+    [candidateKeyByBlockId, onActiveCandidateChange],
+  )
 
   return (
     <div className="w-full">
@@ -1179,63 +1287,81 @@ function RevisionPreview({
           className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'min-h-full')}
           style={readerStyle}
         >
-          <div className="mb-9 flex items-start gap-3">
-            <h1 className="m-0 flex-1 font-serif text-[1.75rem] font-bold text-heading">{title}</h1>
-            {mode !== 'base' && title !== documentTitle ? (
-              <Badge variant="accent">{t('proposal.scope.title.label')}</Badge>
-            ) : null}
-          </div>
-          <div className="space-y-3">
-            {blocks.map((block) => {
-            const group = blockGroups.get(block.id)
-            const contended = contendedBlockIds.has(block.id)
-            const selected = selectedBlocks.has(block.id)
-            const changedByDocument = selectedDocumentChanges.has(block.id)
-            const showDeferredCandidate =
-              mode === 'candidates' && Boolean(group?.length) && !selected && !contended
-            const renderBlock = showDeferredCandidate
-              ? { ...block, content: group?.[0]?.content ?? block.content }
-              : block
-            const marked =
-              mode !== 'base' && (selected || changedByDocument || showDeferredCandidate || contended)
-            return (
-              <section
-                key={block.id}
-                className={cn(
-                  'relative rounded-lg border-l-[3px] border-transparent px-4 py-1',
-                  marked && selected && 'border-primary bg-primary-soft/25',
-                  marked && changedByDocument && 'border-success bg-success-soft/25',
-                  marked && showDeferredCandidate && 'border-dashed border-warning bg-warning-soft/20',
-                  marked && contended && 'border-warning bg-warning-soft/25',
-                )}
-              >
-                {marked ? (
-                  <div className="mb-1 flex items-center gap-2 font-sans text-[0.66rem]">
-                    {contended ? (
-                      <button
-                        type="button"
-                        className="inline-flex cursor-pointer items-center gap-1 font-semibold text-warning"
-                        onClick={() => onResolveBlock(block.id)}
-                      >
-                        <AlertTriangle className="size-3" />
-                        {t('proposal.contention.count', { n: group?.length ?? 0 })}
-                      </button>
-                    ) : (
-                      <span className={showDeferredCandidate ? 'text-warning' : 'text-primary'}>
-                        {showDeferredCandidate
-                          ? t('proposal.assembly.notIncluded')
-                          : t('proposal.assembly.included')}
-                      </span>
-                    )}
-                  </div>
-                ) : null}
-                <BlockView block={renderBlock} />
-              </section>
-            )
-            })}
-          </div>
+          <DiffView
+            diff={fullDiff}
+            collapseUnchanged={false}
+            focusBlockId={focusBlockId}
+            focusRequest={focusRequest}
+            onActiveBlockChange={
+              focusedCandidate?.scope === 'title' ? undefined : handleActiveBlockChange
+            }
+            showUnchangedWhenNoChanges
+            showChangeBadges={false}
+            showChangeShells={false}
+          />
         </article>
       </ReferenceResolutionProvider>
+    </div>
+  )
+}
+
+function ProposalLocalPreview({
+  candidate,
+  originalBlock,
+  baseBlocks,
+}: {
+  candidate: Candidate
+  originalBlock: DocBlock | null
+  baseBlocks: DocBlock[]
+}) {
+  const { settings } = useDocReaderSettings()
+  const proposal = candidate.proposals[0]
+  const readerStyle = getDocumentReaderStyle(settings)
+  const localDiff = useMemo<DocDiff | null>(() => {
+    if (!proposal) return null
+    if (candidate.scope === 'document') {
+      const diff = documentProposalDiff(baseBlocks, proposal)
+      return diff
+        ? {
+            ...diff,
+            changes: diff.changes.filter((change) => change.change !== 'unchanged'),
+          }
+        : null
+    }
+    if (candidate.scope === 'block' && originalBlock) {
+      return {
+        from: 0,
+        to: 1,
+        changes: computeDocDiff(
+          [originalBlock],
+          [{ ...originalBlock, content: proposal.content }],
+        ),
+      }
+    }
+    return null
+  }, [baseBlocks, candidate.scope, originalBlock, proposal])
+
+  if (!proposal) return null
+
+  return (
+    <div className="w-full">
+      <article
+        className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'min-h-full')}
+        style={readerStyle}
+      >
+        {localDiff ? (
+          <DiffView
+            diff={localDiff}
+            collapseUnchanged={false}
+            showChangeBadges={false}
+            showChangeShells={false}
+          />
+        ) : (
+          <ReferenceResolutionProvider sources={[{ content: proposal.content }]}>
+            <BlockView block={{ content: proposal.content }} />
+          </ReferenceResolutionProvider>
+        )}
+      </article>
     </div>
   )
 }
@@ -1326,131 +1452,5 @@ function PublishRevisionDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function ContentionResolver({
-  proposals,
-  scope,
-  originalBlock,
-  blocks,
-  documentTitle,
-  sourceLabel,
-  actorLabel,
-  busy,
-  contended,
-  onBack,
-  onDecide,
-}: {
-  proposals: BlockProposal[]
-  scope: ProposalScope
-  originalBlock: DocBlock | null
-  blocks: DocBlock[]
-  documentTitle: string
-  sourceLabel: (proposal: BlockProposal) => string
-  actorLabel: (proposal: BlockProposal) => string
-  busy: string | null
-  contended: boolean
-  onBack: () => void
-  onDecide: (proposalId: string) => Promise<void>
-}) {
-  const { t } = useI18n()
-  const heading = contended
-    ? t('proposal.assembly.conflictTitle', { n: proposals.length })
-    : scope === 'document'
-      ? t('proposal.scope.document.title')
-      : scope === 'title'
-        ? t('proposal.scope.title.title')
-        : t('proposal.preview.title', { n: 0 })
-  const description = contended
-    ? t('proposal.contention.scopeDesc', { n: proposals.length })
-    : t('proposal.preview.desc')
-  return (
-    <div className="mx-auto max-w-[980px]">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Button variant="ghost" size="sm" onClick={onBack} disabled={Boolean(busy)}>
-          <ArrowLeft />
-          {t('proposal.assembly.back')}
-        </Button>
-        <div className="min-w-0">
-          <h2 className="font-serif text-lg font-semibold text-heading">
-            {heading}
-          </h2>
-          <p className="text-xs text-muted-foreground">{description}</p>
-        </div>
-      </div>
-
-      {scope === 'block' && originalBlock ? (
-        <section className="mb-4 rounded-xl border border-border bg-card px-4 py-3">
-          <p className="mb-2 text-[0.68rem] font-bold tracking-wide text-muted-foreground uppercase">
-            {t('proposal.original')}
-          </p>
-          <div className="doc-reader text-sm"><BlockView block={originalBlock} /></div>
-        </section>
-      ) : scope === 'title' ? (
-        <section className="mb-4 rounded-xl border border-border bg-card px-4 py-3">
-          <p className="mb-2 text-[0.68rem] font-bold tracking-wide text-muted-foreground uppercase">
-            {t('proposal.original')}
-          </p>
-          <p className="font-semibold text-heading">{documentTitle}</p>
-        </section>
-      ) : null}
-
-      <div className={cn('grid gap-3', proposals.length === 2 ? 'md:grid-cols-2' : 'xl:grid-cols-3')}>
-        {proposals.map((proposal) => {
-          const diff = scope === 'document' ? documentProposalDiff(blocks, proposal) : null
-          return (
-            <section
-              key={proposal.id}
-              className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm"
-            >
-              <header className="border-b border-border bg-muted/35 px-4 py-3">
-                <Badge variant="accent">{sourceLabel(proposal)}</Badge>
-                <p className="mt-1 text-[0.7rem] text-muted-foreground">
-                  {t('proposal.byActor', { name: actorLabel(proposal) })}
-                </p>
-              </header>
-              <div className="doc-reader min-h-40 flex-1 overflow-auto px-4 py-3 text-[0.88rem]">
-                {scope === 'title' ? (
-                  <p className="font-semibold text-heading">{proposal.content}</p>
-                ) : scope === 'document' ? (
-                  diff ? <DiffView diff={diff} /> : <DocumentFallback content={proposal.content} />
-                ) : (
-                  <BlockView block={{ content: proposal.content }} />
-                )}
-              </div>
-              {contended ? (
-                <footer className="border-t border-border p-3">
-                  <Button
-                    variant="primary"
-                    className="w-full"
-                    loading={busy === `decide:${proposal.id}`}
-                    disabled={Boolean(busy)}
-                    onClick={() => void onDecide(proposal.id)}
-                  >
-                    <Check />
-                    {t('proposal.adopt')}
-                  </Button>
-                </footer>
-              ) : null}
-            </section>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function DocumentFallback({ content }: { content: string }) {
-  const { t } = useI18n()
-  return (
-    <div>
-      <Alert variant="warning" title={t('proposal.scope.document.diffUnavailable')}>
-        {t('proposal.scope.document.diffUnavailableDesc')}
-      </Alert>
-      <ReferenceResolutionProvider sources={[{ content }]}>
-        <div className="doc-reader mt-3"><BlockView block={{ content }} /></div>
-      </ReferenceResolutionProvider>
-    </div>
   )
 }
