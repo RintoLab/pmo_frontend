@@ -140,12 +140,14 @@ function ProposalReviewToolbar({
   actions?: ReactNode
 }) {
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-4 border-b border-border/60 bg-background px-5 py-4 lg:h-[6.25rem]">
-      <div className="min-w-0">
-        <h1 className="font-serif text-[1.35rem] font-semibold text-heading">{title}</h1>
-        <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+    <header className="flex shrink-0 flex-col justify-center gap-1 border-b border-border/60 bg-background px-5 py-4 lg:h-[6.25rem]">
+      <div className="flex min-w-0 items-center gap-4">
+        <h1 className="min-w-0 truncate font-serif text-[1.35rem] font-semibold text-heading">
+          {title}
+        </h1>
+        {actions ? <div className="ml-auto shrink-0">{actions}</div> : null}
       </div>
-      {actions ? <div className="ml-auto shrink-0">{actions}</div> : null}
+      <p className="truncate text-sm text-muted-foreground">{description}</p>
     </header>
   )
 }
@@ -1066,7 +1068,7 @@ function PreviewModeSwitch({
 }) {
   const { t } = useI18n()
   return (
-    <div className="flex rounded-full border border-border bg-muted p-0.5">
+    <div className="flex shrink-0 rounded-full border border-border bg-muted p-0.5">
       {([
         ['release', t('proposal.assembly.view.release')],
         ['candidates', t('proposal.assembly.view.candidates')],
@@ -1078,7 +1080,7 @@ function PreviewModeSwitch({
           aria-pressed={mode === value}
           title={t(`proposal.assembly.viewHint.${value}`)}
           className={cn(
-            'cursor-pointer rounded-full px-3 py-1.5 text-[0.82rem] text-muted-foreground transition-colors hover:text-heading',
+            'cursor-pointer whitespace-nowrap rounded-full px-3 py-1.5 text-[0.82rem] text-muted-foreground transition-colors hover:text-heading',
             mode === value && 'bg-card font-semibold text-heading shadow-sm',
           )}
           onClick={() => onModeChange(value)}
