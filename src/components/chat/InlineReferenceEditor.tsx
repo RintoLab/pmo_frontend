@@ -127,19 +127,6 @@ function placeCaret(root: HTMLElement, targetIndex: number) {
   selection.addRange(range)
 }
 
-function insertPlainText(text: string) {
-  const selection = window.getSelection()
-  if (!selection || selection.rangeCount === 0) return
-  const range = selection.getRangeAt(0)
-  range.deleteContents()
-  const node = document.createTextNode(text)
-  range.insertNode(node)
-  range.setStartAfter(node)
-  range.collapse(true)
-  selection.removeAllRanges()
-  selection.addRange(range)
-}
-
 export const InlineReferenceEditor = forwardRef<
   InlineReferenceEditorHandle,
   {
@@ -256,7 +243,6 @@ export const InlineReferenceEditor = forwardRef<
   }))
 
   function onPaste(event: ClipboardEvent<HTMLDivElement>) {
-    event.preventDefault()
     const itemImages = Array.from(event.clipboardData.items)
       .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
       .map((item) => item.getAsFile())
@@ -266,13 +252,9 @@ export const InlineReferenceEditor = forwardRef<
       : Array.from(event.clipboardData.files).filter((file) =>
           file.type.startsWith('image/'),
         )
-    if (images.length > 0) onPasteImages?.(images)
-
-    const text = event.clipboardData.getData('text/plain')
-    if (text) {
-      insertPlainText(text)
-      emitChange()
-    }
+    if (images.length === 0) return
+    event.preventDefault()
+    onPasteImages?.(images)
   }
 
   return (
@@ -288,7 +270,7 @@ export const InlineReferenceEditor = forwardRef<
         aria-label={t('conv.composer.label')}
         aria-multiline="true"
         aria-disabled={disabled || undefined}
-        contentEditable={!disabled}
+        contentEditable={disabled ? false : 'plaintext-only'}
         suppressContentEditableWarning
         className={cn(
           'max-h-28 min-h-[40px] overflow-y-auto whitespace-pre-wrap py-1.5 text-[0.9rem] leading-normal text-heading outline-none',
@@ -309,16 +291,6 @@ export const InlineReferenceEditor = forwardRef<
         }}
         onKeyDown={(event) => {
           onKeyDown?.(event)
-          if (
-            event.key === 'Enter' &&
-            event.shiftKey &&
-            !event.defaultPrevented &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault()
-            insertPlainText('\n')
-            emitChange()
-          }
         }}
       />
     </div>

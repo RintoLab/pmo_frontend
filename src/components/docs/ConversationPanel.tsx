@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -1423,7 +1431,7 @@ function MessageBodyWithReferences({
   )
 }
 
-function MessageBubble({
+const MessageBubble = memo(function MessageBubble({
   msg,
   locale,
 }: {
@@ -1510,7 +1518,7 @@ function MessageBubble({
       </div>
     </div>
   )
-}
+})
 
 /** 侧栏 tab 角标 */
 export function TabBadge({
