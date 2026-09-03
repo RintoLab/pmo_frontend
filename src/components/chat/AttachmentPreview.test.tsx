@@ -25,4 +25,26 @@ describe('AttachmentPreview', () => {
     expect(html).toContain('aria-label="Roadmap image"')
     expect(html).not.toContain('disabled=""')
   })
+
+  it('keeps document images uncropped at their intrinsic aspect ratio', () => {
+    const html = renderToStaticMarkup(
+      <I18nContext.Provider
+        value={{
+          locale: 'en-US',
+          setLocale: () => undefined,
+          t: (key) => key,
+        }}
+      >
+        <AttachmentPreview
+          src="blob:document-image"
+          alt="Roadmap image"
+          layout="document"
+        />
+      </I18nContext.Provider>,
+    )
+
+    expect(html).toContain('max-h-[70vh]')
+    expect(html).toContain('object-contain')
+    expect(html).not.toContain('object-cover')
+  })
 })

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Image as ImageIcon, Loader2 } from 'lucide-react'
+import { Image as ImageIcon, Loader2, RefreshCw } from 'lucide-react'
 import { getAttachmentContent } from '@/api/attachments'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
@@ -12,6 +12,7 @@ export function AttachmentPreview({
   alt,
   className,
   trigger,
+  layout = 'thumbnail',
 }: {
   attachmentId?: string
   src?: string
@@ -19,13 +20,18 @@ export function AttachmentPreview({
   className?: string
   /** Optional inline trigger; thumbnails remain the default for chat surfaces. */
   trigger?: ReactNode
+  /** Document images keep their intrinsic aspect ratio instead of using a square crop. */
+  layout?: 'thumbnail' | 'document'
 }) {
   const t = useT()
   const [remoteSrc, setRemoteSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
+  // 失败后允许用户点击重试；作为 effect 依赖，变化时重新拉取。
+  const [attempt, setAttempt] = useState(0)
   const imageSrc = src ?? remoteSrc
   const hasCustomTrigger = trigger !== undefined
+  const isDocumentImage = layout === 'document' && !hasCustomTrigger
 
   useEffect(() => {
     if (src || !attachmentId || (hasCustomTrigger && !open)) return
@@ -48,9 +54,13 @@ export function AttachmentPreview({
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [attachmentId, hasCustomTrigger, open, src])
+  }, [attachmentId, hasCustomTrigger, open, src, attempt])
 
   const label = alt?.trim() || t('conv.image.preview')
+  const retry = () => {
+    setFailed(false)
+    setAttempt((n) => n + 1)
+  }
 
   return (
     <>
@@ -59,13 +69,21 @@ export function AttachmentPreview({
         className={cn(
           hasCustomTrigger
             ? 'inline-flex max-w-full cursor-zoom-in items-baseline text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary'
+            : isDocumentImage
+              ? 'group relative inline-flex max-w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-lg'
             : 'group relative flex aspect-square size-16 shrink-0 cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/50',
           className,
         )}
-        disabled={!hasCustomTrigger && (!imageSrc || failed)}
+        disabled={!hasCustomTrigger && !imageSrc && !failed}
         aria-label={label}
         title={label}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          if (!hasCustomTrigger && failed) {
+            retry()
+            return
+          }
+          setOpen(true)
+        }}
       >
         {hasCustomTrigger ? (
           trigger
@@ -73,16 +91,31 @@ export function AttachmentPreview({
           <img
             src={imageSrc}
             alt={alt ?? ''}
-            className="size-full object-cover transition-transform group-hover:scale-105"
+            className={cn(
+              isDocumentImage
+                ? 'h-auto max-h-[70vh] max-w-full rounded-lg object-contain'
+                : 'size-full object-cover transition-transform group-hover:scale-105',
+            )}
             onError={() => setFailed(true)}
           />
         ) : failed ? (
           <span className="flex flex-col items-center gap-1 px-1 text-[0.62rem] leading-tight text-destructive">
             <ImageIcon className="size-4" />
             {t('conv.image.loadFailed')}
+            <span className="inline-flex items-center gap-1 rounded border border-destructive/30 bg-destructive-soft/40 px-1.5 py-0.5 text-[0.6rem] font-medium">
+              <RefreshCw className="size-3" />
+              {t('common.retry')}
+            </span>
           </span>
         ) : (
-          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          <span
+            className={cn(
+              'flex items-center justify-center',
+              isDocumentImage && 'size-32 rounded-lg border border-border bg-muted/50',
+            )}
+          >
+            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          </span>
         )}
       </button>
 
@@ -94,10 +127,18 @@ export function AttachmentPreview({
             className="mx-auto max-h-[68vh] max-w-full rounded-lg object-contain"
           />
         ) : failed ? (
-          <div role="alert" className="flex min-h-40 flex-col items-center justify-center gap-2 text-sm text-destructive">
+          <button
+            type="button"
+            onClick={retry}
+            className="flex min-h-40 w-full flex-col items-center justify-center gap-2 text-sm text-destructive"
+          >
             <ImageIcon className="size-6" />
             {t('conv.image.loadFailed')}
-          </div>
+            <span className="inline-flex items-center gap-1 rounded border border-destructive/30 bg-destructive-soft/40 px-2 py-1 text-xs font-medium">
+              <RefreshCw className="size-3.5" />
+              {t('common.retry')}
+            </span>
+          </button>
         ) : (
           <div role="status" className="flex min-h-40 items-center justify-center">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />

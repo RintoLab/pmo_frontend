@@ -161,11 +161,14 @@ export function RintoReference({
   label,
   uri,
   fallback = label,
+  embed = false,
 }: {
   label: string
   uri: string
   /** Preserves untouched BlockView surfaces that do not mount the phase-one provider. */
   fallback?: string
+  /** Renders attachment references as image thumbnails for Markdown image syntax. */
+  embed?: boolean
 }) {
   const t = useT()
   const references = useContext(ReferenceResolutionContext)
@@ -195,11 +198,19 @@ export function RintoReference({
     const attachmentId = referenceKey(reference.uri)
     if (!attachmentId) return <>{display}</>
     return (
-      <span className="group relative inline-flex max-w-full items-baseline gap-1">
+      <span
+        className={cn(
+          'group relative max-w-full gap-1',
+          embed
+            ? 'my-4 flex w-full flex-col items-center justify-center'
+            : 'inline-flex items-baseline',
+        )}
+      >
         <AttachmentPreview
           attachmentId={attachmentId}
-          alt={reference.title || display}
-          trigger={<span className="max-w-full break-all">{display}</span>}
+          alt={embed ? display : reference.title || display}
+          trigger={embed ? undefined : <span className="max-w-full break-all">{display}</span>}
+          layout={embed ? 'document' : 'thumbnail'}
           className={archived ? 'opacity-65' : undefined}
         />
         {archived ? (

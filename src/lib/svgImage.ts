@@ -1,6 +1,7 @@
 const SVG_MIME_TYPE = 'image/svg+xml'
 const PNG_MIME_TYPE = 'image/png'
 const MAX_IMAGE_DIMENSION = 8_000
+export const SVG_RASTER_LONG_EDGE = 2_048
 
 const unsafeElements =
   'script, foreignObject, iframe, object, embed, audio, video'
@@ -106,6 +107,21 @@ export function svgPngFilename(filename: string): string {
   return `${stem}.png`
 }
 
+export function svgRasterSize(width: number, height: number): {
+  width: number
+  height: number
+} {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    throw new Error('SVG has no usable dimensions')
+  }
+
+  const scale = SVG_RASTER_LONG_EDGE / Math.max(width, height)
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  }
+}
+
 export async function prepareImageUpload(file: File): Promise<File> {
   if (!isSvgImage(file)) return file
 
@@ -115,12 +131,12 @@ export async function prepareImageUpload(file: File): Promise<File> {
 
   try {
     const image = await loadImage(objectUrl)
-    const width = Math.ceil(image.naturalWidth)
-    const height = Math.ceil(image.naturalHeight)
-    if (width <= 0 || height <= 0) throw new Error('SVG has no usable dimensions')
-    if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+    const sourceWidth = Math.ceil(image.naturalWidth)
+    const sourceHeight = Math.ceil(image.naturalHeight)
+    if (sourceWidth > MAX_IMAGE_DIMENSION || sourceHeight > MAX_IMAGE_DIMENSION) {
       throw new Error('SVG dimensions exceed the upload limit')
     }
+    const { width, height } = svgRasterSize(sourceWidth, sourceHeight)
 
     const canvas = document.createElement('canvas')
     canvas.width = width

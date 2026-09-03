@@ -9,8 +9,7 @@ export function uploadAttachment(
 ) {
   const body = new FormData()
   body.append('actor_id', actorId)
-  const extension =
-    file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1] || 'png'
+  const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1] || 'png'
   body.append('file', file, file.name || `pasted-image.${extension}`)
   return api.postForm<DataResponse<Attachment>>('/attachments', body, signal)
 }

@@ -6,7 +6,7 @@ import { RintoReference } from '@/components/docs/ReferenceResolution'
  * 不支持嵌套，刻意保持小子集——block 内容由 AI 产出，复杂排版走块级。
  */
 const INLINE_RE =
-  /(\*\*[^*]+\*\*|\*[^*\n]+\*|__[^_]+__|~~[^~]+~~|`[^`]+`|\[[^\]\n]+\]\([^)\s]+\)|<rinto:\/\/[^>\s]+>)/gi
+  /(\*\*[^*]+\*\*|\*[^*\n]+\*|__[^_]+__|~~[^~]+~~|`[^`]+`|!\[[^\]\n]+\]\(rinto:\/\/[^)\s]+\)|\[[^\]\n]+\]\([^)\s]+\)|<rinto:\/\/[^>\s]+>)/gi
 
 function renderToken(token: string, key: number, renderRintoReferences: boolean): ReactNode {
   if (token.startsWith('**') && token.endsWith('**')) {
@@ -34,6 +34,15 @@ function renderToken(token: string, key: number, renderRintoReferences: boolean)
       <code key={key} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.88em]">
         {token.slice(1, -1)}
       </code>
+    )
+  }
+  const image = token.match(/^!\[([^\]]+)\]\((rinto:\/\/[^)\s]+)\)$/i)
+  if (image) {
+    const [, alt, uri] = image
+    return renderRintoReferences ? (
+      <RintoReference key={key} label={alt} uri={uri} fallback={alt} embed />
+    ) : (
+      <span key={key}>{alt}</span>
     )
   }
   const link = token.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)
