@@ -984,16 +984,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
     return map
   }, [liveProposals])
-  const contentionBlockIds = useMemo(
-    () =>
-      new Set([
-        ...contentions.map((item) => item.block_id),
-        ...[...proposalsByBlock]
-          .filter(([, list]) => list.length > 1)
-          .map(([blockId]) => blockId),
-      ]),
-    [contentions, proposalsByBlock],
-  )
   const proposalsByScope = useMemo(
     () => ({
       document: liveProposals.filter((proposal) => proposal.scope === 'document'),
@@ -3571,8 +3561,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                     m.annotationId === focusedAnnotationId ||
                     m.annotationIds?.includes(focusedAnnotationId!),
                 )
-              const blockProposals = proposalsByBlock.get(block.id) ?? []
-              const blockContended = contentionBlockIds.has(block.id)
               const blockTone = blockToneByBlock.get(block.id)
               return (
                 <div
@@ -3591,34 +3579,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                     blockTone === 'idle' && !focusedHere && 'doc-ann-block--has',
                   )}
                 >
-                  {blockProposals.length > 0 ? (
-                    <button
-                      type="button"
-                      title={
-                        blockContended
-                          ? t('proposal.marker.contention', { n: blockProposals.length })
-                          : t('proposal.marker.change')
-                      }
-                      aria-label={
-                        blockContended
-                          ? t('proposal.marker.contention', { n: blockProposals.length })
-                          : t('proposal.marker.change')
-                      }
-                      onClick={() => openProposalReview({ blockId: block.id })}
-                      className={cn(
-                        'absolute top-1 bottom-1 -left-[1.35rem] w-3 cursor-pointer rounded-full border-l-4 transition-all hover:w-4 focus-visible:outline-2 focus-visible:outline-offset-2',
-                        blockContended
-                          ? 'border-destructive bg-destructive-soft focus-visible:outline-destructive'
-                          : 'border-info bg-info-soft focus-visible:outline-info',
-                      )}
-                    >
-                      {blockContended ? (
-                        <span className="absolute top-1/2 left-1/2 flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-destructive text-[0.62rem] font-bold text-primary-foreground shadow-sm">
-                          {blockProposals.length}
-                        </span>
-                      ) : null}
-                    </button>
-                  ) : null}
                   <TextHighlight
                     marks={marks}
                     contentKey={`${block.id}:${block.content}:${marks.map((m) => `${m.annotationId}:${m.className}`).join('|')}`}
