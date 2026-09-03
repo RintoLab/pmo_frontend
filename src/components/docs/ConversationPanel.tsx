@@ -152,6 +152,32 @@ export function ConversationList({
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     () => new Set(),
   )
+  const initializedGroupKeysRef = useRef(new Set<string>())
+  const now = new Date()
+  const todayKey = calendarDateKey(now)
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  const yesterdayKey = calendarDateKey(yesterday)
+  const twoDaysAgo = new Date(now)
+  twoDaysAgo.setDate(twoDaysAgo.getDate() - 2)
+  const twoDaysAgoKey = calendarDateKey(twoDaysAgo)
+
+  useEffect(() => {
+    const newlyCollapsed: string[] = []
+    for (const group of groups) {
+      if (initializedGroupKeysRef.current.has(group.key)) continue
+      initializedGroupKeysRef.current.add(group.key)
+      if (group.key === 'unknown' || group.key <= twoDaysAgoKey) {
+        newlyCollapsed.push(group.key)
+      }
+    }
+    if (newlyCollapsed.length === 0) return
+    setCollapsedGroups((current) => {
+      const next = new Set(current)
+      newlyCollapsed.forEach((key) => next.add(key))
+      return next
+    })
+  }, [groups, twoDaysAgoKey])
 
   if (groups.length === 0 && !showDraftItem) {
     return (
@@ -181,12 +207,6 @@ export function ConversationList({
       </div>
     )
   }
-
-  const now = new Date()
-  const todayKey = calendarDateKey(now)
-  const yesterday = new Date(now)
-  yesterday.setDate(yesterday.getDate() - 1)
-  const yesterdayKey = calendarDateKey(yesterday)
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -466,6 +486,7 @@ export function ConversationDetail({
 }) {
   const { t, locale } = useI18n()
   const [composer, setComposer] = useState(initialComposer)
+  const [composerExpanded, setComposerExpanded] = useState(false)
   const initialComposerRef = useRef(initialComposer)
   initialComposerRef.current = initialComposer
   const [sending, setSending] = useState(false)
@@ -823,7 +844,7 @@ export function ConversationDetail({
       ) : null}
       <header
         className={cn(
-          'flex shrink-0 flex-col justify-center gap-1 border-b border-border bg-card',
+          'flex shrink-0 flex-col justify-center gap-1 border-b border-border bg-background',
           backToAnnotation
             ? 'min-h-12 px-1.5 py-1.5'
             : showBackAction
@@ -1127,18 +1148,6 @@ export function ConversationDetail({
               })
             }}
           />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="shrink-0"
-              disabled={Boolean(connecting) || sending || !attachmentActorId}
-              aria-label={t('conv.image.upload')}
-              title={attachmentActorId ? t('conv.image.upload') : t('conv.needActors')}
-              onClick={() => attachmentInputRef.current?.click()}
-            >
-              <Paperclip className="size-4" />
-            </Button>
             <InlineReferenceEditor
             ref={editorRef}
             value={composer}
@@ -1158,6 +1167,11 @@ export function ConversationDetail({
               requestAnimationFrame(() => editorRef.current?.focus())
             }}
             onPasteImages={addImages}
+            className={
+              composerExpanded
+                ? 'h-[40vh] min-h-40 max-h-[28rem]'
+                : 'min-h-16 max-h-40'
+            }
             placeholder={
               connecting
                 ? t('conv.connecting')
@@ -1198,6 +1212,42 @@ export function ConversationDetail({
               }
             }}
           />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0"
+            disabled={Boolean(connecting) || sending || !attachmentActorId}
+            aria-label={t('conv.image.upload')}
+            title={attachmentActorId ? t('conv.image.upload') : t('conv.needActors')}
+            onClick={() => attachmentInputRef.current?.click()}
+          >
+            <Paperclip className="size-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="shrink-0"
+            aria-label={
+              composerExpanded
+                ? t('conv.composer.collapse')
+                : t('conv.composer.expand')
+            }
+            aria-pressed={composerExpanded}
+            title={
+              composerExpanded
+                ? t('conv.composer.collapse')
+                : t('conv.composer.expand')
+            }
+            onClick={() => setComposerExpanded((current) => !current)}
+          >
+            {composerExpanded ? (
+              <Minimize2 className="size-4" />
+            ) : (
+              <Maximize2 className="size-4" />
+            )}
+          </Button>
           <Button
             type="button"
             variant="primary"

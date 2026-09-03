@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { MessagesSquare } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MessagesSquare } from 'lucide-react'
 import { listActors } from '@/api/actors'
 import { listAiModels } from '@/api/aiModels'
 import { getAttachment } from '@/api/attachments'
@@ -152,6 +152,7 @@ export const ConversationChatPanel = forwardRef<
   const [channelError, setChannelError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [topicResources, setTopicResources] = useState<TopicResourceRef[]>([])
+  const [listCollapsed, setListCollapsed] = useState(false)
 
   const channelRef = useRef<ConversationChannelClient | null>(null)
   const activeIdRef = useRef<string | null>(null)
@@ -876,15 +877,46 @@ export const ConversationChatPanel = forwardRef<
 
   const listPanel = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3.5">
-        <MessagesSquare className="size-4 text-primary" />
-        <h2 className="text-[0.95rem] font-semibold text-heading">
-          {t('conv.tab')}
-        </h2>
-        <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
-          {conversations.length}
-        </span>
-        {onToggleExpanded ? (
+      <header
+        className={cn(
+          'flex h-12 shrink-0 items-center border-b border-border bg-transparent',
+          listCollapsed ? 'justify-center px-1' : 'gap-2 px-3.5',
+        )}
+      >
+        {!listCollapsed ? (
+          <>
+            <MessagesSquare className="size-4 text-primary" />
+            <h2 className="text-[0.95rem] font-semibold text-heading">
+              {t('conv.tab')}
+            </h2>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
+              {conversations.length}
+            </span>
+          </>
+        ) : null}
+        {splitLayout ? (
+          <button
+            type="button"
+            className={cn(
+              'flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-heading',
+              !listCollapsed && 'ml-auto',
+            )}
+            aria-label={
+              listCollapsed ? t('conv.list.expand') : t('conv.list.collapse')
+            }
+            aria-expanded={!listCollapsed}
+            title={
+              listCollapsed ? t('conv.list.expand') : t('conv.list.collapse')
+            }
+            onClick={() => setListCollapsed((current) => !current)}
+          >
+            {listCollapsed ? (
+              <ChevronRight className="size-4" />
+            ) : (
+              <ChevronLeft className="size-4" />
+            )}
+          </button>
+        ) : onToggleExpanded ? (
           <span className="ml-auto">
             <ConversationPanelExpandButton
               expanded={expanded}
@@ -894,11 +926,11 @@ export const ConversationChatPanel = forwardRef<
           </span>
         ) : null}
       </header>
-      {conversationsQuery.status === 'loading' && !conversationsQuery.data ? (
+      {!listCollapsed && conversationsQuery.status === 'loading' && !conversationsQuery.data ? (
         <div className="flex min-h-0 flex-1 items-center justify-center">
           <Spinner />
         </div>
-      ) : (
+      ) : !listCollapsed ? (
         <ConversationList
           items={conversations}
           onOpen={(id) => void openConversation(id)}
@@ -910,7 +942,7 @@ export const ConversationChatPanel = forwardRef<
           showDraftItem={splitLayout}
           draftActive={isDraft}
         />
-      )}
+      ) : null}
     </div>
   )
 
@@ -960,15 +992,20 @@ export const ConversationChatPanel = forwardRef<
     return (
       <section
         className={cn(
-          'flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-card',
+          'flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background',
           className,
         )}
         aria-label={t('conv.tab')}
       >
-        <aside className="flex min-w-0 w-72 shrink-0 overflow-hidden border-r border-border bg-muted/20 lg:w-80">
+        <aside
+          className={cn(
+            'flex min-w-0 shrink-0 overflow-hidden border-r border-border bg-muted/20 transition-[width] duration-200',
+            listCollapsed ? 'w-12' : 'w-72 lg:w-80',
+          )}
+        >
           {listPanel}
         </aside>
-        <div className="flex min-w-0 flex-1 bg-card">
+        <div className="flex min-w-0 flex-1 bg-background">
           {detailPanel}
         </div>
       </section>
