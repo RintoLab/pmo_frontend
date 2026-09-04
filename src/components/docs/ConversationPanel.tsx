@@ -211,16 +211,16 @@ export function ConversationList({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 py-2">
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-card py-1">
         {showDraftItem ? (
           <button
             type="button"
             onClick={onNew}
             className={cn(
-              'mb-2 flex min-w-0 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl border px-3 py-2.5 text-left transition-colors',
+              'relative flex min-h-14 min-w-0 w-full cursor-pointer items-center gap-2.5 overflow-hidden border-0 border-b border-border/60 px-3 py-2 text-left transition-colors before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-r-full before:bg-transparent',
               draftActive
-                ? 'border-primary/40 bg-primary-soft text-primary'
-                : 'border-border bg-card text-heading hover:border-input hover:bg-muted/40',
+                ? 'bg-primary-soft/60 text-primary before:bg-primary'
+                : 'bg-card text-heading hover:bg-muted/45',
             )}
           >
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
@@ -245,8 +245,8 @@ export function ConversationList({
             <section key={group.key} className="min-w-0 overflow-hidden" aria-label={heading}>
               <h3
                 className={cn(
-                  'pb-1.5 pt-2 text-xs font-semibold text-muted-foreground',
-                  groupIndex === 0 && 'pt-0',
+                  'px-2.5 pb-1 pt-2 text-[0.7rem] font-semibold text-muted-foreground',
+                  groupIndex === 0 && 'pt-1',
                 )}
               >
                 {collapsible ? (
@@ -261,7 +261,7 @@ export function ConversationList({
                         return next
                       })
                     }
-                    className="flex min-w-0 w-full cursor-pointer items-center gap-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left hover:bg-muted/60 hover:text-heading"
+                    className="flex min-w-0 w-full cursor-pointer items-center gap-1 overflow-hidden rounded-md px-1 py-0.5 text-left hover:bg-muted/60 hover:text-heading"
                   >
                     {collapsed ? (
                       <ChevronRight className="size-3.5" />
@@ -274,7 +274,7 @@ export function ConversationList({
                     </span>
                   </button>
                 ) : (
-                  <span className="block px-1.5 py-0.5">{heading}</span>
+                  <span className="block px-1 py-0.5">{heading}</span>
                 )}
               </h3>
               {!collapsed && group.items.map((c) => (
@@ -283,30 +283,23 @@ export function ConversationList({
                   type="button"
                   onClick={() => onOpen(c.id)}
                   className={cn(
-                    'mb-1.5 flex min-w-0 w-full cursor-pointer items-start gap-2.5 overflow-hidden rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-input hover:bg-muted/40',
-                    c.status === 'waiting' && 'border-info/40 bg-info-soft/20',
-                    c.id === activeId && 'border-primary/40 bg-primary-soft/60',
+                    'relative flex min-h-12 min-w-0 w-full cursor-pointer items-center gap-2 overflow-hidden border-0 border-t border-border/60 bg-card px-3 py-2 text-left transition-colors before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-r-full before:bg-transparent hover:bg-muted/45',
+                    c.status === 'waiting' && 'bg-info-soft/20',
+                    c.id === activeId && 'bg-primary-soft/60 before:bg-primary',
                   )}
                 >
                   <StatusIcon status={c.status} />
                   <span className="min-w-0 flex-1 overflow-hidden">
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="block min-w-0 flex-1 truncate font-semibold text-heading">
+                      <span className="block min-w-0 flex-1 truncate text-[0.82rem] font-medium text-heading">
                         {conversationTitle(c, t('conv.untitled'))}
                       </span>
                     </span>
-                    <span className="mt-0.5 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 overflow-hidden text-[0.75rem] text-muted-foreground">
-                      <span className="truncate">
-                        {c.hot ? t('conv.hot') : t('conv.cold')}
-                        {c.annotation_ids.length > 0
-                          ? ` · ${t('conv.annCount', { n: c.annotation_ids.length })}`
-                          : ''}
-                        {' · '}
-                        {formatRelativeTime(c.updated_at, locale)}
-                      </span>
-                      <span className="whitespace-nowrap">
-                        {t(`conv.status.${c.status}`)}
-                      </span>
+                    <span className="mt-0.5 block min-w-0 truncate text-[0.68rem] text-muted-foreground">
+                      {formatRelativeTime(c.updated_at, locale)}
+                      {c.annotation_ids.length > 0
+                        ? ` · ${t('conv.annCount', { n: c.annotation_ids.length })}`
+                        : ''}
                     </span>
                   </span>
                 </button>
@@ -328,39 +321,48 @@ export function ConversationList({
 }
 
 function StatusIcon({ status }: { status: ConversationUiStatus }) {
-  const wrap =
-    'mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted'
+  const { t } = useI18n()
+  const label = t(`conv.status.${status}`)
+  const wrap = 'flex size-4 shrink-0 items-center justify-center'
   if (status === 'running') {
     return (
-      <span className={cn(wrap, 'bg-primary-soft text-primary')}>
-        <Loader2 className="size-3.5 animate-spin" />
+      <span className={cn(wrap, 'text-primary')} title={label} aria-label={label}>
+        <Loader2 className="size-3 animate-spin" />
       </span>
     )
   }
   if (status === 'waiting') {
     return (
-      <span className={cn(wrap, 'bg-info-soft text-info')}>
-        <HelpCircle className="size-3.5" />
+      <span className={cn(wrap, 'text-info')} title={label} aria-label={label}>
+        <HelpCircle className="size-3" />
       </span>
     )
   }
   if (status === 'unread') {
     return (
-      <span className={cn(wrap, 'text-primary')}>
-        <span className="size-2 rounded-full bg-primary" />
+      <span className={cn(wrap, 'text-primary')} title={label} aria-label={label}>
+        <span className="size-1.5 rounded-full bg-primary" />
       </span>
     )
   }
   if (status === 'cold') {
     return (
-      <span className={cn(wrap, 'text-muted-foreground/70')}>
-        <Snowflake className="size-3.5" />
+      <span
+        className={cn(wrap, 'text-muted-foreground/45')}
+        title={label}
+        aria-label={label}
+      >
+        <Snowflake className="size-3" />
       </span>
     )
   }
   return (
-    <span className={cn(wrap, 'text-muted-foreground')}>
-      <Circle className="size-3.5" />
+    <span
+      className={cn(wrap, 'text-muted-foreground/45')}
+      title={label}
+      aria-label={label}
+    >
+      <Circle className="size-2.5" />
     </span>
   )
 }
@@ -386,10 +388,11 @@ export function ConversationPanelExpandButton({
   const { t } = useI18n()
   const label = expanded ? t('conv.panel.collapse') : t('conv.panel.expand')
   return (
-    <span className="inline-flex shrink-0 items-center gap-0.5">
+    <span className="inline-flex h-[30px] shrink-0 items-center overflow-hidden rounded-full border border-border bg-card">
       <Button
         size="icon"
         variant="ghost"
+        className="size-7 rounded-none border-0"
         onClick={onToggle}
         aria-label={label}
         aria-expanded={expanded}
@@ -405,6 +408,7 @@ export function ConversationPanelExpandButton({
         <Button
           size="icon"
           variant="ghost"
+          className="size-7 rounded-none border-0 border-l border-border"
           onClick={onClose}
           aria-label={t('common.close')}
           title={t('common.close')}

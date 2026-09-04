@@ -889,9 +889,6 @@ export const ConversationChatPanel = forwardRef<
             <h2 className="text-[0.95rem] font-semibold text-heading">
               {t('conv.tab')}
             </h2>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
-              {conversations.length}
-            </span>
           </>
         ) : null}
         {splitLayout ? (
