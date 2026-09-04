@@ -120,6 +120,10 @@ const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
   planned_start_on: 'error.field.planned_start_on',
   priority: 'error.field.priority',
   base: 'error.field.base',
+  resource_type: 'error.field.resource_type',
+  label: 'error.field.label',
+  icon: 'error.field.icon',
+  prompt: 'error.field.prompt',
 }
 
 function fieldLabel(field: string): string {

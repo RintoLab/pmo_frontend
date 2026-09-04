@@ -120,6 +120,10 @@ const dict: Record<MessageKey, string> = {
   'error.field.planned_start_on': 'Planned date',
   'error.field.priority': 'Priority',
   'error.field.base': 'Overall',
+  'error.field.resource_type': 'Reference type',
+  'error.field.label': 'Button label',
+  'error.field.icon': 'Icon',
+  'error.field.prompt': 'Prompt',
 
   // Navigation
   'nav.main': 'Main navigation',
@@ -129,6 +133,7 @@ const dict: Record<MessageKey, string> = {
   'nav.sessions': 'Topics',
   'nav.profile': 'Profile',
   'nav.actors': 'Actors',
+  'nav.promptShortcuts': 'Quick prompts',
   'nav.credentials': 'Repo credentials',
   'nav.settings': 'Settings',
   'nav.planning': 'Planning',
@@ -1149,16 +1154,6 @@ const dict: Record<MessageKey, string> = {
     'References are prefilled. Ask something like “How should we align these?”',
   'conv.emptyTopic.descPlain': 'Just ask a question to start. The first message heats the topic.',
   'conv.quickStart.title': 'Quick start',
-  'conv.quickStart.recallDocument': 'Recall a document',
-  'conv.quickStart.recallDocumentPrompt': 'Choose any document I can access, read it, help me recall its main ideas, and suggest one worthwhile question to explore next.',
-  'conv.quickStart.readDocument': 'Read documents',
-  'conv.quickStart.readDocumentPrompt': 'Read the related documents and summarize their main content and structure.',
-  'conv.quickStart.reviewDocument': 'Review documents',
-  'conv.quickStart.reviewDocumentPrompt': 'Review the related documents and identify issues, risks, and improvements.',
-  'conv.quickStart.reviewProposal': 'Review proposals',
-  'conv.quickStart.reviewProposalPrompt': 'Review the related proposals for completeness and soundness, and identify what should change.',
-  'conv.quickStart.replyAnnotation': 'Reply to notes',
-  'conv.quickStart.replyAnnotationPrompt': 'Use the related context to draft clear, specific replies to these notes.',
   'conv.pendingQuestion': 'A question is waiting',
   'conv.sendError.title': 'Send failed: a reference is gone',
   'conv.sendError.body':
@@ -1445,6 +1440,49 @@ const dict: Record<MessageKey, string> = {
   'chat.session.deleteTitle': 'Delete session',
   'chat.session.deleteConfirm':
     'Delete "{name}"? This closes the server process and cannot be undone.',
+
+  // Quick prompts
+  'promptShortcuts.title': 'Quick prompts',
+  'promptShortcuts.desc':
+    'Manage the Quick start buttons beside the conversation composer. Their visibility, labels, and inserted prompts all come from this data.',
+  'promptShortcuts.new': 'New quick prompt',
+  'promptShortcuts.selectReferenceType': 'Choose reference type',
+  'promptShortcuts.editTitle': 'Edit quick prompt',
+  'promptShortcuts.emptyTitle': 'No quick prompts yet',
+  'promptShortcuts.emptyDesc':
+    'A newly installed server may be empty before its presets are seeded. You can also create your own prompt.',
+  'promptShortcuts.created': 'Quick prompt created',
+  'promptShortcuts.updated': 'Quick prompt updated',
+  'promptShortcuts.deleted': 'Quick prompt deleted',
+  'promptShortcuts.resetDone': 'Prompt restored to the current system default',
+  'promptShortcuts.colLabel': 'Button label',
+  'promptShortcuts.colType': 'Reference type',
+  'promptShortcuts.colPrompt': 'Prompt',
+  'promptShortcuts.colStatus': 'Status',
+  'promptShortcuts.noReference': 'No references',
+  'promptShortcuts.preset': 'System preset',
+  'promptShortcuts.modified': 'Modified',
+  'promptShortcuts.custom': 'Custom',
+  'promptShortcuts.reset': 'Reset',
+  'promptShortcuts.notModified': 'The prompt has not been modified',
+  'promptShortcuts.icon': 'Icon name',
+  'promptShortcuts.iconHint':
+    'Use a frontend icon name such as book-open; unknown names use a fallback icon.',
+  'promptShortcuts.deleteTitle': 'Delete quick prompt',
+  'promptShortcuts.deleteConfirm':
+    'Delete “{name}”? This is permanent, and system presets are not restored automatically.',
+  'promptShortcuts.editorDesc':
+    'Edit each button’s icon, label, and prompt. System defaults remain available for comparison and recovery.',
+  'promptShortcuts.filterAll': 'All {count}',
+  'promptShortcuts.filterDocuments': 'Documents {count}',
+  'promptShortcuts.filterOther': 'Other {count}',
+  'promptShortcuts.listLabel': 'Quick prompt list',
+  'promptShortcuts.noMatches': 'No matching prompts',
+  'promptShortcuts.choosePrompt': 'Choose a quick prompt to edit.',
+  'promptShortcuts.differsFromDefault': 'Prompt differs from the system default',
+  'promptShortcuts.showDiff': 'Show diff',
+  'promptShortcuts.useDefault': 'Use system default',
+  'promptShortcuts.diffTitle': 'Changes from system default',
 
   // Sessions management page
   'sessions.title': 'AI sessions',

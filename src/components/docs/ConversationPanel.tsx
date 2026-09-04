@@ -10,7 +10,6 @@ import {
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
-  BookOpen,
   Bot,
   ChevronDown,
   ChevronLeft,
@@ -20,14 +19,12 @@ import {
   Circle,
   ClipboardCheck,
   FileText,
-  FileSearch,
   Folder,
   HelpCircle,
   Link2,
   Loader2,
   Maximize2,
   MessageSquare,
-  MessageSquareReply,
   MessageSquarePlus,
   Minimize2,
   Paperclip,
@@ -38,9 +35,11 @@ import {
   X,
 } from 'lucide-react'
 import { deleteAttachment, uploadAttachment } from '@/api/attachments'
+import { listPromptShortcuts } from '@/api/promptShortcuts'
 import { AttachmentPreview } from '@/components/chat/AttachmentPreview'
 import { ThinkingBlock } from '@/components/chat/ChatMessages'
 import { FollowLatestButton } from '@/components/chat/FollowLatestButton'
+import { PromptShortcutIcon } from '@/components/chat/PromptShortcutIcon'
 import {
   InlineReferenceEditor,
   type InlineReferenceEditorHandle,
@@ -67,6 +66,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { useFollowLatest } from '@/hooks/useFollowLatest'
+import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import {
   hasAnnotationDrag,
@@ -91,6 +91,7 @@ import {
   removeInlineRef,
 } from '@/lib/inlineRefs'
 import { isSvgImage, prepareImageUpload } from '@/lib/svgImage'
+import { shownPromptShortcuts } from '@/lib/promptShortcuts'
 import { cn } from '@/lib/utils'
 import type { AiProviderModels, Attachment } from '@/types/api'
 import type {
@@ -499,6 +500,10 @@ export function ConversationDetail({
   headerSlot?: ReactNode
 }) {
   const { t, locale } = useI18n()
+  const { data: promptShortcuts } = useAsync(
+    async (signal) => (await listPromptShortcuts(signal)).data,
+    [],
+  )
   const [composer, setComposer] = useState(initialComposer)
   const [composerExpanded, setComposerExpanded] = useState(false)
   const initialComposerRef = useRef(initialComposer)
@@ -569,55 +574,16 @@ export function ConversationDetail({
     return out
   }, [composer, composerRefs, isNewConversation, topicAnnotations, topicResources])
   const hasTopicRefs = resources.length > 0
-  const resourceTypes = new Set(resources.map((item) => item.type))
-  const quickStartActions = [
-    ...(resourceTypes.size === 0
-      ? [
-          {
-            key: 'recall-document',
-            label: t('conv.quickStart.recallDocument'),
-            prompt: t('conv.quickStart.recallDocumentPrompt'),
-            Icon: BookOpen,
-          },
-        ]
-      : []),
-    ...(resourceTypes.has('document')
-      ? [
-          {
-            key: 'read-document',
-            label: t('conv.quickStart.readDocument'),
-            prompt: t('conv.quickStart.readDocumentPrompt'),
-            Icon: BookOpen,
-          },
-          {
-            key: 'review-document',
-            label: t('conv.quickStart.reviewDocument'),
-            prompt: t('conv.quickStart.reviewDocumentPrompt'),
-            Icon: FileSearch,
-          },
-        ]
-      : []),
-    ...(resourceTypes.has('proposal')
-      ? [
-          {
-            key: 'review-proposal',
-            label: t('conv.quickStart.reviewProposal'),
-            prompt: t('conv.quickStart.reviewProposalPrompt'),
-            Icon: ClipboardCheck,
-          },
-        ]
-      : []),
-    ...(resourceTypes.has('annotation')
-      ? [
-          {
-            key: 'reply-annotation',
-            label: t('conv.quickStart.replyAnnotation'),
-            prompt: t('conv.quickStart.replyAnnotationPrompt'),
-            Icon: MessageSquareReply,
-          },
-        ]
-      : []),
-  ]
+  const shortcutReferences = useMemo(
+    () => composerAttachments.some((item) => item.status === 'ready')
+      ? [...resources, { type: 'attachment' }]
+      : resources,
+    [composerAttachments, resources],
+  )
+  const quickStartActions = shownPromptShortcuts(
+    promptShortcuts ?? [],
+    shortcutReferences,
+  )
   const aiModelOptions = useMemo(
     () =>
       aiModelCatalog.flatMap(({ provider, models }) =>
@@ -781,19 +747,13 @@ export function ConversationDetail({
     setMention(candidate)
   }
 
-  function insertQuickStartPrompt(prompt: string) {
-    const caret = editorRef.current?.getCaret() ?? composer.length
-    const before = composer.slice(0, caret)
-    const after = composer.slice(caret)
-    const prefix = before.length > 0 && !/\s$/.test(before) ? '\n' : ''
-    const suffix = after.length > 0 && !/^\s/.test(after) ? '\n' : ''
-    const inserted = `${prefix}${prompt}${suffix}`
-    setComposer(`${before}${inserted}${after}`)
+  function fillQuickStartPrompt(prompt: string) {
+    setComposer(prompt)
     setMention(null)
     dismissedMentionStartRef.current = null
     requestAnimationFrame(() => {
       editorRef.current?.focus({ preventScroll: true })
-      editorRef.current?.setCaret(caret + inserted.length)
+      editorRef.current?.setCaret(prompt.length)
     })
   }
 
@@ -1089,7 +1049,8 @@ export function ConversationDetail({
               </div>
             ) : null}
 
-            {isEmpty && isNewConversation ? (
+            {isEmpty && isNewConversation &&
+            ((showTopicRefs && hasTopicRefs) || quickStartActions.length > 0) ? (
               <section className="overflow-hidden rounded-xl border border-border bg-card">
                 {showTopicRefs && hasTopicRefs ? (
                   <div className="p-1">
@@ -1100,29 +1061,34 @@ export function ConversationDetail({
                     />
                   </div>
                 ) : null}
-                <div
-                  className={cn(
-                    'bg-muted/30 px-2.5 py-2.5',
-                    showTopicRefs && hasTopicRefs && 'border-t border-border',
-                  )}
-                >
-                  <h3 className="text-[0.82rem] font-semibold text-heading">
-                    {t('conv.quickStart.title')}
-                  </h3>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {quickStartActions.map(({ key, label, prompt, Icon }) => (
+                {quickStartActions.length > 0 ? (
+                  <div
+                    className={cn(
+                      'bg-muted/30 px-2.5 py-2.5',
+                      showTopicRefs && hasTopicRefs && 'border-t border-border',
+                    )}
+                  >
+                    <h3 className="text-[0.82rem] font-semibold text-heading">
+                      {t('conv.quickStart.title')}
+                    </h3>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {quickStartActions.map(({ id, label, prompt, icon }) => (
                       <button
-                        key={key}
+                        key={id}
                         type="button"
                         className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2 text-[0.72rem] font-medium text-heading transition-colors hover:border-primary/35 hover:bg-primary-soft hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                        onClick={() => insertQuickStartPrompt(prompt)}
+                        onClick={() => fillQuickStartPrompt(prompt)}
                       >
-                        <Icon className="size-3.5 text-muted-foreground" />
+                        <PromptShortcutIcon
+                          name={icon}
+                          className="size-3.5 text-muted-foreground"
+                        />
                         {label}
                       </button>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : null}
               </section>
             ) : isEmpty ? (
               <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">

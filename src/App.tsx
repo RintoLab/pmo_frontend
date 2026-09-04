@@ -10,6 +10,7 @@ import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
 import { ActorsPage } from '@/pages/settings/ActorsPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
+import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
 import { CalendarPage } from '@/pages/calendar/CalendarPage'
 import { ConversationsPage } from '@/pages/conversations/ConversationsPage'
@@ -43,6 +44,7 @@ export default function App() {
           <Route index element={<Navigate to="/settings/profile" replace />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="actors" element={<ActorsPage />} />
+          <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
           <Route path="credentials" element={<CredentialsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
