@@ -734,7 +734,7 @@ export function TaskCardDetail({
         {estimation.missingActor ? (
           <Alert
             variant="warning"
-            title={t('error.code.no_estimation_actor')}
+            title={t('error.code.no_estimation_ai')}
           >
             <Link to="/settings/actors" className="underline">
               {t('task.estimation.openSettings')}

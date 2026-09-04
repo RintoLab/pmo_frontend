@@ -1,4 +1,4 @@
-import { KeyRound, MessageSquareText, UserRound, Users } from 'lucide-react'
+import { Bot, KeyRound, MessageSquareText, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { cn } from '@/lib/utils'
@@ -7,7 +7,7 @@ import type { MessageKey } from '@/i18n'
 
 const items: { to: string; labelKey: MessageKey; icon: ReactNode }[] = [
   { to: '/settings/profile', labelKey: 'nav.profile', icon: <UserRound /> },
-  { to: '/settings/actors', labelKey: 'nav.actors', icon: <Users /> },
+  { to: '/settings/actors', labelKey: 'nav.actors', icon: <Bot /> },
   {
     to: '/settings/prompt-shortcuts',
     labelKey: 'nav.promptShortcuts',

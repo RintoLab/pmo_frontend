@@ -22,8 +22,8 @@ function mentionContextForPath(pathname: string): ResourceMentionContext {
 function isDocumentWorkspacePath(pathname: string): boolean {
   if (pathname === '/demo/annotations') return true
   if (pathname.startsWith('/documents/')) {
-    const rest = pathname.slice('/documents/'.length)
-    return rest.length > 0 && !rest.includes('/')
+    const segments = pathname.slice('/documents/'.length).split('/').filter(Boolean)
+    return segments.length === 1 || (segments.length === 2 && segments[1] === 'review')
   }
   return false
 }

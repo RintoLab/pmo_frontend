@@ -159,7 +159,7 @@ export function TaskEstimationController({
         refresh()
         return
       }
-      if (error instanceof ApiError && error.code === 'no_estimation_actor') {
+      if (error instanceof ApiError && error.code === 'no_estimation_ai') {
         setMissingActor(true)
         flash.error(error.summary)
         return

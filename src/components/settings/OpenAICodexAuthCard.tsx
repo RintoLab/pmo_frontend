@@ -195,22 +195,24 @@ export function CodexAuthCardView({
 
   return (
     <section
-      className="rounded-lg border border-border bg-card px-5 py-[18px] shadow-card"
+      className="overflow-hidden rounded-xl border border-border bg-card shadow-sm"
       aria-labelledby="codex-auth-title"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
-            <KeyRound className="size-[18px]" aria-hidden />
+      <div className="flex min-h-12 flex-col gap-2 border-b border-border/70 bg-background px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/35 text-primary">
+            <KeyRound className="size-3.5" aria-hidden />
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="codex-auth-title">{t('codexAuth.title')}</h2>
+              <h2 id="codex-auth-title" className="text-[0.95rem] font-semibold text-heading">
+                {t('codexAuth.title')}
+              </h2>
               <Badge variant={auth?.authenticated ? 'success' : 'muted'}>
                 {statusLabel}
               </Badge>
             </div>
-            <p className="mt-1 max-w-[68ch] text-[0.88rem] text-muted-foreground">
+            <p className="mt-0.5 max-w-[68ch] text-[0.78rem] leading-snug text-muted-foreground">
               {t('codexAuth.desc')}
             </p>
           </div>
@@ -218,7 +220,7 @@ export function CodexAuthCardView({
         {state.loading && !auth ? <Spinner /> : null}
       </div>
 
-      <div className="mt-4">
+      <div className="p-3">
         {state.loadError && !auth ? (
           <Alert variant="error" title={t('codexAuth.loadFailed')}>
             {requestErrorMessage(state.loadError, t)}
@@ -319,7 +321,7 @@ function StatusContent({
         )
       }
       return (
-        <div className="rounded-md border border-border bg-background p-4">
+        <div className="rounded-xl border border-border bg-background p-4">
           <p className="text-[0.9rem] text-muted-foreground">
             {t('codexAuth.pendingInstructions')}
           </p>
@@ -345,7 +347,7 @@ function StatusContent({
               </dd>
             </div>
           </dl>
-          <div className="mt-4 rounded-md border border-primary/20 bg-primary-soft px-4 py-3">
+          <div className="mt-4 rounded-xl border border-primary/20 bg-primary-soft px-4 py-3">
             <div className="text-[0.78rem] font-semibold text-muted-foreground">
               {t('codexAuth.userCode')}
             </div>
@@ -386,7 +388,7 @@ function StatusContent({
 
     case 'completed':
       return (
-        <div className="flex flex-col gap-3 rounded-md border border-success/20 bg-success-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-xl border border-success/20 bg-success-soft/70 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2 text-success">
             <ShieldCheck className="size-5" aria-hidden />
             <span className="font-semibold">{t('codexAuth.completedDesc')}</span>

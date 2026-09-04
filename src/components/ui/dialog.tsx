@@ -57,11 +57,12 @@ function keepOpenForPortaledOverlay(event: Event) {
 export function DialogContent({
   className,
   children,
+  showClose = true,
   onInteractOutside,
   onPointerDownOutside,
   onFocusOutside,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content>) {
+}: ComponentProps<typeof DialogPrimitive.Content> & { showClose?: boolean }) {
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -87,10 +88,12 @@ export function DialogContent({
           }}
         >
           {children}
-          <DialogPrimitive.Close className="absolute top-3.5 right-3.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 focus-visible:outline-none [&_svg]:size-4">
-            <X />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
+          {showClose ? (
+            <DialogPrimitive.Close className="absolute top-3.5 right-3.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 focus-visible:outline-none [&_svg]:size-4">
+              <X />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+          ) : null}
         </DialogPrimitive.Content>
       </div>
     </DialogPortal>

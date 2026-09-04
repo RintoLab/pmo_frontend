@@ -47,7 +47,6 @@ import {
   getRevision,
   listRevisions,
 } from '@/api/documents'
-import { DocumentChannelClient, type DocumentReviewEvent } from '@/api/documentChannel'
 import { ApiError } from '@/api/errors'
 import {
   commitDocument,
@@ -194,10 +193,14 @@ type Mode = 'read' | 'history'
 type HistoryDisplay = 'snapshot' | 'diff'
 
 /**
- * 一次通读的终态。频道事件带 count；补查 GET /jobs/{id} 拼出来的没有，
+ * 一次通读的终态。补查 GET /jobs/{id} 时没有条数，
  * 用 null 表示「条数未知，按差集算」。
  */
-type ReviewOutcome = Omit<DocumentReviewEvent, 'count'> & {
+type ReviewOutcome = {
+  job_id: number
+  document_id: string
+  status: 'succeeded' | 'failed'
+  error: string | null
   count: number | null
 }
 
@@ -695,45 +698,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       cancelled = true
     }
   }, [docId, isDemo, applyDecomposition])
-
-  // join document 频道：状态推送 + 实时输出
-  useEffect(() => {
-    if (!docId || isDemo) return
-
-    const client = new DocumentChannelClient(docId, {
-      onDecomposition: (row) => {
-        applyDecomposition(row)
-      },
-      onDecompositionOutput: ({ decomposition_id, chunk }) => {
-        // 只拼当前 attempt 的 chunk，避免旧流串入
-        if (
-          activeDecompositionIdRef.current &&
-          decomposition_id !== activeDecompositionIdRef.current
-        ) {
-          return
-        }
-        decomposeOutputRef.current += chunk
-        setDecomposeOutput(decomposeOutputRef.current)
-        setDecomposeReceivedOutput(true)
-      },
-      onDocumentReview: (event) => finishDocumentReview(event),
-      onJoined: () => {
-        // 频道消息不回放：重连后用手里的 job_id 补查终态。
-        void reconcileDocumentReviewJob()
-      },
-    })
-
-    void client.join()
-    return () => {
-      client.detach()
-    }
-  }, [
-    docId,
-    isDemo,
-    applyDecomposition,
-    finishDocumentReview,
-    reconcileDocumentReviewJob,
-  ])
 
   const startDecomposition = useCallback(async () => {
     if (!docId || decomposeBusy || isDemo) return

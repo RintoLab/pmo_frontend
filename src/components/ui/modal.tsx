@@ -22,6 +22,7 @@ export function Modal({
   footer,
   wide = false,
   zoomed = false,
+  hideClose = false,
 }: {
   open: boolean
   title: ReactNode
@@ -35,6 +36,8 @@ export function Modal({
   wide?: boolean
   /** 放大阅读：用更宽的版心铺开整张卡片 */
   zoomed?: boolean
+  /** 隐藏默认关闭按钮，供 headerActions 自行提供成组的关闭操作。 */
+  hideClose?: boolean
 }) {
   return (
     <Dialog
@@ -44,6 +47,7 @@ export function Modal({
       }}
     >
       <DialogContent
+        showClose={!hideClose}
         className={
           zoomed
             ? 'sm:max-w-[1200px] max-h-[88vh]'
@@ -53,7 +57,12 @@ export function Modal({
         }
       >
         {headerActions ? (
-          <div data-slot="dialog-header-actions" className="absolute top-3 right-[46px] z-10 flex items-center gap-1">
+          <div
+            data-slot="dialog-header-actions"
+            className={hideClose
+              ? 'absolute top-3 right-3.5 z-10 flex items-center gap-1'
+              : 'absolute top-3 right-[46px] z-10 flex items-center gap-1'}
+          >
             {headerActions}
           </div>
         ) : null}

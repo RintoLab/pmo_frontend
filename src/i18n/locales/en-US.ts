@@ -57,8 +57,8 @@ const dict: Record<MessageKey, string> = {
   'error.code.invalid_difficulty': 'Difficulty must be 1, 2, 3, 5, 8, 13, or 21',
   'error.code.invalid_actual': 'Invalid actual duration',
   'error.code.nothing_to_estimate': 'There is nothing left to estimate',
-  'error.code.no_estimation_actor':
-    'No one is assigned to run estimates — pick one in Settings',
+  'error.code.no_estimation_ai':
+    'Task estimation AI is not configured — configure it in Settings',
   'error.code.no_annotation_actor':
     'No one is assigned to reply to annotations — pick one in Settings',
   'error.code.default_assistant_missing':
@@ -132,7 +132,7 @@ const dict: Record<MessageKey, string> = {
   'nav.documents': 'Documents',
   'nav.sessions': 'Topics',
   'nav.profile': 'Profile',
-  'nav.actors': 'Actors',
+  'nav.actors': 'AI configuration',
   'nav.promptShortcuts': 'Quick prompts',
   'nav.credentials': 'Repo credentials',
   'nav.settings': 'Settings',
@@ -1226,22 +1226,20 @@ const dict: Record<MessageKey, string> = {
   'profile.bioPlaceholder': 'Optional one-liner for yourself or the team',
   'profile.notSet': 'Profile not set yet — save to appear as yourself in conversations.',
   'profile.updated': 'Profile updated',
-  // Actors
-  'actors.title': 'Actors',
-  'actors.desc':
-    'Manage AI personas: model, thinking level, and system prompt. LLM credentials are managed by pi on the server.',
+  // AI configuration
+  'actors.title': 'AI configuration',
+  'actors.desc': 'Configure the models and prompts used by system tasks, along with model service authorization.',
   'actors.addAi': 'Add AI persona',
   'actors.emptyAiTitle': 'No AI personas yet',
   'actors.emptyAiDesc':
     'Create one or two personas (e.g. an architect, a copywriter) for different conversation contexts.',
   'actors.aiPersonas': 'AI personas',
-  'actors.taskAis': 'System task AIs',
+  'actors.taskAis': 'Task AIs',
   'actors.taskAisDesc':
-    'Assign the AI used for naming, breakdown, estimation, annotation replies, and AI read through. Some jobs are refused if none is selected.',
+    'Configure the provider, model, thinking level, and system prompt for each task.',
   'actors.taskAisLoadFailed': 'Could not load system task AI settings',
   'actors.titleActor': 'Topic naming AI',
-  'actors.titleActorDesc':
-    'Choose an AI dedicated to naming new topics. When none is selected, each topic uses its own AI.',
+  'actors.titleActorDesc': 'Generates concise, accurate titles for new topics.',
   'actors.titleActorSelect': 'AI responsible for naming',
   'actors.titleActorFallback': "Use each topic's AI",
   'actors.titleActorFallbackHint':
@@ -1256,8 +1254,7 @@ const dict: Record<MessageKey, string> = {
     'None selected; starting a breakdown will be refused.',
   'actors.decompositionActorUpdated': 'Document breakdown AI updated',
   'actors.estimationActor': 'Task estimation AI',
-  'actors.estimationActorDesc':
-    'Choose the AI that rates task difficulty and fills three-point estimates. With none selected, estimation is refused.',
+  'actors.estimationActorDesc': 'Rates task difficulty and fills in three-point estimates.',
   'actors.estimationActorSelect': 'AI responsible for estimation',
   'actors.estimationActorFallback': '(None)',
   'actors.estimationActorFallbackHint':
@@ -1280,10 +1277,11 @@ const dict: Record<MessageKey, string> = {
   'actors.defaultDesc':
     'AI-written document content is credited to this identity. In a plain chat, the model you select still writes the content; this row only says “this was written by AI” and does not generate anything.',
   'actors.defaultEditTitle': 'Edit default AI byline',
-  'actors.note':
-    'LLM credentials are not configured here — they are managed by pi on the server. No API key inputs appear in settings.',
   'actors.created': 'AI persona created',
-  'actors.updated': 'AI persona updated',
+  'actors.updated': 'AI configuration saved',
+  'actors.configure': 'Configure',
+  'actors.configureTitle': 'Configure {role}',
+  'actors.notConfigured': 'Not configured',
   'actors.toggleFailed': 'Failed to toggle actor status',
   'actors.editAiTitle': 'Edit AI persona',
   'actors.kindAi': 'AI',
@@ -1390,6 +1388,49 @@ const dict: Record<MessageKey, string> = {
   'credentials.note':
     'This is not an LLM API key. AI model credentials are managed by pi on the server; PMO neither reads nor writes them.',
 
+  // Quick prompts
+  'promptShortcuts.title': 'Quick prompts',
+  'promptShortcuts.desc':
+    'Manage the Quick start buttons beside the conversation composer. Their visibility, labels, and inserted prompts all come from this data.',
+  'promptShortcuts.new': 'New quick prompt',
+  'promptShortcuts.selectReferenceType': 'Choose reference type',
+  'promptShortcuts.editTitle': 'Edit quick prompt',
+  'promptShortcuts.emptyTitle': 'No quick prompts yet',
+  'promptShortcuts.emptyDesc':
+    'A newly installed server may be empty before its presets are seeded. You can also create your own prompt.',
+  'promptShortcuts.created': 'Quick prompt created',
+  'promptShortcuts.updated': 'Quick prompt updated',
+  'promptShortcuts.deleted': 'Quick prompt deleted',
+  'promptShortcuts.resetDone': 'Prompt restored to the current system default',
+  'promptShortcuts.colLabel': 'Button label',
+  'promptShortcuts.colType': 'Reference type',
+  'promptShortcuts.colPrompt': 'Prompt',
+  'promptShortcuts.colStatus': 'Status',
+  'promptShortcuts.noReference': 'No references',
+  'promptShortcuts.preset': 'System preset',
+  'promptShortcuts.modified': 'Modified',
+  'promptShortcuts.custom': 'Custom',
+  'promptShortcuts.reset': 'Reset',
+  'promptShortcuts.notModified': 'The prompt has not been modified',
+  'promptShortcuts.icon': 'Icon name',
+  'promptShortcuts.iconHint':
+    'Use a frontend icon name such as book-open; unknown names use a fallback icon.',
+  'promptShortcuts.deleteTitle': 'Delete quick prompt',
+  'promptShortcuts.deleteConfirm':
+    'Delete “{name}”? This is permanent, and system presets are not restored automatically.',
+  'promptShortcuts.editorDesc':
+    'Edit each button’s icon, label, and prompt. System defaults remain available for comparison and recovery.',
+  'promptShortcuts.filterAll': 'All {count}',
+  'promptShortcuts.filterDocuments': 'Documents {count}',
+  'promptShortcuts.filterOther': 'Other {count}',
+  'promptShortcuts.listLabel': 'Quick prompt list',
+  'promptShortcuts.noMatches': 'No matching prompts',
+  'promptShortcuts.choosePrompt': 'Choose a quick prompt to edit.',
+  'promptShortcuts.differsFromDefault': 'Prompt differs from the system default',
+  'promptShortcuts.showDiff': 'Show diff',
+  'promptShortcuts.useDefault': 'Use system default',
+  'promptShortcuts.diffTitle': 'Changes from system default',
+
   // AI chat (Pi Session Channel)
   'chat.title': 'Topics',
   'chat.open': 'Open topics',
@@ -1440,49 +1481,6 @@ const dict: Record<MessageKey, string> = {
   'chat.session.deleteTitle': 'Delete session',
   'chat.session.deleteConfirm':
     'Delete "{name}"? This closes the server process and cannot be undone.',
-
-  // Quick prompts
-  'promptShortcuts.title': 'Quick prompts',
-  'promptShortcuts.desc':
-    'Manage the Quick start buttons beside the conversation composer. Their visibility, labels, and inserted prompts all come from this data.',
-  'promptShortcuts.new': 'New quick prompt',
-  'promptShortcuts.selectReferenceType': 'Choose reference type',
-  'promptShortcuts.editTitle': 'Edit quick prompt',
-  'promptShortcuts.emptyTitle': 'No quick prompts yet',
-  'promptShortcuts.emptyDesc':
-    'A newly installed server may be empty before its presets are seeded. You can also create your own prompt.',
-  'promptShortcuts.created': 'Quick prompt created',
-  'promptShortcuts.updated': 'Quick prompt updated',
-  'promptShortcuts.deleted': 'Quick prompt deleted',
-  'promptShortcuts.resetDone': 'Prompt restored to the current system default',
-  'promptShortcuts.colLabel': 'Button label',
-  'promptShortcuts.colType': 'Reference type',
-  'promptShortcuts.colPrompt': 'Prompt',
-  'promptShortcuts.colStatus': 'Status',
-  'promptShortcuts.noReference': 'No references',
-  'promptShortcuts.preset': 'System preset',
-  'promptShortcuts.modified': 'Modified',
-  'promptShortcuts.custom': 'Custom',
-  'promptShortcuts.reset': 'Reset',
-  'promptShortcuts.notModified': 'The prompt has not been modified',
-  'promptShortcuts.icon': 'Icon name',
-  'promptShortcuts.iconHint':
-    'Use a frontend icon name such as book-open; unknown names use a fallback icon.',
-  'promptShortcuts.deleteTitle': 'Delete quick prompt',
-  'promptShortcuts.deleteConfirm':
-    'Delete “{name}”? This is permanent, and system presets are not restored automatically.',
-  'promptShortcuts.editorDesc':
-    'Edit each button’s icon, label, and prompt. System defaults remain available for comparison and recovery.',
-  'promptShortcuts.filterAll': 'All {count}',
-  'promptShortcuts.filterDocuments': 'Documents {count}',
-  'promptShortcuts.filterOther': 'Other {count}',
-  'promptShortcuts.listLabel': 'Quick prompt list',
-  'promptShortcuts.noMatches': 'No matching prompts',
-  'promptShortcuts.choosePrompt': 'Choose a quick prompt to edit.',
-  'promptShortcuts.differsFromDefault': 'Prompt differs from the system default',
-  'promptShortcuts.showDiff': 'Show diff',
-  'promptShortcuts.useDefault': 'Use system default',
-  'promptShortcuts.diffTitle': 'Changes from system default',
 
   // Sessions management page
   'sessions.title': 'AI sessions',

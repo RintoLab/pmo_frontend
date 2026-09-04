@@ -78,7 +78,7 @@ export function DocumentToc({
         'hidden min-h-0 shrink-0 overflow-hidden transition-[width,box-shadow,border-color] duration-200 xl:flex xl:flex-col',
         expanded
           ? 'w-64 self-stretch border-r border-border/60 bg-muted/20'
-          : 'h-11 w-11 self-start rounded-xl border border-border bg-card shadow-sm hover:border-primary/35 hover:shadow-card',
+          : 'h-11 w-11 self-start rounded-xl border border-border bg-background shadow-sm hover:border-primary/35 hover:shadow-card',
       )}
     >
       {expanded ? (
