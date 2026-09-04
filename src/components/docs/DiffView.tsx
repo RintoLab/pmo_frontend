@@ -144,10 +144,12 @@ function ChangeRow({
   change,
   showBadge,
   showShell,
+  latestOnly,
 }: {
   change: BlockChange
   showBadge: boolean
   showShell: boolean
+  latestOnly: boolean
 }) {
   const t = useT()
   const after = {
@@ -159,6 +161,9 @@ function ChangeRow({
     kind: change.kind ?? null,
     content: change.before ?? '',
     heading_level: change.heading_level ?? null,
+  }
+  if (latestOnly) {
+    return change.change === 'removed' ? null : <BlockView block={after} />
   }
   const renderChange = (
     tone: 'added' | 'removed' | 'modified' | 'moved',
@@ -232,6 +237,7 @@ type DiffViewProps = {
   showUnchangedWhenNoChanges?: boolean
   showChangeBadges?: boolean
   showChangeShells?: boolean
+  latestOnly?: boolean
 }
 
 export function DiffView({
@@ -243,6 +249,7 @@ export function DiffView({
   showUnchangedWhenNoChanges = false,
   showChangeBadges = true,
   showChangeShells = true,
+  latestOnly = false,
 }: DiffViewProps) {
   const t = useT()
   const [collapsed, setCollapsed] = useState(collapseUnchanged)
@@ -261,6 +268,7 @@ export function DiffView({
     .map((change) => change.block_id)
     .join(',')
   const referenceSources = diff.changes.flatMap((change) => {
+    if (latestOnly) return change.after ? [{ content: change.after, kind: change.kind }] : []
     // Modified rows are deliberately excluded for the same atomic-token reason as above.
     if (change.change === 'modified') return []
     const content = change.change === 'removed' ? change.before : change.after
@@ -327,6 +335,7 @@ export function DiffView({
             <div
               key={row.change.block_id}
               data-diff-block-id={row.change.block_id}
+              className={latestOnly && row.change.change === 'removed' ? 'hidden' : undefined}
               ref={(element) => {
                 if (element) changeElementsRef.current.set(row.change.block_id, element)
                 else changeElementsRef.current.delete(row.change.block_id)
@@ -336,6 +345,7 @@ export function DiffView({
                 change={row.change}
                 showBadge={showChangeBadges}
                 showShell={showChangeShells}
+                latestOnly={latestOnly}
               />
             </div>
           ),

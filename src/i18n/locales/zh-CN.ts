@@ -867,6 +867,8 @@ export default {
   'proposal.assembly.viewHint.release': '当前所选 changes 合成后的全文与差异',
   'proposal.assembly.viewHint.candidates': '同时显示暂缓项与待裁决位置',
   'proposal.assembly.viewHint.base': '发布前的基线文档',
+  'proposal.assembly.showLatest': '只看最新文档',
+  'proposal.assembly.showDiff': '查看差异',
   'proposal.assembly.notIncluded': '暂不纳入',
   'proposal.assembly.included': '已纳入本次 Revision',
   'proposal.assembly.includeAction': '纳入本次 Revision',

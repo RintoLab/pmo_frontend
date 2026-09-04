@@ -931,6 +931,8 @@ const dict: Record<MessageKey, string> = {
   'proposal.assembly.viewHint.release': 'The complete document with the selected changes shown as a diff',
   'proposal.assembly.viewHint.candidates': 'Also shows deferred changes and unresolved slots',
   'proposal.assembly.viewHint.base': 'The document before this release',
+  'proposal.assembly.showLatest': 'Show latest document',
+  'proposal.assembly.showDiff': 'View changes',
   'proposal.assembly.notIncluded': 'Not included',
   'proposal.assembly.included': 'Included in this revision',
   'proposal.assembly.includeAction': 'Include in this revision',

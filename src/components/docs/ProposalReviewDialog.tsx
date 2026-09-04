@@ -6,6 +6,7 @@ import {
   Clock3,
   FilePenLine,
   FileText,
+  GitCompareArrows,
   GitCommitHorizontal,
   Sparkles,
   TextCursorInput,
@@ -89,6 +90,7 @@ type Candidate = {
 }
 
 type PreviewMode = 'release' | 'candidates'
+type PreviewDisplay = 'diff' | 'latest'
 type ChangeFilter = 'selected' | 'deferred' | 'contended' | null
 
 function ProposalReviewFrame({
@@ -260,6 +262,7 @@ export function ProposalReviewDialog({
   const [changeSummary, setChangeSummary] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [previewMode, setPreviewMode] = useState<PreviewMode>('release')
+  const [previewDisplay, setPreviewDisplay] = useState<PreviewDisplay>('diff')
   const [changeFilter, setChangeFilter] = useState<ChangeFilter>(null)
   const [publishOpen, setPublishOpen] = useState(false)
   const continueConflictQueueRef = useRef<string | null>(null)
@@ -313,6 +316,7 @@ export function ProposalReviewDialog({
     setFocusRequest((value) => value + 1)
     setConflictPreviewProposalId(nextConflict?.proposals[0]?.id ?? null)
     setPreviewMode(nextConflict ? 'candidates' : 'release')
+    setPreviewDisplay('diff')
     setChangeFilter(nextConflict ? 'contended' : shouldContinue ? 'selected' : null)
     // resetKey deliberately captures proposal changes after a contention decision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -634,9 +638,40 @@ export function ProposalReviewDialog({
     }
     return [...new Set(kinds.filter((kind) => kind !== 'unchanged'))]
   }, [blockById, blocks, documentTitle, focusedCandidate, toolbarProposal])
+  const previewDisplayToggle = (
+    <button
+      type="button"
+      aria-label={
+        previewDisplay === 'latest'
+          ? t('proposal.assembly.showDiff')
+          : t('proposal.assembly.showLatest')
+      }
+      title={
+        previewDisplay === 'latest'
+          ? t('proposal.assembly.showDiff')
+          : t('proposal.assembly.showLatest')
+      }
+      onClick={() =>
+        setPreviewDisplay((display) => (display === 'latest' ? 'diff' : 'latest'))
+      }
+      className={cn(
+        'order-last ml-auto inline-flex h-6 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-card transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+        previewDisplay === 'latest'
+          ? 'text-primary'
+          : 'text-muted-foreground hover:text-heading',
+      )}
+    >
+      {previewDisplay === 'latest' ? (
+        <GitCompareArrows className="size-3.5" aria-hidden="true" />
+      ) : (
+        <FileText className="size-3.5" aria-hidden="true" />
+      )}
+    </button>
+  )
   const toolbarContext =
     focusedCandidate && toolbarProposal ? (
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {previewDisplayToggle}
         <button
           type="button"
           aria-pressed={focusedCandidate.selected}
@@ -653,7 +688,7 @@ export function ProposalReviewDialog({
           disabled={Boolean(busy)}
           onClick={() => toggleCandidateSelection(focusedCandidate)}
           className={cn(
-            'order-last ml-auto inline-flex h-6 shrink-0 cursor-pointer items-center overflow-hidden rounded-full border border-border bg-card transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50',
+            'order-last inline-flex h-6 shrink-0 cursor-pointer items-center overflow-hidden rounded-full border border-border bg-card transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50',
             focusedCandidate.selected ? 'text-primary' : 'text-muted-foreground hover:text-heading',
           )}
         >
@@ -722,7 +757,12 @@ export function ProposalReviewDialog({
         )}
       </div>
     ) : (
-      <strong className="block truncate text-base text-heading">{revisionTitle}</strong>
+      <div className="flex min-w-0 items-center gap-2">
+        <strong className="min-w-0 flex-1 truncate text-base text-heading">
+          {revisionTitle}
+        </strong>
+        {previewDisplayToggle}
+      </div>
     )
 
   return (
@@ -782,10 +822,12 @@ export function ProposalReviewDialog({
                     : null
                 }
                 baseBlocks={blocks}
+                display={previewDisplay}
               />
             ) : (
               <RevisionPreview
                 mode={previewMode}
+                display={previewDisplay}
                 baseBlocks={blocks}
                 releaseBlocks={releaseBlocks}
                 blockGroups={blockGroups}
@@ -1172,6 +1214,7 @@ function CandidateRail({
 
 function RevisionPreview({
   mode,
+  display,
   baseBlocks,
   releaseBlocks,
   blockGroups,
@@ -1185,6 +1228,7 @@ function RevisionPreview({
   onActiveCandidateChange,
 }: {
   mode: PreviewMode
+  display: PreviewDisplay
   baseBlocks: DocBlock[]
   releaseBlocks: DocBlock[]
   blockGroups: Map<string, BlockProposal[]>
@@ -1298,6 +1342,7 @@ function RevisionPreview({
             showUnchangedWhenNoChanges
             showChangeBadges={false}
             showChangeShells={false}
+            latestOnly={display === 'latest'}
           />
         </article>
       </ReferenceResolutionProvider>
@@ -1309,10 +1354,12 @@ function ProposalLocalPreview({
   candidate,
   originalBlock,
   baseBlocks,
+  display,
 }: {
   candidate: Candidate
   originalBlock: DocBlock | null
   baseBlocks: DocBlock[]
+  display: PreviewDisplay
 }) {
   const { settings } = useDocReaderSettings()
   const proposal = candidate.proposals[0]
@@ -1355,6 +1402,7 @@ function ProposalLocalPreview({
             collapseUnchanged={false}
             showChangeBadges={false}
             showChangeShells={false}
+            latestOnly={display === 'latest'}
           />
         ) : (
           <ReferenceResolutionProvider sources={[{ content: proposal.content }]}>
