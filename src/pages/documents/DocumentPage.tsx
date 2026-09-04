@@ -22,10 +22,8 @@ import {
   createAnnotation,
   deleteAnnotation,
   deleteAnnotationReply,
-  getAnnotation,
   listAnnotations,
   replyAnnotation,
-  requestAnnotationReply,
   unconfirmAnnotation,
 } from '@/api/annotations'
 import { listActors } from '@/api/actors'
@@ -431,15 +429,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     useState<Annotation | null>(null)
   const [unconfirmAnnotationTarget, setUnconfirmAnnotationTarget] =
     useState<Annotation | null>(null)
-  const [annotationReplyJobs, setAnnotationReplyJobs] = useState<
-    Record<string, number>
-  >({})
-  const annotationReplyJobsRef = useRef<Record<string, number>>({})
-  annotationReplyJobsRef.current = annotationReplyJobs
-  const settledAnnotationReplyJobsRef = useRef<Set<number>>(new Set())
-  const [annotationReplyErrors, setAnnotationReplyErrors] = useState<
-    Record<string, { message: string; settingsLink?: boolean } | undefined>
-  >({})
   const [menuBusy, setMenuBusy] = useState(false)
   const [focusToolbarRect, setFocusToolbarRect] = useState<DOMRect | null>(null)
   // ---- 整体评审（让 AI 通读） -----------------------------------------------
@@ -460,16 +449,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const composeDraftsRef = useRef<SelectionAnchorDraft[]>([])
   composeDraftsRef.current = composeDrafts
   const selectionActionLockRef = useRef(false)
-  const annotationReplyingIds = useMemo(
-    () => new Set(Object.keys(annotationReplyJobs)),
-    [annotationReplyJobs],
-  )
-
   useEffect(() => {
-    annotationReplyJobsRef.current = {}
-    settledAnnotationReplyJobsRef.current = new Set()
-    setAnnotationReplyJobs({})
-    setAnnotationReplyErrors({})
     setDeleteAnnotationTarget(null)
     setUnconfirmAnnotationTarget(null)
     // 通读可能跑几十秒，中途刷新不该把在飞的作业丢掉：把 job id 与差分快照
@@ -552,83 +532,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       return next
     })
   }, [])
-
-  const refreshAnnotationThread = useCallback(
-    async (annotationId: string) => {
-      // 终态事件不带正文：先按事件里的 id 拉整条批注，再刷新列表/角标。
-      try {
-        await getAnnotation(docId, annotationId)
-      } catch {
-        // 批注可能已被另一端删除；列表刷新仍然必须发生。
-      }
-      await reloadAnnotations()
-    },
-    [docId, reloadAnnotations],
-  )
-
-  const finishAnnotationReply = useCallback(
-    (event: {
-      job_id: number
-      annotation_id: string
-      status: 'succeeded' | 'failed'
-      error: string | null
-    }) => {
-      settledAnnotationReplyJobsRef.current.add(event.job_id)
-      if (settledAnnotationReplyJobsRef.current.size > 100) {
-        const oldest = settledAnnotationReplyJobsRef.current.values().next().value
-        if (typeof oldest === 'number') {
-          settledAnnotationReplyJobsRef.current.delete(oldest)
-        }
-      }
-      if (
-        annotationReplyJobsRef.current[event.annotation_id] === event.job_id
-      ) {
-        const next = { ...annotationReplyJobsRef.current }
-        delete next[event.annotation_id]
-        annotationReplyJobsRef.current = next
-        setAnnotationReplyJobs(next)
-      }
-      if (event.status === 'failed') {
-        const message = event.error ?? t('ann.aiReply.failed')
-        setAnnotationReplyErrors((previous) => ({
-          ...previous,
-          [event.annotation_id]: { message },
-        }))
-        // provider / model 的原话直接展示，不替换成泛化错误。
-        flash.error(message)
-      } else {
-        setAnnotationReplyErrors((previous) => {
-          if (!(event.annotation_id in previous)) return previous
-          const next = { ...previous }
-          delete next[event.annotation_id]
-          return next
-        })
-      }
-      void refreshAnnotationThread(event.annotation_id)
-    },
-    [flash, refreshAnnotationThread, t],
-  )
-
-  const reconcileAnnotationReplyJobs = useCallback(async () => {
-    const entries = Object.entries(annotationReplyJobsRef.current)
-    await Promise.all(
-      entries.map(async ([annotationId, jobId]) => {
-        if (jobId <= 0) return
-        try {
-          const job = await lookupJob(jobId)
-          if (job?.status === 'running') return
-          finishAnnotationReply({
-            job_id: jobId,
-            annotation_id: annotationId,
-            status: job?.status === 'failed' ? 'failed' : 'succeeded',
-            error: job?.error ?? null,
-          })
-        } catch {
-          // 临时查询失败时保留 loading；下次频道重连继续核对。
-        }
-      }),
-    )
-  }, [finishAnnotationReply])
 
   // ---- 整体评审：终态处理 / 断线补查 / 发起 ----------------------------------
 
@@ -813,11 +716,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         setDecomposeOutput(decomposeOutputRef.current)
         setDecomposeReceivedOutput(true)
       },
-      onAnnotationReply: finishAnnotationReply,
       onDocumentReview: (event) => finishDocumentReview(event),
       onJoined: () => {
         // 频道消息不回放：重连后用手里的 job_id 补查终态。
-        void reconcileAnnotationReplyJobs()
         void reconcileDocumentReviewJob()
       },
     })
@@ -830,8 +731,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     docId,
     isDemo,
     applyDecomposition,
-    finishAnnotationReply,
-    reconcileAnnotationReplyJobs,
     finishDocumentReview,
     reconcileDocumentReviewJob,
   ])
@@ -1872,83 +1771,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       )
     } finally {
       setBusyId(null)
-    }
-  }
-
-  async function handleRequestAnnotationReply(ann: Annotation) {
-    if (annotationReplyJobsRef.current[ann.id] !== undefined) return
-
-    // POST 排队本身也要立即进入 loading；0 只是不落到后端的本地哨兵。
-    annotationReplyJobsRef.current = {
-      ...annotationReplyJobsRef.current,
-      [ann.id]: 0,
-    }
-    setAnnotationReplyJobs(annotationReplyJobsRef.current)
-
-    setAnnotationReplyErrors((previous) => {
-      if (!(ann.id in previous)) return previous
-      const next = { ...previous }
-      delete next[ann.id]
-      return next
-    })
-
-    try {
-      const { data: job } = await requestAnnotationReply(docId, ann.id)
-      // 极快任务可能在 POST promise 落地前先到频道终态事件。
-      if (settledAnnotationReplyJobsRef.current.has(job.id)) {
-        const next = { ...annotationReplyJobsRef.current }
-        delete next[ann.id]
-        annotationReplyJobsRef.current = next
-        setAnnotationReplyJobs(next)
-        return
-      }
-
-      if (job.status !== 'running') {
-        annotationReplyJobsRef.current = {
-          ...annotationReplyJobsRef.current,
-          [ann.id]: job.id,
-        }
-        setAnnotationReplyJobs(annotationReplyJobsRef.current)
-        finishAnnotationReply({
-          job_id: job.id,
-          annotation_id: ann.id,
-          status: job.status,
-          error: job.error,
-        })
-        return
-      }
-
-      annotationReplyJobsRef.current = {
-        ...annotationReplyJobsRef.current,
-        [ann.id]: job.id,
-      }
-      setAnnotationReplyJobs(annotationReplyJobsRef.current)
-    } catch (err) {
-      const next = { ...annotationReplyJobsRef.current }
-      delete next[ann.id]
-      annotationReplyJobsRef.current = next
-      setAnnotationReplyJobs(next)
-
-      if (err instanceof ApiError && err.code === 'no_annotation_actor') {
-        const message = t('ann.aiReply.noActor')
-        setAnnotationReplyErrors((previous) => ({
-          ...previous,
-          [ann.id]: { message, settingsLink: true },
-        }))
-        flash.warning(message)
-        return
-      }
-      const message =
-        err instanceof ApiError
-          ? err.summary
-          : err instanceof Error
-            ? err.message
-            : t('ann.aiReply.failedStart')
-      setAnnotationReplyErrors((previous) => ({
-        ...previous,
-        [ann.id]: { message },
-      }))
-      flash.error(message)
     }
   }
 
@@ -3617,11 +3439,15 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 onConfirm={(annotation) => void handleConfirm(annotation)}
                 onUnconfirm={setUnconfirmAnnotationTarget}
                 onReply={handleReply}
-                onRequestAiReply={(annotation) =>
-                  void handleRequestAnnotationReply(annotation)
+                onOpenChat={(annotation) =>
+                  handleNewConversation([
+                    {
+                      type: 'annotation',
+                      id: annotation.id,
+                      document_id: annotation.document_id,
+                    },
+                  ])
                 }
-                aiReplyingIds={annotationReplyingIds}
-                aiReplyErrors={annotationReplyErrors}
                 onDeleteReply={handleDeleteReply}
                 onDelete={setDeleteAnnotationTarget}
                 busyId={busyId}

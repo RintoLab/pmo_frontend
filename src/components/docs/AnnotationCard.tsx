@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 import {
   Bot,
   Check,
   ChevronDown,
   ChevronRight,
   GripVertical,
-  LoaderCircle,
+  MessagesSquare,
   MessageSquareReply,
   RotateCcw,
   Trash2,
@@ -37,9 +36,7 @@ export function AnnotationCard({
   onConfirm,
   onUnconfirm,
   onReply,
-  onRequestAiReply,
-  aiReplyLoading = false,
-  aiReplyError = null,
+  onOpenChat,
   onDeleteReply,
   onDelete,
   busy = false,
@@ -56,9 +53,7 @@ export function AnnotationCard({
   onConfirm?: (ann: Annotation) => void
   onUnconfirm?: (ann: Annotation) => void
   onReply?: (ann: Annotation, body: string) => Promise<void> | void
-  onRequestAiReply?: (ann: Annotation) => void
-  aiReplyLoading?: boolean
-  aiReplyError?: { message: string; settingsLink?: boolean } | null
+  onOpenChat?: (ann: Annotation) => void
   onDeleteReply?: (ann: Annotation, replyId: string) => Promise<void> | void
   onDelete?: (ann: Annotation) => void
   busy?: boolean
@@ -333,48 +328,20 @@ export function AnnotationCard({
                   </Button>
                 ) : null}
 
-                {onRequestAiReply ? (
+                {onOpenChat ? (
                   <Button
                     size="icon"
                     variant="ghost"
-                    onClick={() => onRequestAiReply(annotation)}
-                    disabled={aiReplyLoading}
+                    onClick={() => onOpenChat(annotation)}
                     className="size-8 bg-info-soft/60 text-info hover:bg-info-soft"
-                    aria-label={t('ann.aiReply.action')}
-                    title={t('ann.aiReply.action')}
-                    aria-busy={aiReplyLoading}
+                    aria-label={t('ann.chat.action')}
+                    title={t('ann.chat.action')}
                   >
-                    {aiReplyLoading ? (
-                      <LoaderCircle className="size-3.5 animate-spin" />
-                    ) : (
-                      <Bot className="size-3.5" />
-                    )}
+                    <MessagesSquare className="size-3.5" />
                   </Button>
                 ) : null}
 
               </footer>
-
-              {aiReplyError ? (
-                <div
-                  role="alert"
-                  className={cn(
-                    'mt-2 rounded-md border px-2.5 py-2 text-[0.78rem] leading-snug text-card-foreground',
-                    aiReplyError.settingsLink
-                      ? 'border-warning/30 bg-warning-soft/40'
-                      : 'border-destructive/25 bg-destructive-soft/35',
-                  )}
-                >
-                  <span>{aiReplyError.message}</span>
-                  {aiReplyError.settingsLink ? (
-                    <>
-                      {' '}
-                      <Link to="/settings/actors" className="font-medium underline">
-                        {t('ann.aiReply.goSettings')}
-                      </Link>
-                    </>
-                  ) : null}
-                </div>
-              ) : null}
 
               {replyOpen ? (
                 <div className="mt-2 flex flex-col gap-1.5">

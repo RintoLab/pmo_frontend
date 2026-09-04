@@ -31,9 +31,7 @@ export function AnnotationSidebar({
   onConfirm,
   onUnconfirm,
   onReply,
-  onRequestAiReply,
-  aiReplyingIds,
-  aiReplyErrors,
+  onOpenChat,
   onDeleteReply,
   onDelete,
   busyId,
@@ -61,11 +59,7 @@ export function AnnotationSidebar({
   onConfirm?: (ann: Annotation) => void
   onUnconfirm?: (ann: Annotation) => void
   onReply?: (ann: Annotation, body: string) => Promise<void> | void
-  onRequestAiReply?: (ann: Annotation) => void
-  aiReplyingIds?: ReadonlySet<string>
-  aiReplyErrors?: Readonly<
-    Record<string, { message: string; settingsLink?: boolean } | undefined>
-  >
+  onOpenChat?: (ann: Annotation) => void
   onDeleteReply?: (ann: Annotation, replyId: string) => Promise<void> | void
   onDelete?: (ann: Annotation) => void
   busyId?: string | null
@@ -276,9 +270,7 @@ export function AnnotationSidebar({
                   onConfirm={onConfirm}
                   onUnconfirm={onUnconfirm}
                   onReply={onReply}
-                  onRequestAiReply={onRequestAiReply}
-                  aiReplyLoading={aiReplyingIds?.has(ann.id)}
-                  aiReplyError={aiReplyErrors?.[ann.id] ?? null}
+                  onOpenChat={onOpenChat}
                   onDeleteReply={onDeleteReply}
                   onDelete={onDelete}
                   busy={busyId === ann.id}
@@ -309,9 +301,7 @@ export function AnnotationSidebar({
                           onConfirm={onConfirm}
                           onUnconfirm={onUnconfirm}
                           onReply={onReply}
-                          onRequestAiReply={onRequestAiReply}
-                          aiReplyLoading={aiReplyingIds?.has(ann.id)}
-                          aiReplyError={aiReplyErrors?.[ann.id] ?? null}
+                          onOpenChat={onOpenChat}
                           onDeleteReply={onDeleteReply}
                           onDelete={onDelete}
                           busy={busyId === ann.id}

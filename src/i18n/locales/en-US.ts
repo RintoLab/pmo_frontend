@@ -1045,6 +1045,7 @@ const dict: Record<MessageKey, string> = {
   'ann.unconfirmConfirmTitle': 'Remove annotation confirmation',
   'ann.unconfirmConfirmBody': 'This also clears the linked revision pointer. Confirming again will not restore that link; it must be selected in a later commit. Continue?',
   'ann.aiReply.action': 'Ask AI to reply',
+  'ann.chat.action': 'Discuss in chat',
   'ann.aiReply.noActor': 'No AI is configured to reply to annotations.',
   'ann.aiReply.goSettings': 'Open settings',
   'ann.aiReply.failedStart': 'Could not start the AI reply',

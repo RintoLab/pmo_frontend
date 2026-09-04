@@ -974,6 +974,7 @@ export default {
   'ann.unconfirmConfirmTitle': '撤销批注确认',
   'ann.unconfirmConfirmBody': '撤销会同时清除关联的修订指针。之后再次确认不会自动恢复原来的修订关联，需要重新走提交勾选。继续撤销？',
   'ann.aiReply.action': '让 AI 回复',
+  'ann.chat.action': '在聊天中讨论',
   'ann.aiReply.noActor': '还没有配置负责回复批注的 AI。',
   'ann.aiReply.goSettings': '前往设置',
   'ann.aiReply.failedStart': '无法发起 AI 回复',
