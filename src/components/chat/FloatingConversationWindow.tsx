@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { MessageCircle, MessageSquarePlus, X } from 'lucide-react'
+import { MessageCircle, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/i18n/context'
 import {
@@ -83,7 +83,7 @@ export function FloatingConversationWindow({
           role="region"
           aria-label={t('conv.new')}
           className={cn(
-            'pointer-events-auto flex max-w-[calc(100vw-2.5rem)] shrink-0 items-center gap-1.5 rounded-2xl border bg-card/95 p-1.5 shadow-card backdrop-blur-md transition-colors',
+            'pointer-events-auto flex h-10 max-w-[calc(100vw-2.5rem)] shrink-0 items-center overflow-hidden rounded-[10px] border bg-card/95 shadow-card backdrop-blur-md transition-colors',
             dragOver
               ? 'border-primary bg-primary-soft ring-2 ring-primary/25'
               : 'border-border',
@@ -120,7 +120,7 @@ export function FloatingConversationWindow({
             onClick={() => onOpenChange(!open)}
             title={open ? t('chat.collapse') : t('chat.open')}
             className={cn(
-              'flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors hover:bg-muted hover:text-heading',
+              'flex h-full w-[39px] shrink-0 cursor-pointer items-center justify-center transition-colors hover:bg-muted hover:text-heading',
               dragOver ? 'text-primary' : 'text-muted-foreground',
             )}
           >
@@ -132,14 +132,17 @@ export function FloatingConversationWindow({
           </button>
           <Button
             type="button"
-            variant="primary"
+            variant="ghost"
             size="sm"
             aria-label={t('conv.new')}
             onClick={onStart}
             loading={starting}
-            className="shrink-0 rounded-xl"
+            className={cn(
+              'h-full shrink-0 rounded-none border-0 border-l border-border bg-transparent px-3 text-heading hover:bg-muted/70 hover:text-heading',
+              dragOver && 'border-primary/30',
+            )}
           >
-            <MessageSquarePlus className="size-3.5" />
+            <Plus className="size-3.5 text-primary" />
             {t('conv.new')}
           </Button>
         </div>
