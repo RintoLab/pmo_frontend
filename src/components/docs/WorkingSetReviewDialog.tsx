@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   GitCommitHorizontal,
+  ListChecks,
   RefreshCw,
 } from 'lucide-react'
 import { listAnnotations } from '@/api/annotations'
@@ -578,14 +579,14 @@ export function WorkingSetReviewButton({
   return (
     <>
       <Button
-        size="sm"
+        size="icon"
         variant="ghost"
-        className="shrink-0"
+        className="size-7 shrink-0"
+        aria-label={t('proposal.workingSet.entry')}
         title={t('proposal.workingSet.entryTitle')}
         onClick={() => setOpen(true)}
       >
-        <GitCommitHorizontal />
-        {t('proposal.workingSet.entry')}
+        <ListChecks className="size-3.5" />
       </Button>
       <WorkingSetReviewDialog
         open={open}

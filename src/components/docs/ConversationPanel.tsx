@@ -10,18 +10,24 @@ import {
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
+  BookOpen,
   Bot,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Circle,
+  ClipboardCheck,
   FileText,
+  FileSearch,
   Folder,
   HelpCircle,
   Link2,
   Loader2,
   Maximize2,
   MessageSquare,
+  MessageSquareReply,
   MessageSquarePlus,
   Minimize2,
   Paperclip,
@@ -388,32 +394,32 @@ export function ConversationPanelExpandButton({
   const { t } = useI18n()
   const label = expanded ? t('conv.panel.collapse') : t('conv.panel.expand')
   return (
-    <span className="inline-flex h-[30px] shrink-0 items-center overflow-hidden rounded-full border border-border bg-card">
+    <span className="inline-flex shrink-0 items-center">
       <Button
         size="icon"
         variant="ghost"
-        className="size-7 rounded-none border-0"
+        className="size-7 border-0"
         onClick={onToggle}
         aria-label={label}
         aria-expanded={expanded}
         title={label}
       >
         {expanded ? (
-          <Minimize2 className="size-4" />
+          <Minimize2 className="size-3.5" />
         ) : (
-          <Maximize2 className="size-4" />
+          <Maximize2 className="size-3.5" />
         )}
       </Button>
       {onClose ? (
         <Button
           size="icon"
           variant="ghost"
-          className="size-7 rounded-none border-0 border-l border-border"
+          className="size-7 border-0"
           onClick={onClose}
           aria-label={t('common.close')}
           title={t('common.close')}
         >
-          <X className="size-4" />
+          <X className="size-3.5" />
         </Button>
       ) : null}
     </span>
@@ -514,7 +520,6 @@ export function ConversationDetail({
   /** Escape 后把当前 @ 当普通文本；离开该 token 或删掉 @ 后才允许再次触发。 */
   const dismissedMentionStartRef = useRef<number | null>(null)
   const [dragOverPanel, setDragOverPanel] = useState(false)
-  const [resourcesExpanded, setResourcesExpanded] = useState(false)
   // 防御：即使上游偶发拆出多个 AI 碎片，展示层也合成一个回复块
   const displayTurns = useMemo(() => coalesceAdjacentAiTurns(turns), [turns])
   const {
@@ -548,6 +553,45 @@ export function ConversationDetail({
     return out
   }, [topicAnnotations, topicResources])
   const hasTopicRefs = resources.length > 0
+  const resourceTypes = new Set(resources.map((item) => item.type))
+  const quickStartActions = [
+    ...(resourceTypes.has('document')
+      ? [
+          {
+            key: 'read-document',
+            label: t('conv.quickStart.readDocument'),
+            prompt: t('conv.quickStart.readDocumentPrompt'),
+            Icon: BookOpen,
+          },
+          {
+            key: 'review-document',
+            label: t('conv.quickStart.reviewDocument'),
+            prompt: t('conv.quickStart.reviewDocumentPrompt'),
+            Icon: FileSearch,
+          },
+        ]
+      : []),
+    ...(resourceTypes.has('proposal')
+      ? [
+          {
+            key: 'review-proposal',
+            label: t('conv.quickStart.reviewProposal'),
+            prompt: t('conv.quickStart.reviewProposalPrompt'),
+            Icon: ClipboardCheck,
+          },
+        ]
+      : []),
+    ...(resourceTypes.has('annotation')
+      ? [
+          {
+            key: 'reply-annotation',
+            label: t('conv.quickStart.replyAnnotation'),
+            prompt: t('conv.quickStart.replyAnnotationPrompt'),
+            Icon: MessageSquareReply,
+          },
+        ]
+      : []),
+  ]
   const aiModelOptions = useMemo(
     () =>
       aiModelCatalog.flatMap(({ provider, models }) =>
@@ -594,6 +638,39 @@ export function ConversationDetail({
       onClose={onClosePanel}
     />
   ) : null
+  const resourceMenu = showTopicRefs && hasTopicRefs ? (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="relative size-7 shrink-0"
+          aria-label={`${t('conv.resources')} (${resources.length})`}
+          title={t('conv.resources')}
+        >
+          <Link2 className="size-3.5" />
+          <span
+            aria-hidden
+            className="absolute -top-0.5 -right-0.5 flex min-w-3.5 items-center justify-center rounded-full border border-background bg-primary px-0.5 text-[0.52rem] leading-3 text-primary-foreground"
+          >
+            {resources.length > 99 ? '99+' : resources.length}
+          </span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        sideOffset={6}
+        aria-label={t('conv.resources')}
+        className="w-[min(18rem,calc(100vw-2rem))] p-1.5"
+      >
+        <TopicResourceList
+          compact
+          items={resources}
+          onOpenAnnotation={onOpenAnnotation}
+        />
+      </PopoverContent>
+    </Popover>
+  ) : null
 
   function discardAttachments(items: ComposerAttachment[]) {
     for (const item of items) {
@@ -617,7 +694,6 @@ export function ConversationDetail({
     setMention(null)
     dismissedMentionStartRef.current = null
     setDragOverPanel(false)
-    setResourcesExpanded(false)
     setRenameOpen(false)
     setRenameValue('')
   }, [conversation.id, followLatest])
@@ -671,6 +747,22 @@ export function ConversationDetail({
     // @ 被删掉、光标离开该 token，或开始了另一个 @：解除抑制。
     dismissedMentionStartRef.current = null
     setMention(candidate)
+  }
+
+  function insertQuickStartPrompt(prompt: string) {
+    const caret = editorRef.current?.getCaret() ?? composer.length
+    const before = composer.slice(0, caret)
+    const after = composer.slice(caret)
+    const prefix = before.length > 0 && !/\s$/.test(before) ? '\n' : ''
+    const suffix = after.length > 0 && !/^\s/.test(after) ? '\n' : ''
+    const inserted = `${prefix}${prompt}${suffix}`
+    setComposer(`${before}${inserted}${after}`)
+    setMention(null)
+    dismissedMentionStartRef.current = null
+    requestAnimationFrame(() => {
+      editorRef.current?.focus({ preventScroll: true })
+      editorRef.current?.setCaret(caret + inserted.length)
+    })
   }
 
   function addImages(files: FileList | readonly File[] | null) {
@@ -912,6 +1004,7 @@ export function ConversationDetail({
                 </h2>
               </div>
             </div>
+            {resourceMenu}
             {headerSlot}
             {panelToggle}
           </div>
@@ -935,60 +1028,11 @@ export function ConversationDetail({
                 </h2>
               </div>
             </div>
+            {resourceMenu}
             {panelToggle}
           </div>
         ) : null}
       </header>
-
-      {/* 无关联资源时不占空间；多个资源默认折叠，避免挤压消息区域。 */}
-      {showTopicRefs && hasTopicRefs ? (
-        <div className="shrink-0 border-b border-border px-3 py-2">
-          {resources.length > 1 && !isEmpty ? (
-            <button
-              type="button"
-              className={cn(
-                'flex w-full cursor-pointer items-center gap-1.5 rounded-md text-[0.72rem] font-medium text-muted-foreground transition-colors hover:text-heading',
-                resourcesExpanded && 'mb-1.5',
-              )}
-              aria-expanded={resourcesExpanded}
-              aria-label={
-                resourcesExpanded
-                  ? t('conv.resourcesCollapse')
-                  : t('conv.resourcesExpand')
-              }
-              title={
-                resourcesExpanded
-                  ? t('conv.resourcesCollapse')
-                  : t('conv.resourcesExpand')
-              }
-              onClick={() => setResourcesExpanded((value) => !value)}
-            >
-              <Link2 className="size-3.5" />
-              <span>{t('conv.resources')}</span>
-              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.68rem] font-semibold">
-                {resources.length}
-              </span>
-              <ChevronDown
-                className={cn(
-                  'ml-auto size-3.5 transition-transform',
-                  resourcesExpanded && 'rotate-180',
-                )}
-              />
-            </button>
-          ) : (
-            <div className="mb-1.5 flex items-center gap-1.5 text-[0.72rem] font-medium text-muted-foreground">
-              <Link2 className="size-3.5" />
-              <span>{t('conv.resources')}</span>
-              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.68rem] font-semibold">
-                {resources.length}
-              </span>
-            </div>
-          )}
-          {resources.length === 1 || resourcesExpanded || isEmpty ? (
-            <TopicResourceList items={resources} onOpenAnnotation={onOpenAnnotation} />
-          ) : null}
-        </div>
-      ) : null}
 
       {/* messages */}
       <div className="relative min-h-0 flex-1">
@@ -1014,16 +1058,46 @@ export function ConversationDetail({
             ) : null}
 
             {isEmpty ? (
-              <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
-                <h3 className="text-[0.9rem] font-semibold text-heading">
-                  {t('conv.emptyTopic.title')}
-                </h3>
-                <p className="mt-1 text-[0.82rem] text-muted-foreground">
-                  {hasTopicRefs
-                    ? t('conv.emptyTopic.desc')
-                    : t('conv.emptyTopic.descPlain')}
-                </p>
-              </div>
+              showTopicRefs && hasTopicRefs ? (
+                <section className="overflow-hidden rounded-xl border border-border bg-card">
+                  <div className="p-1">
+                    <TopicResourceList
+                      compact
+                      items={resources}
+                      onOpenAnnotation={onOpenAnnotation}
+                    />
+                  </div>
+                  {quickStartActions.length > 0 ? (
+                    <div className="border-t border-border bg-muted/30 px-2.5 py-2.5">
+                      <h3 className="text-[0.82rem] font-semibold text-heading">
+                        {t('conv.quickStart.title')}
+                      </h3>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {quickStartActions.map(({ key, label, prompt, Icon }) => (
+                          <button
+                            key={key}
+                            type="button"
+                            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2 text-[0.72rem] font-medium text-heading transition-colors hover:border-primary/35 hover:bg-primary-soft hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            onClick={() => insertQuickStartPrompt(prompt)}
+                          >
+                            <Icon className="size-3.5 text-muted-foreground" />
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </section>
+              ) : (
+                <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
+                  <h3 className="text-[0.9rem] font-semibold text-heading">
+                    {t('conv.emptyTopic.title')}
+                  </h3>
+                  <p className="mt-1 text-[0.82rem] text-muted-foreground">
+                    {t('conv.emptyTopic.descPlain')}
+                  </p>
+                </div>
+              )
             ) : (
               <div className="flex flex-col gap-3">
                 {displayTurns.map((m) => (
@@ -1053,47 +1127,13 @@ export function ConversationDetail({
       ) : null}
 
       {/* composer */}
-      <div className="shrink-0 border-t border-border px-3 pt-2 pb-3">
-        {usesChatModel && aiModelOptions.length > 0 ? (
-          <div className="mb-2 grid min-w-0 grid-cols-[minmax(0,1.8fr)_minmax(0,0.8fr)] gap-1.5">
-            <Select
-              aria-label={`${t('actors.provider')} / ${t('actors.model')}`}
-              value={selectedModelOption?.value ?? ''}
-              disabled={Boolean(connecting) || streaming || sending}
-              className="min-w-0 py-1.5 text-[0.78rem]"
-              placeholder={`${t('actors.providerPlaceholder')} / ${t('actors.modelPlaceholder')}`}
-              options={aiModelOptions.map((item) => ({
-                value: item.value,
-                label: item.label,
-              }))}
-              onValueChange={(value) => {
-                const choice = aiModelOptions.find((item) => item.value === value)
-                if (!choice) return
-                const next = resolveAiModelSelection(aiModelCatalog, {
-                  ...aiSelection,
-                  provider: choice.provider,
-                  model: choice.model.model,
-                })
-                if (next) onAiSelectionChange(next)
-              }}
-            />
-            <Select
-              aria-label={t('actors.thinkingLevel')}
-              value={aiSelection?.thinking_level ?? ''}
-              disabled={Boolean(connecting) || streaming || sending || !selectedModel}
-              className="min-w-0 py-1.5 text-[0.78rem]"
-              placeholder={t('actors.thinkingLevelPlaceholder')}
-              options={thinkingLevels.map((level) => ({ value: level, label: level }))}
-              onValueChange={(thinking_level) => {
-                if (!aiSelection || !thinking_level) return
-                onAiSelectionChange({ ...aiSelection, thinking_level })
-              }}
-            />
-          </div>
-        ) : null}
-        <div className="relative rounded-2xl border border-input bg-background px-2 py-2 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/15">
+      <div className="shrink-0 border-t border-border p-1.5">
+        <div className="relative rounded-xl border border-input bg-background focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/15">
           {composerAttachments.length > 0 ? (
-            <div className="mb-2 flex gap-2 overflow-x-auto px-1 pb-0.5" aria-label={t('conv.image.pending')}>
+            <div
+              className="flex gap-2 overflow-x-auto px-2 pt-2 pb-1"
+              aria-label={t('conv.image.pending')}
+            >
               {composerAttachments.map((item) => (
                 <div key={item.clientId} className="relative shrink-0">
                   <AttachmentPreview
@@ -1127,7 +1167,44 @@ export function ConversationDetail({
               ))}
             </div>
           ) : null}
-          <div className="flex items-end gap-1.5">
+          {usesChatModel && aiModelOptions.length > 0 ? (
+            <div className="flex h-9 min-w-0 items-center gap-1 border-b border-border px-1.5">
+              <Select
+                aria-label={`${t('actors.provider')} / ${t('actors.model')}`}
+                value={selectedModelOption?.value ?? ''}
+                disabled={Boolean(connecting) || streaming || sending}
+                className="w-auto min-w-0 max-w-[72%] border-transparent bg-transparent px-1.5 py-1 text-[0.72rem] font-medium hover:bg-muted data-[state=open]:bg-muted"
+                placeholder={`${t('actors.providerPlaceholder')} / ${t('actors.modelPlaceholder')}`}
+                options={aiModelOptions.map((item) => ({
+                  value: item.value,
+                  label: item.label,
+                }))}
+                onValueChange={(value) => {
+                  const choice = aiModelOptions.find((item) => item.value === value)
+                  if (!choice) return
+                  const next = resolveAiModelSelection(aiModelCatalog, {
+                    ...aiSelection,
+                    provider: choice.provider,
+                    model: choice.model.model,
+                  })
+                  if (next) onAiSelectionChange(next)
+                }}
+              />
+              <Select
+                aria-label={t('actors.thinkingLevel')}
+                value={aiSelection?.thinking_level ?? ''}
+                disabled={Boolean(connecting) || streaming || sending || !selectedModel}
+                className="ml-auto w-auto min-w-0 border-transparent bg-transparent px-1.5 py-1 text-[0.72rem] hover:bg-muted data-[state=open]:bg-muted"
+                placeholder={t('actors.thinkingLevelPlaceholder')}
+                options={thinkingLevels.map((level) => ({ value: level, label: level }))}
+                onValueChange={(thinking_level) => {
+                  if (!aiSelection || !thinking_level) return
+                  onAiSelectionChange({ ...aiSelection, thinking_level })
+                }}
+              />
+            </div>
+          ) : null}
+          <div className="relative px-2 py-2">
             <input
               ref={attachmentInputRef}
               type="file"
@@ -1138,156 +1215,159 @@ export function ConversationDetail({
               onChange={(event) => addImages(event.target.files)}
             />
             <ResourceMentionMenu
-            ref={mentionMenuRef}
-            open={mention !== null}
-            query={mention?.query ?? ''}
-            context={mentionContext}
-            onClose={() => setMention(null)}
-            onSelect={(resource) => {
-              const current = mention
-              if (!current) return
-              let refIndex = composerRefs.findIndex((item) => item.key === resource.key)
-              const nextRefs = [...composerRefs]
-              if (refIndex < 0) {
-                refIndex = nextRefs.length
-                nextRefs.push(resource)
-              }
-              const inserted = insertInlineRef(
-                composer,
-                current.start,
-                current.end,
-                refIndex,
-                resource.type,
-              )
-              setComposer(inserted.content)
-              setComposerRefs(nextRefs)
-              setMention(null)
-              dismissedMentionStartRef.current = null
-              requestAnimationFrame(() => {
-                editorRef.current?.focus()
-                editorRef.current?.setCaret(inserted.caret)
-              })
-            }}
-          />
-            <InlineReferenceEditor
-            ref={editorRef}
-            value={composer}
-            refs={composerRefs}
-            onChange={(value, caret) => {
-              setComposer(value)
-              updateMention(value, caret)
-            }}
-            onClick={updateMention}
-            onCaretMove={updateMention}
-            onBlur={() => setMention(null)}
-            onRemoveRef={(index) => {
-              setComposer(removeInlineRef(composer, index))
-              setComposerRefs((previous) =>
-                previous.filter((_, itemIndex) => itemIndex !== index),
-              )
-              requestAnimationFrame(() => editorRef.current?.focus())
-            }}
-            onPasteImages={addImages}
-            className={
-              composerExpanded
-                ? 'h-[40vh] min-h-40 max-h-[28rem]'
-                : 'min-h-16 max-h-40'
-            }
-            placeholder={
-              connecting
-                ? t('conv.connecting')
-                : isEmpty
-                  ? t('conv.composer.emptyPlaceholder')
-                  : t('conv.composer.placeholder')
-            }
-            disabled={Boolean(connecting)}
-            onKeyDown={(e) => {
-              // Escape 直接在输入框这一层消费。菜单卸载/重渲染不能参与焦点处理，
-              // 否则 selection 事件会用仍在文本里的 @ 把菜单再次打开。
-              if (e.key === 'Escape' && mention && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                e.stopPropagation()
-                dismissedMentionStartRef.current = mention.start
+              ref={mentionMenuRef}
+              open={mention !== null}
+              query={mention?.query ?? ''}
+              context={mentionContext}
+              onClose={() => setMention(null)}
+              onSelect={(resource) => {
+                const current = mention
+                if (!current) return
+                let refIndex = composerRefs.findIndex((item) => item.key === resource.key)
+                const nextRefs = [...composerRefs]
+                if (refIndex < 0) {
+                  refIndex = nextRefs.length
+                  nextRefs.push(resource)
+                }
+                const inserted = insertInlineRef(
+                  composer,
+                  current.start,
+                  current.end,
+                  refIndex,
+                  resource.type,
+                )
+                setComposer(inserted.content)
+                setComposerRefs(nextRefs)
                 setMention(null)
+                dismissedMentionStartRef.current = null
                 requestAnimationFrame(() => {
-                  const editor = editorRef.current
-                  const root = document.activeElement
-                  if (editor && !(root instanceof HTMLElement && root.isContentEditable)) {
-                    editor.focus({ preventScroll: true })
-                  }
+                  editorRef.current?.focus()
+                  editorRef.current?.setCaret(inserted.caret)
                 })
-                return
+              }}
+            />
+            <InlineReferenceEditor
+              ref={editorRef}
+              value={composer}
+              refs={composerRefs}
+              onChange={(value, caret) => {
+                setComposer(value)
+                updateMention(value, caret)
+              }}
+              onClick={updateMention}
+              onCaretMove={updateMention}
+              onBlur={() => setMention(null)}
+              onRemoveRef={(index) => {
+                setComposer(removeInlineRef(composer, index))
+                setComposerRefs((previous) =>
+                  previous.filter((_, itemIndex) => itemIndex !== index),
+                )
+                requestAnimationFrame(() => editorRef.current?.focus())
+              }}
+              onPasteImages={addImages}
+              className={cn(
+                'pb-10 pr-28',
+                composerExpanded
+                  ? 'h-[40vh] min-h-40 max-h-[28rem]'
+                  : 'min-h-20 max-h-40',
+              )}
+              placeholder={
+                connecting
+                  ? t('conv.connecting')
+                  : isEmpty
+                    ? t('conv.composer.emptyPlaceholder')
+                    : t('conv.composer.placeholder')
               }
+              disabled={Boolean(connecting)}
+              onKeyDown={(e) => {
+                // Escape 直接在输入框这一层消费。菜单卸载/重渲染不能参与焦点处理，
+                // 否则 selection 事件会用仍在文本里的 @ 把菜单再次打开。
+                if (e.key === 'Escape' && mention && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  dismissedMentionStartRef.current = mention.start
+                  setMention(null)
+                  requestAnimationFrame(() => {
+                    const editor = editorRef.current
+                    const root = document.activeElement
+                    if (editor && !(root instanceof HTMLElement && root.isContentEditable)) {
+                      editor.focus({ preventScroll: true })
+                    }
+                  })
+                  return
+                }
 
-              const mentionHandled =
-                !e.nativeEvent.isComposing &&
-                mentionMenuRef.current?.handleKeyDown(e)
-              if (mentionHandled) {
-                e.preventDefault()
-                e.stopPropagation()
-                return
-              }
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                void submit()
-              }
-            }}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="shrink-0"
-            disabled={Boolean(connecting) || sending || !attachmentActorId}
-            aria-label={t('conv.image.upload')}
-            title={attachmentActorId ? t('conv.image.upload') : t('conv.needActors')}
-            onClick={() => attachmentInputRef.current?.click()}
-          >
-            <Paperclip className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="shrink-0"
-            aria-label={
-              composerExpanded
-                ? t('conv.composer.collapse')
-                : t('conv.composer.expand')
-            }
-            aria-pressed={composerExpanded}
-            title={
-              composerExpanded
-                ? t('conv.composer.collapse')
-                : t('conv.composer.expand')
-            }
-            onClick={() => setComposerExpanded((current) => !current)}
-          >
-            {composerExpanded ? (
-              <Minimize2 className="size-4" />
-            ) : (
-              <Maximize2 className="size-4" />
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="primary"
-            size="icon"
-            className="shrink-0"
-            disabled={
-              Boolean(connecting) ||
-              !composer.trim() ||
-              sending ||
-              composerAttachments.some((item) => item.status !== 'ready') ||
-              !assistantSelectionReady
-            }
-            loading={sending}
-            aria-label={t('conv.send')}
-            title={t('conv.send')}
-            onClick={() => void submit()}
-          >
-            <SendHorizontal className="size-4" />
-          </Button>
+                const mentionHandled =
+                  !e.nativeEvent.isComposing &&
+                  mentionMenuRef.current?.handleKeyDown(e)
+                if (mentionHandled) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  return
+                }
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  void submit()
+                }
+              }}
+            />
+            <div className="absolute right-2 bottom-2 flex items-center gap-0.5 rounded-xl border border-border bg-card/95 p-0.5 shadow-sm backdrop-blur-sm">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0"
+                disabled={Boolean(connecting) || sending || !attachmentActorId}
+                aria-label={t('conv.image.upload')}
+                title={attachmentActorId ? t('conv.image.upload') : t('conv.needActors')}
+                onClick={() => attachmentInputRef.current?.click()}
+              >
+                <Paperclip className="size-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0"
+                aria-label={
+                  composerExpanded
+                    ? t('conv.composer.collapse')
+                    : t('conv.composer.expand')
+                }
+                aria-pressed={composerExpanded}
+                title={
+                  composerExpanded
+                    ? t('conv.composer.collapse')
+                    : t('conv.composer.expand')
+                }
+                onClick={() => setComposerExpanded((current) => !current)}
+              >
+                {composerExpanded ? (
+                  <ChevronsDownUp className="size-3.5" />
+                ) : (
+                  <ChevronsUpDown className="size-3.5" />
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="icon"
+                className="size-7 shrink-0"
+                disabled={
+                  Boolean(connecting) ||
+                  !composer.trim() ||
+                  sending ||
+                  composerAttachments.some((item) => item.status !== 'ready') ||
+                  !assistantSelectionReady
+                }
+                loading={sending}
+                aria-label={t('conv.send')}
+                title={t('conv.send')}
+                onClick={() => void submit()}
+              >
+                <SendHorizontal className="size-3.5" />
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -1352,6 +1432,7 @@ function ResourceIcon({ type }: { type: string }) {
   if (type === 'annotation') return <MessageSquare className="size-3.5" />
   if (type === 'project') return <Folder className="size-3.5" />
   if (type === 'attachment') return <Paperclip className="size-3.5" />
+  if (type === 'proposal') return <ClipboardCheck className="size-3.5" />
   return <Link2 className="size-3.5" />
 }
 
@@ -1365,41 +1446,64 @@ function resourceStatusLabel(
 function TopicResourceList({
   items,
   onOpenAnnotation,
+  compact = false,
 }: {
   items: TopicResourceRef[]
   onOpenAnnotation?: (annotationId: string) => void
+  compact?: boolean
 }) {
   const { t } = useI18n()
   return (
-    <ul className="flex max-h-36 flex-col gap-1 overflow-y-auto" aria-label={t('conv.resources')}>
+    <ul
+      className={cn(
+        'flex flex-col overflow-y-auto',
+        compact ? 'max-h-48 gap-0.5' : 'max-h-36 gap-1',
+      )}
+      aria-label={t('conv.resources')}
+    >
       {items.map((item) => {
         const confirmed = item.confirmed === true
         const interactive = Boolean(
           item.href || (item.type === 'annotation' && onOpenAnnotation),
         )
+        const tooltip = [resourceLabel(item.type, t), item.title, item.subtitle]
+          .filter(Boolean)
+          .join(' · ')
         const content = (
           <>
             <span className="shrink-0 text-muted-foreground">
               <ResourceIcon type={item.type} />
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[0.8rem] font-medium text-heading">
+            {compact ? (
+              <span className="min-w-0 flex-1 truncate text-[0.75rem] font-medium text-heading">
                 {item.title}
               </span>
-              <span className="block truncate text-[0.68rem] text-muted-foreground">
-                {resourceLabel(item.type, t)}
-                {item.subtitle ? ` · ${item.subtitle}` : ''}
+            ) : (
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[0.8rem] font-medium text-heading">
+                  {item.title}
+                </span>
+                <span className="block truncate text-[0.68rem] text-muted-foreground">
+                  {resourceLabel(item.type, t)}
+                  {item.subtitle ? ` · ${item.subtitle}` : ''}
+                </span>
               </span>
-            </span>
+            )}
             {confirmed ? (
-              <span className="shrink-0 text-[0.68rem] text-muted-foreground">
+              <span
+                className={cn(
+                  'shrink-0 text-muted-foreground',
+                  compact ? 'rounded-full bg-muted px-1.5 py-0.5 text-[0.62rem]' : 'text-[0.68rem]',
+                )}
+              >
                 {t('conv.ref.confirmed')}
               </span>
             ) : null}
             {item.status ? (
               <span
                 className={cn(
-                  'shrink-0 rounded-full px-1.5 py-0.5 text-[0.66rem] font-medium',
+                  'shrink-0 rounded-full px-1.5 py-0.5 font-medium',
+                  compact ? 'text-[0.62rem]' : 'text-[0.66rem]',
                   item.status === 'decision_pending' && 'bg-warning-soft text-warning',
                   item.status === 'ready' && 'bg-primary-soft text-primary',
                   item.status === 'accepted' && 'bg-success-soft text-success',
@@ -1416,8 +1520,14 @@ function TopicResourceList({
           </>
         )
         const className = cn(
-          'flex w-full items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left',
-          interactive && 'transition-colors hover:border-input hover:bg-muted',
+          'flex w-full items-center text-left',
+          compact
+            ? 'min-h-7 gap-1.5 rounded-md border border-transparent bg-transparent px-1.5 py-1'
+            : 'gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5',
+          interactive &&
+            (compact
+              ? 'transition-colors hover:bg-muted'
+              : 'transition-colors hover:border-input hover:bg-muted'),
         )
 
         return (
@@ -1425,18 +1535,22 @@ function TopicResourceList({
             {item.type === 'annotation' && onOpenAnnotation ? (
               <button
                 type="button"
-                title={t('conv.ref.clickAnn')}
+                title={tooltip}
                 onClick={() => onOpenAnnotation(item.id)}
                 className={cn(className, 'cursor-pointer')}
               >
                 {content}
               </button>
             ) : item.href ? (
-              <Link to={item.href} className={cn(className, 'no-underline hover:no-underline')}>
+              <Link
+                to={item.href}
+                title={tooltip}
+                className={cn(className, 'no-underline hover:no-underline')}
+              >
                 {content}
               </Link>
             ) : (
-              <div className={className}>{content}</div>
+              <div className={className} title={tooltip}>{content}</div>
             )}
           </li>
         )

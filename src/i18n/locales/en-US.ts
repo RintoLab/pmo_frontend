@@ -1147,6 +1147,15 @@ const dict: Record<MessageKey, string> = {
   'conv.emptyTopic.desc':
     'References are prefilled. Ask something like “How should we align these?”',
   'conv.emptyTopic.descPlain': 'Just ask a question to start. The first message heats the topic.',
+  'conv.quickStart.title': 'Quick start',
+  'conv.quickStart.readDocument': 'Read documents',
+  'conv.quickStart.readDocumentPrompt': 'Read the related documents and summarize their main content and structure.',
+  'conv.quickStart.reviewDocument': 'Review documents',
+  'conv.quickStart.reviewDocumentPrompt': 'Review the related documents and identify issues, risks, and improvements.',
+  'conv.quickStart.reviewProposal': 'Review proposals',
+  'conv.quickStart.reviewProposalPrompt': 'Review the related proposals for completeness and soundness, and identify what should change.',
+  'conv.quickStart.replyAnnotation': 'Reply to notes',
+  'conv.quickStart.replyAnnotationPrompt': 'Use the related context to draft clear, specific replies to these notes.',
   'conv.pendingQuestion': 'A question is waiting',
   'conv.sendError.title': 'Send failed: a reference is gone',
   'conv.sendError.body':

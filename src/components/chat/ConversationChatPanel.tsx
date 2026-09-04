@@ -24,6 +24,7 @@ import {
 } from '@/api/conversations'
 import { getDocument } from '@/api/documents'
 import { getProject } from '@/api/projects'
+import { getConversationWorkingSet } from '@/api/proposals'
 import {
   ConversationDetail,
   ConversationList,
@@ -229,7 +230,7 @@ export const ConversationChatPanel = forwardRef<
               : undefined,
     }))
     setTopicResources(placeholders)
-    if (resourceRefs.length === 0) return () => { cancelled = true }
+    if (resourceRefs.length === 0 && !activeId) return () => { cancelled = true }
 
     const documents = new Map<string, ReturnType<typeof getDocument>>()
     const loadDocument = (id: string) => {
@@ -241,7 +242,7 @@ export const ConversationChatPanel = forwardRef<
       return request
     }
 
-    void Promise.all(
+    const resolvedMessageResources = Promise.all(
       resourceRefs.map(async (resource): Promise<TopicResourceRef> => {
         const fallback = placeholders.find(
           (item) => item.type === resource.type && item.id === resource.id,
@@ -284,12 +285,68 @@ export const ConversationChatPanel = forwardRef<
           return fallback
         }
       }),
-    ).then((resources) => {
-      if (!cancelled) setTopicResources(resources)
-    })
+    )
+
+    const workingSetResources = activeId
+      ? getConversationWorkingSet(activeId)
+          .then(({ data }) => {
+            const documents: TopicResourceRef[] = data.documents.map(({ document }) => ({
+              type: 'document',
+              id: document.id,
+              title: documentTitle(document),
+              href: `/documents/${encodeURIComponent(document.id)}`,
+            }))
+            const proposals: TopicResourceRef[] = data.documents.flatMap(
+              ({ document, proposals: documentProposals }) =>
+                documentProposals.map((proposal) => {
+                  const firstContentLine = proposal.content
+                    .split(/\r?\n/)
+                    .map((line) => line.trim())
+                    .find(Boolean)
+                    ?.replace(/^#{1,6}\s+/, '')
+                  return {
+                    type: 'proposal',
+                    id: proposal.id,
+                    title:
+                      proposal.change_summary?.trim() ||
+                      firstContentLine ||
+                      t('conv.ref.proposal'),
+                    subtitle: documentTitle(document),
+                    href: `/documents/${encodeURIComponent(document.id)}/review`,
+                    status:
+                      proposal.status === 'live'
+                        ? proposal.contended
+                          ? 'decision_pending' as const
+                          : 'ready' as const
+                        : proposal.status,
+                  }
+                }),
+            )
+            return { documents, proposals }
+          })
+          .catch(() => ({ documents: [], proposals: [] }))
+      : Promise.resolve({ documents: [], proposals: [] })
+
+    void Promise.all([resolvedMessageResources, workingSetResources]).then(
+      ([messageResources, workingSet]) => {
+        if (cancelled) return
+        const resources: TopicResourceRef[] = []
+        const seen = new Set<string>()
+        const push = (resource: TopicResourceRef) => {
+          const key = `${resource.type}:${resource.id}`
+          if (seen.has(key)) return
+          seen.add(key)
+          resources.push(resource)
+        }
+        workingSet.documents.forEach(push)
+        messageResources.forEach(push)
+        workingSet.proposals.forEach(push)
+        setTopicResources(resources)
+      },
+    )
 
     return () => { cancelled = true }
-  }, [resourceKey, t])
+  }, [activeId, resourceKey, t])
 
   const detachChannel = useCallback(() => {
     channelRef.current?.detach()
