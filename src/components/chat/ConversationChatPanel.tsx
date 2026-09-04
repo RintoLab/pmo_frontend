@@ -936,8 +936,8 @@ export const ConversationChatPanel = forwardRef<
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <header
         className={cn(
-          'flex h-12 shrink-0 items-center border-b border-border bg-transparent',
-          listCollapsed ? 'justify-center px-1' : 'gap-2 px-3.5',
+          'flex h-12 shrink-0 items-center border-b border-border bg-background',
+          listCollapsed ? 'justify-center px-1' : 'gap-1.5 px-3.5',
         )}
       >
         {!listCollapsed ? (
