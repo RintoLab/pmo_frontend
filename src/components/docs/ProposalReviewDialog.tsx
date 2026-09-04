@@ -8,6 +8,7 @@ import {
   FileText,
   GitCompareArrows,
   GitCommitHorizontal,
+  LoaderCircle,
   Sparkles,
   TextCursorInput,
 } from 'lucide-react'
@@ -93,6 +94,9 @@ type PreviewMode = 'release' | 'candidates'
 type PreviewDisplay = 'diff' | 'latest'
 type ChangeFilter = 'selected' | 'deferred' | 'contended' | null
 
+const toolbarActionButtonClassName =
+  "h-6 shrink-0 border-border bg-card px-2.5 py-0 text-xs shadow-none hover:bg-muted/60 focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&_svg:not([class*='size-'])]:size-3.5"
+
 function ProposalReviewFrame({
   presentation,
   open,
@@ -131,10 +135,17 @@ function ProposalReviewFrame({
   )
 }
 
-function ProposalReviewToolbar({ context }: { context: ReactNode }) {
+function ProposalReviewToolbar({
+  context,
+  actions,
+}: {
+  context: ReactNode
+  actions: ReactNode
+}) {
   return (
-    <header className="flex shrink-0 items-center gap-4 border-b border-border/60 bg-background px-5 py-2 lg:h-12">
+    <header className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-background px-5 py-2 lg:h-12">
       <div className="min-w-0 flex-1">{context}</div>
+      <div className="flex shrink-0 items-center gap-2">{actions}</div>
     </header>
   )
 }
@@ -764,6 +775,79 @@ export function ProposalReviewDialog({
         {previewDisplayToggle}
       </div>
     )
+  const selectedConflictVersion = conflictPreviewProposal
+    ? (activeConflictCandidate?.proposals.findIndex(
+        (proposal) => proposal.id === conflictPreviewProposal.id,
+      ) ?? -1) + 1
+    : 0
+  const toolbarActions = activeConflictCandidate ? (
+    <>
+      <Button
+        variant="secondary"
+        size="sm"
+        className={cn(
+          toolbarActionButtonClassName,
+          'w-8 px-0 text-muted-foreground hover:text-heading',
+        )}
+        aria-label={t('proposal.assembly.resolveAi')}
+        title={t('proposal.assembly.resolveAi')}
+        aria-busy={busy === 'discuss'}
+        disabled={Boolean(busy)}
+        onClick={() => void discuss(activeConflictCandidate.proposals)}
+      >
+        {busy === 'discuss' ? <LoaderCircle className="animate-spin" /> : <Sparkles />}
+      </Button>
+      <Button
+        variant="primary"
+        size="sm"
+        className={cn(
+          toolbarActionButtonClassName,
+          'border-primary bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground',
+        )}
+        aria-label={
+          conflictPreviewProposal
+            ? t('proposal.assembly.adoptVersion', { n: selectedConflictVersion })
+            : t('proposal.assembly.selectVersion')
+        }
+        title={
+          conflictPreviewProposal
+            ? t('proposal.assembly.adoptVersion', { n: selectedConflictVersion })
+            : t('proposal.assembly.selectVersion')
+        }
+        loading={busy === `decide:${conflictPreviewProposal?.id}`}
+        disabled={!conflictPreviewProposal || Boolean(busy)}
+        onClick={() => conflictPreviewProposal && void decide(conflictPreviewProposal.id)}
+      >
+        <Check />
+        {t('proposal.assembly.adoptAction')}
+      </Button>
+    </>
+  ) : changeFilter === 'contended' ? (
+    <Button
+      variant="secondary"
+      size="sm"
+      className={cn(toolbarActionButtonClassName, 'text-muted-foreground')}
+      disabled
+    >
+      <AlertTriangle />
+      {t('proposal.assembly.selectConflict')}
+    </Button>
+  ) : (
+    <Button
+      variant="primary"
+      size="sm"
+      className={cn(
+        toolbarActionButtonClassName,
+        'border-primary bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground',
+      )}
+      loading={busy === 'commit'}
+      disabled={selectedCount === 0 || Boolean(busy)}
+      onClick={() => setPublishOpen(true)}
+    >
+      <GitCommitHorizontal />
+      {t('proposal.assembly.publishAction')}
+    </Button>
+  )
 
   return (
     <ProposalReviewFrame
@@ -783,8 +867,6 @@ export function ProposalReviewDialog({
           contentionCount={totalContentions}
           filter={changeFilter}
           busy={Boolean(busy)}
-          busyKey={busy}
-          publishing={busy === 'commit'}
           sourceLabel={sourceLabel}
           focusedCandidateKey={focusedCandidateKey}
           activeConflict={activeConflictCandidate}
@@ -798,11 +880,9 @@ export function ProposalReviewDialog({
             setConflictPreviewProposalId(proposalId)
             setPreviewMode('candidates')
           }}
-          onAdoptConflictProposal={(proposalId) => void decide(proposalId)}
           onToggle={toggleCandidateSelection}
           onFocus={focusCandidate}
           onDiscuss={(candidate) => void discuss(candidate.proposals)}
-          onPublish={() => setPublishOpen(true)}
           onBack={() => onOpenChange(false)}
         />
 
@@ -810,7 +890,7 @@ export function ProposalReviewDialog({
           className="flex min-h-0 flex-col overflow-hidden bg-background"
         >
           {presentation === 'page' ? (
-            <ProposalReviewToolbar context={toolbarContext} />
+            <ProposalReviewToolbar context={toolbarContext} actions={toolbarActions} />
           ) : null}
           <div className="min-h-0 flex-1 overflow-auto bg-background">
             {localPreviewCandidate ? (
@@ -868,8 +948,6 @@ function CandidateRail({
   contentionCount,
   filter,
   busy,
-  busyKey,
-  publishing,
   sourceLabel,
   focusedCandidateKey,
   activeConflict,
@@ -877,11 +955,9 @@ function CandidateRail({
   onFilter,
   onBackToConflicts,
   onPreviewConflictProposal,
-  onAdoptConflictProposal,
   onToggle,
   onFocus,
   onDiscuss,
-  onPublish,
   onBack,
 }: {
   title: ReactNode
@@ -891,8 +967,6 @@ function CandidateRail({
   contentionCount: number
   filter: ChangeFilter
   busy: boolean
-  busyKey: string | null
-  publishing: boolean
   sourceLabel: (proposal: BlockProposal) => string
   focusedCandidateKey: string | null
   activeConflict: Candidate | null
@@ -900,22 +974,13 @@ function CandidateRail({
   onFilter: (filter: ChangeFilter) => void
   onBackToConflicts: () => void
   onPreviewConflictProposal: (proposalId: string) => void
-  onAdoptConflictProposal: (proposalId: string) => void
   onToggle: (candidate: Candidate) => void
   onFocus: (candidate: Candidate) => void
   onDiscuss: (candidate: Candidate) => void
-  onPublish: () => void
   onBack: () => void
 }) {
   const { t } = useI18n()
   const candidateElementsRef = useRef(new Map<string, HTMLDivElement>())
-  const selectedConflictProposal =
-    activeConflict?.proposals.find((proposal) => proposal.id === conflictPreviewProposalId) ?? null
-  const selectedConflictVersion = selectedConflictProposal
-    ? (activeConflict?.proposals.findIndex(
-        (proposal) => proposal.id === selectedConflictProposal.id,
-      ) ?? -1) + 1
-    : 0
 
   useEffect(() => {
     if (!focusedCandidateKey) return
@@ -1161,52 +1226,6 @@ function CandidateRail({
               )
             })
           : null}
-      </div>
-      <div className="shrink-0 border-t border-border bg-muted/25 p-3">
-        {activeConflict ? (
-          <div className="space-y-2">
-            <Button
-              variant="secondary"
-              className="w-full"
-              loading={busyKey === 'discuss'}
-              disabled={busy}
-              onClick={() => onDiscuss(activeConflict)}
-            >
-              <Sparkles />
-              {t('proposal.assembly.resolveAi')}
-            </Button>
-            <Button
-              variant="primary"
-              className="w-full"
-              loading={busyKey === `decide:${selectedConflictProposal?.id}`}
-              disabled={!selectedConflictProposal || busy}
-              onClick={() =>
-                selectedConflictProposal && onAdoptConflictProposal(selectedConflictProposal.id)
-              }
-            >
-              <Check />
-              {selectedConflictProposal
-                ? t('proposal.assembly.adoptVersion', { n: selectedConflictVersion })
-                : t('proposal.assembly.selectVersion')}
-            </Button>
-          </div>
-        ) : filter === 'contended' ? (
-          <Button variant="primary" className="w-full" disabled>
-            <AlertTriangle />
-            {t('proposal.assembly.selectConflict')}
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            className="w-full"
-            loading={publishing}
-            disabled={selectedCount === 0 || busy}
-            onClick={onPublish}
-          >
-            <GitCommitHorizontal />
-            {t('proposal.assembly.publish', { n: selectedCount })}
-          </Button>
-        )}
       </div>
     </aside>
   )
