@@ -3690,6 +3690,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               topicAnnotations={topicAnnotations}
               topicResources={topicResources}
               initialComposer={pendingTopicPrompt}
+              isNewConversation={Boolean(draftConversation)}
               backToAnnotation={Boolean(entryAnnotationId)}
               onBack={() => {
                 if (entryAnnotationId) {
@@ -3715,45 +3716,44 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 annotations,
               }}
               headerSlot={
-                !isDemo && !draftConversation && activeConvId ? (
-                  <WorkingSetReviewButton
-                    conversationId={activeConvId}
-                    conversationTitle={conversationTitle(
-                      activeConversation,
-                      t('conv.untitled'),
-                    )}
-                    onCommitted={(result) => {
-                      flash.success(
-                        t('proposal.workingSet.success', {
-                          n: result.proposals,
-                          docs: result.documents,
-                        }),
-                      )
-                      void Promise.all([
-                        docQuery.reload(),
-                        revisionsQuery.reload(),
-                        reloadAnnotations(),
-                        reloadProposals(),
-                        reloadContentions(),
-                      ])
-                    }}
-                    onResolveContention={(targetDocId, proposal) => {
-                      if (targetDocId === docId) {
-                        openProposalReview({
-                          blockId: proposal.scope === 'block' ? proposal.block_id : null,
-                          scope: proposal.scope === 'block' ? null : proposal.scope,
-                        })
-                      } else {
-                        const query = proposal.scope === 'block' && proposal.block_id
-                          ? `?block=${encodeURIComponent(proposal.block_id)}`
-                          : proposal.scope !== 'block'
-                            ? `?scope=${proposal.scope}`
-                            : ''
-                        navigate(`/documents/${encodeURIComponent(targetDocId)}/review${query}`)
-                      }
-                    }}
-                  />
-                ) : null
+                <WorkingSetReviewButton
+                  conversationId={activeConvId ?? activeConversation.id}
+                  conversationTitle={conversationTitle(
+                    activeConversation,
+                    t('conv.untitled'),
+                  )}
+                  disabled={isDemo || Boolean(draftConversation) || !activeConvId}
+                  onCommitted={(result) => {
+                    flash.success(
+                      t('proposal.workingSet.success', {
+                        n: result.proposals,
+                        docs: result.documents,
+                      }),
+                    )
+                    void Promise.all([
+                      docQuery.reload(),
+                      revisionsQuery.reload(),
+                      reloadAnnotations(),
+                      reloadProposals(),
+                      reloadContentions(),
+                    ])
+                  }}
+                  onResolveContention={(targetDocId, proposal) => {
+                    if (targetDocId === docId) {
+                      openProposalReview({
+                        blockId: proposal.scope === 'block' ? proposal.block_id : null,
+                        scope: proposal.scope === 'block' ? null : proposal.scope,
+                      })
+                    } else {
+                      const query = proposal.scope === 'block' && proposal.block_id
+                        ? `?block=${encodeURIComponent(proposal.block_id)}`
+                        : proposal.scope !== 'block'
+                          ? `?scope=${proposal.scope}`
+                          : ''
+                      navigate(`/documents/${encodeURIComponent(targetDocId)}/review${query}`)
+                    }
+                  }}
+                />
               }
               expanded={topicPanelExpanded}
               onToggleExpanded={() =>

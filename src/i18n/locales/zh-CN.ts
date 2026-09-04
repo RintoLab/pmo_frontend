@@ -1073,6 +1073,8 @@ export default {
   'conv.emptyTopic.desc': '引用已预填。可以直接提问，例如「这几条怎么统一口径？」',
   'conv.emptyTopic.descPlain': '直接提问即可开始。发第一条消息时会自动开热。',
   'conv.quickStart.title': '快捷开始',
+  'conv.quickStart.recallDocument': '回顾一篇文档',
+  'conv.quickStart.recallDocumentPrompt': '请从我有权访问的文档中任选一篇阅读，帮我回顾其核心内容，并提出一个值得继续探讨的问题。',
   'conv.quickStart.readDocument': '通读文档',
   'conv.quickStart.readDocumentPrompt': '请通读关联文档，概括核心内容与结构。',
   'conv.quickStart.reviewDocument': '审阅文档',

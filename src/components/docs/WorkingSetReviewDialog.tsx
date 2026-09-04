@@ -566,11 +566,13 @@ function DocumentGroup({
 export function WorkingSetReviewButton({
   conversationId,
   conversationTitle,
+  disabled = false,
   onCommitted,
   onResolveContention,
 }: {
   conversationId: string
   conversationTitle: string
+  disabled?: boolean
   onCommitted?: (result: { documents: number; proposals: number }) => void
   onResolveContention?: (documentId: string, proposal: BlockProposal) => void
 }) {
@@ -584,18 +586,21 @@ export function WorkingSetReviewButton({
         className="size-7 shrink-0"
         aria-label={t('proposal.workingSet.entry')}
         title={t('proposal.workingSet.entryTitle')}
+        disabled={disabled}
         onClick={() => setOpen(true)}
       >
         <ListChecks className="size-3.5" />
       </Button>
-      <WorkingSetReviewDialog
-        open={open}
-        conversationId={conversationId}
-        conversationTitle={conversationTitle}
-        onOpenChange={setOpen}
-        onCommitted={onCommitted}
-        onResolveContention={onResolveContention}
-      />
+      {!disabled ? (
+        <WorkingSetReviewDialog
+          open={open}
+          conversationId={conversationId}
+          conversationTitle={conversationTitle}
+          onOpenChange={setOpen}
+          onCommitted={onCommitted}
+          onResolveContention={onResolveContention}
+        />
+      ) : null}
     </>
   )
 }

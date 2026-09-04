@@ -1009,7 +1009,8 @@ export const ConversationChatPanel = forwardRef<
       streaming={streaming}
       channelError={channelError}
       topicResources={isDraft ? [] : topicResources}
-      showTopicRefs={!isDraft}
+      showTopicRefs
+      isNewConversation={isDraft}
       showBackAction={!splitLayout}
       onBack={showList}
       onSend={isDraft ? sendDraftMessage : sendMessage}
@@ -1019,20 +1020,19 @@ export const ConversationChatPanel = forwardRef<
       aiSelection={displayedAiSelection}
       attachmentActorId={defaults.human?.id ?? null}
       headerSlot={
-        !isDraft && displayedConversation ? (
-          <WorkingSetReviewButton
-            conversationId={displayedConversation.id}
-            conversationTitle={conversationTitle(
-              displayedConversation,
-              t('conv.untitled'),
-            )}
-            onCommitted={() => void reloadConversations()}
-            onResolveContention={(documentId) => {
-              // 全局页面没有就地裁决视图：跳到那篇文档的工作台
-              navigate(`/documents/${documentId}`)
-            }}
-          />
-        ) : null
+        <WorkingSetReviewButton
+          conversationId={displayedConversation.id}
+          conversationTitle={conversationTitle(
+            displayedConversation,
+            t('conv.untitled'),
+          )}
+          disabled={isDraft}
+          onCommitted={() => void reloadConversations()}
+          onResolveContention={(documentId) => {
+            // 全局页面没有就地裁决视图：跳到那篇文档的工作台
+            navigate(`/documents/${documentId}`)
+          }}
+        />
       }
       onAiSelectionChange={(selection) => void changeAiSelection(selection)}
       onRename={isDraft ? undefined : renameConversation}

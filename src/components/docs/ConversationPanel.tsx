@@ -437,6 +437,7 @@ export function ConversationDetail({
   topicResources = [],
   initialComposer = '',
   showTopicRefs = true,
+  isNewConversation = false,
   /** 从批注跳入时，返回应回到该批注 */
   backToAnnotation = false,
   aiModelCatalog = [],
@@ -470,6 +471,8 @@ export function ConversationDetail({
   initialComposer?: string
   /** 是否展示关联资源区。 */
   showTopicRefs?: boolean
+  /** 尚未发送首条消息的新话题；其待发送引用会参与资源区与快捷推荐。 */
+  isNewConversation?: boolean
   backToAnnotation?: boolean
   aiModelCatalog?: readonly AiProviderModels[]
   aiSelection: AiModelSelection | null
@@ -550,11 +553,34 @@ export function ConversationDetail({
         confirmed: annotation.confirmed,
       }),
     )
+    if (isNewConversation) {
+      parseInlineRefs(composer).forEach((segment) => {
+        if (segment.type !== 'reference') return
+        const resource = composerRefs[segment.index]
+        if (!resource) return
+        push({
+          type: resource.type,
+          id: resource.id,
+          title: resource.title,
+          subtitle: resource.subtitle,
+        })
+      })
+    }
     return out
-  }, [topicAnnotations, topicResources])
+  }, [composer, composerRefs, isNewConversation, topicAnnotations, topicResources])
   const hasTopicRefs = resources.length > 0
   const resourceTypes = new Set(resources.map((item) => item.type))
   const quickStartActions = [
+    ...(resourceTypes.size === 0
+      ? [
+          {
+            key: 'recall-document',
+            label: t('conv.quickStart.recallDocument'),
+            prompt: t('conv.quickStart.recallDocumentPrompt'),
+            Icon: BookOpen,
+          },
+        ]
+      : []),
     ...(resourceTypes.has('document')
       ? [
           {
@@ -638,38 +664,44 @@ export function ConversationDetail({
       onClose={onClosePanel}
     />
   ) : null
-  const resourceMenu = showTopicRefs && hasTopicRefs ? (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          size="icon"
-          variant="ghost"
-          className="relative size-7 shrink-0"
-          aria-label={`${t('conv.resources')} (${resources.length})`}
-          title={t('conv.resources')}
+  const resourceButton = (
+    <Button
+      size="icon"
+      variant="ghost"
+      className="relative size-7 shrink-0"
+      aria-label={`${t('conv.resources')} (${resources.length})`}
+      title={t('conv.resources')}
+      disabled={!hasTopicRefs}
+    >
+      <Link2 className="size-3.5" />
+      {hasTopicRefs ? (
+        <span
+          aria-hidden
+          className="absolute -top-0.5 -right-0.5 flex min-w-3.5 items-center justify-center rounded-full border border-background bg-primary px-0.5 text-[0.52rem] leading-3 text-primary-foreground"
         >
-          <Link2 className="size-3.5" />
-          <span
-            aria-hidden
-            className="absolute -top-0.5 -right-0.5 flex min-w-3.5 items-center justify-center rounded-full border border-background bg-primary px-0.5 text-[0.52rem] leading-3 text-primary-foreground"
-          >
-            {resources.length > 99 ? '99+' : resources.length}
-          </span>
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        sideOffset={6}
-        aria-label={t('conv.resources')}
-        className="w-[min(18rem,calc(100vw-2rem))] p-1.5"
-      >
-        <TopicResourceList
-          compact
-          items={resources}
-          onOpenAnnotation={onOpenAnnotation}
-        />
-      </PopoverContent>
-    </Popover>
+          {resources.length > 99 ? '99+' : resources.length}
+        </span>
+      ) : null}
+    </Button>
+  )
+  const resourceMenu = showTopicRefs ? (
+    hasTopicRefs ? (
+      <Popover>
+        <PopoverTrigger asChild>{resourceButton}</PopoverTrigger>
+        <PopoverContent
+          align="end"
+          sideOffset={6}
+          aria-label={t('conv.resources')}
+          className="w-[min(18rem,calc(100vw-2rem))] p-1.5"
+        >
+          <TopicResourceList
+            compact
+            items={resources}
+            onOpenAnnotation={onOpenAnnotation}
+          />
+        </PopoverContent>
+      </Popover>
+    ) : resourceButton
   ) : null
 
   function discardAttachments(items: ComposerAttachment[]) {
@@ -1057,9 +1089,9 @@ export function ConversationDetail({
               </div>
             ) : null}
 
-            {isEmpty ? (
-              showTopicRefs && hasTopicRefs ? (
-                <section className="overflow-hidden rounded-xl border border-border bg-card">
+            {isEmpty && isNewConversation ? (
+              <section className="overflow-hidden rounded-xl border border-border bg-card">
+                {showTopicRefs && hasTopicRefs ? (
                   <div className="p-1">
                     <TopicResourceList
                       compact
@@ -1067,37 +1099,40 @@ export function ConversationDetail({
                       onOpenAnnotation={onOpenAnnotation}
                     />
                   </div>
-                  {quickStartActions.length > 0 ? (
-                    <div className="border-t border-border bg-muted/30 px-2.5 py-2.5">
-                      <h3 className="text-[0.82rem] font-semibold text-heading">
-                        {t('conv.quickStart.title')}
-                      </h3>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {quickStartActions.map(({ key, label, prompt, Icon }) => (
-                          <button
-                            key={key}
-                            type="button"
-                            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2 text-[0.72rem] font-medium text-heading transition-colors hover:border-primary/35 hover:bg-primary-soft hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                            onClick={() => insertQuickStartPrompt(prompt)}
-                          >
-                            <Icon className="size-3.5 text-muted-foreground" />
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-                </section>
-              ) : (
-                <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
-                  <h3 className="text-[0.9rem] font-semibold text-heading">
-                    {t('conv.emptyTopic.title')}
+                ) : null}
+                <div
+                  className={cn(
+                    'bg-muted/30 px-2.5 py-2.5',
+                    showTopicRefs && hasTopicRefs && 'border-t border-border',
+                  )}
+                >
+                  <h3 className="text-[0.82rem] font-semibold text-heading">
+                    {t('conv.quickStart.title')}
                   </h3>
-                  <p className="mt-1 text-[0.82rem] text-muted-foreground">
-                    {t('conv.emptyTopic.descPlain')}
-                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {quickStartActions.map(({ key, label, prompt, Icon }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2 text-[0.72rem] font-medium text-heading transition-colors hover:border-primary/35 hover:bg-primary-soft hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        onClick={() => insertQuickStartPrompt(prompt)}
+                      >
+                        <Icon className="size-3.5 text-muted-foreground" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              )
+              </section>
+            ) : isEmpty ? (
+              <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
+                <h3 className="text-[0.9rem] font-semibold text-heading">
+                  {t('conv.emptyTopic.title')}
+                </h3>
+                <p className="mt-1 text-[0.82rem] text-muted-foreground">
+                  {t('conv.emptyTopic.descPlain')}
+                </p>
+              </div>
             ) : (
               <div className="flex flex-col gap-3">
                 {displayTurns.map((m) => (

@@ -1148,6 +1148,8 @@ const dict: Record<MessageKey, string> = {
     'References are prefilled. Ask something like “How should we align these?”',
   'conv.emptyTopic.descPlain': 'Just ask a question to start. The first message heats the topic.',
   'conv.quickStart.title': 'Quick start',
+  'conv.quickStart.recallDocument': 'Recall a document',
+  'conv.quickStart.recallDocumentPrompt': 'Choose any document I can access, read it, help me recall its main ideas, and suggest one worthwhile question to explore next.',
   'conv.quickStart.readDocument': 'Read documents',
   'conv.quickStart.readDocumentPrompt': 'Read the related documents and summarize their main content and structure.',
   'conv.quickStart.reviewDocument': 'Review documents',
