@@ -643,6 +643,24 @@ const dict: Record<MessageKey, string> = {
   'docs.archiveConfirmTitle': 'Archive document',
   'docs.archiveConfirm':
     'Archive "{title}"? It will disappear from the default list, but direct links still work.',
+  'docs.refile.title': 'Correct document filing',
+  'docs.refile.projectBadgeTitle': 'Click to correct the project',
+  'docs.refile.projectBadgeLabel':
+    'Correct the project for "{title}", currently "{project}"',
+  'docs.refile.noticeTitle': 'For corrections only',
+  'docs.refile.notice':
+    'Use this only when a newly created document was filed under the wrong project. Applied documents are excluded; tasks already created from a document will not move with it.',
+  'docs.refile.document': 'Document to correct',
+  'docs.refile.currentProject': 'Current project: {project}',
+  'docs.refile.targetProject': 'Correct project',
+  'docs.refile.targetPlaceholder': 'Choose the target project',
+  'docs.refile.noTargetProjects': 'There are no other projects to choose from.',
+  'docs.refile.noEligibleDocuments':
+    'The current list has no eligible documents. Applied documents are not offered here.',
+  'docs.refile.unknownProject': 'Unknown project',
+  'docs.refile.submit': 'Confirm correction',
+  'docs.refile.success': 'Filed "{title}" under "{project}"',
+  'docs.refile.failed': 'Failed to correct document filing',
   'docs.filter.label': 'Filters',
   'docs.filter.all': 'All',
   'docs.filter.clear': 'Clear',

@@ -5,6 +5,7 @@
  *   POST   /documents
  *   GET    /documents/:id
  *   DELETE /documents/:id                       → 软归档
+ *   POST   /documents/:id/refile                 → 纠正所属项目
  *   POST   /documents/:id/formalize             → draft → formal
  *   POST   /documents/:id/decompose             → 202 attempt
  *   GET    /documents/:id/decomposition         → 最近一次 attempt | null
@@ -98,6 +99,22 @@ export async function archiveDocument(
   signal?: AbortSignal,
 ): Promise<void> {
   await api.delete(`/documents/${encodeURIComponent(docId)}`, signal)
+}
+
+/**
+ * 人工纠正刚创建文档的项目归属。
+ * 这不是整理或批量移动工具；已落库任务不会跟随文档移动。
+ */
+export async function refileDocument(
+  docId: string,
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<DataResponse<DocumentDetail>> {
+  return api.post<DataResponse<DocumentDetail>>(
+    `/documents/${encodeURIComponent(docId)}/refile`,
+    { project_id: projectId },
+    signal,
+  )
 }
 
 /**

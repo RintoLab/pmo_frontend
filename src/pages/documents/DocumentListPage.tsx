@@ -4,6 +4,7 @@ import { archiveDocument, listDocuments } from '@/api/documents'
 import { listProjects } from '@/api/projects'
 import { ApiError } from '@/api/errors'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
+import { DocumentRefileModal } from '@/components/docs/DocumentRefileModal'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -19,11 +20,12 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { filterAndSortDocuments } from '@/lib/documentList'
 import { cn } from '@/lib/utils'
-import type { Document, DocumentListFilter } from '@/types/docs'
+import type { Document, DocumentDetail, DocumentListFilter } from '@/types/docs'
 import { documentTitle } from '@/types/docs'
 import type { ProjectSummary } from '@/types/api'
 import {
   Archive,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FileText,
@@ -67,6 +69,13 @@ function filterFromScope(
   const project = projects.find((p) => p.slug === scope)
   if (!project) return null
   return { scope: 'project', projectId: project.id }
+}
+
+function matchesListFilter(document: Document, filter: DocumentListFilter): boolean {
+  if (filter.status && document.status !== filter.status) return false
+  if (filter.scope === 'project') return document.project_id === filter.projectId
+  if (filter.scope === 'unassigned') return document.project_id === null
+  return true
 }
 
 export function DocumentListPage() {
@@ -125,6 +134,10 @@ export function DocumentListPage() {
     listFilter === null
 
   const [importOpen, setImportOpen] = useState(false)
+  const [refilingDocument, setRefilingDocument] = useState<Document | null>(null)
+  const [refiledDocuments, setRefiledDocuments] = useState(
+    () => new Map<string, DocumentDetail>(),
+  )
 
   const [archiving, setArchiving] = useState<Document | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
@@ -193,9 +206,17 @@ export function DocumentListPage() {
     }
   }
 
+  const listedDocuments = useMemo(() => {
+    const documents = (docsQuery.data ?? []).map(
+      (document) => refiledDocuments.get(document.id) ?? document,
+    )
+    return listFilter
+      ? documents.filter((document) => matchesListFilter(document, listFilter))
+      : documents
+  }, [docsQuery.data, listFilter, refiledDocuments])
   const docs = useMemo(
-    () => filterAndSortDocuments(docsQuery.data ?? [], titleQuery),
-    [docsQuery.data, titleQuery],
+    () => filterAndSortDocuments(listedDocuments, titleQuery),
+    [listedDocuments, titleQuery],
   )
   const totalPages = Math.max(1, Math.ceil(docs.length / DOCUMENTS_PER_PAGE))
   const currentPage = Math.min(requestedPage, totalPages)
@@ -389,8 +410,10 @@ export function DocumentListPage() {
                 >
                   <Link
                     to={`/documents/${doc.id}`}
-                    className="flex min-w-0 flex-1 flex-col p-5 pr-14 text-inherit no-underline hover:no-underline"
-                  >
+                    aria-label={documentTitle(doc)}
+                    className="absolute inset-0 z-0 rounded-xl text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary hover:no-underline"
+                  />
+                  <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col p-5 pr-14">
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
                       <FileText className="size-[18px]" />
                     </span>
@@ -408,10 +431,29 @@ export function DocumentListPage() {
                         {doc.status === 'applied' ? (
                           <Badge variant="muted">{t('docs.status.applied')}</Badge>
                         ) : null}
-                        {project ? (
-                          <Badge variant="accent">{project.name}</Badge>
+                        {doc.status === 'applied' ? (
+                          <Badge variant={project ? 'accent' : 'muted'}>
+                            {project?.name ?? t('docs.unassigned')}
+                          </Badge>
                         ) : (
-                          <Badge variant="muted">{t('docs.unassigned')}</Badge>
+                          <button
+                            type="button"
+                            className="pointer-events-auto cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
+                            aria-label={t('docs.refile.projectBadgeLabel', {
+                              title: documentTitle(doc),
+                              project: project?.name ?? t('docs.unassigned'),
+                            })}
+                            title={t('docs.refile.projectBadgeTitle')}
+                            onClick={() => setRefilingDocument(doc)}
+                          >
+                            <Badge
+                              variant={project ? 'accent' : 'muted'}
+                              className="cursor-pointer transition-colors hover:bg-primary-soft hover:text-primary"
+                            >
+                              {project?.name ?? t('docs.unassigned')}
+                              <ChevronDown aria-hidden className="ml-0.5 size-3" />
+                            </Badge>
+                          </button>
                         )}
                       </span>
                       {doc.latest_revision.change_summary ? (
@@ -430,11 +472,11 @@ export function DocumentListPage() {
                         </time>
                       ) : null}
                     </div>
-                  </Link>
+                  </div>
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="absolute top-4 right-4 text-muted-foreground hover:text-destructive"
+                    className="absolute top-4 right-4 z-10 text-muted-foreground hover:text-destructive"
                     title={t('docs.archive')}
                     aria-label={t('docs.archive')}
                     onClick={() => setArchiving(doc)}
@@ -491,6 +533,27 @@ export function DocumentListPage() {
         onImported={(document) => {
           setImportOpen(false)
           navigate(`/documents/${document.id}`)
+        }}
+      />
+
+      <DocumentRefileModal
+        open={refilingDocument !== null}
+        sourceDocument={refilingDocument}
+        projects={projects}
+        onClose={() => setRefilingDocument(null)}
+        onRefiled={(document, project) => {
+          setRefiledDocuments((previous) => {
+            const next = new Map(previous)
+            next.set(document.id, document)
+            return next
+          })
+          setRefilingDocument(null)
+          flash.success(
+            t('docs.refile.success', {
+              title: documentTitle(document),
+              project: project.name,
+            }),
+          )
         }}
       />
 
