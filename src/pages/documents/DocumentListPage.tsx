@@ -40,7 +40,7 @@ type Scope = 'all' | 'unassigned' | string // string = project slug
 
 type Stage = 'all' | 'draft' | 'formal'
 
-const DOCUMENTS_PER_PAGE = 8
+const DOCUMENTS_PER_PAGE = 11
 
 function scopeFromSearch(raw: string | null): Scope {
   if (!raw) return 'all'
@@ -385,16 +385,16 @@ export function DocumentListPage() {
         />
       ) : null}
 
-      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <li className="min-h-44">
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <li className="min-h-36">
           <button
             type="button"
-            className="flex size-full min-h-44 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border bg-card text-muted-foreground shadow-card transition hover:-translate-y-0.5 hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="flex size-full min-h-36 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border bg-card text-muted-foreground shadow-card transition hover:-translate-y-0.5 hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             aria-label={t('docs.import')}
             title={t('docs.import')}
             onClick={() => setImportOpen(true)}
           >
-            <Plus aria-hidden className="size-9" />
+            <Plus aria-hidden className="size-8" />
           </button>
         </li>
 
@@ -406,77 +406,77 @@ export function DocumentListPage() {
               return (
                 <li
                   key={doc.id}
-                  className="relative flex min-h-44 overflow-hidden rounded-xl border border-border bg-card shadow-card transition hover:-translate-y-0.5 hover:border-primary"
+                  className="relative flex min-h-36 overflow-hidden rounded-xl border border-border bg-card shadow-card transition hover:-translate-y-0.5 hover:border-primary"
                 >
                   <Link
                     to={`/documents/${doc.id}`}
                     aria-label={documentTitle(doc)}
                     className="absolute inset-0 z-0 rounded-xl text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary hover:no-underline"
                   />
-                  <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col p-5 pr-14">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                      <FileText className="size-[18px]" />
-                    </span>
-                    <div className="mt-4 flex min-w-0 flex-1 flex-col">
-                      <h2 className="line-clamp-2 font-serif text-[1.08rem] leading-snug text-heading">
+                  <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col p-4 pr-12">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                        <FileText className="size-4" />
+                      </span>
+                      <h2 className="min-w-0 pt-0.5 line-clamp-2 font-serif text-[1rem] leading-snug text-heading">
                         {documentTitle(doc)}
                       </h2>
-                      <span className="mt-2 flex flex-wrap items-center gap-2 text-[0.82rem] text-muted-foreground">
-                        {doc.status === 'draft' ? (
-                          <Badge variant="warning">{t('docs.status.draft')}</Badge>
-                        ) : null}
-                        {doc.status === 'formal' ? (
-                          <Badge variant="accent">{t('docs.status.formal')}</Badge>
-                        ) : null}
-                        {doc.status === 'applied' ? (
-                          <Badge variant="muted">{t('docs.status.applied')}</Badge>
-                        ) : null}
-                        {doc.status === 'applied' ? (
-                          <Badge variant={project ? 'accent' : 'muted'}>
-                            {project?.name ?? t('docs.unassigned')}
-                          </Badge>
-                        ) : (
-                          <button
-                            type="button"
-                            className="pointer-events-auto cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
-                            aria-label={t('docs.refile.projectBadgeLabel', {
-                              title: documentTitle(doc),
-                              project: project?.name ?? t('docs.unassigned'),
-                            })}
-                            title={t('docs.refile.projectBadgeTitle')}
-                            onClick={() => setRefilingDocument(doc)}
-                          >
-                            <Badge
-                              variant={project ? 'accent' : 'muted'}
-                              className="cursor-pointer transition-colors hover:bg-primary-soft hover:text-primary"
-                            >
-                              {project?.name ?? t('docs.unassigned')}
-                              <ChevronDown aria-hidden className="ml-0.5 size-3" />
-                            </Badge>
-                          </button>
-                        )}
-                      </span>
-                      {doc.latest_revision.change_summary ? (
-                        <p className="mt-3 line-clamp-2 text-[0.85rem] leading-relaxed text-muted-foreground">
-                          {doc.latest_revision.change_summary}
-                        </p>
-                      ) : null}
-                      {doc.latest_revision.inserted_at ? (
-                        <time
-                          dateTime={doc.latest_revision.inserted_at}
-                          className="mt-auto pt-4 text-[0.8rem] text-muted-foreground"
-                        >
-                          {t('docs.updatedAt', {
-                            time: formatDateTime(doc.latest_revision.inserted_at, locale),
-                          })}
-                        </time>
-                      ) : null}
                     </div>
+                    <span className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[0.8rem] text-muted-foreground">
+                      {doc.status === 'draft' ? (
+                        <Badge variant="warning">{t('docs.status.draft')}</Badge>
+                      ) : null}
+                      {doc.status === 'formal' ? (
+                        <Badge variant="accent">{t('docs.status.formal')}</Badge>
+                      ) : null}
+                      {doc.status === 'applied' ? (
+                        <Badge variant="muted">{t('docs.status.applied')}</Badge>
+                      ) : null}
+                      {doc.status === 'applied' ? (
+                        <Badge variant={project ? 'accent' : 'muted'}>
+                          {project?.name ?? t('docs.unassigned')}
+                        </Badge>
+                      ) : (
+                        <button
+                          type="button"
+                          className="pointer-events-auto cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
+                          aria-label={t('docs.refile.projectBadgeLabel', {
+                            title: documentTitle(doc),
+                            project: project?.name ?? t('docs.unassigned'),
+                          })}
+                          title={t('docs.refile.projectBadgeTitle')}
+                          onClick={() => setRefilingDocument(doc)}
+                        >
+                          <Badge
+                            variant={project ? 'accent' : 'muted'}
+                            className="cursor-pointer transition-colors hover:bg-primary-soft hover:text-primary"
+                          >
+                            {project?.name ?? t('docs.unassigned')}
+                            <ChevronDown aria-hidden className="ml-0.5 size-3" />
+                          </Badge>
+                        </button>
+                      )}
+                    </span>
+                    {doc.latest_revision.change_summary ? (
+                      <p className="mt-2 line-clamp-1 text-[0.82rem] leading-relaxed text-muted-foreground">
+                        {doc.latest_revision.change_summary}
+                      </p>
+                    ) : null}
+                    {doc.latest_revision.inserted_at ? (
+                      <time
+                        dateTime={doc.latest_revision.inserted_at}
+                        className="mt-auto pt-3 text-[0.76rem] text-muted-foreground"
+                      >
+                        {t('docs.updatedAt', {
+                          time: formatDateTime(doc.latest_revision.inserted_at, locale),
+                        })}
+                      </time>
+                    ) : null}
                   </div>
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="absolute top-4 right-4 z-10 text-muted-foreground hover:text-destructive"
+                    className="absolute top-3 right-3 z-10 text-muted-foreground hover:text-destructive"
                     title={t('docs.archive')}
                     aria-label={t('docs.archive')}
                     onClick={() => setArchiving(doc)}
