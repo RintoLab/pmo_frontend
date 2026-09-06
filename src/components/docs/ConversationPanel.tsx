@@ -436,7 +436,6 @@ export function ConversationDetail({
   channelError,
   topicAnnotations = [],
   topicResources = [],
-  initialComposer = '',
   showTopicRefs = true,
   isNewConversation = false,
   /** 从批注跳入时，返回应回到该批注 */
@@ -468,8 +467,6 @@ export function ConversationDetail({
   topicAnnotations?: TopicAnnotationRef[]
   /** 本话题关联的文档、批注、项目、附件等资源。 */
   topicResources?: TopicResourceRef[]
-  /** 创建话题时预填的可编辑 prompt；仅在切换到该话题时应用。 */
-  initialComposer?: string
   /** 是否展示关联资源区。 */
   showTopicRefs?: boolean
   /** 尚未发送首条消息的新话题；其待发送引用会参与资源区与快捷推荐。 */
@@ -504,10 +501,8 @@ export function ConversationDetail({
     async (signal) => (await listPromptShortcuts(signal)).data,
     [],
   )
-  const [composer, setComposer] = useState(initialComposer)
+  const [composer, setComposer] = useState('')
   const [composerExpanded, setComposerExpanded] = useState(false)
-  const initialComposerRef = useRef(initialComposer)
-  initialComposerRef.current = initialComposer
   const [sending, setSending] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameValue, setRenameValue] = useState('')
@@ -683,7 +678,7 @@ export function ConversationDetail({
 
   useEffect(() => {
     followLatest()
-    setComposer(initialComposerRef.current)
+    setComposer('')
     setComposerRefs([])
     const abandonedAttachments = composerAttachmentsRef.current
     composerAttachmentsRef.current = []
@@ -695,11 +690,6 @@ export function ConversationDetail({
     setRenameOpen(false)
     setRenameValue('')
   }, [conversation.id, followLatest])
-
-  useEffect(() => {
-    if (!initialComposer) return
-    setComposer((current) => current.trim() ? current : initialComposer)
-  }, [initialComposer])
 
   useEffect(
     () => () => {

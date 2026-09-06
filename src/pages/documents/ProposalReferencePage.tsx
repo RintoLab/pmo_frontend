@@ -4,6 +4,7 @@ import { getDocument, getRevision } from '@/api/documents'
 import { getProposal } from '@/api/proposals'
 import { BlockView } from '@/components/docs/BlockView'
 import { DiffView } from '@/components/docs/DiffView'
+import { ProposalOperationBadge } from '@/components/docs/ProposalOperationBadge'
 import {
   DOCUMENT_READER_SURFACE_CLASS_NAME,
   getDocumentReaderStyle,
@@ -16,7 +17,7 @@ import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
-import { documentProposalDiff } from '@/lib/documentProposal'
+import { proposalDiff } from '@/lib/documentProposal'
 import { cn } from '@/lib/utils'
 import type { ProposalStatus } from '@/types/docs'
 import { documentTitle } from '@/types/docs'
@@ -46,16 +47,17 @@ export function ProposalReferencePage() {
         getProposal(docId, proposalId, signal),
       ])
       const proposal = proposalResponse.data
+      // 引用打开的是**这条提案当初写的那份东西**，所以对比的基准是它自己的
+      // base revision，不是今天的正文。用今天的正文当基准，等于把一条三周前的
+      // 消息重新问了一个不同的问题。
       const baseRevision =
-        proposal.scope === 'document' && proposal.block_ops
-          ? proposal.base_revision_id === documentResponse.data.latest_revision.id
-            ? documentResponse.data.latest_revision
-            : (await getRevision(docId, proposal.base_revision_id, signal)).data
-          : null
+        proposal.base_revision_id === documentResponse.data.latest_revision.id
+          ? documentResponse.data.latest_revision
+          : (await getRevision(docId, proposal.base_revision_id, signal)).data
       return {
         document: documentResponse.data,
         proposal,
-        baseBlocks: baseRevision?.blocks ?? [],
+        baseBlocks: baseRevision.blocks ?? [],
       }
     },
     [docId, proposalId],
@@ -90,10 +92,7 @@ export function ProposalReferencePage() {
   const title = documentTitle(document)
   const scopeLabel = t(`proposal.scope.${proposal.scope}.label`)
   const statusLabel = t(`proposal.reference.status.${proposal.status}`)
-  const proposalDiff =
-    proposal.scope === 'document' && proposal.block_ops
-      ? documentProposalDiff(query.data.baseBlocks, proposal)
-      : null
+  const diff = proposal.scope === 'block' ? proposalDiff(query.data.baseBlocks, proposal) : null
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-[1100px] flex-1 flex-col px-5 py-5">
@@ -119,6 +118,7 @@ export function ProposalReferencePage() {
               </h1>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Badge variant="muted">{scopeLabel}</Badge>
+                <ProposalOperationBadge operation={proposal.operation} />
                 <Badge variant={statusVariant(proposal.status)}>{statusLabel}</Badge>
                 <time className="text-[0.75rem] text-muted-foreground">
                   {formatDateTime(proposal.updated_at, locale)}
@@ -135,7 +135,7 @@ export function ProposalReferencePage() {
 
         <div className="min-h-0 flex-1 overflow-y-auto bg-background px-5 py-5 sm:px-8 sm:py-7">
           <ReferenceResolutionProvider
-            sources={[...query.data.baseBlocks, { content: proposal.content }]}
+            sources={[...query.data.baseBlocks, { content: proposal.content ?? '' }]}
           >
             <article
               className={cn(
@@ -151,15 +151,15 @@ export function ProposalReferencePage() {
                 <h2 className="font-serif text-2xl font-semibold text-heading">
                   {proposal.content}
                 </h2>
-              ) : proposalDiff ? (
+              ) : diff ? (
                 <DiffView
-                  diff={proposalDiff}
+                  diff={diff}
                   collapseUnchanged={false}
                   showChangeBadges={false}
                   showChangeShells={false}
                 />
               ) : (
-                <BlockView block={{ content: proposal.content }} />
+                <BlockView block={{ content: proposal.content ?? '' }} />
               )}
             </article>
           </ReferenceResolutionProvider>

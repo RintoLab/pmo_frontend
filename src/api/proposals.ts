@@ -12,9 +12,10 @@ import type {
   DocRevision,
   DocRevisionSummary,
   Document,
-  DocumentCommitInput,
-  DocumentScopeContention,
-  ProposalContentions,
+  ProposalCommitInput,
+  ProposalCommitResponse,
+  ProposalListResponse,
+  ProposalResponse,
   ProposalStatus,
   ProposedResponse,
   WorkingSetEntry,
@@ -40,7 +41,7 @@ export function listProposals(
   if (filter.block_id) query.set('block_id', filter.block_id)
   if (filter.conversation_id) query.set('conversation_id', filter.conversation_id)
   const suffix = query.size > 0 ? `?${query}` : ''
-  return api.get<ListResponse<BlockProposal>>(
+  return api.get<ProposalListResponse>(
     `${documentPath(documentId)}/proposals${suffix}`,
     signal,
   )
@@ -51,13 +52,18 @@ export function getProposal(
   proposalId: string,
   signal?: AbortSignal,
 ) {
-  return api.get<DataResponse<BlockProposal>>(
+  return api.get<ProposalResponse>(
     `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}`,
     signal,
   )
 }
 
-/** AI/agent 写入提案；人类审阅界面不直接编辑正文。 */
+/**
+ * AI/agent 写入提案；人类审阅界面不直接编辑正文。
+ *
+ * 整篇 markdown 是输入格式，回来的是它拆成的若干条局部提案 —— 没有一条代表
+ * 「这次重写」，因为人对其中每一件事会有单独的意见。
+ */
 export function proposeBlock(
   documentId: string,
   input: BlockProposalCreateInput,
@@ -70,24 +76,19 @@ export function proposeBlock(
   )
 }
 
+/** 两两一对的冲突关系。不是分组：冲突是关系，不传递。 */
 export async function listContentions(
   documentId: string,
   signal?: AbortSignal,
-): Promise<ProposalContentions> {
-  const response = await api.get<{
-    data: Contention[]
-    document_scopes?: DocumentScopeContention[]
-  }>(`${documentPath(documentId)}/contentions`, signal)
-  return {
-    blocks: response.data,
-    documentScopes: response.document_scopes ?? [],
-  }
+): Promise<Contention[]> {
+  const response = await api.get<ListResponse<Contention>>(
+    `${documentPath(documentId)}/contentions`,
+    signal,
+  )
+  return response.data
 }
 
-/**
- * 某个话题眼中的块列表。revision_id 是渐进增强字段：旧服务端缺席时，
- * 调用方必须继续展示内容，但不能据此宣称 document 提案已过期。
- */
+/** 某个话题眼中的派生视图：当前正文 + 它自己还能应用的改动。 */
 export function getConversationDocumentBlocks(
   documentId: string,
   conversationId: string,
@@ -99,37 +100,80 @@ export function getConversationDocumentBlocks(
   )
 }
 
-/** 采用该版；其余 live 提案转 rejected，赢家仍为 live，尚未提交。 */
-export function decideProposal(
+/** 只存勾选框。不是 toggle：传什么存什么，重复存同一个值是正常操作。 */
+export function updateProposalStaged(
+  documentId: string,
+  proposalId: string,
+  staged: boolean,
+  signal?: AbortSignal,
+) {
+  return api.patch<ProposalResponse>(
+    `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}`,
+    { staged },
+    signal,
+  )
+}
+
+/**
+ * 在互相竞争的候选里选这一条。
+ *
+ * 落选的仍然 live，只是掉了勾选 —— 没有任何东西被裁掉。只有发布才会作废它们，
+ * 而且只作废真正冲突的那几条。已有别的候选被选用时会被拒绝：界面允许先预览
+ * 其他候选，只在确认采用新候选时才先 unadopt 原候选。
+ */
+export function adoptProposal(
+  documentId: string,
+  proposalId: string,
+  baseRevisionId: string,
+  signal?: AbortSignal,
+) {
+  return api.post<ProposalResponse>(
+    `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}/adopt`,
+    { base_revision_id: baseRevisionId },
+    signal,
+  )
+}
+
+/** 只清掉这一条的选用。不恢复任何东西：不恢复拒绝，也不恢复别人当初的勾选。 */
+export function unadoptProposal(
   documentId: string,
   proposalId: string,
   signal?: AbortSignal,
 ) {
-  return api.post<DataResponse<BlockProposal>>(
-    `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}/decide`,
+  return api.post<ProposalResponse>(
+    `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}/unadopt`,
     undefined,
     signal,
   )
 }
 
-export function rebaseProposal(
+/** 主动说不要。没有撤回、删除或撤销与之并列 —— 行还在，理由也留着。 */
+export function rejectProposal(
   documentId: string,
   proposalId: string,
+  reason?: string,
   signal?: AbortSignal,
 ) {
-  return api.post<DataResponse<BlockProposal>>(
-    `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}/rebase`,
-    undefined,
+  return api.post<ProposalResponse>(
+    `${documentPath(documentId)}/proposals/${encodeURIComponent(proposalId)}/reject`,
+    reason ? { reason } : undefined,
     signal,
   )
 }
 
-export function commitDocument(
+/**
+ * 发布本次明确选择的提案，仅此而已。
+ *
+ * 服务端不推断任何东西：不看服务器上存着的勾选，不顺手带上没人争的标题，也不
+ * 替你补上被依赖的提案。所以一次没送达的 PATCH 只会让人少一个勾，不会让发布
+ * 的内容变成别的。
+ */
+export function commitProposalSelection(
   documentId: string,
-  input: DocumentCommitInput,
+  input: ProposalCommitInput,
   signal?: AbortSignal,
 ) {
-  return api.post<DataResponse<DocRevision>>(
+  return api.post<ProposalCommitResponse>(
     `${documentPath(documentId)}/commit`,
     input,
     signal,
@@ -171,11 +215,12 @@ export function parseWorkingSet(raw: unknown): ConversationWorkingSet | null {
     for (const proposal of proposals) {
       if (!proposal || typeof proposal !== 'object') return null
       const p = proposal as Record<string, unknown>
-      const scope = p.scope === 'document' || p.scope === 'title' ? p.scope : 'block'
+      const scope = p.scope
       if (
         typeof p.id !== 'string' ||
+        (scope !== 'block' && scope !== 'title') ||
         (scope === 'block' && typeof p.block_id !== 'string') ||
-        (scope !== 'block' && p.block_id !== null)
+        (scope === 'title' && p.block_id !== null)
       ) return null
       parsedProposals.push({
         ...(proposal as BlockProposal),
@@ -216,9 +261,8 @@ export function commitMany(
   entries: readonly BatchCommitEntry[],
   signal?: AbortSignal,
 ) {
-  return api.post<DataResponse<DocRevisionSummary[]>>(
-    '/commits',
-    { commits: entries },
-    signal,
-  )
+  return api.post<{
+    data: (DocRevision | null)[]
+    meta: ProposalCommitResponse['meta'][]
+  }>('/commits', { commits: entries }, signal)
 }

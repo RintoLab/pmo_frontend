@@ -13,9 +13,10 @@ import { ApiError } from '@/api/errors'
 import {
   commitMany,
   getConversationWorkingSet,
-  rebaseProposal,
+  updateProposalStaged,
 } from '@/api/proposals'
 import { BlockView } from '@/components/docs/BlockView'
+import { ProposalOperationBadge } from '@/components/docs/ProposalOperationBadge'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -36,7 +37,7 @@ import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import {
   defaultWorkingSetProposalIds,
-  explicitCommitSelection,
+  proposalCanBePublished,
 } from '@/lib/proposals'
 import type { Annotation, BlockProposal } from '@/types/docs'
 import type {
@@ -50,7 +51,8 @@ type CommitFailure = {
   code: string | null
   documentId: string | null
   docTitle: string | null
-  blockIds: string[]
+  /** 服务端点名的那几条提案 —— 冲突、依赖缺失、已终结，都是按提案说的。 */
+  proposalIds: string[]
   message: string
   stale: boolean
 }
@@ -59,6 +61,17 @@ function detailStrings(details: unknown, key: string): string[] {
   if (!details || typeof details !== 'object' || Array.isArray(details)) return []
   const value = (details as Record<string, unknown>)[key]
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function failedProposalIds(details: unknown): string[] {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return []
+  const record = details as Record<string, unknown>
+  const ids = [...detailStrings(details, 'proposal_ids')]
+  if (typeof record.proposal_id === 'string') ids.push(record.proposal_id)
+  if (Array.isArray(record.conflicts)) {
+    for (const conflict of record.conflicts) ids.push(...detailStrings(conflict, 'proposal_ids'))
+  }
+  return [...new Set(ids)]
 }
 
 function failureFrom(
@@ -70,7 +83,7 @@ function failureFrom(
       code: null,
       documentId: null,
       docTitle: null,
-      blockIds: [],
+      proposalIds: [],
       message: err instanceof Error ? err.message : String(err),
       stale: false,
     }
@@ -90,7 +103,7 @@ function failureFrom(
     code: err.code,
     documentId: typeof documentId === 'string' ? documentId : null,
     docTitle,
-    blockIds: detailStrings(err.details, 'block_ids'),
+    proposalIds: failedProposalIds(err.details),
     message: err.summary,
     stale: err.code === 'stale_document',
   }
@@ -138,9 +151,11 @@ export function WorkingSetReviewDialog({
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const [changeSummary, setChangeSummary] = useState('')
   const [committing, setCommitting] = useState(false)
-  const [rebasing, setRebasing] = useState(false)
-  const [rebasingProposalId, setRebasingProposalId] = useState<string | null>(null)
   const [failure, setFailure] = useState<CommitFailure | null>(null)
+  const [stageError, setStageError] = useState<string | null>(null)
+  const [stagingProposalIds, setStagingProposalIds] = useState<Set<string>>(
+    () => new Set(),
+  )
   const loadSeqRef = useRef(0)
 
   const load = useCallback(async () => {
@@ -148,23 +163,20 @@ export function WorkingSetReviewDialog({
     setLoading(true)
     setLoadError(null)
     setFailure(null)
+    setStageError(null)
     try {
       const res = await getConversationWorkingSet(conversationId)
       if (seq !== loadSeqRef.current) return
       const next = res.data
       setWorkingSet(next)
-      setSelectedProposals(new Map(next.documents.map((entry) => [
-        entry.document.id,
-        new Set([
-          ...defaultWorkingSetProposalIds(entry.proposals),
-        ].filter((proposalId) => {
-          const proposal = entry.proposals.find((item) => item.id === proposalId)
-          return !(
-            proposal?.scope === 'document' &&
-            proposal.base_revision_id !== entry.document.latest_revision.id
-          )
-        })),
-      ])))
+      setSelectedProposals(
+        new Map(
+          next.documents.map((entry) => [
+            entry.document.id,
+            defaultWorkingSetProposalIds(entry.proposals),
+          ]),
+        ),
+      )
       setSelectedAnnotations(new Map(next.documents.map((entry) => [entry.document.id, new Set()])))
       setExpanded(new Set())
       // 每篇的未确认批注，供「本次解决的批注」勾选；失败容忍为空
@@ -203,31 +215,72 @@ export function WorkingSetReviewDialog({
   }, [open, load])
 
   const selectedProposalCount = useMemo(
-    () =>
-      [...selectedProposals.values()].reduce(
-        (sum, set) => sum + set.size,
-        0,
-      ),
-    [selectedProposals],
+    () => {
+      if (!workingSet) return 0
+      return workingSet.documents.reduce((sum, entry) => {
+        const selected = selectedProposals.get(entry.document.id) ?? new Set()
+        return (
+          sum +
+          entry.proposals.filter(
+            (proposal) =>
+              selected.has(proposal.id) && proposalCanBePublished(proposal),
+          ).length
+        )
+      }, 0)
+    },
+    [selectedProposals, workingSet],
   )
   const selectedDocCount = useMemo(
-    () =>
-      [...selectedProposals.entries()].filter(([, set]) => set.size > 0).length,
-    [selectedProposals],
+    () => {
+      if (!workingSet) return 0
+      return workingSet.documents.filter((entry) => {
+        const selected = selectedProposals.get(entry.document.id) ?? new Set()
+        return entry.proposals.some(
+          (proposal) =>
+            selected.has(proposal.id) && proposalCanBePublished(proposal),
+        )
+      }).length
+    },
+    [selectedProposals, workingSet],
   )
 
-  function toggleProposal(docId: string, proposalId: string) {
+  async function toggleProposal(docId: string, proposalId: string) {
+    const staged = !(selectedProposals.get(docId)?.has(proposalId) ?? false)
+    setStageError(null)
     setSelectedProposals((previous) => {
       const next = new Map(previous)
       const set = new Set(next.get(docId) ?? [])
-      if (set.has(proposalId)) {
-        set.delete(proposalId)
-      } else {
-        set.add(proposalId)
-      }
+      if (staged) set.add(proposalId)
+      else set.delete(proposalId)
       next.set(docId, set)
       return next
     })
+    setStagingProposalIds((previous) => new Set(previous).add(proposalId))
+    try {
+      await updateProposalStaged(docId, proposalId, staged)
+    } catch (error) {
+      setSelectedProposals((previous) => {
+        const next = new Map(previous)
+        const set = new Set(next.get(docId) ?? [])
+        if (staged) set.delete(proposalId)
+        else set.add(proposalId)
+        next.set(docId, set)
+        return next
+      })
+      setStageError(
+        error instanceof ApiError
+          ? error.summary
+          : error instanceof Error
+            ? error.message
+            : t('proposal.stage.failed'),
+      )
+    } finally {
+      setStagingProposalIds((previous) => {
+        const next = new Set(previous)
+        next.delete(proposalId)
+        return next
+      })
+    }
   }
 
   function toggleAnnotation(docId: string, annotationId: string) {
@@ -258,28 +311,21 @@ export function WorkingSetReviewDialog({
       .map((entry) => {
         const proposalIds = selectedProposals.get(entry.document.id)
         if (!proposalIds || proposalIds.size === 0) return null
-        const selected = entry.proposals.filter((p) => proposalIds.has(p.id))
+        const selected = entry.proposals.filter(
+          (proposal) =>
+            proposalIds.has(proposal.id) && proposalCanBePublished(proposal),
+        )
         if (selected.length === 0) return null
         const annotationIds = selectedAnnotations.get(entry.document.id)
-        const commitSelection = explicitCommitSelection(entry.proposals, proposalIds)
-        const titleProposal = entry.proposals.find(
-          (proposal) => proposal.scope === 'title' && !proposal.contended,
-        )
+        // 本次明确选择的那几条，别的什么也不带 —— 包括没人争的标题。
         const input: BatchCommitEntry = {
           document_id: entry.document.id,
           base_revision_id: entry.document.latest_revision.id,
-          block_ids: commitSelection.block_ids,
+          proposal_ids: selected.map((proposal) => proposal.id),
           confirm_annotation_ids:
             annotationIds && annotationIds.size > 0 ? [...annotationIds] : undefined,
           source_conversation_id: conversationId,
           change_summary: changeSummary.trim() || null,
-        }
-        const selectedTitle = selected.some((proposal) => proposal.scope === 'title')
-        if (titleProposal && !selectedTitle) {
-          Object.assign(input, { title: entry.document.latest_revision.title })
-        }
-        if (commitSelection.document_proposal_id) {
-          input.document_proposal_id = commitSelection.document_proposal_id
         }
         return input
       })
@@ -298,22 +344,12 @@ export function WorkingSetReviewDialog({
     } catch (err) {
       const nextFailure = failureFrom(err, workingSet)
       setFailure(nextFailure)
-      if (
-        nextFailure.code === 'stale_block_proposal' &&
-        nextFailure.documentId &&
-        nextFailure.blockIds.length > 0
-      ) {
+      // 服务端点名的是提案，不是段落：把那几条从这一篇的选择里去掉，其余照旧。
+      if (nextFailure.documentId && nextFailure.proposalIds.length > 0) {
         setSelectedProposals((previous) => {
           const next = new Map(previous)
           const selected = new Set(next.get(nextFailure.documentId!) ?? [])
-          const entry = workingSet.documents.find(
-            (item) => item.document.id === nextFailure.documentId,
-          )
-          for (const proposal of entry?.proposals ?? []) {
-            if (proposal.block_id && nextFailure.blockIds.includes(proposal.block_id)) {
-              selected.delete(proposal.id)
-            }
-          }
+          for (const proposalId of nextFailure.proposalIds) selected.delete(proposalId)
           next.set(nextFailure.documentId!, selected)
           return next
         })
@@ -323,52 +359,8 @@ export function WorkingSetReviewDialog({
     }
   }
 
-  async function rebaseFailedProposal() {
-    if (!failure?.documentId || failure.code !== 'stale_proposal' || rebasing) return
-    const entry = workingSet?.documents.find(
-      (item) => item.document.id === failure.documentId,
-    )
-    const selected = selectedProposals.get(failure.documentId)
-    const proposal = entry?.proposals.find(
-      (item) => item.scope === 'document' && selected?.has(item.id),
-    )
-    if (!proposal) return
-    setRebasing(true)
-    try {
-      await rebaseProposal(failure.documentId, proposal.id)
-      await load()
-    } catch (err) {
-      setFailure(failureFrom(err, workingSet))
-    } finally {
-      setRebasing(false)
-    }
-  }
-
-  async function rebaseWorkingSetProposal(documentId: string, proposalId: string) {
-    if (rebasingProposalId) return
-    setRebasingProposalId(proposalId)
-    setFailure(null)
-    try {
-      await rebaseProposal(documentId, proposalId)
-      await load()
-    } catch (err) {
-      setFailure(failureFrom(err, workingSet))
-    } finally {
-      setRebasingProposalId(null)
-    }
-  }
-
   const empty =
     !loading && !loadError && workingSet !== null && workingSet.documents.length === 0
-  const failureBlockLabels = failure?.documentId
-    ? failure.blockIds.map((blockId) => {
-        const entry = workingSet?.documents.find(
-          (item) => item.document.id === failure.documentId,
-        )
-        const index = entry?.proposals.findIndex((proposal) => proposal.block_id === blockId) ?? -1
-        return index >= 0 ? t('proposal.block', { n: index + 1 }) : blockId
-      })
-    : []
 
   return (
     <Dialog open={open} onOpenChange={(next) => !committing && onOpenChange(next)}>
@@ -395,44 +387,28 @@ export function WorkingSetReviewDialog({
                     })
                   : failure.message}
               </p>
-              {failure.code === 'conflicting_commit' && failureBlockLabels.length > 0 ? (
-                <p className="mt-1">
-                  {t('proposal.review.conflictingBlocks', {
-                    blocks: failureBlockLabels.join(', '),
-                  })}
-                </p>
-              ) : null}
-              {failure.code === 'stale_block_proposal' && failureBlockLabels.length > 0 ? (
-                <p className="mt-1">
-                  {t('proposal.review.staleBlocks', {
-                    blocks: failureBlockLabels.join(', '),
-                  })}
-                </p>
-              ) : null}
               {failure.stale ? (
                 <p className="mt-1">
                   {t('proposal.workingSet.staleHint')}
                 </p>
               ) : null}
-              {failure.code === 'stale_proposal' ? (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="mt-2"
-                  loading={rebasing}
-                  onClick={() => void rebaseFailedProposal()}
-                >
-                  {t('proposal.documentStale.rebase')}
-                </Button>
-              ) : null}
-              {failure.code === 'stale_block_proposal' && failure.documentId ? (
+              {failure.documentId ? (
                 <Link
                   className="mt-2 inline-flex text-sm font-semibold text-primary hover:underline"
-                  to={`/documents/${encodeURIComponent(failure.documentId)}${failure.blockIds[0] ? `?block=${encodeURIComponent(failure.blockIds[0])}` : ''}`}
+                  to={`/documents/${encodeURIComponent(failure.documentId)}`}
                 >
                   {t('proposal.review.viewCurrent')}
                 </Link>
               ) : null}
+            </Alert>
+          ) : null}
+          {stageError ? (
+            <Alert
+              variant="error"
+              title={t('proposal.stage.failed')}
+              onClose={() => setStageError(null)}
+            >
+              {stageError}
             </Alert>
           ) : null}
 
@@ -483,13 +459,12 @@ export function WorkingSetReviewDialog({
                   onToggleAnnotation={toggleAnnotation}
                   onToggleExpanded={toggleExpanded}
                   onResolveContention={onResolveContention}
-                  problemBlockIds={
+                  stagingProposalIds={stagingProposalIds}
+                  problemProposalIds={
                     failure?.documentId === entry.document.id
-                      ? new Set(failure.blockIds)
+                      ? new Set(failure.proposalIds)
                       : new Set()
                   }
-                  rebasingProposalId={rebasingProposalId}
-                  onRebaseProposal={rebaseWorkingSetProposal}
                 />
               ))}
 
@@ -540,9 +515,8 @@ function DocumentGroup({
   onToggleAnnotation,
   onToggleExpanded,
   onResolveContention,
-  problemBlockIds,
-  rebasingProposalId,
-  onRebaseProposal,
+  stagingProposalIds,
+  problemProposalIds,
 }: {
   entry: WorkingSetEntry
   annotations: Annotation[]
@@ -553,13 +527,12 @@ function DocumentGroup({
   onToggleAnnotation: (docId: string, annotationId: string) => void
   onToggleExpanded: (proposalId: string) => void
   onResolveContention?: (documentId: string, proposal: BlockProposal) => void
-  problemBlockIds: ReadonlySet<string>
-  rebasingProposalId: string | null
-  onRebaseProposal: (documentId: string, proposalId: string) => void
+  stagingProposalIds: ReadonlySet<string>
+  problemProposalIds: ReadonlySet<string>
 }) {
   const { t } = useI18n()
   const docTitle = entry.document.latest_revision.title?.trim() || entry.document.id
-  const anyContended = entry.proposals.some((p) => p.contended)
+  const anyContended = entry.proposals.some((proposal) => proposal.contended && !proposal.adopted)
 
   return (
     <section className="overflow-hidden rounded-xl border border-border">
@@ -573,20 +546,20 @@ function DocumentGroup({
       <div className="divide-y divide-border">
         {entry.proposals.map((proposal) => {
           const isExpanded = expanded.has(proposal.id)
-          const isStaleDocumentProposal =
-            proposal.scope === 'document' &&
-            proposal.base_revision_id !== entry.document.latest_revision.id
+          const blocked = !proposalCanBePublished({ ...proposal, contended: false })
+          const unresolvedContention = proposal.contended && !proposal.adopted
+          const selected = selectedProposalIds.has(proposal.id)
           return (
             <div
               key={proposal.id}
               className={cn(
                 'px-4 py-3',
-                proposal.block_id && problemBlockIds.has(proposal.block_id) &&
+                problemProposalIds.has(proposal.id) &&
                   'bg-destructive-soft/35 ring-1 ring-inset ring-destructive/30',
               )}
             >
               <div className="flex items-start gap-3">
-                {proposal.contended || isStaleDocumentProposal ? (
+                {(unresolvedContention || blocked) && !selected ? (
                   <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-destructive">
                     <AlertTriangle className="size-4" />
                   </span>
@@ -594,7 +567,8 @@ function DocumentGroup({
                   <input
                     type="checkbox"
                     className="mt-1 size-4 shrink-0 accent-[var(--accent)]"
-                    checked={selectedProposalIds.has(proposal.id)}
+                    checked={selected}
+                    disabled={stagingProposalIds.has(proposal.id)}
                     onChange={() => onToggleProposal(entry.document.id, proposal.id)}
                     aria-label={docTitle}
                   />
@@ -603,7 +577,7 @@ function DocumentGroup({
                   type="button"
                   className="min-w-0 flex-1 cursor-pointer text-left"
                   onClick={() => {
-                    if (!isStaleDocumentProposal) onToggleExpanded(proposal.id)
+                    if (!blocked) onToggleExpanded(proposal.id)
                   }}
                 >
                   <p
@@ -613,34 +587,22 @@ function DocumentGroup({
                     )}
                   >
                     <Badge variant="muted" className="mr-2">
-                      {proposal.scope === 'document'
-                        ? t('proposal.scope.document.label')
-                        : proposal.scope === 'title'
-                          ? t('proposal.scope.title.label')
-                          : t('proposal.scope.block.label')}
+                      {proposal.scope === 'title'
+                        ? t('proposal.scope.title.label')
+                        : t('proposal.scope.block.label')}
                     </Badge>
-                    {isStaleDocumentProposal
-                      ? t('proposal.documentStale.desc')
+                    <ProposalOperationBadge operation={proposal.operation} className="mr-2" />
+                    {blocked
+                      ? t(`proposal.state.${proposal.state}`)
                       : proposal.scope === 'title'
-                      ? t('proposal.scope.title.change', {
-                          from: docTitle,
-                          to: proposal.content,
-                        })
-                      : proposal.change_summary || proposal.content}
+                        ? t('proposal.scope.title.change', {
+                            from: docTitle,
+                            to: proposal.content ?? '',
+                          })
+                        : proposal.change_summary || proposal.content || ''}
                   </p>
                 </button>
-                {isStaleDocumentProposal ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    loading={rebasingProposalId === proposal.id}
-                    disabled={Boolean(rebasingProposalId)}
-                    onClick={() => onRebaseProposal(entry.document.id, proposal.id)}
-                  >
-                    <RefreshCw />
-                    {t('proposal.documentStale.rebase')}
-                  </Button>
-                ) : proposal.contended ? (
+                {unresolvedContention ? (
                   <Button
                     size="sm"
                     onClick={() =>
@@ -660,17 +622,20 @@ function DocumentGroup({
                   </Button>
                 )}
               </div>
-              {proposal.contended ? (
+              {unresolvedContention ? (
                 <p className="mt-1 pl-8 text-[0.78rem] text-destructive">
                   {t('proposal.workingSet.contentionPending')}
                 </p>
               ) : null}
-              {isExpanded && !proposal.contended && !isStaleDocumentProposal ? (
+              {isExpanded && !unresolvedContention && !blocked ? (
                 <div className="doc-reader mt-3 rounded-lg bg-primary-soft/35 px-3 py-2.5 text-[0.88rem]">
-                  {proposal.scope === 'title' ? (
+                  {proposal.content === null ? (
+                    // delete 和 move 没有正文可展示；它们要说的事在操作徽标里。
+                    <p className="text-muted-foreground">
+                      {t(`proposal.operation.${proposal.operation}`)}
+                    </p>
+                  ) : proposal.scope === 'title' ? (
                     <p className="font-semibold text-heading">{proposal.content}</p>
-                  ) : proposal.scope === 'document' && proposal.block_ops ? (
-                    <DocumentOperationList proposal={proposal} />
                   ) : (
                     <BlockView block={{ content: proposal.content }} />
                   )}
@@ -714,33 +679,6 @@ function DocumentGroup({
         )}
       </div>
     </section>
-  )
-}
-
-function DocumentOperationList({ proposal }: { proposal: BlockProposal }) {
-  const { t } = useI18n()
-  return (
-    <ol className="space-y-2">
-      {(proposal.block_ops ?? []).map((operation, index) => {
-        const label = operation.op === 'insert_after'
-          ? operation.after_block_id === null
-            ? t('proposal.operation.insertFirst')
-            : t('proposal.operation.insert')
-          : operation.op === 'delete'
-            ? t('proposal.operation.delete')
-            : operation.op === 'move_after'
-              ? t('proposal.operation.move')
-              : t('proposal.operation.update')
-        return (
-          <li key={`${proposal.id}:${index}`} className="rounded-md border border-border bg-card px-3 py-2">
-            <p className="text-xs font-semibold text-heading">{label}</p>
-            {'content' in operation ? (
-              <div className="mt-1.5"><BlockView block={{ content: operation.content }} /></div>
-            ) : null}
-          </li>
-        )
-      })}
-    </ol>
   )
 }
 

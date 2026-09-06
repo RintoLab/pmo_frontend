@@ -299,7 +299,8 @@ export const ConversationChatPanel = forwardRef<
             const proposals: TopicResourceRef[] = data.documents.flatMap(
               ({ document, proposals: documentProposals }) =>
                 documentProposals.map((proposal) => {
-                  const firstContentLine = proposal.content
+                  // delete / move 没有内容 —— 它们要说的事在摘要和操作里。
+                  const firstContentLine = (proposal.content ?? '')
                     .split(/\r?\n/)
                     .map((line) => line.trim())
                     .find(Boolean)

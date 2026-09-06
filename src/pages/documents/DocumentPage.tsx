@@ -49,13 +49,14 @@ import {
 } from '@/api/documents'
 import { ApiError } from '@/api/errors'
 import {
-  commitDocument,
-  decideProposal,
+  adoptProposal,
+  commitProposalSelection,
   getProposal,
-  getConversationDocumentBlocks,
   listContentions,
   listProposals,
-  rebaseProposal,
+  rejectProposal,
+  unadoptProposal,
+  updateProposalStaged,
 } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { lookupJob } from '@/api/jobs'
@@ -99,7 +100,6 @@ import { Badge } from '@/components/ui/badge'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useAiModelSelection } from '@/hooks/useAiModelSelection'
 import { useAsync } from '@/hooks/useAsync'
@@ -120,7 +120,6 @@ import {
   type TextMarkSpec,
 } from '@/lib/annotations'
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
-import { latestSupersededRound } from '@/lib/proposals'
 import {
   chatConversationInput,
   conversationAiModelSelection,
@@ -156,6 +155,7 @@ import {
   tocHeadingIdsByBlock,
 } from '@/lib/documentToc'
 import { parseMessagesPayload } from '@/lib/piChatMessages'
+import { withProposalTopicRefs } from '@/lib/proposalTopicContext'
 import {
   clearCachedReviewJob,
   getCachedReviewJob,
@@ -173,7 +173,6 @@ import type {
   AnnotationKind,
   BlockProposal,
   Decomposition,
-  ProposalScope,
 } from '@/types/docs'
 import type { PiAnswerPayload, PiEventFrame, PiUiRequest } from '@/types/piSession'
 import {
@@ -220,14 +219,6 @@ function detailString(details: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null
 }
 
-function detailStrings(details: unknown, key: string): string[] {
-  if (!details || typeof details !== 'object' || Array.isArray(details)) return []
-  const value = (details as Record<string, unknown>)[key]
-  return Array.isArray(value) && value.every((item) => typeof item === 'string')
-    ? value
-    : []
-}
-
 export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPageProps = {}) {
   const { docId: routeDocId = '' } = useParams()
   const [searchParams] = useSearchParams()
@@ -238,21 +229,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const navigate = useNavigate()
   const deepLinkBlockId = reviewMode ? null : searchParams.get('block')
   const deepLinkAnnotationId = reviewMode ? null : searchParams.get('annotation')
-  const reviewBlockId = reviewMode ? searchParams.get('block') : null
-  const reviewScopeParam = reviewMode ? searchParams.get('scope') : null
-  const reviewScope =
-    reviewScopeParam === 'document' || reviewScopeParam === 'title'
-      ? reviewScopeParam
-      : null
+  // 深链接指的是**一条提案**，不是一个段落：同一段可以同时挂着改写和移动，
+  // 说「去看第 3 段」并没有说去看哪一条。
+  const reviewProposalId = reviewMode ? searchParams.get('proposal') : null
 
-  function openProposalReview(target?: {
-    blockId?: string | null
-    scope?: Exclude<ProposalScope, 'block'> | null
-  }) {
-    const params = new URLSearchParams()
-    if (target?.blockId) params.set('block', target.blockId)
-    if (target?.scope) params.set('scope', target.scope)
-    const query = params.size > 0 ? `?${params.toString()}` : ''
+  function openProposalReview(proposalId?: string | null) {
+    const query = proposalId ? `?proposal=${encodeURIComponent(proposalId)}` : ''
     navigate(`/documents/${encodeURIComponent(docId)}/review${query}`)
   }
 
@@ -297,44 +279,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const proposalsQuery = useAsync(
     async (signal) =>
       isDemo
-        ? []
-        : (await listProposals(docId, { status: 'live' }, signal)).data,
+        ? { data: [] as BlockProposal[], meta: { current_revision_id: '' } }
+        : await listProposals(docId, { status: 'live' }, signal),
     [docId, isDemo],
   )
-  const supersededProposalsQuery = useAsync(
-    async (signal) =>
-      isDemo
-        ? []
-        : (await listProposals(docId, { status: 'superseded' }, signal)).data,
-    [docId, isDemo],
-  )
-  const documentProposalConversationIds = useMemo(
-    () => [
-      ...new Set(
-        (proposalsQuery.data ?? [])
-          .filter((proposal) => proposal.scope === 'document')
-          .map((proposal) => proposal.conversation_id)
-          .filter((id): id is string => Boolean(id)),
-      ),
-    ],
-    [proposalsQuery.data],
-  )
-  const documentProposalConversationKey = documentProposalConversationIds.join(',')
-  const proposalContextRevisionsQuery = useAsync(async (signal) => {
-    const pairs = await Promise.all(
-      documentProposalConversationIds.map(async (conversationId) => {
-        try {
-          const response = await getConversationDocumentBlocks(docId, conversationId, signal)
-          return response.revision_id
-            ? ([conversationId, response.revision_id] as const)
-            : null
-        } catch {
-          return null
-        }
-      }),
-    )
-    return new Map(pairs.filter((pair): pair is readonly [string, string] => pair !== null))
-  }, [docId, documentProposalConversationKey])
   const reloadAnnotationList = annotationsQuery.reload
   const reloadUnconfirmedAnnotations = unconfirmedAnnotationsQuery.reload
   const reloadAnnotations = useCallback(
@@ -346,13 +294,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }, [reloadAnnotationList, reloadUnconfirmedAnnotations],
   )
   const reloadProposals = proposalsQuery.reload
-  const reloadSupersededProposals = supersededProposalsQuery.reload
-  const reloadProposalContextRevisions = proposalContextRevisionsQuery.reload
   const contentionsQuery = useAsync(
     async (signal) =>
-      isDemo
-        ? { blocks: [], documentScopes: [] }
-        : await listContentions(docId, signal),
+      isDemo ? [] : await listContentions(docId, signal),
     [docId, isDemo],
   )
   const reloadContentions = contentionsQuery.reload
@@ -363,12 +307,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     if (isDemo) return
     const refresh = () => {
       if (document.visibilityState !== 'visible') return
-      void Promise.all([
-        reloadProposals(),
-        reloadContentions(),
-        reloadSupersededProposals(),
-        reloadProposalContextRevisions(),
-      ])
+      void Promise.all([reloadProposals(), reloadContentions()])
     }
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
@@ -376,13 +315,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [
-    isDemo,
-    reloadProposals,
-    reloadContentions,
-    reloadSupersededProposals,
-    reloadProposalContextRevisions,
-  ])
+  }, [isDemo, reloadProposals, reloadContentions])
 
   /** 本篇批注 → 话题反查（派生 annotation_ids / 文档级过滤） */
   const annotationIdKey = useMemo(
@@ -439,8 +372,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const [channelError, setChannelError] = useState<string | null>(null)
   /** 首条消息待发送的 refs（选批注开话题后预填，成功发送后清空） */
   const [pendingTopicRefs, setPendingTopicRefs] = useState<MessageRefInput[]>([])
-  /** 从定向动作进入话题时预填、允许用户发送前审阅和修改的 prompt。 */
-  const [pendingTopicPrompt, setPendingTopicPrompt] = useState('')
+  const [reviewTopicProposalIds, setReviewTopicProposalIds] = useState<string[]>([])
   /** 本页会话内学到的 conv → annotation_ids（打开话题 / 本地新建） */
   const [localAnnIdsByConv, setLocalAnnIdsByConv] = useState<Record<string, string[]>>(
     () => ({}),
@@ -880,20 +812,29 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }, [decomposition?.status, decomposition?.result_document_id, flash, t])
   const liveProposals = useMemo(
-    () => proposalsQuery.data ?? [],
+    () => proposalsQuery.data?.data ?? [],
     [proposalsQuery.data],
   )
-  const contentions = useMemo(
-    () => contentionsQuery.data?.blocks ?? [],
-    [contentionsQuery.data],
-  )
-  const contentionsByBlock = useMemo(
-    () => new Map(contentions.map((contention) => [contention.block_id, contention])),
-    [contentions],
-  )
-  const scopeContentions = useMemo(
-    () => contentionsQuery.data?.documentScopes ?? [],
-    [contentionsQuery.data],
+  const proposalReviewRevisionId =
+    proposalsQuery.data?.meta.current_revision_id || doc?.latest_revision.id || ''
+  const contentions = useMemo(() => contentionsQuery.data ?? [], [contentionsQuery.data])
+  /**
+   * 每一段上有几条改动、其中有没有还没人选的争用。
+   *
+   * 争用是两两关系，所以「这一段有冲突」的意思是：挂在这一段上的某条改动，和
+   * 另一条 live 的改动抢同一件事，而且还没有人在其中选过。
+   */
+  const contendedProposalIds = useMemo(
+    () =>
+      new Set(
+        contentions
+          .flatMap((contention) => contention.proposal_ids)
+          .filter((proposalId) => {
+            const proposal = liveProposals.find((item) => item.id === proposalId)
+            return proposal ? !proposal.adopted : false
+          }),
+      ),
+    [contentions, liveProposals],
   )
   const proposalsByBlock = useMemo(() => {
     const map = new Map<string, BlockProposal[]>()
@@ -905,45 +846,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
     return map
   }, [liveProposals])
-  const proposalsByScope = useMemo(
-    () => ({
-      document: liveProposals.filter((proposal) => proposal.scope === 'document'),
-      title: liveProposals.filter((proposal) => proposal.scope === 'title'),
-    }),
-    [liveProposals],
-  )
-  const contentionScopes = useMemo(
-    () => new Set<Exclude<ProposalScope, 'block'>>([
-      ...scopeContentions.map((item) => item.scope),
-      ...(['document', 'title'] as const).filter(
-        (scope) => proposalsByScope[scope].length > 1,
-      ),
-    ]),
-    [scopeContentions, proposalsByScope],
-  )
-  const proposalSlotCount =
-    proposalsByBlock.size +
-    Number(proposalsByScope.document.length > 0) +
-    Number(proposalsByScope.title.length > 0)
-  const proposalContentionCount =
-    contentions.length + contentionScopes.size
-  const staleDocumentProposalIds = useMemo(() => {
-    const revisionsByConversation = proposalContextRevisionsQuery.data ?? new Map()
-    return new Set(
-      proposalsByScope.document
-        .filter((proposal) => {
-          const revisionId = proposal.conversation_id
-            ? revisionsByConversation.get(proposal.conversation_id)
-            : undefined
-          return revisionId !== undefined && proposal.base_revision_id !== revisionId
-        })
-        .map((proposal) => proposal.id),
-    )
-  }, [proposalContextRevisionsQuery.data, proposalsByScope.document])
-  const supersededRound = useMemo(
-    () => latestSupersededRound(supersededProposalsQuery.data ?? []),
-    [supersededProposalsQuery.data],
-  )
+  // 一条提案就是一处改动。段落数早就不是数量了：同一段可以同时挂着改写和移动。
+  const proposalSlotCount = liveProposals.length
   const revisions = useMemo(() => revisionsQuery.data ?? [], [revisionsQuery.data])
   const selectedRevisionSummary = useMemo(
     () =>
@@ -1125,17 +1029,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     },
     [docId, missingProposalKey],
   )
-  const decisionProposalIds = useMemo(
-    () => new Set([
-      ...contentions.flatMap((contention) =>
-        contention.proposals.map((proposal) => proposal.id),
-      ),
-      ...scopeContentions.flatMap((contention) =>
-        contention.proposals.map((proposal) => proposal.id),
-      ),
-    ]),
-    [contentions, scopeContentions],
-  )
+  const decisionProposalIds = contendedProposalIds
 
   const topicResources = useMemo((): TopicResourceRef[] => {
     if (!doc) return []
@@ -1147,22 +1041,16 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     )
     const proposalResources: TopicResourceRef[] = referencedProposalIds.map((id) => {
       const proposal = proposalsById.get(id)
-      const rawTitle = proposal?.change_summary?.trim() || proposal?.content.trim() || id
+      const rawTitle = proposal?.change_summary?.trim() || proposal?.content?.trim() || id
       const title = rawTitle.length > 72 ? `${rawTitle.slice(0, 72)}…` : rawTitle
       const subtitle = proposal
-        ? proposal.scope === 'document'
-          ? t('proposal.scope.document.label')
-          : proposal.scope === 'title'
-            ? t('proposal.scope.title.label')
-            : t('proposal.scope.block.label')
+        ? proposal.scope === 'title'
+          ? t('proposal.scope.title.label')
+          : t('proposal.scope.block.label')
         : undefined
       const decisionPending = decisionProposalIds.has(id)
-      const href = decisionPending && proposal
-        ? proposal.scope === 'block' && proposal.block_id
-          ? `/documents/${encodeURIComponent(doc.id)}/review?block=${encodeURIComponent(proposal.block_id)}`
-          : proposal.scope === 'title' || proposal.scope === 'document'
-            ? `/documents/${encodeURIComponent(doc.id)}/review?scope=${proposal.scope}`
-            : undefined
+      const href = decisionPending
+        ? `/documents/${encodeURIComponent(doc.id)}/review?proposal=${encodeURIComponent(id)}`
         : undefined
       const status: TopicResourceRef['status'] = decisionPending
         ? 'decision_pending'
@@ -2051,12 +1939,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         case 'turn_end': {
           // AI 可能在本轮通过工具写入/改写 proposal。回合结束后刷新工作台，
           // 让段落标记和争用无需整页刷新即可出现。
-          void Promise.all([
-            reloadProposals(),
-            reloadContentions(),
-            reloadSupersededProposals(),
-            reloadProposalContextRevisions(),
-          ])
+          void Promise.all([reloadProposals(), reloadContentions()])
 
           if (frame.message && streamingTurnIdRef.current) {
             applyAgentMessage(frame.message, 'end')
@@ -2120,8 +2003,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       reloadContentions,
       reloadConvLinks,
       reloadProposals,
-      reloadSupersededProposals,
-      reloadProposalContextRevisions,
     ],
   )
 
@@ -2283,7 +2164,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
     const seedAnnIds = opts?.annotationIds ?? annotationIdsFromRefInputs(opts?.pendingRefs ?? [])
     setPendingTopicRefs(opts?.pendingRefs ?? [])
-    setPendingTopicPrompt('')
     setContextAnnotationIds(seedAnnIds)
     if (seedAnnIds.length > 0) rememberConvAnnotationIds(id, seedAnnIds)
 
@@ -2358,23 +2238,23 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }
 
-  function handleNewConversation(
-    refs: MessageRefInput[] = [],
-    initialPrompt = '',
-  ) {
-    const contextualRefs = withDocumentRef(docId, refs)
+  function handleNewConversation(refs: MessageRefInput[] = []) {
+    const contextualRefs = reviewMode
+      ? withProposalTopicRefs(docId, reviewTopicProposalIds, refs)
+      : withDocumentRef(docId, refs)
 
-    // 已在新话题草稿中时只重新打开；重复点击不重置、更不会请求后端。
+    // 复用草稿并更新当前提案上下文，保留已输入的文字；不请求后端。
     if (draftConversation) {
       if (contextualRefs.length > 0) {
         setPendingTopicRefs((current) =>
-          uniqueRefInputs([...current, ...contextualRefs]),
+          reviewMode
+            ? withProposalTopicRefs(docId, reviewTopicProposalIds, [...current, ...contextualRefs])
+            : uniqueRefInputs([...current, ...contextualRefs]),
         )
         setContextAnnotationIds((current) =>
           uniqueIds([...current, ...annotationIdsFromRefInputs(contextualRefs)]),
         )
       }
-      if (initialPrompt) setPendingTopicPrompt(initialPrompt)
       setSidebarView('detail')
       setTopicPanelOpen(true)
       return
@@ -2412,7 +2292,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
     const annotationIds = annotationIdsFromRefInputs(contextualRefs)
     setPendingTopicRefs(contextualRefs)
-    setPendingTopicPrompt(initialPrompt)
     setContextAnnotationIds(annotationIds)
     setEntryAnnotationId(null)
     setReturnConversationId(null)
@@ -2421,11 +2300,23 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     clearFocusedAnnotation()
   }
 
-  async function handleDecideProposal(proposalId: string, options?: { silent?: boolean }) {
+  /**
+   * 存勾选框，仅此而已。
+   *
+   * 它不解决冲突，也不决定发布内容 —— 发布送的是那一刻明确选中的 id。所以存不上
+   * 最多是少一个勾，不会让发布的内容变成别的。
+   */
+  async function handleStageProposal(proposalId: string, staged: boolean) {
+    await updateProposalStaged(docId, proposalId, staged)
+    await proposalsQuery.reload()
+  }
+
+  /** 在互相竞争的候选里选这一条。落选的仍然 live，只是掉了勾选。 */
+  async function handleAdoptProposal(proposalId: string) {
+    if (!proposalReviewRevisionId) return
     try {
-      await decideProposal(docId, proposalId)
+      await adoptProposal(docId, proposalId, proposalReviewRevisionId)
       await Promise.all([proposalsQuery.reload(), contentionsQuery.reload()])
-      if (!options?.silent) flash.success(t('proposal.adopted'))
     } catch (err) {
       flash.error(
         err instanceof ApiError
@@ -2438,103 +2329,79 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }
 
-  async function handleRebaseProposal(proposalId: string) {
+  /** 收回选择。不恢复拒绝，也不恢复别人当初的勾选 —— 只是把这场争论重新打开。 */
+  async function handleUnadoptProposal(proposalId: string) {
     try {
-      await rebaseProposal(docId, proposalId)
-      await Promise.all([
-        proposalsQuery.reload(),
-        contentionsQuery.reload(),
-        reloadProposalContextRevisions(),
-      ])
-      flash.success(t('proposal.documentStale.rebased'))
+      await unadoptProposal(docId, proposalId)
+      await Promise.all([proposalsQuery.reload(), contentionsQuery.reload()])
     } catch (err) {
       flash.error(
         err instanceof ApiError
           ? err.summary
           : err instanceof Error
             ? err.message
-            : t('proposal.documentStale.rebaseFailed'),
+            : t('proposal.adopt.failed'),
       )
       throw err
     }
   }
 
-  async function handleDiscussProposals(proposals: BlockProposal[]) {
+  async function handleRejectProposal(proposalId: string) {
     try {
-      const proposalRefs: MessageRefInput[] = proposals.map((proposal) => ({
-        type: 'proposal',
-        id: proposal.id,
-        document_id: docId,
-      }))
-      const relatedAnnotationIds = uniqueIds(
-        proposals.flatMap((proposal) =>
-          proposal.conversation_id
-            ? (annIdsByConv.get(proposal.conversation_id) ?? [])
-            : [],
-        ),
-      )
-      const annotationRefs: MessageRefInput[] = relatedAnnotationIds.map((id) => ({
-        type: 'annotation',
-        id,
-        document_id: docId,
-      }))
-      const refs = withDocumentRef(docId, [...proposalRefs, ...annotationRefs])
-      if (!aiSelection) throw new Error(t('actors.modelsLoadFailed'))
-      handleNewConversation(refs, t('proposal.assembly.mergePrompt'))
+      await rejectProposal(docId, proposalId)
+      await Promise.all([
+        proposalsQuery.reload(),
+        contentionsQuery.reload(),
+      ])
+      flash.success(t('proposal.reject.success'))
     } catch (err) {
       flash.error(
         err instanceof ApiError
           ? err.summary
           : err instanceof Error
             ? err.message
-            : t('proposal.discussFailed'),
+            : t('proposal.reject.failed'),
       )
       throw err
     }
   }
 
   async function handleCommitProposals(input: ProposalCommitDraft) {
-    const count =
-      (input.document_proposal_id ? 1 : 0) +
-      (input.block_ids?.length ?? 0) +
-      (input.title === undefined && proposalsByScope.title.length > 0 ? 1 : 0)
+    const count = input.proposal_ids.length
     try {
-      await commitDocument(docId, { ...input, block_ids: input.block_ids })
+      const { meta } = await commitProposalSelection(docId, input)
       await Promise.all([
         docQuery.reload(),
         revisionsQuery.reload(),
         reloadAnnotations(),
         proposalsQuery.reload(),
         contentionsQuery.reload(),
-        supersededProposalsQuery.reload(),
-        proposalContextRevisionsQuery.reload(),
       ])
-      flash.success(t('proposal.review.success', { n: count }))
+      // 全都已经生效时什么也没写 —— 说清楚，而不是报告「发布了 3 处改动」。
+      if (meta.result === 'already_applied') {
+        flash.success(
+          t('proposal.review.alreadyApplied', {
+            n: meta.already_applied_proposal_ids.length,
+          }),
+        )
+      } else {
+        flash.success(
+          t('proposal.review.success', { n: meta.accepted_proposal_ids.length || count }),
+        )
+      }
     } catch (err) {
-      if (
-        err instanceof ApiError &&
-        (err.code === 'stale_proposal' || err.code === 'stale_block_proposal')
-      ) {
+      // 正文在这期间变了：重新读一遍，让人看到新的对比，而不是把同一份选择换个
+      // 更新的 id 再发一次。
+      if (err instanceof ApiError && err.code === 'stale_document') {
         await Promise.all([
           docQuery.reload(),
           revisionsQuery.reload(),
           proposalsQuery.reload(),
           contentionsQuery.reload(),
-          proposalContextRevisionsQuery.reload(),
         ])
       }
-      const conflictingIds =
-        err instanceof ApiError && err.code === 'conflicting_commit'
-          ? detailStrings(err.details, 'block_ids')
-          : []
-      const conflictingLabels = conflictingIds.map((id) => {
-        const index = blocks.findIndex((block) => block.id === id)
-        return index >= 0 ? t('proposal.block', { n: index + 1 }) : id
-      })
       flash.error(
-        conflictingLabels.length > 0
-          ? t('proposal.review.conflictingBlocks', { blocks: conflictingLabels.join(', ') })
-          : err instanceof ApiError
+        err instanceof ApiError
           ? err.summary
           : err instanceof Error
             ? err.message
@@ -2597,7 +2464,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         setContextAnnotationIds((prev) => uniqueIds([...prev, ...annIds]))
       }
       setPendingTopicRefs([])
-      setPendingTopicPrompt('')
       void reloadConvLinks()
     }
 
@@ -2778,7 +2644,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       setActiveTurns([])
       setContextAnnotationIds([])
       setPendingTopicRefs([])
-      setPendingTopicPrompt('')
       setMissingRefsPrompt(null)
       setPendingUi([])
       setChannelError(null)
@@ -2859,24 +2724,22 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         <ProposalReviewDialog
           presentation="page"
           open
-          initialBlockId={reviewBlockId}
-          initialScope={reviewScope}
+          initialProposalId={reviewProposalId}
           proposals={liveProposals}
-          contentions={contentions}
-          scopeContentions={scopeContentions}
-          staleDocumentProposalIds={staleDocumentProposalIds}
           blocks={blocks}
           actors={actorsQuery.data ?? []}
           conversations={conversationsQuery.data ?? []}
           annotations={annotations}
-          baseRevisionId={doc.latest_revision.id}
+          baseRevisionId={proposalReviewRevisionId}
           documentTitle={title}
           onOpenChange={(open) => {
             if (!open) navigate(`/documents/${encodeURIComponent(docId)}`)
           }}
-          onDecide={handleDecideProposal}
-          onDiscuss={handleDiscussProposals}
-          onRebase={handleRebaseProposal}
+          onStage={handleStageProposal}
+          onAdopt={handleAdoptProposal}
+          onUnadopt={handleUnadoptProposal}
+          onReject={handleRejectProposal}
+          onTopicProposalIdsChange={setReviewTopicProposalIds}
           onCommit={handleCommitProposals}
         />
       ) : (
@@ -2974,41 +2837,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 >
                   <GitCommitHorizontal className="size-3.5" aria-hidden="true" />
                   {t('proposal.bar.changes', { n: proposalSlotCount })}
-                  {proposalContentionCount > 0 ? (
-                    <Badge variant="warning">
-                      {t('proposal.bar.contentions', { n: proposalContentionCount })}
-                    </Badge>
-                  ) : null}
                 </button>
-              ) : null}
-              {!isDemo && supersededRound.length > 0 ? (
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      className="inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                    >
-                      {t('proposal.bar.withdrawn', { n: supersededRound.length })}
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" className="w-80 max-w-[calc(100vw-32px)]">
-                    <p className="mb-2 text-xs font-semibold text-heading">
-                      {t('proposal.bar.withdrawnTitle')}
-                    </p>
-                    <ul className="space-y-1.5">
-                      {supersededRound.map((proposal) => (
-                        <li key={proposal.id}>
-                          <Link
-                            className="block rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-heading"
-                            to={`/documents/${encodeURIComponent(docId)}/proposals/${encodeURIComponent(proposal.id)}`}
-                          >
-                            {proposal.change_summary?.trim() || proposal.content.trim() || proposal.id}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </PopoverContent>
-                </Popover>
               ) : null}
               </div>
             </div>
@@ -3468,12 +3297,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             {blocks.map((block) => {
               const marks = marksByBlock.get(block.id) ?? []
               const blockProposals = proposalsByBlock.get(block.id) ?? []
-              const contention = contentionsByBlock.get(block.id)
-              const proposalCount = Math.max(
-                blockProposals.length,
-                contention?.proposals.length ?? 0,
+              const proposalCount = blockProposals.length
+              // 这一段上有没有还没人选过的争用。数量不是判据：同一段的改写和移动
+              // 是两条不冲突的改动。
+              const proposalContended = blockProposals.some((proposal) =>
+                contendedProposalIds.has(proposal.id),
               )
-              const proposalContended = proposalCount > 1
               const focusedHere =
                 Boolean(focusedAnnotationId) &&
                 marks.some(
@@ -3512,11 +3341,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                           ? t('proposal.marker.contention', { n: proposalCount })
                           : t('proposal.marker.change')
                       }
-                      onClick={() =>
-                        navigate(
-                          `/documents/${encodeURIComponent(docId)}/review?block=${encodeURIComponent(block.id)}`,
-                        )
-                      }
+                      onClick={() => openProposalReview(blockProposals[0]?.id ?? null)}
                       className={cn(
                         'absolute top-1 -left-8 z-10 inline-flex size-6 cursor-pointer items-center justify-center rounded-full border bg-card text-[0.65rem] font-bold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
                         proposalContended
@@ -3645,7 +3470,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               channelError={channelError}
               topicAnnotations={topicAnnotations}
               topicResources={topicResources}
-              initialComposer={pendingTopicPrompt}
               isNewConversation={Boolean(draftConversation)}
               backToAnnotation={Boolean(entryAnnotationId)}
               onBack={() => {
@@ -3696,17 +3520,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   }}
                   onResolveContention={(targetDocId, proposal) => {
                     if (targetDocId === docId) {
-                      openProposalReview({
-                        blockId: proposal.scope === 'block' ? proposal.block_id : null,
-                        scope: proposal.scope === 'block' ? null : proposal.scope,
-                      })
+                      openProposalReview(proposal.id)
                     } else {
-                      const query = proposal.scope === 'block' && proposal.block_id
-                        ? `?block=${encodeURIComponent(proposal.block_id)}`
-                        : proposal.scope !== 'block'
-                          ? `?scope=${proposal.scope}`
-                          : ''
-                      navigate(`/documents/${encodeURIComponent(targetDocId)}/review${query}`)
+                      navigate(
+                        `/documents/${encodeURIComponent(targetDocId)}/review?proposal=${encodeURIComponent(proposal.id)}`,
+                      )
                     }
                   }}
                 />

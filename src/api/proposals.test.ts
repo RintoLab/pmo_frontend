@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  commitDocument,
+  adoptProposal,
   commitMany,
-  decideProposal,
+  commitProposalSelection,
   getConversationWorkingSet,
   getConversationDocumentBlocks,
   listContentions,
   listProposals,
   parseWorkingSet,
+  rejectProposal,
+  unadoptProposal,
+  updateProposalStaged,
 } from '@/api/proposals'
 
 function jsonResponse(body: unknown, status = 200) {
@@ -38,39 +41,31 @@ describe('proposal API', () => {
     )
   })
 
-  it('decides a proposal without treating it as committed', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: { status: 'live' } }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    await decideProposal('doc-1', 'proposal/1')
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/documents/doc-1/proposals/proposal%2F1/decide',
-      expect.objectContaining({
-        method: 'POST',
-        body: undefined,
-      }),
-    )
-  })
-
-  it('keeps document-level contentions separate from block contentions', async () => {
+  it('reads contentions as pairs rather than groups', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({
-      data: [{ block_id: 'block-1', proposals: [] }],
-      document_scopes: [{ scope: 'title', proposals: [] }],
+      data: [
+        {
+          reason: 'competing_text',
+          proposal_ids: ['p-1', 'p-2'],
+          scope: 'block',
+          block_id: 'block-1',
+        },
+      ],
     }))
     vi.stubGlobal('fetch', fetchMock)
 
     const result = await listContentions('doc-1')
 
-    expect(result.blocks[0].block_id).toBe('block-1')
-    expect(result.documentScopes[0].scope).toBe('title')
+    expect(result[0].proposal_ids).toEqual(['p-1', 'p-2'])
+    expect(result[0].reason).toBe('competing_text')
   })
 
-  it('reads the optional revision id from conversation blocks', async () => {
+  it('reads a topic\'s derived view, and what could not be laid over it', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({
       data: [],
       revision_id: 'revision-2',
-      document_proposal: null,
+      title: 'Doc',
+      unapplicable: [{ proposal_id: 'p-9', reason: 'target_deleted' }],
     }))
     vi.stubGlobal('fetch', fetchMock)
 
@@ -81,38 +76,76 @@ describe('proposal API', () => {
       expect.objectContaining({ method: 'GET' }),
     )
     expect(result.revision_id).toBe('revision-2')
+    expect(result.unapplicable[0].reason).toBe('target_deleted')
   })
 
-  it('sends block and annotation selections in one commit', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: {} }, 201))
+  it('sets staged with an explicit boolean', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: { staged: true } }))
     vi.stubGlobal('fetch', fetchMock)
-    const input = {
-      actor_id: 'human-1',
-      base_revision_id: 'revision-1',
-      block_ids: ['block-1'],
-      confirm_annotation_ids: ['annotation-1'],
-      source_conversation_id: 'topic-1',
-      change_summary: 'Align terms',
-    }
 
-    await commitDocument('doc-1', input)
+    await updateProposalStaged('doc/1', 'proposal/1', true)
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/documents/doc-1/commit',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+      '/api/v1/documents/doc%2F1/proposals/proposal%2F1',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ staged: true }) }),
     )
   })
 
-  it('sends a document proposal and explicit block selections together', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: {} }, 201))
+  it('adopts against the revision currently being reviewed', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: { adopted: true } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await adoptProposal('doc-1', 'proposal-1', 'revision-1')
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/documents/doc-1/proposals/proposal-1/adopt',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ base_revision_id: 'revision-1' }),
+      }),
+    )
+  })
+
+  it('unadopts and rejects through separate operations', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: { status: 'live' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await unadoptProposal('doc-1', 'proposal-1')
+    await rejectProposal('doc-1', 'proposal-2', 'Not needed')
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/v1/documents/doc-1/proposals/proposal-1/unadopt',
+      expect.objectContaining({ method: 'POST', body: undefined }),
+    )
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/documents/doc-1/proposals/proposal-2/reject',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ reason: 'Not needed' }),
+      }),
+    )
+  })
+
+  it('freezes explicit proposal ids in the target commit request', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      data: null,
+      meta: {
+        result: 'already_applied',
+        accepted_proposal_ids: [],
+        superseded_proposal_ids: [],
+        already_applied_proposal_ids: ['proposal-1'],
+      },
+    }))
     vi.stubGlobal('fetch', fetchMock)
     const input = {
       base_revision_id: 'revision-1',
-      document_proposal_id: 'document-proposal-1',
-      block_ids: ['block-2', 'block-3'],
+      proposal_ids: ['proposal-1'],
+      confirm_annotation_ids: ['annotation-1'],
     }
 
-    await commitDocument('doc-1', input)
+    await commitProposalSelection('doc-1', input)
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/documents/doc-1/commit',
@@ -132,8 +165,8 @@ describe('conversation working set', () => {
           latest_revision: { id: 'rev-1', title: '需求文档' },
         },
         proposals: [
-          { id: 'p-1', block_id: 'b-1', contended: false },
-          { id: 'p-2', block_id: 'b-2', contended: true },
+          { id: 'p-1', scope: 'block', block_id: 'b-1', contended: false },
+          { id: 'p-2', scope: 'block', block_id: 'b-2', contended: true },
         ],
       },
       {
@@ -141,7 +174,7 @@ describe('conversation working set', () => {
           id: 'doc-2',
           latest_revision: { id: 'rev-2', title: '接口文档' },
         },
-        proposals: [{ id: 'p-3', block_id: 'b-9', contended: false }],
+        proposals: [{ id: 'p-3', scope: 'block', block_id: 'b-9', contended: false }],
       },
     ],
   }
@@ -163,22 +196,22 @@ describe('conversation working set', () => {
     expect(res.data.documents[1].proposals[0].contended).toBe(false)
   })
 
-  it('accepts document and title proposals with a null block id', () => {
+  it('accepts a title proposal with a null block id', () => {
     const parsed = parseWorkingSet({
       document_count: 1,
       proposal_count: 2,
       documents: [{
         document: workingSetBody.documents[0].document,
         proposals: [
-          { id: 'p-doc', scope: 'document', block_id: null, contended: false },
           { id: 'p-title', scope: 'title', block_id: null, contended: true },
+          { id: 'p-block', scope: 'block', block_id: 'b-1', contended: false },
         ],
       }],
     })
 
     expect(parsed?.documents[0].proposals.map((proposal) => proposal.scope)).toEqual([
-      'document',
       'title',
+      'block',
     ])
   })
 
@@ -195,6 +228,16 @@ describe('conversation working set', () => {
         documents: [{ document: workingSetBody.documents[0].document }],
       }),
     ).toBeNull()
+    expect(
+      parseWorkingSet({
+        document_count: 1,
+        proposal_count: 1,
+        documents: [{
+          document: workingSetBody.documents[0].document,
+          proposals: [{ id: 'legacy', scope: 'document', block_id: null }],
+        }],
+      }),
+    ).toBeNull()
   })
 })
 
@@ -202,20 +245,19 @@ describe('batch commit', () => {
   it('posts one /commits call with every entry, order preserved', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [{ id: 'r-1' }, { id: 'r-2' }] }, 201))
     vi.stubGlobal('fetch', fetchMock)
+    // 每一条都自己点名要发布哪几个提案 —— 和单篇发布同一个理由：不推断。
     const entries = [
       {
         document_id: 'doc-1',
-        actor_id: 'human-1',
         base_revision_id: 'rev-1',
-        block_ids: ['b-1'],
+        proposal_ids: ['p-1'],
         source_conversation_id: 'topic-1',
         change_summary: null,
       },
       {
         document_id: 'doc-2',
-        actor_id: 'human-1',
         base_revision_id: 'rev-2',
-        block_ids: [],
+        proposal_ids: ['p-3'],
       },
     ]
 
