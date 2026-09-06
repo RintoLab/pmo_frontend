@@ -836,6 +836,8 @@ const dict: Record<MessageKey, string> = {
   'doc.diff.unchangedCollapse': 'Collapse unchanged blocks',
   'doc.diff.contextBefore': 'Earlier',
   'doc.diff.contextAfter': 'Later',
+  'doc.diff.contextBeforeTighten': 'Tighten context above',
+  'doc.diff.contextAfterTighten': 'Tighten context below',
   'doc.block.image.invalid': 'Invalid image data',
   'doc.block.image.pending': 'The image itself will render once the attachments API lands',
   'doc.block.mermaid.pending': 'Rendering diagram…',

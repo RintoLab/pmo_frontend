@@ -769,6 +769,8 @@ export default {
   'doc.diff.unchangedCollapse': '收起未变更',
   'doc.diff.contextBefore': '上文',
   'doc.diff.contextAfter': '下文',
+  'doc.diff.contextBeforeTighten': '收起上文',
+  'doc.diff.contextAfterTighten': '收起下文',
   'doc.block.image.invalid': '图片数据无效',
   'doc.block.image.pending': '附件 API 就绪后显示图片本体',
   'doc.block.mermaid.pending': '图表渲染中…',

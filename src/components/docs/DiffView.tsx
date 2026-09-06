@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronUp, MoveVertical } from 'lucide-react'
+import { ChevronDown, ChevronUp, Minimize2, MoveVertical } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { BlockView } from '@/components/docs/BlockView'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
@@ -364,6 +364,12 @@ export function DiffView({
   const hasContextAfter =
     contextEnabled &&
     (contextExpansion.afterLines < afterLineAvailability || blockWindow.hiddenAfter > 0)
+  const hasExpandedContextBefore =
+    contextEnabled &&
+    (contextExpansion.beforeBlocks > 0 || contextExpansion.beforeLines > 0)
+  const hasExpandedContextAfter =
+    contextEnabled &&
+    (contextExpansion.afterBlocks > 0 || contextExpansion.afterLines > 0)
   const changedBlockKey = diff.changes
     .filter((change) => change.change !== 'unchanged')
     .map((change) => change.block_id)
@@ -447,21 +453,54 @@ export function DiffView({
     )
   }
 
+  const tightenContextBefore = () => {
+    setContextExpansion((current) => ({
+      ...current,
+      beforeBlocks: 0,
+      beforeLines: 0,
+    }))
+  }
+
+  const tightenContextAfter = () => {
+    setContextExpansion((current) => ({
+      ...current,
+      afterBlocks: 0,
+      afterLines: 0,
+    }))
+  }
+
   const contextButtonClassName =
     'mx-auto inline-flex cursor-pointer items-center gap-1 px-2 py-0.5 text-[0.75rem] text-muted-foreground/75 transition-colors hover:text-heading'
+  const contextTightenButtonClassName =
+    'inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground/55 transition-colors hover:bg-muted hover:text-heading'
 
   return (
     <ReferenceResolutionProvider sources={referenceSources}>
       <div className="flex flex-col gap-2.5">
-        {hasContextBefore ? (
-          <button
-            type="button"
-            onClick={expandContextBefore}
-            className={contextButtonClassName}
-          >
-            <ChevronUp className="size-3.5" />
-            {t('doc.diff.contextBefore')}
-          </button>
+        {hasContextBefore || hasExpandedContextBefore ? (
+          <div className="mx-auto flex items-center gap-0.5">
+            {hasContextBefore ? (
+              <button
+                type="button"
+                onClick={expandContextBefore}
+                className={contextButtonClassName}
+              >
+                <ChevronUp className="size-3.5" />
+                {t('doc.diff.contextBefore')}
+              </button>
+            ) : null}
+            {hasExpandedContextBefore ? (
+              <button
+                type="button"
+                aria-label={t('doc.diff.contextBeforeTighten')}
+                title={t('doc.diff.contextBeforeTighten')}
+                onClick={tightenContextBefore}
+                className={contextTightenButtonClassName}
+              >
+                <Minimize2 className="size-3" />
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {rows.map((row) =>
           row.kind === 'collapsed' ? (
@@ -503,11 +542,26 @@ export function DiffView({
             </div>
           ),
         )}
-        {hasContextAfter ? (
-          <button type="button" onClick={expandContextAfter} className={contextButtonClassName}>
-            <ChevronDown className="size-3.5" />
-            {t('doc.diff.contextAfter')}
-          </button>
+        {hasContextAfter || hasExpandedContextAfter ? (
+          <div className="mx-auto flex items-center gap-0.5">
+            {hasContextAfter ? (
+              <button type="button" onClick={expandContextAfter} className={contextButtonClassName}>
+                <ChevronDown className="size-3.5" />
+                {t('doc.diff.contextAfter')}
+              </button>
+            ) : null}
+            {hasExpandedContextAfter ? (
+              <button
+                type="button"
+                aria-label={t('doc.diff.contextAfterTighten')}
+                title={t('doc.diff.contextAfterTighten')}
+                onClick={tightenContextAfter}
+                className={contextTightenButtonClassName}
+              >
+                <Minimize2 className="size-3" />
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {collapseUnchanged && !collapsed ? (
           <button
