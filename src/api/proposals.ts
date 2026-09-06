@@ -8,6 +8,7 @@ import type {
   BlockProposalCreateInput,
   Contention,
   ConversationWorkingSet,
+  ConversationDocumentBlocksResponse,
   DocRevision,
   DocRevisionSummary,
   Document,
@@ -81,6 +82,21 @@ export async function listContentions(
     blocks: response.data,
     documentScopes: response.document_scopes ?? [],
   }
+}
+
+/**
+ * 某个话题眼中的块列表。revision_id 是渐进增强字段：旧服务端缺席时，
+ * 调用方必须继续展示内容，但不能据此宣称 document 提案已过期。
+ */
+export function getConversationDocumentBlocks(
+  documentId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+) {
+  return api.get<ConversationDocumentBlocksResponse>(
+    `${documentPath(documentId)}/conversations/${encodeURIComponent(conversationId)}/blocks`,
+    signal,
+  )
 }
 
 /** 采用该版；其余 live 提案转 rejected，赢家仍为 live，尚未提交。 */

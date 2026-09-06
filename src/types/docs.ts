@@ -204,12 +204,30 @@ export type DocumentCommitInput = {
   /** @deprecated 服务端以 token actor 记账；新调用方不要发送。 */
   actor_id?: string
   base_revision_id: string
-  block_ids?: string[]
+  /** 始终显式发送；空数组也比省略语义更精确。 */
+  block_ids: string[]
   document_proposal_id?: string
   confirm_annotation_ids?: string[]
   source_conversation_id?: string | null
   title?: string
   change_summary?: string | null
+}
+
+/** GET /documents/{id}/conversations/{cid}/blocks 的话题视角块。 */
+export type ConversationDocumentBlock = {
+  block_id: string
+  position: number
+  content: string
+  proposal_id: string | null
+  proposed: boolean
+  other_proposals: number
+}
+
+export type ConversationDocumentBlocksResponse = {
+  data: ConversationDocumentBlock[]
+  /** 兼容旧服务端：字段缺席时前端不声称 document 提案已过期。 */
+  revision_id?: string
+  document_proposal: BlockProposal | null
 }
 
 // ---- 整体评审 / 跨文档工作集（2026-08-31 批次） ------------------------------

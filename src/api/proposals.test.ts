@@ -4,6 +4,7 @@ import {
   commitMany,
   decideProposal,
   getConversationWorkingSet,
+  getConversationDocumentBlocks,
   listContentions,
   listProposals,
   parseWorkingSet,
@@ -63,6 +64,23 @@ describe('proposal API', () => {
 
     expect(result.blocks[0].block_id).toBe('block-1')
     expect(result.documentScopes[0].scope).toBe('title')
+  })
+
+  it('reads the optional revision id from conversation blocks', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      data: [],
+      revision_id: 'revision-2',
+      document_proposal: null,
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await getConversationDocumentBlocks('doc/1', 'topic/1')
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/documents/doc%2F1/conversations/topic%2F1/blocks',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(result.revision_id).toBe('revision-2')
   })
 
   it('sends block and annotation selections in one commit', async () => {
@@ -197,6 +215,7 @@ describe('batch commit', () => {
         document_id: 'doc-2',
         actor_id: 'human-1',
         base_revision_id: 'rev-2',
+        block_ids: [],
       },
     ]
 

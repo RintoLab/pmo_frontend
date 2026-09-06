@@ -6,6 +6,7 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   not_found: 'error.code.not_found',
   stale_document: 'error.code.stale_document',
   stale_proposal: 'error.code.stale_proposal',
+  stale_block_proposal: 'error.code.stale_block_proposal',
   rebase_conflict: 'error.code.rebase_conflict',
   no_change_proposed: 'error.code.no_change_proposed',
   conflicting_commit: 'error.code.conflicting_commit',

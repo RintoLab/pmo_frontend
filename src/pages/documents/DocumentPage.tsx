@@ -52,6 +52,7 @@ import {
   commitDocument,
   decideProposal,
   getProposal,
+  getConversationDocumentBlocks,
   listContentions,
   listProposals,
   rebaseProposal,
@@ -98,6 +99,7 @@ import { Badge } from '@/components/ui/badge'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useAiModelSelection } from '@/hooks/useAiModelSelection'
 import { useAsync } from '@/hooks/useAsync'
@@ -118,6 +120,7 @@ import {
   type TextMarkSpec,
 } from '@/lib/annotations'
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
+import { latestSupersededRound } from '@/lib/proposals'
 import {
   chatConversationInput,
   conversationAiModelSelection,
@@ -298,6 +301,40 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         : (await listProposals(docId, { status: 'live' }, signal)).data,
     [docId, isDemo],
   )
+  const supersededProposalsQuery = useAsync(
+    async (signal) =>
+      isDemo
+        ? []
+        : (await listProposals(docId, { status: 'superseded' }, signal)).data,
+    [docId, isDemo],
+  )
+  const documentProposalConversationIds = useMemo(
+    () => [
+      ...new Set(
+        (proposalsQuery.data ?? [])
+          .filter((proposal) => proposal.scope === 'document')
+          .map((proposal) => proposal.conversation_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ],
+    [proposalsQuery.data],
+  )
+  const documentProposalConversationKey = documentProposalConversationIds.join(',')
+  const proposalContextRevisionsQuery = useAsync(async (signal) => {
+    const pairs = await Promise.all(
+      documentProposalConversationIds.map(async (conversationId) => {
+        try {
+          const response = await getConversationDocumentBlocks(docId, conversationId, signal)
+          return response.revision_id
+            ? ([conversationId, response.revision_id] as const)
+            : null
+        } catch {
+          return null
+        }
+      }),
+    )
+    return new Map(pairs.filter((pair): pair is readonly [string, string] => pair !== null))
+  }, [docId, documentProposalConversationKey])
   const reloadAnnotationList = annotationsQuery.reload
   const reloadUnconfirmedAnnotations = unconfirmedAnnotationsQuery.reload
   const reloadAnnotations = useCallback(
@@ -309,6 +346,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }, [reloadAnnotationList, reloadUnconfirmedAnnotations],
   )
   const reloadProposals = proposalsQuery.reload
+  const reloadSupersededProposals = supersededProposalsQuery.reload
+  const reloadProposalContextRevisions = proposalContextRevisionsQuery.reload
   const contentionsQuery = useAsync(
     async (signal) =>
       isDemo
@@ -324,7 +363,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     if (isDemo) return
     const refresh = () => {
       if (document.visibilityState !== 'visible') return
-      void Promise.all([reloadProposals(), reloadContentions()])
+      void Promise.all([
+        reloadProposals(),
+        reloadContentions(),
+        reloadSupersededProposals(),
+        reloadProposalContextRevisions(),
+      ])
     }
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
@@ -332,7 +376,13 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [isDemo, reloadProposals, reloadContentions])
+  }, [
+    isDemo,
+    reloadProposals,
+    reloadContentions,
+    reloadSupersededProposals,
+    reloadProposalContextRevisions,
+  ])
 
   /** 本篇批注 → 话题反查（派生 annotation_ids / 文档级过滤） */
   const annotationIdKey = useMemo(
@@ -837,6 +887,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     () => contentionsQuery.data?.blocks ?? [],
     [contentionsQuery.data],
   )
+  const contentionsByBlock = useMemo(
+    () => new Map(contentions.map((contention) => [contention.block_id, contention])),
+    [contentions],
+  )
   const scopeContentions = useMemo(
     () => contentionsQuery.data?.documentScopes ?? [],
     [contentionsQuery.data],
@@ -871,6 +925,25 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     proposalsByBlock.size +
     Number(proposalsByScope.document.length > 0) +
     Number(proposalsByScope.title.length > 0)
+  const proposalContentionCount =
+    contentions.length + contentionScopes.size
+  const staleDocumentProposalIds = useMemo(() => {
+    const revisionsByConversation = proposalContextRevisionsQuery.data ?? new Map()
+    return new Set(
+      proposalsByScope.document
+        .filter((proposal) => {
+          const revisionId = proposal.conversation_id
+            ? revisionsByConversation.get(proposal.conversation_id)
+            : undefined
+          return revisionId !== undefined && proposal.base_revision_id !== revisionId
+        })
+        .map((proposal) => proposal.id),
+    )
+  }, [proposalContextRevisionsQuery.data, proposalsByScope.document])
+  const supersededRound = useMemo(
+    () => latestSupersededRound(supersededProposalsQuery.data ?? []),
+    [supersededProposalsQuery.data],
+  )
   const revisions = useMemo(() => revisionsQuery.data ?? [], [revisionsQuery.data])
   const selectedRevisionSummary = useMemo(
     () =>
@@ -1978,7 +2051,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         case 'turn_end': {
           // AI 可能在本轮通过工具写入/改写 proposal。回合结束后刷新工作台，
           // 让段落标记和争用无需整页刷新即可出现。
-          void Promise.all([reloadProposals(), reloadContentions()])
+          void Promise.all([
+            reloadProposals(),
+            reloadContentions(),
+            reloadSupersededProposals(),
+            reloadProposalContextRevisions(),
+          ])
 
           if (frame.message && streamingTurnIdRef.current) {
             applyAgentMessage(frame.message, 'end')
@@ -2042,6 +2120,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       reloadContentions,
       reloadConvLinks,
       reloadProposals,
+      reloadSupersededProposals,
+      reloadProposalContextRevisions,
     ],
   )
 
@@ -2341,11 +2421,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     clearFocusedAnnotation()
   }
 
-  async function handleDecideProposal(proposalId: string) {
+  async function handleDecideProposal(proposalId: string, options?: { silent?: boolean }) {
     try {
       await decideProposal(docId, proposalId)
       await Promise.all([proposalsQuery.reload(), contentionsQuery.reload()])
-      flash.success(t('proposal.adopted'))
+      if (!options?.silent) flash.success(t('proposal.adopted'))
     } catch (err) {
       flash.error(
         err instanceof ApiError
@@ -2353,6 +2433,27 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           : err instanceof Error
             ? err.message
             : t('proposal.adoptFailed'),
+      )
+      throw err
+    }
+  }
+
+  async function handleRebaseProposal(proposalId: string) {
+    try {
+      await rebaseProposal(docId, proposalId)
+      await Promise.all([
+        proposalsQuery.reload(),
+        contentionsQuery.reload(),
+        reloadProposalContextRevisions(),
+      ])
+      flash.success(t('proposal.documentStale.rebased'))
+    } catch (err) {
+      flash.error(
+        err instanceof ApiError
+          ? err.summary
+          : err instanceof Error
+            ? err.message
+            : t('proposal.documentStale.rebaseFailed'),
       )
       throw err
     }
@@ -2396,38 +2497,32 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     const count =
       (input.document_proposal_id ? 1 : 0) +
       (input.block_ids?.length ?? 0) +
-      (input.title === undefined &&
-      proposalsByScope.title.length === 1 &&
-      !contentionScopes.has('title')
-        ? 1
-        : 0)
+      (input.title === undefined && proposalsByScope.title.length > 0 ? 1 : 0)
     try {
-      const commitInput = { ...input }
-      try {
-        await commitDocument(docId, commitInput)
-      } catch (err) {
-        if (
-          !(err instanceof ApiError) ||
-          err.code !== 'stale_proposal' ||
-          !input.document_proposal_id
-        ) {
-          throw err
-        }
-        const rebased = await rebaseProposal(docId, input.document_proposal_id)
-        await commitDocument(docId, {
-          ...commitInput,
-          base_revision_id: rebased.data.base_revision_id,
-        })
-      }
+      await commitDocument(docId, { ...input, block_ids: input.block_ids })
       await Promise.all([
         docQuery.reload(),
         revisionsQuery.reload(),
         reloadAnnotations(),
         proposalsQuery.reload(),
         contentionsQuery.reload(),
+        supersededProposalsQuery.reload(),
+        proposalContextRevisionsQuery.reload(),
       ])
       flash.success(t('proposal.review.success', { n: count }))
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.code === 'stale_proposal' || err.code === 'stale_block_proposal')
+      ) {
+        await Promise.all([
+          docQuery.reload(),
+          revisionsQuery.reload(),
+          proposalsQuery.reload(),
+          contentionsQuery.reload(),
+          proposalContextRevisionsQuery.reload(),
+        ])
+      }
       const conflictingIds =
         err instanceof ApiError && err.code === 'conflicting_commit'
           ? detailStrings(err.details, 'block_ids')
@@ -2769,6 +2864,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           proposals={liveProposals}
           contentions={contentions}
           scopeContentions={scopeContentions}
+          staleDocumentProposalIds={staleDocumentProposalIds}
           blocks={blocks}
           actors={actorsQuery.data ?? []}
           conversations={conversationsQuery.data ?? []}
@@ -2780,6 +2876,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           }}
           onDecide={handleDecideProposal}
           onDiscuss={handleDiscussProposals}
+          onRebase={handleRebaseProposal}
           onCommit={handleCommitProposals}
         />
       ) : (
@@ -2877,7 +2974,41 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 >
                   <GitCommitHorizontal className="size-3.5" aria-hidden="true" />
                   {t('proposal.bar.changes', { n: proposalSlotCount })}
+                  {proposalContentionCount > 0 ? (
+                    <Badge variant="warning">
+                      {t('proposal.bar.contentions', { n: proposalContentionCount })}
+                    </Badge>
+                  ) : null}
                 </button>
+              ) : null}
+              {!isDemo && supersededRound.length > 0 ? (
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                      {t('proposal.bar.withdrawn', { n: supersededRound.length })}
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-80 max-w-[calc(100vw-32px)]">
+                    <p className="mb-2 text-xs font-semibold text-heading">
+                      {t('proposal.bar.withdrawnTitle')}
+                    </p>
+                    <ul className="space-y-1.5">
+                      {supersededRound.map((proposal) => (
+                        <li key={proposal.id}>
+                          <Link
+                            className="block rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-heading"
+                            to={`/documents/${encodeURIComponent(docId)}/proposals/${encodeURIComponent(proposal.id)}`}
+                          >
+                            {proposal.change_summary?.trim() || proposal.content.trim() || proposal.id}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </PopoverContent>
+                </Popover>
               ) : null}
               </div>
             </div>
@@ -3336,6 +3467,13 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           >
             {blocks.map((block) => {
               const marks = marksByBlock.get(block.id) ?? []
+              const blockProposals = proposalsByBlock.get(block.id) ?? []
+              const contention = contentionsByBlock.get(block.id)
+              const proposalCount = Math.max(
+                blockProposals.length,
+                contention?.proposals.length ?? 0,
+              )
+              const proposalContended = proposalCount > 1
               const focusedHere =
                 Boolean(focusedAnnotationId) &&
                 marks.some(
@@ -3361,6 +3499,34 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                     blockTone === 'idle' && !focusedHere && 'doc-ann-block--has',
                   )}
                 >
+                  {proposalCount > 0 ? (
+                    <button
+                      type="button"
+                      aria-label={
+                        proposalContended
+                          ? t('proposal.marker.contention', { n: proposalCount })
+                          : t('proposal.marker.change')
+                      }
+                      title={
+                        proposalContended
+                          ? t('proposal.marker.contention', { n: proposalCount })
+                          : t('proposal.marker.change')
+                      }
+                      onClick={() =>
+                        navigate(
+                          `/documents/${encodeURIComponent(docId)}/review?block=${encodeURIComponent(block.id)}`,
+                        )
+                      }
+                      className={cn(
+                        'absolute top-1 -left-8 z-10 inline-flex size-6 cursor-pointer items-center justify-center rounded-full border bg-card text-[0.65rem] font-bold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+                        proposalContended
+                          ? 'border-destructive/45 text-destructive hover:bg-destructive-soft'
+                          : 'border-primary/35 text-primary hover:bg-primary-soft',
+                      )}
+                    >
+                      {proposalCount}
+                    </button>
+                  ) : null}
                   <TextHighlight
                     marks={marks}
                     contentKey={`${block.id}:${block.content}:${marks.map((m) => `${m.annotationId}:${m.className}`).join('|')}`}

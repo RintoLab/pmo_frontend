@@ -1,8 +1,9 @@
 import { ArrowLeft, FilePenLine } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
-import { getDocument } from '@/api/documents'
+import { getDocument, getRevision } from '@/api/documents'
 import { getProposal } from '@/api/proposals'
 import { BlockView } from '@/components/docs/BlockView'
+import { DiffView } from '@/components/docs/DiffView'
 import {
   DOCUMENT_READER_SURFACE_CLASS_NAME,
   getDocumentReaderStyle,
@@ -15,6 +16,7 @@ import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
+import { documentProposalDiff } from '@/lib/documentProposal'
 import { cn } from '@/lib/utils'
 import type { ProposalStatus } from '@/types/docs'
 import { documentTitle } from '@/types/docs'
@@ -43,9 +45,17 @@ export function ProposalReferencePage() {
         getDocument(docId, signal),
         getProposal(docId, proposalId, signal),
       ])
+      const proposal = proposalResponse.data
+      const baseRevision =
+        proposal.scope === 'document' && proposal.block_ops
+          ? proposal.base_revision_id === documentResponse.data.latest_revision.id
+            ? documentResponse.data.latest_revision
+            : (await getRevision(docId, proposal.base_revision_id, signal)).data
+          : null
       return {
         document: documentResponse.data,
-        proposal: proposalResponse.data,
+        proposal,
+        baseBlocks: baseRevision?.blocks ?? [],
       }
     },
     [docId, proposalId],
@@ -80,6 +90,10 @@ export function ProposalReferencePage() {
   const title = documentTitle(document)
   const scopeLabel = t(`proposal.scope.${proposal.scope}.label`)
   const statusLabel = t(`proposal.reference.status.${proposal.status}`)
+  const proposalDiff =
+    proposal.scope === 'document' && proposal.block_ops
+      ? documentProposalDiff(query.data.baseBlocks, proposal)
+      : null
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-[1100px] flex-1 flex-col px-5 py-5">
@@ -120,7 +134,9 @@ export function ProposalReferencePage() {
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto bg-background px-5 py-5 sm:px-8 sm:py-7">
-          <ReferenceResolutionProvider sources={[{ content: proposal.content }]}>
+          <ReferenceResolutionProvider
+            sources={[...query.data.baseBlocks, { content: proposal.content }]}
+          >
             <article
               className={cn(
                 DOCUMENT_READER_SURFACE_CLASS_NAME,
@@ -135,6 +151,13 @@ export function ProposalReferencePage() {
                 <h2 className="font-serif text-2xl font-semibold text-heading">
                   {proposal.content}
                 </h2>
+              ) : proposalDiff ? (
+                <DiffView
+                  diff={proposalDiff}
+                  collapseUnchanged={false}
+                  showChangeBadges={false}
+                  showChangeShells={false}
+                />
               ) : (
                 <BlockView block={{ content: proposal.content }} />
               )}

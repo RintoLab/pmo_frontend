@@ -31,6 +31,8 @@ const dict: Record<MessageKey, string> = {
     'The document was updated by someone else; retry based on the latest version',
   'error.code.stale_proposal':
     'This whole-document proposal is based on an older revision. Update it to the current document before committing.',
+  'error.code.stale_block_proposal':
+    'These blocks changed while you were reviewing them; the version you saw is no longer current.',
   'error.code.rebase_conflict':
     'The proposal and the current document changed the same block. Resolve the conflict before committing.',
   'error.code.no_change_proposed':
@@ -886,6 +888,8 @@ const dict: Record<MessageKey, string> = {
   'proposal.bar.changes': '{n} changes',
   'proposal.bar.contentions': '{n} contentions',
   'proposal.bar.review': 'Review and commit',
+  'proposal.bar.withdrawn': 'AI withdrew {n} items in this round',
+  'proposal.bar.withdrawnTitle': 'Proposals withdrawn in this round',
   'proposal.bar.document': 'Whole-document rewrite',
   'proposal.bar.title': 'Title change',
   'proposal.bar.loading': 'Loading proposals…',
@@ -939,6 +943,18 @@ const dict: Record<MessageKey, string> = {
   'proposal.review.success': 'Created a new revision with {n} changes',
   'proposal.review.failed': 'Commit failed',
   'proposal.review.conflictingBlocks': 'The document-level change overlaps with: {blocks}',
+  'proposal.review.staleBlocks': 'These blocks changed while you were reviewing and were removed from this commit: {blocks}',
+  'proposal.review.viewCurrent': 'View current content',
+  'proposal.documentStale.title': 'This structural change targets an older revision',
+  'proposal.documentStale.desc': 'Rebase it onto the current document before reviewing or committing it.',
+  'proposal.documentStale.rebase': 'Rebase',
+  'proposal.documentStale.rebased': 'The structural proposal is now based on the current revision',
+  'proposal.documentStale.rebaseFailed': 'Could not rebase the structural proposal',
+  'proposal.operation.insert': 'Insert content after a block',
+  'proposal.operation.insertFirst': 'Insert content at the start of the document',
+  'proposal.operation.delete': 'Delete a block',
+  'proposal.operation.move': 'Move a block',
+  'proposal.operation.update': 'Rewrite a block',
   'proposal.assembly.title': 'Assemble',
   'proposal.assembly.desc': 'Choose the changes for the next revision of “{title}” and review the complete result.',
   'proposal.assembly.candidates': 'Candidate changes',
@@ -998,6 +1014,7 @@ const dict: Record<MessageKey, string> = {
   'proposal.scope.title.label': 'Title change',
   'proposal.scope.title.title': 'Document title change',
   'proposal.scope.title.select': 'Select title change',
+  'proposal.scope.title.keepOriginal': 'Keep the original title; do not apply a title change',
   'proposal.scope.title.change': '“{from}” → “{to}”',
 
   // Cross-document review surface (conversation working set, one commit for N docs)
