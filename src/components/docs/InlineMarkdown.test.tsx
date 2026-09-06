@@ -4,6 +4,23 @@ import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { I18nContext } from '@/i18n/context'
 
 describe('InlineMarkdown', () => {
+  it('renders Markdown backslash escapes as literal punctuation', () => {
+    const html = renderToStaticMarkup(
+      <InlineMarkdown text={'1\\. \\_name\\_ \\*literal\\*'} />,
+    )
+
+    expect(html).toBe('1. _name_ *literal*')
+  })
+
+  it('keeps escaped punctuation literal inside formatting and code spans unchanged', () => {
+    const html = renderToStaticMarkup(
+      <InlineMarkdown text={'**required\\*** and `raw\\*value`'} />,
+    )
+
+    expect(html).toContain('<strong class="font-semibold text-heading">required*</strong>')
+    expect(html).toContain('<code class="rounded bg-muted px-1 py-0.5 font-mono text-[0.88em]">raw\\*value</code>')
+  })
+
   it('treats a Rinto attachment image as one token without leaking the Markdown marker', () => {
     const html = renderToStaticMarkup(
       <I18nContext.Provider
