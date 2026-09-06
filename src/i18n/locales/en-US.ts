@@ -1481,9 +1481,8 @@ const dict: Record<MessageKey, string> = {
     'Delete “{name}”? This is permanent, and system presets are not restored automatically.',
   'promptShortcuts.editorDesc':
     'Edit each button’s icon, label, and prompt. System defaults remain available for comparison and recovery.',
-  'promptShortcuts.filterAll': 'All {count}',
-  'promptShortcuts.filterDocuments': 'Documents {count}',
-  'promptShortcuts.filterOther': 'Other {count}',
+  'promptShortcuts.filterAll': 'All',
+  'promptShortcuts.filterType': 'Filter by reference type',
   'promptShortcuts.listLabel': 'Quick prompt list',
   'promptShortcuts.noMatches': 'No matching prompts',
   'promptShortcuts.choosePrompt': 'Choose a quick prompt to edit.',

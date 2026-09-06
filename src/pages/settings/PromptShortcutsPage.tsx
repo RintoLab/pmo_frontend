@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CircleAlert, Plus, Save, Trash2 } from 'lucide-react'
+import { ChevronDown, CircleAlert, ListFilter, Plus, Save, Trash2 } from 'lucide-react'
 import {
   createPromptShortcut,
   deletePromptShortcut,
@@ -19,6 +19,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { TextArea, TextInput } from '@/components/ui/field'
@@ -41,7 +43,7 @@ type FormState = {
   prompt: string
 }
 
-type ShortcutFilter = 'all' | 'document' | 'other'
+type ShortcutFilter = 'all' | FormState['resource_type']
 
 const RESOURCE_TYPES: PromptShortcutResourceType[] = [
   'annotation',
@@ -110,16 +112,25 @@ export function PromptShortcutsPage() {
     setDiffOpen(false)
   }, [creating, selected])
 
+  const availableResourceTypes = useMemo(() => (
+    [...new Set((shortcuts ?? []).map((shortcut) => shortcut.resource_type ?? ''))].sort()
+  ), [shortcuts])
+
+  useEffect(() => {
+    if (filter !== 'all' && !availableResourceTypes.includes(filter)) {
+      setFilter('all')
+    }
+  }, [availableResourceTypes, filter])
+
   const visibleShortcuts = useMemo(() => {
-    return (shortcuts ?? []).filter((shortcut) => {
-      if (filter === 'document' && shortcut.resource_type !== 'document') return false
-      if (filter === 'other' && shortcut.resource_type === 'document') return false
-      return true
-    })
+    return (shortcuts ?? []).filter((shortcut) => (
+      filter === 'all' || (shortcut.resource_type ?? '') === filter
+    ))
   }, [filter, shortcuts])
 
-  const documentCount = shortcuts?.filter((shortcut) => shortcut.resource_type === 'document').length ?? 0
-  const otherCount = (shortcuts?.length ?? 0) - documentCount
+  const filterLabel = filter === 'all'
+    ? t('promptShortcuts.filterAll')
+    : filter || t('promptShortcuts.noReference')
   const hasDefaultDiff = selected?.default_prompt != null
     && form.prompt !== selected.default_prompt
   const dirty = creating
@@ -236,16 +247,43 @@ export function PromptShortcutsPage() {
         <div className="grid min-h-[590px] overflow-hidden rounded-xl border border-border bg-card shadow-card lg:grid-cols-[270px_minmax(0,1fr)]">
           <aside className="flex min-h-0 flex-col border-b border-border bg-muted/25 lg:border-r lg:border-b-0">
             <div className="flex h-16 shrink-0 items-center border-b border-border px-3">
-              <div className="flex flex-wrap gap-1.5">
-                <FilterButton active={filter === 'all'} onClick={() => setFilter('all')}>
-                  {t('promptShortcuts.filterAll', { count: shortcuts?.length ?? 0 })}
-                </FilterButton>
-                <FilterButton active={filter === 'document'} onClick={() => setFilter('document')}>
-                  {t('promptShortcuts.filterDocuments', { count: documentCount })}
-                </FilterButton>
-                <FilterButton active={filter === 'other'} onClick={() => setFilter('other')}>
-                  {t('promptShortcuts.filterOther', { count: otherCount })}
-                </FilterButton>
+              <div className="flex min-w-0 flex-1 items-center rounded-full border border-input bg-card transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/15">
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-full px-3 text-[0.86rem] outline-none hover:bg-muted-hover focus-visible:bg-muted-hover"
+                      aria-label={`${t('promptShortcuts.filterType')}: ${filterLabel}`}
+                    >
+                      <ListFilter className="size-4 shrink-0 text-primary" />
+                      <span className="min-w-0 flex-1 truncate text-left font-semibold text-heading uppercase">
+                        {filterLabel}
+                      </span>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {visibleShortcuts.length}
+                      </span>
+                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="start"
+                    className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-60 overflow-y-auto rounded-xl"
+                  >
+                    <DropdownMenuLabel>{t('promptShortcuts.filterType')}</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup className="uppercase" value={filter} onValueChange={(value) => setFilter(value as ShortcutFilter)}>
+                      <DropdownMenuRadioItem value="all">
+                        {t('promptShortcuts.filterAll')}
+                      </DropdownMenuRadioItem>
+                      {availableResourceTypes.map((type) => (
+                        <DropdownMenuRadioItem key={type} value={type}>
+                          {type ? (
+                            <span className="font-mono text-[0.8rem]">{type}</span>
+                          ) : t('promptShortcuts.noReference')}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
             <nav
@@ -270,7 +308,7 @@ export function PromptShortcutsPage() {
                     <span className="block truncate text-[0.86rem] font-semibold text-heading">
                       {shortcut.label}
                     </span>
-                    <span className="mt-0.5 block truncate font-mono text-[0.72rem] text-muted-foreground">
+                    <span className="mt-0.5 block truncate font-mono text-[0.72rem] text-muted-foreground uppercase">
                       {shortcut.resource_type ?? t('promptShortcuts.noReference')}
                     </span>
                   </span>
@@ -445,41 +483,16 @@ function NewPromptButton({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>{t('promptShortcuts.selectReferenceType')}</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => onSelect('')}>
+        <DropdownMenuItem className="uppercase" onSelect={() => onSelect('')}>
           {t('promptShortcuts.noReference')}
         </DropdownMenuItem>
         {RESOURCE_TYPES.map((type) => (
-          <DropdownMenuItem key={type} onSelect={() => onSelect(type)}>
+          <DropdownMenuItem key={type} className="uppercase" onSelect={() => onSelect(type)}>
             <span className="font-mono text-[0.8rem]">{type}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
-  )
-}
-
-function FilterButton({
-  active,
-  children,
-  onClick,
-}: {
-  active: boolean
-  children: React.ReactNode
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        'rounded-full border px-2.5 py-1 text-[0.72rem] font-semibold transition-colors',
-        active
-          ? 'border-primary/20 bg-primary-soft text-primary'
-          : 'border-transparent bg-muted text-muted-foreground hover:bg-muted-hover hover:text-heading',
-      )}
-      onClick={onClick}
-    >
-      {children}
-    </button>
   )
 }
 
