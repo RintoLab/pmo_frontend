@@ -433,6 +433,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   focusedAnnotationIdRef.current = focusedAnnotationId
   const composeDraftsRef = useRef<SelectionAnchorDraft[]>([])
   composeDraftsRef.current = composeDrafts
+  const selectedTextRef = useRef('')
   const selectionActionLockRef = useRef(false)
   useEffect(() => {
     setDeleteAnnotationTarget(null)
@@ -1294,6 +1295,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   }, [setAnnotationDragMode])
 
   const clearComposeSelection = useCallback(() => {
+    selectedTextRef.current = ''
     setComposeDrafts([])
     setSelectionRect(null)
     setActionMenuOpen(false)
@@ -1339,6 +1341,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         const drafts = orderDrafts(anchorsFromSelection(root, sel), orderedBlockIds)
         if (drafts.length === 0) return
         const range = sel.getRangeAt(0)
+        // 批注锚点会折叠空白；复制保留原始换行，并避开菜单持焦/高亮重绘导致的选区丢失。
+        selectedTextRef.current = sel.toString()
         setFocusedAnnotationId(null)
         setFocusToolbarRect(null)
         setHoveredAnnotationId(null)
@@ -1504,6 +1508,26 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     measureFocusToolbar,
     mode,
   ])
+
+  async function handleCopySelection() {
+    const focused = focusedAnnotationIdRef.current
+      ? annotationById.get(focusedAnnotationIdRef.current)
+      : null
+    const text = focused
+      ? orderDrafts(draftsFromAnnotation(focused), orderedBlockIds)
+          .map((draft) => draft.selected_text)
+          .filter(Boolean)
+          .join('\n\n')
+      : selectedTextRef.current
+    if (!text) return
+
+    try {
+      await navigator.clipboard.writeText(text)
+      flash.success(t('ann.menu.copySuccess'), { duration: 2_000 })
+    } catch {
+      flash.error(t('ann.menu.copyFailed'))
+    }
+  }
 
   async function handleSelectionAction(kind: AnnotationKind) {
     if (selectionActionLockRef.current) return
@@ -3575,7 +3599,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       <SelectionActionMenu
         visible={
           (actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
-          // 菜单的动作都是「复用同一锚点新建同级批注」，只在能指到具体文字
+          // 菜单的批注动作会「复用同一锚点新建同级批注」，只在能指到具体文字
           // 时才成立。整段锚定的批注造出来的还是整段锚定，正文里分不出是哪
           // 条；删除侧栏卡片上本来就有，所以这种情况整个菜单不出。
           (Boolean(focusedAnnotationId) &&
@@ -3591,6 +3615,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           (Boolean(focusedAnnotationId) && busyId === focusedAnnotationId)
         }
         onAction={(kind) => void handleSelectionAction(kind)}
+        onCopy={() => void handleCopySelection()}
         onClear={
           actionMenuOpen || composerOpen
             ? clearComposeSelection

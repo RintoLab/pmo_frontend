@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Copy,
   MessageSquarePlus,
   ThumbsDown,
   ThumbsUp,
@@ -60,11 +61,11 @@ const SHORTCUT_KIND: Record<string, AnnotationKind> = {
 
 /**
  * 划选 / 选中已有批注后的轻量动作菜单。
- * - 新建选区：4 个意图按钮
- * - 已有批注：同上 + 删除批注（第 5 个）
- * 快捷键：隐藏 input 持焦接收 1–4（及可选 5 / Delete）/ Esc
+ * - 新建选区：4 个意图按钮 + 复制
+ * - 已有批注：同上 + 删除批注（快捷键仍为 5）
+ * 快捷键：隐藏 input 持焦接收 1–4（及可选 5 / Delete）/ Esc、Ctrl/Cmd+C
  *
- * 动作的产物都是「复用同一锚点新建一条同级批注」，只在锚点能指到具体文字
+ * 批注动作会「复用同一锚点新建一条同级批注」，只在锚点能指到具体文字
  * 时才成立；指不到时调用方直接不渲染本组件（见 DocumentPage 的 visible）。
  */
 export function SelectionActionMenu({
@@ -72,6 +73,7 @@ export function SelectionActionMenu({
   anchorRect,
   busy = false,
   onAction,
+  onCopy,
   onClear,
   onDelete,
 }: {
@@ -79,18 +81,22 @@ export function SelectionActionMenu({
   anchorRect: DOMRect | null
   busy?: boolean
   onAction: (kind: AnnotationKind) => void
+  onCopy: () => void
   onClear: () => void
   /** 传入时展示「删除批注」按钮（选中已有批注） */
   onDelete?: () => void
 }) {
   const t = useT()
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
   const trapRef = useRef<HTMLInputElement | null>(null)
   const onActionRef = useRef(onAction)
+  const onCopyRef = useRef(onCopy)
   const onClearRef = useRef(onClear)
   const onDeleteRef = useRef(onDelete)
   const busyRef = useRef(busy)
   onActionRef.current = onAction
+  onCopyRef.current = onCopy
   onClearRef.current = onClear
   onDeleteRef.current = onDelete
   busyRef.current = busy
@@ -116,13 +122,25 @@ export function SelectionActionMenu({
     setPos({ top, left })
   }, [visible, anchorRect, showDelete])
 
-  // 菜单出现后把焦点放进 trap input，按键在 input 的 target 阶段处理
+  // 隐藏 input 持焦，菜单统一处理按键，Tab 移到按钮后快捷键仍可用。
   useEffect(() => {
     if (!visible || !pos) return
     const input = trapRef.current
-    if (!input) return
+    const menu = menuRef.current
+    if (!input || !menu) return
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.code === 'KeyC' || e.key.toLowerCase() === 'c')
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat && !busyRef.current) onCopyRef.current()
+        return
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (e.repeat) return
 
@@ -157,7 +175,7 @@ export function SelectionActionMenu({
       onActionRef.current(kind)
     }
 
-    input.addEventListener('keydown', onKeyDown)
+    menu.addEventListener('keydown', onKeyDown)
 
     // 两帧后 focus，避开划选 mouseup 同帧的焦点争抢
     let id2 = 0
@@ -170,7 +188,7 @@ export function SelectionActionMenu({
     return () => {
       window.cancelAnimationFrame(id1)
       window.cancelAnimationFrame(id2)
-      input.removeEventListener('keydown', onKeyDown)
+      menu.removeEventListener('keydown', onKeyDown)
     }
   }, [visible, pos, showDelete])
 
@@ -178,6 +196,7 @@ export function SelectionActionMenu({
 
   return (
     <div
+      ref={menuRef}
       role="toolbar"
       aria-label={t('ann.menu.label')}
       data-ann-composer="1"
@@ -233,6 +252,18 @@ export function SelectionActionMenu({
           </button>
         )
       })}
+
+      <button
+        type="button"
+        disabled={busy}
+        title={`${t('ann.menu.copy')} (Ctrl+C / ⌘C)`}
+        aria-keyshortcuts="Control+c Meta+c"
+        aria-label={`${t('ann.menu.copy')} (Ctrl+C / ⌘C)`}
+        onClick={onCopy}
+        className="relative flex size-9 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <Copy className="size-4" />
+      </button>
 
       {showDelete ? (
         <>

@@ -995,6 +995,9 @@ export default {
 
   // 批注（T9.4）
   'ann.menu.label': '选区标注菜单',
+  'ann.menu.copy': '复制',
+  'ann.menu.copySuccess': '已复制选中文字',
+  'ann.menu.copyFailed': '复制失败，请允许剪贴板访问后重试',
   'ann.focusToolbar.label': '批注操作',
   'ann.delete': '删除批注',
   'ann.kind.agree': '赞同',
