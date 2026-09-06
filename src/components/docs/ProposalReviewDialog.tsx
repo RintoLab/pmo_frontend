@@ -1523,7 +1523,7 @@ function RevisionPreview({
         >
           <DiffView
             diff={fullDiff}
-            collapseUnchanged={false}
+            collapseUnchanged={display === 'diff'}
             focusBlockId={focusBlockId}
             focusRequest={focusRequest}
             onActiveBlockChange={
@@ -1533,6 +1533,7 @@ function RevisionPreview({
             showChangeBadges={false}
             showChangeShells={false}
             latestOnly={display === 'latest'}
+            expandableContext={display === 'diff'}
           />
         </article>
       </ReferenceResolutionProvider>

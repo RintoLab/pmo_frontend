@@ -834,6 +834,8 @@ const dict: Record<MessageKey, string> = {
   'doc.diff.noChanges': 'The two versions are identical.',
   'doc.diff.unchangedExpand': 'Expand {n} unchanged blocks',
   'doc.diff.unchangedCollapse': 'Collapse unchanged blocks',
+  'doc.diff.contextBefore': 'Earlier',
+  'doc.diff.contextAfter': 'Later',
   'doc.block.image.invalid': 'Invalid image data',
   'doc.block.image.pending': 'The image itself will render once the attachments API lands',
   'doc.block.mermaid.pending': 'Rendering diagram…',

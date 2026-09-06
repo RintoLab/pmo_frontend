@@ -5,24 +5,46 @@ import { BlockView } from '@/components/docs/BlockView'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { useT } from '@/i18n/context'
+import { getDiffContextWindow } from '@/lib/diffContext'
 import { cn } from '@/lib/utils'
 import { diffLines, pairDiffLines, type WordSegment } from '@/lib/lineDiff'
 import type { BlockChange, DocDiff } from '@/types/docs'
 
 /** 折叠阈值：连续未变更 block 数超过该值时收起 */
 const COLLAPSE_THRESHOLD = 3
+const CONTEXT_LINE_STEP = 3
+const CONTEXT_BLOCK_STEP = 1
+
+type ContextExpansion = {
+  beforeBlocks: number
+  afterBlocks: number
+  beforeLines: number
+  afterLines: number
+}
+
+const INITIAL_CONTEXT_EXPANSION: ContextExpansion = {
+  beforeBlocks: 0,
+  afterBlocks: 0,
+  beforeLines: 0,
+  afterLines: 0,
+}
 
 type Row =
   | { kind: 'change'; change: BlockChange }
   | { kind: 'collapsed'; count: number; key: string }
 
 /** 把连续 unchanged 折叠成一行占位 */
-function foldRows(changes: BlockChange[], collapsed: boolean): Row[] {
+function foldRows(
+  changes: BlockChange[],
+  collapsed: boolean,
+  preserveEdgeRuns = false,
+): Row[] {
   const rows: Row[] = []
   let run: BlockChange[] = []
-  const flush = () => {
+  const flush = (atEnd = false) => {
     if (run.length === 0) return
-    if (collapsed && run.length >= COLLAPSE_THRESHOLD) {
+    const preserveRun = preserveEdgeRuns && (rows.length === 0 || atEnd)
+    if (collapsed && run.length >= COLLAPSE_THRESHOLD && !preserveRun) {
       rows.push({ kind: 'collapsed', count: run.length, key: run[0].block_id })
     } else {
       for (const c of run) rows.push({ kind: 'change', change: c })
@@ -37,7 +59,7 @@ function foldRows(changes: BlockChange[], collapsed: boolean): Row[] {
       rows.push({ kind: 'change', change })
     }
   }
-  flush()
+  flush(true)
   return rows
 }
 
@@ -58,11 +80,31 @@ function WordText({ words, changedClass }: { words: WordSegment[]; changedClass:
 }
 
 /** modified block 内部：before/after 行级 diff + 配对行词级高亮 */
-function ModifiedBody({ change, flat = false }: { change: BlockChange; flat?: boolean }) {
-  const rows = useMemo(
+function ModifiedBody({
+  change,
+  flat = false,
+  contextBefore,
+  contextAfter,
+}: {
+  change: BlockChange
+  flat?: boolean
+  contextBefore?: number
+  contextAfter?: number
+}) {
+  const allRows = useMemo(
     () => pairDiffLines(diffLines(change.before ?? '', change.after ?? '')),
     [change.before, change.after],
   )
+  const rows = useMemo(() => {
+    if (contextBefore === undefined && contextAfter === undefined) return allRows
+    const window = getDiffContextWindow(
+      allRows,
+      (row) => row.type !== 'same',
+      contextBefore ?? allRows.length,
+      contextAfter ?? allRows.length,
+    )
+    return allRows.slice(window.start, window.end)
+  }, [allRows, contextAfter, contextBefore])
   const mono = change.kind === 'code' || change.kind === 'table'
   return (
     <div
@@ -145,11 +187,15 @@ function ChangeRow({
   showBadge,
   showShell,
   latestOnly,
+  contextBeforeLines,
+  contextAfterLines,
 }: {
   change: BlockChange
   showBadge: boolean
   showShell: boolean
   latestOnly: boolean
+  contextBeforeLines?: number
+  contextAfterLines?: number
 }) {
   const t = useT()
   const after = {
@@ -201,7 +247,12 @@ function ChangeRow({
       return renderChange(
         'modified',
         showBadge ? <Badge variant="warning">{t('doc.diff.modified')}</Badge> : null,
-        <ModifiedBody change={change} flat={!showShell} />,
+        <ModifiedBody
+          change={change}
+          flat={!showShell}
+          contextBefore={contextBeforeLines}
+          contextAfter={contextAfterLines}
+        />,
       )
     case 'moved':
       return renderChange(
@@ -238,6 +289,7 @@ type DiffViewProps = {
   showChangeBadges?: boolean
   showChangeShells?: boolean
   latestOnly?: boolean
+  expandableContext?: boolean
 }
 
 export function DiffView({
@@ -250,19 +302,68 @@ export function DiffView({
   showChangeBadges = true,
   showChangeShells = true,
   latestOnly = false,
+  expandableContext = false,
 }: DiffViewProps) {
   const t = useT()
   const [collapsed, setCollapsed] = useState(collapseUnchanged)
+  const [contextExpansion, setContextExpansion] = useState<ContextExpansion>(
+    INITIAL_CONTEXT_EXPANSION,
+  )
   const changeElementsRef = useRef(new Map<string, HTMLDivElement>())
   const onActiveBlockChangeRef = useRef(onActiveBlockChange)
   const focusBlockIdRef = useRef(focusBlockId)
   onActiveBlockChangeRef.current = onActiveBlockChange
   focusBlockIdRef.current = focusBlockId
-  const rows = useMemo(
-    () => foldRows(diff.changes, collapseUnchanged && collapsed),
-    [collapseUnchanged, collapsed, diff.changes],
-  )
   const hasChanges = diff.changes.some((c) => c.change !== 'unchanged')
+  const contextEnabled = expandableContext && !latestOnly && hasChanges
+  const firstChangedIndex = diff.changes.findIndex((change) => change.change !== 'unchanged')
+  let lastChangedIndex = diff.changes.length - 1
+  while (lastChangedIndex >= 0 && diff.changes[lastChangedIndex].change === 'unchanged') {
+    lastChangedIndex--
+  }
+  const firstChanged = diff.changes[firstChangedIndex]
+  const lastChanged = diff.changes[lastChangedIndex]
+  const beforeLineAvailability = useMemo(() => {
+    if (!contextEnabled || firstChanged?.change !== 'modified') return 0
+    return getDiffContextWindow(
+      diffLines(firstChanged.before ?? '', firstChanged.after ?? ''),
+      (row) => row.type !== 'same',
+    ).hiddenBefore
+  }, [contextEnabled, firstChanged])
+  const afterLineAvailability = useMemo(() => {
+    if (!contextEnabled || lastChanged?.change !== 'modified') return 0
+    return getDiffContextWindow(
+      diffLines(lastChanged.before ?? '', lastChanged.after ?? ''),
+      (row) => row.type !== 'same',
+    ).hiddenAfter
+  }, [contextEnabled, lastChanged])
+  const blockWindow = useMemo(
+    () =>
+      contextEnabled
+        ? getDiffContextWindow(
+            diff.changes,
+            (change) => change.change !== 'unchanged',
+            contextExpansion.beforeBlocks,
+            contextExpansion.afterBlocks,
+          )
+        : { start: 0, end: diff.changes.length, hiddenBefore: 0, hiddenAfter: 0 },
+    [contextEnabled, contextExpansion.afterBlocks, contextExpansion.beforeBlocks, diff.changes],
+  )
+  const rows = useMemo(
+    () =>
+      foldRows(
+        diff.changes.slice(blockWindow.start, blockWindow.end),
+        collapseUnchanged && collapsed,
+        contextEnabled,
+      ),
+    [blockWindow.end, blockWindow.start, collapseUnchanged, collapsed, contextEnabled, diff.changes],
+  )
+  const hasContextBefore =
+    contextEnabled &&
+    (contextExpansion.beforeLines < beforeLineAvailability || blockWindow.hiddenBefore > 0)
+  const hasContextAfter =
+    contextEnabled &&
+    (contextExpansion.afterLines < afterLineAvailability || blockWindow.hiddenAfter > 0)
   const changedBlockKey = diff.changes
     .filter((change) => change.change !== 'unchanged')
     .map((change) => change.block_id)
@@ -274,6 +375,10 @@ export function DiffView({
     const content = change.change === 'removed' ? change.before : change.after
     return content ? [{ content, kind: change.kind }] : []
   })
+
+  useEffect(() => {
+    setContextExpansion(INITIAL_CONTEXT_EXPANSION)
+  }, [contextEnabled, diff.changes])
 
   // focusBlockId also follows the scroll observer. Only an explicit focus request
   // should move the document; otherwise observing a new block creates a scroll loop.
@@ -317,9 +422,47 @@ export function DiffView({
     )
   }
 
+  const expandContextBefore = () => {
+    setContextExpansion((current) =>
+      current.beforeLines < beforeLineAvailability
+        ? {
+            ...current,
+            beforeLines: Math.min(
+              beforeLineAvailability,
+              current.beforeLines + CONTEXT_LINE_STEP,
+            ),
+          }
+        : { ...current, beforeBlocks: current.beforeBlocks + CONTEXT_BLOCK_STEP },
+    )
+  }
+
+  const expandContextAfter = () => {
+    setContextExpansion((current) =>
+      current.afterLines < afterLineAvailability
+        ? {
+            ...current,
+            afterLines: Math.min(afterLineAvailability, current.afterLines + CONTEXT_LINE_STEP),
+          }
+        : { ...current, afterBlocks: current.afterBlocks + CONTEXT_BLOCK_STEP },
+    )
+  }
+
+  const contextButtonClassName =
+    'mx-auto inline-flex cursor-pointer items-center gap-1 px-2 py-0.5 text-[0.75rem] text-muted-foreground/75 transition-colors hover:text-heading'
+
   return (
     <ReferenceResolutionProvider sources={referenceSources}>
       <div className="flex flex-col gap-2.5">
+        {hasContextBefore ? (
+          <button
+            type="button"
+            onClick={expandContextBefore}
+            className={contextButtonClassName}
+          >
+            <ChevronUp className="size-3.5" />
+            {t('doc.diff.contextBefore')}
+          </button>
+        ) : null}
         {rows.map((row) =>
           row.kind === 'collapsed' ? (
             <button
@@ -346,10 +489,26 @@ export function DiffView({
                 showBadge={showChangeBadges}
                 showShell={showChangeShells}
                 latestOnly={latestOnly}
+                contextBeforeLines={
+                  contextEnabled && row.change.block_id === firstChanged?.block_id
+                    ? contextExpansion.beforeLines
+                    : undefined
+                }
+                contextAfterLines={
+                  contextEnabled && row.change.block_id === lastChanged?.block_id
+                    ? contextExpansion.afterLines
+                    : undefined
+                }
               />
             </div>
           ),
         )}
+        {hasContextAfter ? (
+          <button type="button" onClick={expandContextAfter} className={contextButtonClassName}>
+            <ChevronDown className="size-3.5" />
+            {t('doc.diff.contextAfter')}
+          </button>
+        ) : null}
         {collapseUnchanged && !collapsed ? (
           <button
             type="button"
