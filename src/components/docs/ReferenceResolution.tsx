@@ -30,12 +30,14 @@ import {
   referenceRoute,
   type ReferenceMarkdownSource,
 } from '@/lib/contentReferences'
+import { ReferenceResolutionCache } from '@/lib/referenceResolutionCache'
 import { cn } from '@/lib/utils'
 import type { ResolvedReference } from '@/types/references'
 
 const ReferenceResolutionContext = createContext<ReadonlyMap<string, ResolvedReference> | null>(
   null,
 )
+const referenceResolutionCache = new ReferenceResolutionCache(resolveReferences)
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const result: T[][] = []
@@ -72,7 +74,7 @@ export function ReferenceResolutionProvider({
 
     void Promise.all(
       chunks(uris, MAX_REFERENCES_PER_REQUEST).map((batch) =>
-        resolveReferences(batch, controller.signal),
+        referenceResolutionCache.resolve(batch, controller.signal),
       ),
     )
       .then((responses) => {
