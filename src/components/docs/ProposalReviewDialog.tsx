@@ -5,7 +5,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Clock3,
   FilePenLine,
   FileText,
   GitCompareArrows,
@@ -116,7 +115,6 @@ type Candidate = {
 
 type PreviewMode = 'release' | 'candidates'
 type PreviewDisplay = 'diff' | 'latest'
-type ChangeFilter = 'selected' | 'deferred' | 'contended' | null
 
 const toolbarActionButtonClassName =
   "h-6 shrink-0 border-border bg-card px-2.5 py-0 text-xs shadow-none hover:bg-muted/60 focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [&_svg:not([class*='size-'])]:size-3.5"
@@ -241,7 +239,7 @@ export function ProposalReviewDialog({
   const [problemProposalIds, setProblemProposalIds] = useState<Set<string>>(() => new Set())
   const [previewMode, setPreviewMode] = useState<PreviewMode>('release')
   const [previewDisplay, setPreviewDisplay] = useState<PreviewDisplay>('diff')
-  const [changeFilter, setChangeFilter] = useState<ChangeFilter>(null)
+  const [unstagedOnly, setUnstagedOnly] = useState(false)
   const [publishOpen, setPublishOpen] = useState(false)
   const [rejectingProposal, setRejectingProposal] = useState<BlockProposal | null>(null)
   const mountedRef = useRef(false)
@@ -320,7 +318,7 @@ export function ProposalReviewDialog({
     setFocusRequest((value) => value + 1)
     setPreviewMode('release')
     setPreviewDisplay('diff')
-    setChangeFilter(null)
+    setUnstagedOnly(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKey])
 
@@ -409,17 +407,8 @@ export function ProposalReviewDialog({
       ),
     [candidates],
   )
-  const filteredCandidates = candidates.filter((candidate) => {
-    if (changeFilter === 'selected') return candidate.selected
-    if (changeFilter === 'deferred') return !candidate.selected && !candidate.conflictUnresolved
-    if (changeFilter === 'contended') return candidate.conflictUnresolved
-    return true
-  })
-  const deferredCount = candidates.filter(
-    (candidate) => !candidate.selected && !candidate.conflictUnresolved,
-  ).length
-  const candidateSelectedCount = candidates.filter((candidate) => candidate.selected).length
-  const totalContentions = candidates.filter((candidate) => candidate.conflictUnresolved).length
+  const unstagedCandidates = candidates.filter((candidate) => !candidate.selected)
+  const filteredCandidates = unstagedOnly ? unstagedCandidates : candidates
   const focusedCandidate = focusedCandidateKey
     ? candidateByKey.get(focusedCandidateKey) ?? null
     : null
@@ -622,14 +611,10 @@ export function ProposalReviewDialog({
     setPreviewMode('candidates')
   }
 
-  function filterChanges(filter: ChangeFilter) {
-    setChangeFilter(filter)
+  function toggleUnstagedFilter() {
+    setUnstagedOnly((previous) => !previous)
     setViewKey(null)
     setConflictPreviewProposalId(null)
-    if (filter === 'contended') {
-      const first = candidates.find((candidate) => candidate.conflictUnresolved)
-      if (first) openConflict(first)
-    }
   }
 
   function focusCandidate(candidate: Candidate) {
@@ -917,17 +902,15 @@ export function ProposalReviewDialog({
         <CandidateRail
           title={reviewTitle}
           candidates={filteredCandidates}
-          selectedCount={candidateSelectedCount}
-          deferredCount={deferredCount}
-          contentionCount={totalContentions}
-          filter={changeFilter}
+          unstagedCount={unstagedCandidates.length}
+          unstagedOnly={unstagedOnly}
           busy={Boolean(busy)}
           sourceLabel={sourceLabel}
           focusedCandidateKey={focusedCandidate?.key ?? focusedCandidateKey}
           activeConflict={activeConflictCandidate}
           conflictGroup={conflictGroup}
           conflictPreviewProposalId={conflictPreviewProposalId}
-          onFilter={filterChanges}
+          onToggleUnstagedFilter={toggleUnstagedFilter}
           onBackToCandidates={() => returnToProposalList()}
           onPreviewConflictProposal={previewConflictProposal}
           onToggle={toggleCandidateSelection}
@@ -1113,17 +1096,15 @@ function ProposalOperationIcon({
 function CandidateRail({
   title,
   candidates,
-  selectedCount,
-  deferredCount,
-  contentionCount,
-  filter,
+  unstagedCount,
+  unstagedOnly,
   busy,
   sourceLabel,
   focusedCandidateKey,
   activeConflict,
   conflictGroup,
   conflictPreviewProposalId,
-  onFilter,
+  onToggleUnstagedFilter,
   onBackToCandidates,
   onPreviewConflictProposal,
   onToggle,
@@ -1132,17 +1113,15 @@ function CandidateRail({
 }: {
   title: ReactNode
   candidates: Candidate[]
-  selectedCount: number
-  deferredCount: number
-  contentionCount: number
-  filter: ChangeFilter
+  unstagedCount: number
+  unstagedOnly: boolean
   busy: boolean
   sourceLabel: (proposal: BlockProposal) => string
   focusedCandidateKey: string | null
   activeConflict: Candidate | null
   conflictGroup: BlockProposal[]
   conflictPreviewProposalId: string | null
-  onFilter: (filter: ChangeFilter) => void
+  onToggleUnstagedFilter: () => void
   onBackToCandidates: () => void
   onPreviewConflictProposal: (proposalId: string) => void
   onToggle: (candidate: Candidate) => void
@@ -1209,54 +1188,22 @@ function CandidateRail({
                 {title}
               </h1>
             </div>
-            <div className="flex shrink-0 items-center overflow-hidden rounded-full border border-border bg-card">
-              {([
-                [
-                  'selected',
-                  t('proposal.assembly.filter.selected', { n: selectedCount }),
-                  <Check key="selected" />,
-                  selectedCount,
-                ],
-                [
-                  'deferred',
-                  t('proposal.assembly.filter.deferred', { n: deferredCount }),
-                  <Clock3 key="deferred" />,
-                  deferredCount,
-                ],
-                [
-                  'contended',
-                  t('proposal.assembly.filter.contended', { n: contentionCount }),
-                  <AlertTriangle key="contended" />,
-                  contentionCount,
-                ],
-              ] as const).map(([value, label, icon, count]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={filter === value}
-                  aria-label={label}
-                  title={label}
-                  className={cn(
-                    'inline-flex h-7 min-w-8 cursor-pointer items-center justify-center gap-0.5 border-l border-border px-1.5 text-muted-foreground transition-colors first:border-l-0 hover:bg-muted/60 hover:text-heading focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-primary [&_svg]:size-3',
-                    filter === 'selected' &&
-                      value === 'selected' &&
-                      'bg-primary-soft font-semibold text-primary',
-                    filter === 'deferred' &&
-                      value === 'deferred' &&
-                      'bg-muted font-semibold text-heading',
-                    filter === 'contended' &&
-                      value === 'contended' &&
-                      'bg-warning-soft font-semibold text-warning',
-                  )}
-                  onClick={() => onFilter(filter === value ? null : value)}
-                >
-                  {icon}
-                  <span className="min-w-2 text-center text-[0.58rem] leading-none font-bold text-heading">
-                    {count}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              aria-pressed={unstagedOnly}
+              className={cn(
+                'inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-primary',
+                unstagedOnly
+                  ? 'border-primary/30 bg-primary-soft font-semibold text-primary'
+                  : 'border-border bg-card text-muted-foreground hover:text-heading',
+              )}
+              onClick={onToggleUnstagedFilter}
+            >
+              {t('proposal.assembly.filter.unstaged')}
+              <span className="text-[0.62rem] leading-none font-bold tabular-nums">
+                {unstagedCount}
+              </span>
+            </button>
           </>
         )}
       </div>
