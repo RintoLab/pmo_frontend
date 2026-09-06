@@ -1032,6 +1032,16 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   )
   const decisionProposalIds = contendedProposalIds
 
+  const hasDocumentContext = useMemo(
+    () =>
+      [...pendingTopicRefs, ...resourceRefsFromTurns(activeTurns)].some(
+        (ref) =>
+          (ref.type === 'document' && 'id' in ref && ref.id === docId) ||
+          ('document_id' in ref && ref.document_id === docId),
+      ) || contextAnnotationIds.length > 0,
+    [activeTurns, contextAnnotationIds, docId, pendingTopicRefs],
+  )
+
   const topicResources = useMemo((): TopicResourceRef[] => {
     if (!doc) return []
     const proposalsById = new Map(
@@ -1067,18 +1077,21 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       return { type: 'proposal', id, title, subtitle, href, status }
     })
     return [
-      {
-        type: 'document',
-        id: doc.id,
-        title: documentTitle(doc),
-        subtitle: project?.name,
-        href: `/documents/${encodeURIComponent(doc.id)}`,
-      },
+      ...(hasDocumentContext
+        ? [{
+            type: 'document' as const,
+            id: doc.id,
+            title: documentTitle(doc),
+            subtitle: project?.name,
+            href: `/documents/${encodeURIComponent(doc.id)}`,
+          }]
+        : []),
       ...proposalResources,
     ]
   }, [
     decisionProposalIds,
     doc,
+    hasDocumentContext,
     liveProposals,
     project?.name,
     referencedProposalIds,
@@ -2262,13 +2275,18 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }
 
-  function handleNewConversation(refs: MessageRefInput[] = []) {
-    const contextualRefs = reviewMode
-      ? withProposalTopicRefs(docId, reviewTopicProposalIds, refs)
-      : withDocumentRef(docId, refs)
+  function handleNewConversation(
+    refs: MessageRefInput[] = [],
+    { fresh = false }: { fresh?: boolean } = {},
+  ) {
+    const contextualRefs = fresh
+      ? []
+      : reviewMode
+        ? withProposalTopicRefs(docId, reviewTopicProposalIds, refs)
+        : withDocumentRef(docId, refs)
 
-    // 复用草稿并更新当前提案上下文，保留已输入的文字；不请求后端。
-    if (draftConversation) {
+    // 普通新话题复用草稿；空白话题使用新 id，让输入框清理文字、手动引用和附件。
+    if (draftConversation && !fresh) {
       if (contextualRefs.length > 0) {
         setPendingTopicRefs((current) =>
           reviewMode
@@ -3465,6 +3483,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         }}
         onExpandedChange={setTopicPanelExpanded}
         onStart={() => handleNewConversation()}
+        onStartFresh={() => handleNewConversation([], { fresh: true })}
         onDropRefs={
           mode === 'read' && hasContent
             ? (refs) => {
@@ -3514,11 +3533,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               attachmentActorId={defaultActors.human?.id ?? null}
               onAiSelectionChange={(selection) => void handleAiSelectionChange(selection)}
               onRename={draftConversation ? undefined : handleConversationRename}
-              mentionContext={{
-                kind: 'document',
-                documentId: docId,
-                annotations,
-              }}
+              mentionContext={hasDocumentContext
+                ? { kind: 'document', documentId: docId, annotations }
+                : { kind: 'global' }}
               headerSlot={
                 <WorkingSetReviewButton
                   conversationId={activeConvId ?? activeConversation.id}

@@ -1,6 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { MessageCircle, Plus, X } from 'lucide-react'
+import { ChevronDown, MessageCircle, MessageSquarePlus, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { useT } from '@/i18n/context'
 import {
   hasAnnotationDrag,
@@ -20,6 +26,7 @@ export function FloatingConversationWindow({
   onOpenChange,
   onExpandedChange,
   onStart,
+  onStartFresh,
   onDropRefs,
   children,
 }: {
@@ -29,6 +36,7 @@ export function FloatingConversationWindow({
   onOpenChange: (open: boolean) => void
   onExpandedChange: (expanded: boolean) => void
   onStart: () => void
+  onStartFresh?: () => void
   onDropRefs?: (refs: DraggedAnnotationRef[]) => void
   children: ReactNode
 }) {
@@ -145,6 +153,37 @@ export function FloatingConversationWindow({
             <Plus className="size-3.5 text-primary" />
             {t('conv.new')}
           </Button>
+          {onStartFresh ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('conv.newOptions')}
+                  title={t('conv.newOptions')}
+                  disabled={starting}
+                  className={cn(
+                    'h-full w-8 shrink-0 rounded-none border-0 border-l border-border bg-transparent px-0 text-muted-foreground hover:bg-muted/70 hover:text-heading',
+                    dragOver && 'border-primary/30',
+                  )}
+                >
+                  <ChevronDown className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" side="top" className="max-w-[calc(100vw-2.5rem)]">
+                <DropdownMenuItem onSelect={onStartFresh} disabled={starting}>
+                  <MessageSquarePlus className="size-4" />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-medium">{t('conv.newFresh')}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {t('conv.newFreshHint')}
+                    </span>
+                  </span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
       </div>
     </>
