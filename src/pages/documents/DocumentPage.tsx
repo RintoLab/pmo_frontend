@@ -3533,7 +3533,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 handleSidebarViewChange('conversations')
               }}
               onSend={handleSendMessage}
-              onAnswerUi={(payload) => void handleAnswerUi(payload)}
+              onAnswerUi={handleAnswerUi}
               onOpenAnnotation={(annId) => {
                 if (!annotationById.has(annId)) return
                 leaveTopicToAnnotation(annId)

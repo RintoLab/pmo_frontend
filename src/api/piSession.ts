@@ -14,6 +14,7 @@ import type {
   PiUiRequest,
 } from '@/types/piSession'
 import { isPiUiRequest } from '@/types/piSession'
+import { PiCustomAnswerBridge } from '@/lib/piCustomAnswer'
 
 export type PiSessionListeners = {
   onPendingUi?: (requests: PiUiRequest[]) => void
@@ -52,10 +53,18 @@ export class PiSessionClient {
   private listeners: PiSessionListeners
   private joined = false
   private closed = false
+  private customAnswers: PiCustomAnswerBridge
 
   constructor(sessionId: string, listeners: PiSessionListeners = {}) {
     this.sessionId = sessionId
     this.listeners = listeners
+    this.customAnswers = new PiCustomAnswerBridge(
+      (payload) => this.push('answer', payload),
+      (request, reason) => {
+        this.listeners.onUiRequest?.(request)
+        this.listeners.onError?.(reason)
+      },
+    )
   }
 
   get isJoined(): boolean {
@@ -109,7 +118,7 @@ export class PiSessionClient {
   }
 
   async answer(payload: PiAnswerPayload): Promise<{ ok: true } | { ok: false; reason: string }> {
-    return this.push('answer', payload)
+    return this.customAnswers.answer(payload)
   }
 
   /** 透传 pi RPC command，如 get_messages / get_state */
@@ -133,7 +142,9 @@ export class PiSessionClient {
     const rec = asRecord(result.response)
     const list = rec?.pending_ui
     if (!Array.isArray(list)) return []
-    return list.map(normalizeUiRequest).filter((x): x is PiUiRequest => x !== null)
+    return list.map(normalizeUiRequest)
+      .map((request) => request && this.customAnswers.receive(request))
+      .filter((x): x is PiUiRequest => x !== null)
   }
 
   async close(): Promise<void> {
@@ -159,10 +170,13 @@ export class PiSessionClient {
   }
 
   private bindChannel(channel: Channel): void {
+    channel.onError(() => this.customAnswers.reset())
     channel.on('pending_ui', (payload: unknown) => {
       const rec = asRecord(payload)
       const list = Array.isArray(rec?.pending_ui) ? rec.pending_ui : []
-      const requests = list.map(normalizeUiRequest).filter((x): x is PiUiRequest => x !== null)
+      const requests = list.map(normalizeUiRequest)
+        .map((request) => request && this.customAnswers.receive(request))
+        .filter((x): x is PiUiRequest => x !== null)
       this.listeners.onPendingUi?.(requests)
     })
 
@@ -173,7 +187,8 @@ export class PiSessionClient {
     })
 
     channel.on('ui_request', (payload: unknown) => {
-      const req = normalizeUiRequest(payload)
+      const raw = normalizeUiRequest(payload)
+      const req = raw && this.customAnswers.receive(raw)
       if (req) this.listeners.onUiRequest?.(req)
     })
 
@@ -183,7 +198,10 @@ export class PiSessionClient {
         (typeof rec?.ui_id === 'string' && rec.ui_id) ||
         (typeof rec?.id === 'string' && rec.id) ||
         null
-      if (uiId) this.listeners.onUiResolved?.(uiId)
+      if (uiId) {
+        this.customAnswers.resolved(uiId)
+        this.listeners.onUiResolved?.(uiId)
+      }
     })
 
     channel.on('exit', (payload: unknown) => {
@@ -224,6 +242,7 @@ export class PiSessionClient {
   }
 
   private teardownChannel(): void {
+    this.customAnswers.reset()
     const channel = this.channel
     this.channel = null
     this.joined = false

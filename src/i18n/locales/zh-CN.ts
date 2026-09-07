@@ -1424,6 +1424,8 @@ export default {
   'chat.uiRequest.yes': '是',
   'chat.uiRequest.no': '否',
   'chat.uiRequest.inputPlaceholder': '输入内容…',
+  'chat.uiRequest.customAnswer': '自行输入答案',
+  'chat.uiRequest.customAnswerPlaceholder': '输入你的答案，也可以切回其他选项…',
   'chat.uiRequest.editorPlaceholder': '编辑内容…',
   'chat.session.switch': '切换会话',
   'chat.session.manage': '管理全部会话',

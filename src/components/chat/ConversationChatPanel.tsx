@@ -1015,7 +1015,7 @@ export const ConversationChatPanel = forwardRef<
       showBackAction={!splitLayout}
       onBack={showList}
       onSend={isDraft ? sendDraftMessage : sendMessage}
-      onAnswerUi={(payload) => void answerUi(payload)}
+      onAnswerUi={answerUi}
       mentionContext={mentionContext}
       aiModelCatalog={aiModelCatalog}
       aiSelection={displayedAiSelection}

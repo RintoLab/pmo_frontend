@@ -22,6 +22,7 @@ import type {
   PiUiRequest,
 } from '@/types/piSession'
 import { isPiUiRequest } from '@/types/piSession'
+import { PiCustomAnswerBridge } from '@/lib/piCustomAnswer'
 
 export type ConversationChannelListeners = {
   onPendingUi?: (requests: PiUiRequest[]) => void
@@ -83,10 +84,18 @@ export class ConversationChannelClient {
   private listeners: ConversationChannelListeners
   private joined = false
   private closed = false
+  private customAnswers: PiCustomAnswerBridge
 
   constructor(conversationId: string, listeners: ConversationChannelListeners = {}) {
     this.conversationId = conversationId
     this.listeners = listeners
+    this.customAnswers = new PiCustomAnswerBridge(
+      (payload) => this.pushRaw('answer', payload),
+      (request, reason) => {
+        this.listeners.onUiRequest?.(request)
+        this.listeners.onError?.(reason)
+      },
+    )
   }
 
   get isJoined(): boolean {
@@ -141,8 +150,7 @@ export class ConversationChannelClient {
   async answer(
     payload: PiAnswerPayload,
   ): Promise<{ ok: true } | { ok: false; reason: string }> {
-    const result = await this.pushRaw('answer', payload)
-    return result.ok ? { ok: true } : { ok: false, reason: result.reason }
+    return this.customAnswers.answer(payload)
   }
 
   /** 读取仍在运行的 pi 会话历史；用于恢复未落库的运行时错误。 */
@@ -158,7 +166,9 @@ export class ConversationChannelClient {
     const rec = asRecord(result.response)
     const list = rec?.pending_ui
     if (!Array.isArray(list)) return []
-    return list.map(normalizeUiRequest).filter((x): x is PiUiRequest => x !== null)
+    return list.map(normalizeUiRequest)
+      .map((request) => request && this.customAnswers.receive(request))
+      .filter((x): x is PiUiRequest => x !== null)
   }
 
   /** 转冷：关进程，消息保留，频道仍在 */
@@ -176,11 +186,13 @@ export class ConversationChannelClient {
   }
 
   private bindChannel(channel: Channel): void {
+    channel.onError(() => this.customAnswers.reset())
     channel.on('pending_ui', (payload: unknown) => {
       const rec = asRecord(payload)
       const list = Array.isArray(rec?.pending_ui) ? rec.pending_ui : []
       const requests = list
         .map(normalizeUiRequest)
+        .map((request) => request && this.customAnswers.receive(request))
         .filter((x): x is PiUiRequest => x !== null)
       this.listeners.onPendingUi?.(requests)
     })
@@ -197,7 +209,8 @@ export class ConversationChannelClient {
     })
 
     channel.on('ui_request', (payload: unknown) => {
-      const req = normalizeUiRequest(payload)
+      const raw = normalizeUiRequest(payload)
+      const req = raw && this.customAnswers.receive(raw)
       if (req) this.listeners.onUiRequest?.(req)
     })
 
@@ -207,12 +220,16 @@ export class ConversationChannelClient {
         (typeof rec?.ui_id === 'string' && rec.ui_id) ||
         (typeof rec?.id === 'string' && rec.id) ||
         null
-      if (uiId) this.listeners.onUiResolved?.(uiId)
+      if (uiId) {
+        this.customAnswers.resolved(uiId)
+        this.listeners.onUiResolved?.(uiId)
+      }
     })
 
     channel.on('exit', (payload: unknown) => {
       const rec = asRecord(payload)
       // 进程没了，频道还在
+      this.customAnswers.reset()
       this.listeners.onExit?.(rec?.status)
     })
   }
@@ -245,6 +262,7 @@ export class ConversationChannelClient {
   }
 
   private teardownChannel(): void {
+    this.customAnswers.reset()
     const channel = this.channel
     this.channel = null
     this.joined = false

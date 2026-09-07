@@ -111,6 +111,8 @@ export type PiUiRequest =
       method: 'input'
       title: string
       placeholder?: string
+      /** Local draft restored if automatically submitting a custom answer fails. */
+      prefill?: string
       timeout?: number
     }
   | {
@@ -121,7 +123,8 @@ export type PiUiRequest =
     }
 
 export type PiAnswerPayload =
-  | { ui_id: string; value: string }
+  /** customAnswer is frontend-only; the channel bridge sends it in the follow-up input response. */
+  | { ui_id: string; value: string; customAnswer?: string }
   | { ui_id: string; confirmed: boolean }
   | { ui_id: string; cancelled: true }
 

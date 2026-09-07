@@ -1531,6 +1531,8 @@ const dict: Record<MessageKey, string> = {
   'chat.uiRequest.yes': 'Yes',
   'chat.uiRequest.no': 'No',
   'chat.uiRequest.inputPlaceholder': 'Type a value…',
+  'chat.uiRequest.customAnswer': 'Custom answer',
+  'chat.uiRequest.customAnswerPlaceholder': 'Type your answer. You can still choose another option…',
   'chat.uiRequest.editorPlaceholder': 'Edit content…',
   'chat.session.switch': 'Switch session',
   'chat.session.manage': 'Manage all sessions',

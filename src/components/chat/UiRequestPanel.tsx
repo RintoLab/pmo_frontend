@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
+import { piCustomAnswerOption } from '@/lib/piCustomAnswer'
 import type { PiAnswerPayload, PiUiRequest } from '@/types/piSession'
 
 export function UiRequestPanel({
@@ -33,16 +34,24 @@ function UiRequestCard({
 }) {
   const t = useT()
   const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
   const [inputValue, setInputValue] = useState(
-    request.method === 'editor' ? (request.prefill ?? '') : '',
+    request.method === 'editor' || request.method === 'input' ? (request.prefill ?? '') : '',
   )
   const [selected, setSelected] = useState<string | null>(null)
+  const customOption = piCustomAnswerOption(request)
+  const isCustom = customOption !== null && selected === customOption.option
+  const restoredDraft = request.method === 'input' && request.prefill !== undefined
+  const AnswerInput = restoredDraft ? Textarea : Input
 
   async function respond(payload: PiAnswerPayload) {
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     try {
       await onAnswer(payload)
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
@@ -95,6 +104,7 @@ function UiRequestCard({
                 key={option}
                 type="button"
                 disabled={submitting}
+                aria-pressed={selected === option}
                 onClick={() => setSelected(option)}
                 className={cn(
                   'cursor-pointer rounded-lg border px-3 py-2 text-left text-[0.9rem] transition-colors',
@@ -107,6 +117,19 @@ function UiRequestCard({
               </button>
             ))}
           </div>
+          {isCustom ? (
+            <div className="mt-2.5">
+              <Textarea
+                autoFocus
+                aria-label={t('chat.uiRequest.customAnswer')}
+                placeholder={t('chat.uiRequest.customAnswerPlaceholder')}
+                value={inputValue}
+                onChange={(e) => setInputValue(e.target.value)}
+                disabled={submitting}
+                rows={3}
+              />
+            </div>
+          ) : null}
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button
               size="sm"
@@ -118,11 +141,15 @@ function UiRequestCard({
             <Button
               size="sm"
               variant="primary"
-              disabled={submitting || !selected}
+              disabled={submitting || !selected || (isCustom && !inputValue.trim())}
               loading={submitting}
               onClick={() => {
-                if (!selected) return
-                void respond({ ui_id: request.id, value: selected })
+                if (!selected || (isCustom && !inputValue.trim())) return
+                void respond({
+                  ui_id: request.id,
+                  value: selected,
+                  ...(isCustom ? { customAnswer: inputValue } : {}),
+                })
               }}
             >
               {t('common.confirm')}
@@ -134,13 +161,15 @@ function UiRequestCard({
       {request.method === 'input' ? (
         <>
           <div className="mt-2.5">
-            <Input
+            <AnswerInput
+              autoFocus={restoredDraft}
+              aria-label={request.title}
               value={inputValue}
               disabled={submitting}
               placeholder={request.placeholder ?? t('chat.uiRequest.inputPlaceholder')}
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && inputValue.trim()) {
+                if (!restoredDraft && e.key === 'Enter' && !e.nativeEvent.isComposing && inputValue.trim()) {
                   e.preventDefault()
                   void respond({ ui_id: request.id, value: inputValue })
                 }

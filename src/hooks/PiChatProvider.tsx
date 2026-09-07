@@ -627,7 +627,6 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
       if (!client?.isJoined || !sessionId) {
         return { ok: false as const, reason: 'not_joined' }
       }
-      syncPending(sessionId, (prev) => prev.filter((r) => r.id !== payload.ui_id))
       const result = await client.answer(payload)
       if (!result.ok && boundSessionRef.current === sessionId) {
         syncItems(sessionId, (prev) => [
@@ -643,7 +642,7 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
       }
       return result
     },
-    [syncItems, syncPending],
+    [syncItems],
   )
 
   const createSession = useCallback(
@@ -798,4 +797,3 @@ export function PiChatProvider({ children }: { children: ReactNode }) {
 
   return <PiChatContext.Provider value={value}>{children}</PiChatContext.Provider>
 }
-
