@@ -135,7 +135,7 @@ function ReferencePreview({ reference }: { reference: ResolvedReference }) {
   return (
     <span
       role="tooltip"
-      className="pointer-events-none absolute top-full left-0 z-40 mt-2 hidden w-72 max-w-[min(18rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-3 text-left font-sans text-[0.82rem] leading-relaxed font-normal text-popover-foreground no-underline shadow-card group-hover:block group-focus-within:block"
+      className="pointer-events-none invisible absolute top-full left-0 z-40 mt-2 w-72 max-w-[min(18rem,calc(100vw-2rem))] opacity-0 transition-opacity delay-0 duration-150 group-hover:visible group-hover:opacity-100 group-hover:delay-500 group-focus-within:visible group-focus-within:opacity-100 group-focus-within:delay-0 rounded-lg border border-border bg-popover p-3 text-left font-sans text-[0.82rem] leading-relaxed font-normal text-popover-foreground no-underline shadow-card"
     >
       <span className="flex items-start gap-2">
         <ReferenceIcon type={reference.type} />
