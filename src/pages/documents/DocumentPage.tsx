@@ -3249,6 +3249,16 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             role="region"
             aria-label={t('docs.reader.bodyRegion')}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+            onClick={(event) => {
+              const target = event.target
+              if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+              if (
+                target.closest(
+                  'mark[data-ann-mark], [data-ann-composer], [data-slot="popover-content"], button, a, input, textarea, select, [contenteditable="true"], [role="button"]',
+                )
+              ) return
+              clearFocusedAnnotation()
+            }}
           >
             <ReferenceResolutionProvider sources={blocks}>
             <article
