@@ -773,7 +773,6 @@ export function ProposalReviewDialog({
     )
   const toolbarContext = (
     <div className="flex min-w-0 items-center gap-2">
-      {previewDisplayToggle}
       {titleSelector}
     </div>
   )
@@ -797,6 +796,7 @@ export function ProposalReviewDialog({
         : t('proposal.assembly.includeAction')
   const toolbarActions = (
     <>
+      {previewDisplayToggle}
       <div className="inline-flex shrink-0 items-center">
         <Button
           variant="danger"
@@ -1443,6 +1443,9 @@ function ProposalLocalPreview({
   const { settings } = useDocReaderSettings()
   const readerStyle = getDocumentReaderStyle(settings)
   const localDiff = useMemo<DocDiff | null>(() => {
+    // 保留完整上下文，由 DiffView 按需展开，与已勾选提案的预览一致。
+    if (display === 'diff') return proposalDiff(baseBlocks, proposal)
+
     // 一段的改写就只给那一段的 diff：把整篇摊开会把这一条要说的事情埋掉。
     if (proposal.operation === 'update' && proposal.scope === 'block' && originalBlock) {
       return {
@@ -1458,7 +1461,7 @@ function ProposalLocalPreview({
     return diff
       ? { ...diff, changes: diff.changes.filter((change) => change.change !== 'unchanged') }
       : null
-  }, [baseBlocks, originalBlock, proposal])
+  }, [baseBlocks, display, originalBlock, proposal])
 
   return (
     <div className="w-full">
@@ -1469,10 +1472,11 @@ function ProposalLocalPreview({
         {localDiff && localDiff.changes.length > 0 ? (
           <DiffView
             diff={localDiff}
-            collapseUnchanged={false}
+            collapseUnchanged={display === 'diff'}
             showChangeBadges={false}
             showChangeShells={false}
             latestOnly={display === 'latest'}
+            expandableContext={display === 'diff'}
           />
         ) : (
           <ReferenceResolutionProvider sources={[{ content: proposal.content ?? '' }]}>
