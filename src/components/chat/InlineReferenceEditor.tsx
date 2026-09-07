@@ -15,6 +15,7 @@ export type InlineReferenceEditorHandle = {
   focus: (options?: FocusOptions) => void
   getCaret: () => number
   setCaret: (index: number) => void
+  isFocused: () => boolean
 }
 
 function serializedLength(node: Node): number {
@@ -230,6 +231,9 @@ export const InlineReferenceEditor = forwardRef<
   }, [value, refs, t])
 
   useImperativeHandle(ref, () => ({
+    isFocused() {
+      return rootRef.current === document.activeElement
+    },
     focus(options) {
       rootRef.current?.focus(options)
     },

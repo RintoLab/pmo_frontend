@@ -27,6 +27,12 @@ const runtimeConfig = {
   apiBaseUrl: env.API_BASE_URL || '/api/v1',
   apiToken: env.API_TOKEN || '',
   socketUrl: env.SOCKET_URL || '/socket',
+  resourceLinkAllowedHosts: [...new Set(
+    (env.RESOURCE_LINK_ALLOWED_HOSTS || '')
+      .split(',')
+      .map((host) => host.trim().toLowerCase())
+      .filter(Boolean),
+  )],
 }
 
 const serializedConfig = JSON.stringify(runtimeConfig).replaceAll('<', '\\u003c')

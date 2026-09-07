@@ -71,11 +71,20 @@ pnpm dev
 | `API_PROXY_TARGET` | 开发代理目标 | `http://localhost:4000` |
 | `TIDEWAVE_ALLOWED_ORIGINS` | Tidewave 允许的来源，多个值用逗号分隔 | Tidewave 默认规则 |
 | `SOCKET_URL` | Phoenix Socket 地址 | `/socket` |
+| `RESOURCE_LINK_ALLOWED_HOSTS` | 允许解析的 HTTP(S) 资源链接域名，逗号分隔 | 空；不默认放行任何域名 |
 
 `predev` / `prebuild` 会把允许提供给浏览器的配置生成为 `public/runtime-config.js`。
 应用代码不通过 `import.meta.env` 读配置。**`API_TOKEN` 目前仍会随前端产物公开**，
 账号登录完成后可直接从运行时配置中移除。详见
 [docs/08-development.md](docs/08-development.md#运行时配置注入)。
+
+资源链接白名单按 hostname 精确匹配，忽略大小写和端口，不自动允许子域名或通配符。
+白名单完全以环境变量为准，正式域名、当前页面域名及本机开发地址均需显式配置。
+例如在 Nacos 的 `HOME / PMO_FE / .env` 中添加 `RESOURCE_LINK_ALLOWED_HOSTS=pmo.kenton.wang,localhost`，
+多个域名用逗号分隔，值不含协议、端口或路径。现有发布流程读取 Nacos 后，
+将其生成为 `runtime-config.js` 中的 `resourceLinkAllowedHosts` 数组；发布并刷新页面后生效，
+浏览器不会实时订阅 Nacos。也可单独更新该运行时文件并刷新页面，无需重新打包应用代码。
+站内相对链接和 `rinto://` 链接继续支持；白名单外的网址保留原文，不触发资源查询。
 
 ## 发布
 

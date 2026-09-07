@@ -67,6 +67,7 @@ import {
 } from '@/components/ui/popover'
 import { useFollowLatest } from '@/hooks/useFollowLatest'
 import { useAsync } from '@/hooks/useAsync'
+import { useDocumentLinkReferences } from '@/hooks/useDocumentLinkReferences'
 import { useI18n } from '@/i18n/context'
 import {
   hasAnnotationDrag,
@@ -522,6 +523,12 @@ export function ConversationDetail({
   composerAttachmentsRef.current = composerAttachments
   /** Escape 后把当前 @ 当普通文本；离开该 token 或删掉 @ 后才允许再次触发。 */
   const dismissedMentionStartRef = useRef<number | null>(null)
+  const documentLinks = useDocumentLinkReferences(composer, composerRefs, editorRef, (content, refs) => {
+    setComposer(content)
+    setComposerRefs(refs)
+    setMention(null)
+    dismissedMentionStartRef.current = null
+  })
   const [dragOverPanel, setDragOverPanel] = useState(false)
   // 防御：即使上游偶发拆出多个 AI 碎片，展示层也合成一个回复块
   const displayTurns = useMemo(() => coalesceAdjacentAiTurns(turns), [turns])
@@ -553,21 +560,20 @@ export function ConversationDetail({
         confirmed: annotation.confirmed,
       }),
     )
-    if (isNewConversation) {
-      parseInlineRefs(composer).forEach((segment) => {
-        if (segment.type !== 'reference') return
-        const resource = composerRefs[segment.index]
-        if (!resource) return
-        push({
-          type: resource.type,
-          id: resource.id,
-          title: resource.title,
-          subtitle: resource.subtitle,
-        })
+    parseInlineRefs(composer).forEach((segment) => {
+      if (segment.type !== 'reference') return
+      const resource = composerRefs[segment.index]
+      if (!resource) return
+      push({
+        type: resource.type,
+        id: resource.id,
+        title: resource.title,
+        subtitle: resource.subtitle,
+        href: resource.href,
       })
-    }
+    })
     return out
-  }, [composer, composerRefs, isNewConversation, topicAnnotations, topicResources])
+  }, [composer, composerRefs, topicAnnotations, topicResources])
   const hasTopicRefs = resources.length > 0
   const shortcutReferences = useMemo(
     () => composerAttachments.some((item) => item.status === 'ready')
@@ -846,6 +852,7 @@ export function ConversationDetail({
       sending ||
       connecting ||
       attachmentBlocked ||
+      documentLinks.resolving ||
       !assistantSelectionReady
     ) return
     const compacted = compactInlineRefs(body, composerRefs)
@@ -1195,7 +1202,12 @@ export function ConversationDetail({
               />
             </div>
           ) : null}
-          <div className="relative px-2 py-2">
+          <div
+            className="relative px-2 py-2"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setMention(null)
+            }}
+          >
             <input
               ref={attachmentInputRef}
               type="file"
@@ -1210,7 +1222,23 @@ export function ConversationDetail({
               open={mention !== null}
               query={mention?.query ?? ''}
               context={mentionContext}
-              onClose={() => setMention(null)}
+              onNavigate={() => {
+                if (!mention) return
+                const focusEditor = editorRef.current?.isFocused()
+                const caret = mention.start + 1
+                setComposer(`${composer.slice(0, caret)}${composer.slice(mention.end)}`)
+                setMention({ start: mention.start, end: caret, query: '' })
+                requestAnimationFrame(() => {
+                  if (!focusEditor) return
+                  editorRef.current?.focus()
+                  editorRef.current?.setCaret(caret)
+                })
+              }}
+              onClose={() => {
+                dismissedMentionStartRef.current = mention?.start ?? null
+                setMention(null)
+                requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
+              }}
               onSelect={(resource) => {
                 const current = mention
                 if (!current) return
@@ -1247,7 +1275,6 @@ export function ConversationDetail({
               }}
               onClick={updateMention}
               onCaretMove={updateMention}
-              onBlur={() => setMention(null)}
               onRemoveRef={(index) => {
                 setComposer(removeInlineRef(composer, index))
                 setComposerRefs((previous) =>
@@ -1348,6 +1375,7 @@ export function ConversationDetail({
                   Boolean(connecting) ||
                   !composer.trim() ||
                   sending ||
+                  documentLinks.resolving ||
                   composerAttachments.some((item) => item.status !== 'ready') ||
                   !assistantSelectionReady
                 }
@@ -1360,6 +1388,12 @@ export function ConversationDetail({
               </Button>
             </div>
           </div>
+          {documentLinks.resolving || documentLinks.failed ? (
+            <p role="status" className="flex items-center gap-1.5 px-3 pb-2 text-[0.75rem] text-muted-foreground">
+              {documentLinks.resolving ? <Loader2 className="size-3 animate-spin" /> : null}
+              {t(documentLinks.resolving ? 'conv.link.resolving' : 'conv.link.unavailable')}
+            </p>
+          ) : null}
         </div>
       </div>
 
