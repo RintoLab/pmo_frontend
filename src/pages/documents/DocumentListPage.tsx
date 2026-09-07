@@ -40,7 +40,7 @@ type Scope = 'all' | 'unassigned' | string // string = project slug
 
 type Stage = 'all' | 'draft' | 'formal'
 
-const DOCUMENTS_PER_PAGE = 11
+const DOCUMENTS_PER_PAGE = 100
 
 function scopeFromSearch(raw: string | null): Scope {
   if (!raw) return 'all'
