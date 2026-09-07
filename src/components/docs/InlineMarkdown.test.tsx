@@ -4,6 +4,27 @@ import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { I18nContext } from '@/i18n/context'
 
 describe('InlineMarkdown', () => {
+  it('can render button labels without links while preserving inline formatting', () => {
+    const html = renderToStaticMarkup(
+      <InlineMarkdown
+        text="**Choose** `A`: [guide](https://example.com) or [document](rinto://document/doc-1)"
+        renderLinks={false}
+      />,
+    )
+    expect(html).toContain('<strong')
+    expect(html).toContain('<code')
+    expect(html).toContain('guide')
+    expect(html).toContain('document')
+    expect(html).not.toContain('<a ')
+    expect(html).not.toContain('<button')
+  })
+
+  it('keeps external links interactive by default', () => {
+    const html = renderToStaticMarkup(<InlineMarkdown text="[guide](https://example.com)" />)
+    expect(html).toContain('href="https://example.com"')
+    expect(html).toContain('target="_blank"')
+  })
+
   it('renders Markdown backslash escapes as literal punctuation', () => {
     const html = renderToStaticMarkup(
       <InlineMarkdown text={'1\\. \\_name\\_ \\*literal\\*'} />,

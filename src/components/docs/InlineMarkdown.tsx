@@ -60,6 +60,7 @@ function renderToken(
   token: string,
   key: number,
   renderRintoReferences: boolean,
+  renderLinks: boolean,
   restoreEscapes: (value: string) => string,
 ): ReactNode {
   if (token.startsWith('**') && token.endsWith('**')) {
@@ -111,7 +112,7 @@ function renderToken(
       )
     }
     const safe = /^https?:\/\//i.test(href)
-    return safe ? (
+    return safe && renderLinks ? (
       <a
         key={key}
         href={href}
@@ -141,9 +142,12 @@ function renderToken(
 export function InlineMarkdown({
   text,
   renderRintoReferences = true,
+  renderLinks = true,
 }: {
   text: string
   renderRintoReferences?: boolean
+  /** Selection buttons need formatted labels without nested links or reference controls. */
+  renderLinks?: boolean
 }) {
   const { text: maskedText, restore } = maskMarkdownEscapes(text)
   const parts = maskedText.split(INLINE_RE)
@@ -151,7 +155,7 @@ export function InlineMarkdown({
     <>
       {parts.map((part, i) =>
         i % 2 === 1
-          ? renderToken(part, i, renderRintoReferences, restore)
+          ? renderToken(part, i, renderRintoReferences && renderLinks, renderLinks, restore)
           : <Fragment key={i}>{restore(part)}</Fragment>,
       )}
     </>

@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { UiRequestMarkdown } from '@/components/chat/UiRequestMarkdown'
+import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -33,6 +35,7 @@ function UiRequestCard({
   onAnswer: (payload: PiAnswerPayload) => unknown
 }) {
   const t = useT()
+  const titleId = useId()
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
   const [inputValue, setInputValue] = useState(
@@ -61,13 +64,11 @@ function UiRequestCard({
       <div className="mb-1 text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">
         {t('chat.uiRequest.badge')}
       </div>
-      <h3 className="font-serif text-[1rem] font-semibold text-heading">{request.title}</h3>
+      <UiRequestMarkdown id={titleId} text={request.title} className="text-heading" />
 
       {request.method === 'confirm' ? (
         <>
-          <p className="mt-1.5 text-[0.9rem] leading-relaxed text-muted-foreground">
-            {request.message}
-          </p>
+          <UiRequestMarkdown text={request.message} className="mt-1.5 text-muted-foreground" />
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             <Button
               size="sm"
@@ -113,7 +114,9 @@ function UiRequestCard({
                     : 'border-border bg-background text-card-foreground hover:bg-muted',
                 )}
               >
-                {option}
+                <span className="whitespace-pre-wrap break-words">
+                  <InlineMarkdown text={option} renderLinks={false} />
+                </span>
               </button>
             ))}
           </div>
@@ -163,7 +166,7 @@ function UiRequestCard({
           <div className="mt-2.5">
             <AnswerInput
               autoFocus={restoredDraft}
-              aria-label={request.title}
+              aria-labelledby={titleId}
               value={inputValue}
               disabled={submitting}
               placeholder={request.placeholder ?? t('chat.uiRequest.inputPlaceholder')}
