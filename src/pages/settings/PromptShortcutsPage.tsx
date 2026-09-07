@@ -425,7 +425,7 @@ export function PromptShortcutsPage() {
                 </label>
                 <TextArea
                   id="prompt-shortcut-prompt"
-                  className="min-h-80 flex-1 resize-none font-mono text-[0.82rem] leading-relaxed"
+                  className="min-h-80 flex-1 resize-none font-mono text-[1.125rem] leading-relaxed"
                   value={form.prompt}
                   onChange={(event) => setForm((current) => ({ ...current, prompt: event.target.value }))}
                   required

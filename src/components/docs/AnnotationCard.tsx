@@ -231,7 +231,7 @@ export function AnnotationCard({
 
           <button
             type="button"
-            className="mt-1.5 w-full cursor-pointer text-left text-[0.92rem] leading-relaxed text-heading"
+            className="mt-1.5 w-full cursor-pointer text-left text-[1.125rem] leading-relaxed text-heading"
             onClick={() => onFocus?.(annotation)}
           >
             {collapsed ? truncateQuote(annotation.body, 100) : annotation.body}
@@ -286,7 +286,9 @@ export function AnnotationCard({
                             <span>·</span>
                             <span>{formatDateTime(r.inserted_at, locale)}</span>
                           </div>
-                          <p className="mt-0.5 text-card-foreground">{r.body}</p>
+                          <p className="mt-0.5 text-[1.125rem] leading-relaxed text-card-foreground">
+                            {r.body}
+                          </p>
                         </div>
                         {onDeleteReply ? (
                           <Button
@@ -349,7 +351,7 @@ export function AnnotationCard({
                     value={replyBody}
                     onChange={(e) => setReplyBody(e.target.value)}
                     placeholder={t('ann.replyPlaceholder')}
-                    className="min-h-16 text-[0.9rem]"
+                    className="min-h-16 text-[1.125rem] leading-relaxed"
                     rows={3}
                     autoFocus
                   />
