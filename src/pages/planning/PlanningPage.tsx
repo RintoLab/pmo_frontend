@@ -12,6 +12,7 @@ import { ApiError } from '@/api/errors'
 import { getTask, listTasks, patchTask } from '@/api/tasks'
 import {
   getCalibration,
+  getHistory,
   getSchedule,
   listCalendarDays,
 } from '@/api/schedule'
@@ -62,10 +63,14 @@ export function PlanningPage() {
   const [moveError, setMoveError] = useState<string | null>(null)
 
   const scheduleQuery = useAsync(
-    async (signal) =>
-      tab === 'schedule'
-        ? (await getSchedule({ from: rangeStart, to: rangeEnd }, signal)).data
-        : [],
+    async (signal) => {
+      if (tab !== 'schedule') return { weeks: [], history: [] }
+      const [schedule, history] = await Promise.all([
+        getSchedule({ from: rangeStart, to: rangeEnd }, signal),
+        getHistory({ from: rangeStart, to: rangeEnd }, signal),
+      ])
+      return { weeks: schedule.data, history: history.data }
+    },
     [tab, rangeStart, rangeEnd],
   )
   const taskPoolQuery = useAsync(
@@ -98,14 +103,16 @@ export function PlanningPage() {
     [],
   )
 
-  const weeks = useMemo(() => scheduleQuery.data ?? [], [scheduleQuery.data])
+  const weeks = useMemo(() => scheduleQuery.data?.weeks ?? [], [scheduleQuery.data])
+  const history = useMemo(() => scheduleQuery.data?.history ?? [], [scheduleQuery.data])
   const allTasks = useMemo(
     () => collectTasks(
       weeks,
       taskPoolQuery.data?.allBacklogRows ?? [],
       taskPoolQuery.data?.scheduled ?? [],
+      history.map((record) => record.task),
     ),
-    [weeks, taskPoolQuery.data],
+    [weeks, taskPoolQuery.data, history],
   )
   const tasksById = useMemo(
     () => new Map(allTasks.map((task) => [task.id, task])),
@@ -149,7 +156,7 @@ export function PlanningPage() {
   async function moveTask(taskId: string, plannedStartOn: string | null) {
     if (movingTaskId) return
     const task = tasksById.get(taskId)
-    if (task?.kind === 'summary') return
+    if (!task || task.kind === 'summary' || task.status === 'done' || task.status === 'cancelled') return
     setMovingTaskId(taskId)
     setMoveError(null)
     try {
@@ -327,6 +334,7 @@ export function PlanningPage() {
           ) : (
             <ScheduleBoard
               weeks={weeks}
+              history={history}
               backlog={taskPoolQuery.data?.backlog ?? []}
               unestimated={taskPoolQuery.data?.unestimated ?? []}
               calendarDays={calendarQuery.data?.data ?? []}
@@ -398,9 +406,10 @@ function collectTasks(
   weeks: readonly ScheduleWeek[],
   backlog: readonly Task[],
   scheduled: readonly Task[],
+  history: readonly Task[],
 ): Task[] {
   const byId = new Map<string, Task>()
-  for (const task of [...backlog, ...scheduled]) byId.set(task.id, task)
+  for (const task of [...history, ...backlog, ...scheduled]) byId.set(task.id, task)
   for (const week of weeks) {
     for (const day of week.days) {
       for (const allocation of day.tasks) byId.set(allocation.task.id, allocation.task)

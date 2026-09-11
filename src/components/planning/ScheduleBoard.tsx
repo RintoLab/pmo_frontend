@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import {
   AlertTriangle,
   CalendarX2,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   CircleOff,
@@ -23,13 +24,15 @@ import {
   weekdayLabel,
 } from '@/lib/date'
 import { cn } from '@/lib/utils'
-import type { CalendarDay, ScheduleWeek } from '@/types/schedule'
+import { completedHistoryByWeek } from '@/lib/planningHistory'
+import type { CalendarDay, HistoryRecord, ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
 
 export const TASK_DRAG_MIME = 'application/x-rinto-task-id'
 
 export function ScheduleBoard({
   weeks,
+  history,
   backlog,
   unestimated,
   calendarDays,
@@ -41,6 +44,7 @@ export function ScheduleBoard({
   onOpenTask,
 }: {
   weeks: ScheduleWeek[]
+  history: HistoryRecord[]
   backlog: Task[]
   unestimated: Task[]
   calendarDays: CalendarDay[]
@@ -53,6 +57,10 @@ export function ScheduleBoard({
 }) {
   const { t } = useI18n()
   const [backlogOpen, setBacklogOpen] = useState(true)
+  const completedByWeek = useMemo(
+    () => completedHistoryByWeek(history, weeks.map((week) => week.week)),
+    [history, weeks],
+  )
   const filteredBacklog = useMemo(
     () => backlogProjectId
       ? backlog.filter((task) => task.project_id === backlogProjectId)
@@ -144,6 +152,7 @@ export function ScheduleBoard({
             <WeekColumn
               key={week.week}
               week={week}
+              completed={completedByWeek.get(week.week) ?? []}
               unestimated={unestimatedByWeek.get(week.week) ?? []}
               calendarByDay={calendarByDay}
               projectNames={projectNames}
@@ -160,6 +169,7 @@ export function ScheduleBoard({
 
 function WeekColumn({
   week,
+  completed,
   unestimated,
   calendarByDay,
   projectNames,
@@ -168,6 +178,7 @@ function WeekColumn({
   onOpenTask,
 }: {
   week: ScheduleWeek
+  completed: HistoryRecord[]
   unestimated: Task[]
   calendarByDay: Map<string, CalendarDay>
   projectNames: Map<string, string>
@@ -183,6 +194,12 @@ function WeekColumn({
       ? 100
       : 0
   const overCapacity = week.allocated >= week.capacity && week.capacity > 0
+  const completedMinutes = completed.reduce((total, record) => total + (record.actual_minutes ?? 0), 0)
+  const unmeasured = completed.filter((record) => record.actual_minutes === null).length
+  const completedSummary = [
+    t('planning.completedMinutes', { minutes: formatMinutes(completedMinutes) }),
+    ...(unmeasured > 0 ? [t('task.unmeasured', { n: unmeasured })] : []),
+  ].join(' · ')
 
   return (
     <section className="w-[330px] shrink-0 overflow-hidden rounded-lg border border-border bg-card shadow-card">
@@ -224,6 +241,10 @@ function WeekColumn({
             style={{ width: `${capacityPct}%` }}
           />
         </div>
+        <p className="mt-1.5 text-[0.68rem] leading-snug text-muted-foreground">
+          {t('planning.capacityHint')}
+          {week.week === mondayOf(todayIso()) ? ` ${t('planning.currentWeekCapacityHint')}` : null}
+        </p>
       </DropZone>
 
       <div className="flex flex-col divide-y divide-border/70">
@@ -283,6 +304,17 @@ function WeekColumn({
           onOpenTask={onOpenTask}
         />
       ) : null}
+
+      <FactSection
+        icon={CheckCircle2}
+        title={t('planning.completedTitle', { n: completed.length })}
+        description={completed.length > 0 ? completedSummary : t('planning.completedEmpty')}
+        tone="success"
+        tasks={completed.map((record) => record.task)}
+        projectNames={projectNames}
+        movingTaskId={movingTaskId}
+        onOpenTask={onOpenTask}
+      />
     </section>
   )
 }
@@ -399,7 +431,7 @@ function FactSection({
   icon: typeof Clock3
   title: string
   description: string
-  tone: 'warning' | 'danger'
+  tone: 'warning' | 'danger' | 'success'
   tasks: Task[]
   projectNames: Map<string, string>
   movingTaskId: string | null
@@ -411,14 +443,16 @@ function FactSection({
         'border-t px-2.5 py-2.5',
         tone === 'danger'
           ? 'border-destructive/25 bg-destructive-soft/35'
-          : 'border-warning/25 bg-warning-soft/30',
+          : tone === 'success'
+            ? 'border-success/25 bg-success-soft/30'
+            : 'border-warning/25 bg-warning-soft/30',
       )}
     >
       <div className="mb-2 flex items-start gap-2">
         <Icon
           className={cn(
             'mt-0.5 size-3.5 shrink-0',
-            tone === 'danger' ? 'text-destructive' : 'text-warning',
+            tone === 'danger' ? 'text-destructive' : tone === 'success' ? 'text-success' : 'text-warning',
           )}
           aria-hidden
         />
@@ -459,13 +493,19 @@ function PlanningTaskCard({
   moving: boolean
   onOpen: () => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const estimated = task.estimate?.expected ?? null
+  const completed = task.status === 'done'
+  const draggable = task.kind === 'work' && !completed && task.status !== 'cancelled'
 
   return (
     <article
-      draggable={!moving && task.kind === 'work'}
+      draggable={!moving && draggable}
       onDragStart={(event) => {
+        if (moving || !draggable) {
+          event.preventDefault()
+          return
+        }
         event.dataTransfer.effectAllowed = 'move'
         event.dataTransfer.setData(TASK_DRAG_MIME, task.id)
         event.dataTransfer.setData('text/plain', task.id)
@@ -473,12 +513,14 @@ function PlanningTaskCard({
       className={cn(
         'group rounded-md border border-border bg-card shadow-sm transition',
         compact ? 'px-2 py-1.5' : 'mb-2 px-2.5 py-2',
-        task.kind === 'work' && 'cursor-grab active:cursor-grabbing',
+        draggable && 'cursor-grab active:cursor-grabbing',
         moving && 'pointer-events-none opacity-45',
       )}
     >
       <div className="flex items-start gap-1.5">
-        {task.kind === 'work' ? (
+        {completed ? (
+          <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" aria-hidden />
+        ) : draggable ? (
           <GripVertical className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/55" aria-hidden />
         ) : null}
         <button
@@ -495,7 +537,13 @@ function PlanningTaskCard({
               className="px-1 py-0 text-[0.65rem]"
             />
             {projectName ? <span className="max-w-28 truncate">{projectName}</span> : null}
-            {minutes !== undefined ? (
+            {completed ? (
+              <span className="ml-auto font-mono tabular-nums text-success">
+                {task.actual_minutes !== null
+                  ? t('planning.completedActual', { minutes: formatMinutes(task.actual_minutes) })
+                  : t('task.actualNone')}
+              </span>
+            ) : minutes !== undefined ? (
               <span className="ml-auto font-mono tabular-nums text-primary">
                 {formatMinutes(minutes)}
               </span>
@@ -507,6 +555,11 @@ function PlanningTaskCard({
               <span className="ml-auto text-warning">{t('board.estimateNone')}</span>
             )}
           </span>
+          {completed && task.completed_at ? (
+            <span className="mt-1 block text-[0.65rem] text-muted-foreground">
+              {t('planning.completedOn', { date: formatIsoDay(task.completed_at.slice(0, 10), locale) })}
+            </span>
+          ) : null}
         </button>
       </div>
     </article>
