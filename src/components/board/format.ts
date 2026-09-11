@@ -1,5 +1,11 @@
 import type { BoardTaskStatus } from '@/types/board'
+import type { TaskPriority } from '@/types/tasks'
 import type { MessageKey } from '@/i18n'
+
+/** 后台优先级保持 1～5，仅显示为 P0～P4。 */
+export function formatPriority(priority: TaskPriority): string {
+  return `P${priority - 1}`
+}
 
 /** `8h` / `~8h?` */
 export function formatEstimate(hours: number, confirmed: boolean): string {

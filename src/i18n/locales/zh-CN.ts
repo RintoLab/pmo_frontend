@@ -231,7 +231,7 @@ export default {
   'planning.calibrationRungSample': '{tasks} 条完成，{measured} 条有耗时',
 
   'task.priority': '优先级',
-  'task.priorityHint': '1 最高；决定一周装不下时谁先被砍。',
+  'task.priorityHint': 'P0 最高；决定一周装不下时谁先被砍。',
   'task.priority.1': '最高',
   'task.priority.2': '高',
   'task.priority.3': '普通',

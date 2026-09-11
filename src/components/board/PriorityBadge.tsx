@@ -1,4 +1,5 @@
 import { useI18n } from '@/i18n/context'
+import { formatPriority } from '@/components/board/format'
 import { cn } from '@/lib/utils'
 import type { TaskPriority } from '@/types/tasks'
 
@@ -35,7 +36,7 @@ export function PriorityBadge({
       )}
       title={`${t('task.priority')} · ${t(`task.priority.${priority}`)}`}
     >
-      P{priority}
+      {formatPriority(priority)}
     </span>
   )
 }

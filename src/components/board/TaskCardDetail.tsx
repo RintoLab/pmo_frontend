@@ -74,6 +74,7 @@ import type { BoardCard, BoardTaskRef, BoardTaskStatus } from '@/types/board'
 import {
   formatHours,
   formatMinutes,
+  formatPriority,
   STATUS_LABEL_KEY,
   statusBadgeVariant,
 } from '@/components/board/format'
@@ -369,7 +370,7 @@ export function TaskCardDetail({
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild disabled={busy != null}>
                   <MetaButton icon={Flag} label={t('task.priority')}>
-                    {t(`task.priority.${current.priority}`)}
+                    {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
                   </MetaButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
@@ -386,7 +387,7 @@ export function TaskCardDetail({
                   >
                     {TASK_PRIORITIES.map((priority) => (
                       <DropdownMenuRadioItem key={priority} value={String(priority)}>
-                        {priority} · {t(`task.priority.${priority}`)}
+                        {formatPriority(priority)} · {t(`task.priority.${priority}`)}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
@@ -394,7 +395,7 @@ export function TaskCardDetail({
               </DropdownMenu>
             ) : (
               <MetaItem icon={Flag} label={t('task.priority')}>
-                {t(`task.priority.${current.priority}`)}
+                {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
               </MetaItem>
             )}
 

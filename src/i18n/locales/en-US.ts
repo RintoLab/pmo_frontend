@@ -254,7 +254,7 @@ const dict: Record<MessageKey, string> = {
   'planning.calibrationRungSample': '{tasks} completed, {measured} measured',
 
   'task.priority': 'Priority',
-  'task.priorityHint': '1 is highest; priority decides what gets cut when a week is full.',
+  'task.priorityHint': 'P0 is highest; priority decides what gets cut when a week is full.',
   'task.priority.1': 'Highest',
   'task.priority.2': 'High',
   'task.priority.3': 'Normal',

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import {
   formatMinutes,
+  formatPriority,
   formatThreePointPreview,
   STATUS_LABEL_KEY,
   statusBadgeVariant,
@@ -311,7 +312,7 @@ function WbsRow({
           </Badge>
 
           <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.68rem] font-semibold tabular-nums text-heading">
-            P{node.priority}
+            {formatPriority(node.priority)}
           </span>
           <span className="text-[0.7rem] text-muted-foreground">
             {node.plannedStartOn
