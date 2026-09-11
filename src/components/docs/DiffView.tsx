@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronUp, Minimize2, MoveVertical } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { BlockView } from '@/components/docs/BlockView'
-import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
+import { InlineMarkdown, type InlineHighlight } from '@/components/docs/InlineMarkdown'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { useT } from '@/i18n/context'
 import { getDiffContextWindow } from '@/lib/diffContext'
@@ -63,7 +63,31 @@ function foldRows(
   return rows
 }
 
-function WordText({ words, changedClass }: { words: WordSegment[]; changedClass: string }) {
+function WordText({
+  words,
+  changedClass,
+  literal,
+}: {
+  words: WordSegment[]
+  changedClass: string
+  literal: boolean
+}) {
+  if (!literal) {
+    let offset = 0
+    const highlights: InlineHighlight[] = []
+    for (const word of words) {
+      if (word.changed) highlights.push({ start: offset, end: offset + word.text.length })
+      offset += word.text.length
+    }
+    return (
+      <InlineMarkdown
+        text={words.map((word) => word.text).join('')}
+        renderLinks="source"
+        highlights={highlights}
+        highlightClassName={changedClass}
+      />
+    )
+  }
   return (
     <>
       {words.map((seg, i) =>
@@ -79,6 +103,24 @@ function WordText({ words, changedClass }: { words: WordSegment[]; changedClass:
   )
 }
 
+/** Real API blocks have no kind; keep Markdown examples inside fences literal too. */
+function fencedCodeLines(source: string): boolean[] {
+  let fence: { marker: string; length: number } | null = null
+  return source.split('\n').map((line) => {
+    const delimiter = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
+    if (fence) {
+      if (delimiter && delimiter[1][0] === fence.marker &&
+        delimiter[1].length >= fence.length && !delimiter[2].trim()) fence = null
+      return true
+    }
+    if (delimiter && (delimiter[1][0] !== '`' || !delimiter[2].includes('`'))) {
+      fence = { marker: delimiter[1][0], length: delimiter[1].length }
+      return true
+    }
+    return false
+  })
+}
+
 /** modified block 内部：before/after 行级 diff + 配对行词级高亮 */
 function ModifiedBody({
   change,
@@ -91,10 +133,19 @@ function ModifiedBody({
   contextBefore?: number
   contextAfter?: number
 }) {
-  const allRows = useMemo(
-    () => pairDiffLines(diffLines(change.before ?? '', change.after ?? '')),
-    [change.before, change.after],
-  )
+  const allRows = useMemo(() => {
+    const before = change.before ?? ''
+    const after = change.after ?? ''
+    const beforeCode = fencedCodeLines(before)
+    const afterCode = fencedCodeLines(after)
+    let beforeIndex = 0
+    let afterIndex = 0
+    return pairDiffLines(diffLines(before, after)).map((row) => {
+      const beforeLiteral = row.type !== 'add' && beforeCode[beforeIndex++]
+      const afterLiteral = row.type !== 'del' && afterCode[afterIndex++]
+      return { ...row, literal: Boolean(beforeLiteral || afterLiteral) }
+    })
+  }, [change.before, change.after])
   const rows = useMemo(() => {
     if (contextBefore === undefined && contextAfter === undefined) return allRows
     const window = getDiffContextWindow(
@@ -137,18 +188,17 @@ function ModifiedBody({
             {row.words ? (
               <WordText
                 words={row.words}
+                literal={mono || row.literal}
                 changedClass={
                   row.type === 'del'
                     ? 'bg-destructive-soft text-destructive'
                     : 'bg-success-soft text-success'
                 }
               />
-            ) : mono ? (
+            ) : mono || row.literal ? (
               row.text
             ) : (
-              // Word-level diff can split a Markdown link into partial tokens. Until
-              // links are atomic diff tokens, references must stay plain in modified rows.
-              <InlineMarkdown text={row.text} renderRintoReferences={false} />
+              <InlineMarkdown text={row.text} renderLinks="source" />
             )}
           </span>
         </div>
@@ -376,7 +426,7 @@ export function DiffView({
     .join(',')
   const referenceSources = diff.changes.flatMap((change) => {
     if (latestOnly) return change.after ? [{ content: change.after, kind: change.kind }] : []
-    // Modified rows are deliberately excluded for the same atomic-token reason as above.
+    // Modified rows show link source so destination edits remain visible to the reviewer.
     if (change.change === 'modified') return []
     const content = change.change === 'removed' ? change.before : change.after
     return content ? [{ content, kind: change.kind }] : []

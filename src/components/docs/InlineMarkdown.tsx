@@ -1,5 +1,8 @@
 import { Fragment, type ReactNode } from 'react'
 import { RintoReference } from '@/components/docs/ReferenceResolution'
+import { cn } from '@/lib/utils'
+
+export type InlineHighlight = { start: number; end: number }
 
 /**
  * 行内 Markdown 渲染：加粗、斜体、删除线、行内代码、链接。
@@ -21,11 +24,15 @@ function isAsciiPunctuation(char: string): boolean {
 function maskMarkdownEscapes(text: string): {
   text: string
   restore: (value: string) => string
+  sourceOffsets: number[]
+  escapes: Map<number, { text: string; length: number }>
 } {
   let marker = '\ue000'
   while (text.includes(marker)) marker += '\ue000'
 
   const escapedChars: string[] = []
+  const sourceOffsets: number[] = []
+  const escapes = new Map<number, { text: string; length: number }>()
   let masked = ''
 
   for (let i = 0; i < text.length; i += 1) {
@@ -33,6 +40,7 @@ function maskMarkdownEscapes(text: string): {
     if (char === '`') {
       const closingIndex = text.indexOf('`', i + 1)
       if (closingIndex > i + 1) {
+        for (let j = i; j <= closingIndex; j += 1) sourceOffsets.push(j)
         masked += text.slice(i, closingIndex + 1)
         i = closingIndex
         continue
@@ -40,17 +48,24 @@ function maskMarkdownEscapes(text: string): {
     }
     if (char === '\\' && isAsciiPunctuation(text[i + 1] ?? '')) {
       const escapedChar = text[i + 1]
-      masked += `${marker}${escapedChars.length}${marker}`
+      const placeholder = `${marker}${escapedChars.length}${marker}`
+      escapes.set(masked.length, { text: escapedChar, length: placeholder.length })
+      for (let j = 0; j < placeholder.length; j += 1) sourceOffsets.push(i)
+      masked += placeholder
       escapedChars.push(escapedChar)
       i += 1
       continue
     }
+    sourceOffsets.push(i)
     masked += char
   }
+  sourceOffsets.push(text.length)
 
   const placeholderRe = new RegExp(`${marker}(\\d+)${marker}`, 'g')
   return {
     text: masked,
+    sourceOffsets,
+    escapes,
     restore: (value) =>
       value.replace(placeholderRe, (_, index: string) => escapedChars[Number(index)]),
   }
@@ -60,35 +75,40 @@ function renderToken(
   token: string,
   key: number,
   renderRintoReferences: boolean,
-  renderLinks: boolean,
+  renderLinks: boolean | 'source',
   restoreEscapes: (value: string) => string,
+  renderContent: (start: number, end: number) => ReactNode,
 ): ReactNode {
   if (token.startsWith('**') && token.endsWith('**')) {
     return (
       <strong key={key} className="font-semibold text-heading">
-        {restoreEscapes(token.slice(2, -2))}
+        {renderContent(2, token.length - 2)}
       </strong>
     )
   }
   if (token.startsWith('__') && token.endsWith('__')) {
     return (
       <strong key={key} className="font-semibold text-heading">
-        {restoreEscapes(token.slice(2, -2))}
+        {renderContent(2, token.length - 2)}
       </strong>
     )
   }
   if (token.startsWith('*') && token.endsWith('*')) {
-    return <em key={key}>{restoreEscapes(token.slice(1, -1))}</em>
+    return <em key={key}>{renderContent(1, token.length - 1)}</em>
   }
   if (token.startsWith('~~') && token.endsWith('~~')) {
-    return <s key={key}>{restoreEscapes(token.slice(2, -2))}</s>
+    return <s key={key}>{renderContent(2, token.length - 2)}</s>
   }
   if (token.startsWith('`') && token.endsWith('`')) {
     return (
       <code key={key} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.88em]">
-        {token.slice(1, -1)}
+        {renderContent(1, token.length - 1)}
       </code>
     )
+  }
+  // Diffs must expose destinations, including changes that leave a label identical.
+  if (renderLinks === 'source') {
+    return <Fragment key={key}>{renderContent(0, token.length)}</Fragment>
   }
   const image = token.match(/^!\[([^\]]+)\]\((rinto:\/\/[^)\s]+)\)$/i)
   if (image) {
@@ -143,21 +163,62 @@ export function InlineMarkdown({
   text,
   renderRintoReferences = true,
   renderLinks = true,
+  highlights = [],
+  highlightClassName,
 }: {
   text: string
   renderRintoReferences?: boolean
-  /** Selection buttons need formatted labels without nested links or reference controls. */
-  renderLinks?: boolean
+  /** false: labels only; source: retain link syntax and destinations for review. */
+  renderLinks?: boolean | 'source'
+  /** UTF-16 offsets in the original Markdown, before unescaping or hiding delimiters. */
+  highlights?: readonly InlineHighlight[]
+  highlightClassName?: string
 }) {
-  const { text: maskedText, restore } = maskMarkdownEscapes(text)
+  const { text: maskedText, restore, sourceOffsets, escapes } = maskMarkdownEscapes(text)
   const parts = maskedText.split(INLINE_RE)
+  const overlaps = (start: number, end: number) =>
+    highlights.some((range) => range.start < end && start < range.end)
+  let offset = 0
+
+  const renderPart = (part: string, i: number) => {
+    const partStart = offset
+    offset += part.length
+    const partEnd = offset
+    const renderContent = (from: number, to: number): ReactNode => {
+      const start = partStart + from
+      const end = partStart + to
+      if (highlights.length === 0) return restore(maskedText.slice(start, end))
+
+      // A formatting-only edit still needs a visible mark on its formatted contents.
+      const syntaxChanged = !overlaps(sourceOffsets[start], sourceOffsets[end]) && (
+        overlaps(sourceOffsets[partStart], sourceOffsets[start]) ||
+        overlaps(sourceOffsets[end], sourceOffsets[partEnd])
+      )
+      const runs: { text: string; changed: boolean }[] = []
+      for (let cursor = start; cursor < end;) {
+        const escape = escapes.get(cursor)
+        const value = escape?.text ?? String.fromCodePoint(maskedText.codePointAt(cursor)!)
+        const next = cursor + (escape?.length ?? value.length)
+        const changed = syntaxChanged || overlaps(sourceOffsets[cursor], sourceOffsets[next])
+        const last = runs.at(-1)
+        if (last?.changed === changed) last.text += value
+        else runs.push({ text: value, changed })
+        cursor = next
+      }
+      return runs.map((run, key) => run.changed ? (
+        <mark key={key} className={cn('rounded-[3px] px-0.5', highlightClassName)}>
+          {run.text}
+        </mark>
+      ) : <Fragment key={key}>{run.text}</Fragment>)
+    }
+
+    return i % 2 === 1
+      ? renderToken(part, i, renderRintoReferences && renderLinks === true, renderLinks, restore, renderContent)
+      : <Fragment key={i}>{renderContent(0, part.length)}</Fragment>
+  }
   return (
     <>
-      {parts.map((part, i) =>
-        i % 2 === 1
-          ? renderToken(part, i, renderRintoReferences && renderLinks, renderLinks, restore)
-          : <Fragment key={i}>{restore(part)}</Fragment>,
-      )}
+      {parts.map(renderPart)}
     </>
   )
 }
