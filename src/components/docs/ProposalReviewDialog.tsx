@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -243,6 +243,7 @@ export function ProposalReviewDialog({
   const [unstagedOnly, setUnstagedOnly] = useState(false)
   const [publishOpen, setPublishOpen] = useState(false)
   const [rejectingProposal, setRejectingProposal] = useState<BlockProposal | null>(null)
+  const previewScrollRef = useRef<HTMLDivElement>(null)
   const mountedRef = useRef(false)
   const onStageRef = useRef(onStage)
   const stageFailureMessageRef = useRef(t('proposal.stage.failed'))
@@ -413,6 +414,17 @@ export function ProposalReviewDialog({
   const focusedCandidate = focusedCandidateKey
     ? candidateByKey.get(focusedCandidateKey) ?? null
     : null
+  const blockLabels = useMemo(() => {
+    const labels = new Map<string, string[]>()
+    for (const candidate of candidates) {
+      const label = `${candidateCode(candidate.sequence)} · ${candidateLabel(candidate, t)}`
+      for (const blockId of new Set(candidate.proposals.map((proposal) => proposal.block_id))) {
+        if (!blockId) continue
+        labels.set(blockId, [...(labels.get(blockId) ?? []), label])
+      }
+    }
+    return new Map([...labels].map(([blockId, values]) => [blockId, values.join(' / ')]))
+  }, [candidates, t])
 
   const selectedTitleProposal =
     titleProposals.find((proposal) => selectedProposalIds.has(proposal.id)) ?? null
@@ -614,12 +626,17 @@ export function ProposalReviewDialog({
     setViewKey(candidate.key)
     setConflictPreviewProposalId(defaultProposal.id)
     setPreviewMode('candidates')
+    setFocusRequest((value) => value + 1)
+    if (defaultProposal.operation === 'delete') setPreviewDisplay('diff')
   }
 
   function previewConflictProposal(proposalId: string) {
-    if (proposalId === conflictPreviewProposalId) return
     setConflictPreviewProposalId(proposalId)
     setPreviewMode('candidates')
+    setFocusRequest((value) => value + 1)
+    if (conflictGroup.find((proposal) => proposal.id === proposalId)?.operation === 'delete') {
+      setPreviewDisplay('diff')
+    }
   }
 
   function toggleUnstagedFilter() {
@@ -638,6 +655,7 @@ export function ProposalReviewDialog({
     setFocusedCandidateKey(candidate.key)
     setFocusRequest((value) => value + 1)
     setPreviewMode(candidate.selected ? 'release' : 'candidates')
+    if (candidate.proposal.operation === 'delete') setPreviewDisplay('diff')
   }
 
   function toggleCandidateSelection(candidate: Candidate) {
@@ -978,12 +996,15 @@ export function ProposalReviewDialog({
               {commitError}
             </Alert>
           ) : null}
-          <div className="min-h-0 flex-1 overflow-auto bg-background">
+          <div ref={previewScrollRef} data-proposal-preview-scroll className="min-h-0 flex-1 overflow-auto bg-background">
             {localPreviewCandidate ? (
               <ProposalLocalPreview
                 proposal={localPreviewCandidate.proposal}
                 baseBlocks={blocks}
                 display={previewDisplay}
+                blockLabels={blockLabels}
+                focusRequest={focusRequest}
+                scrollContainerRef={previewScrollRef}
               />
             ) : (
               <RevisionPreview
@@ -994,6 +1015,8 @@ export function ProposalReviewDialog({
                 selectedProposals={selectedProposalList}
                 focusedCandidate={focusedCandidate}
                 focusRequest={focusRequest}
+                blockLabels={blockLabels}
+                scrollContainerRef={previewScrollRef}
                 conflictPreviewProposal={conflictPreviewProposal}
                 onActiveCandidateChange={setFocusedCandidateKey}
               />
@@ -1052,6 +1075,10 @@ function failedProposalIds(error: ApiError): string[] {
     }
   }
   return ids
+}
+
+function candidateCode(sequence: number) {
+  return `C${String(sequence).padStart(2, '0')}`
 }
 
 /**
@@ -1364,7 +1391,7 @@ function CandidateRail({
                             contentionResolved={candidate.conflictResolved}
                           />
                           <span className="text-[0.62rem] font-bold text-muted-foreground">
-                            C{String(candidate.sequence).padStart(2, '0')}
+                            {candidateCode(candidate.sequence)}
                           </span>
                         </span>
                       </span>
@@ -1393,6 +1420,8 @@ function RevisionPreview({
   selectedProposals,
   focusedCandidate,
   focusRequest,
+  blockLabels,
+  scrollContainerRef,
   conflictPreviewProposal,
   onActiveCandidateChange,
 }: {
@@ -1403,6 +1432,8 @@ function RevisionPreview({
   selectedProposals: BlockProposal[]
   focusedCandidate: Candidate | null
   focusRequest: number
+  blockLabels: ReadonlyMap<string, string>
+  scrollContainerRef: RefObject<HTMLElement | null>
   conflictPreviewProposal: BlockProposal | null
   onActiveCandidateChange: (candidateKey: string) => void
 }) {
@@ -1424,8 +1455,7 @@ function RevisionPreview({
   const candidateKeyByBlockId = useMemo(() => {
     const result = new Map<string, string>()
     const attribute = (proposal: BlockProposal) => {
-      const target =
-        proposal.operation === 'insert' ? proposal.block_id : proposal.block_id
+      const target = proposal.block_id
       if (target) result.set(target, candidateKey(proposal.id))
     }
     for (const proposal of selectedProposals) attribute(proposal)
@@ -1433,7 +1463,7 @@ function RevisionPreview({
     return result
   }, [previewedConflict, selectedProposals])
 
-  const focusBlockId = focusedCandidate?.proposal.block_id ?? null
+  const focusBlockId = (previewedConflict ?? focusedCandidate?.proposal)?.block_id ?? null
 
   const handleActiveBlockChange = useCallback(
     (blockId: string) => {
@@ -1454,7 +1484,9 @@ function RevisionPreview({
             diff={fullDiff}
             focusBlockId={focusBlockId}
             focusRequest={focusRequest}
-            onActiveBlockChange={handleActiveBlockChange}
+            blockLabels={blockLabels}
+            scrollContainerRef={scrollContainerRef}
+            onActiveBlockChange={previewedConflict ? undefined : handleActiveBlockChange}
             showUnchangedWhenNoChanges
             latestOnly={display === 'latest'}
           />
@@ -1468,10 +1500,16 @@ function ProposalLocalPreview({
   proposal,
   baseBlocks,
   display,
+  blockLabels,
+  focusRequest,
+  scrollContainerRef,
 }: {
   proposal: BlockProposal
   baseBlocks: DocBlock[]
   display: PreviewDisplay
+  blockLabels: ReadonlyMap<string, string>
+  focusRequest: number
+  scrollContainerRef: RefObject<HTMLElement | null>
 }) {
   const { settings } = useDocReaderSettings()
   const readerStyle = getDocumentReaderStyle(settings)
@@ -1487,6 +1525,11 @@ function ProposalLocalPreview({
         {localDiff && localDiff.changes.length > 0 ? (
           <DiffView
             diff={localDiff}
+            blockLabels={blockLabels}
+            focusBlockId={proposal.block_id}
+            focusRequest={focusRequest}
+            scrollContainerRef={scrollContainerRef}
+            showUnchangedWhenNoChanges
             latestOnly={display === 'latest'}
           />
         ) : (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { BlockView } from '@/components/docs/BlockView'
 import type { InlineHighlight } from '@/components/docs/InlineMarkdown'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
@@ -37,6 +37,8 @@ type DiffViewProps = {
   diff: DocDiff
   focusBlockId?: string | null
   focusRequest?: number
+  blockLabels?: ReadonlyMap<string, string>
+  scrollContainerRef?: RefObject<HTMLElement | null>
   onActiveBlockChange?: (blockId: string) => void
   showUnchangedWhenNoChanges?: boolean
   latestOnly?: boolean
@@ -47,6 +49,8 @@ export function DiffView({
   diff,
   focusBlockId = null,
   focusRequest = 0,
+  blockLabels,
+  scrollContainerRef,
   onActiveBlockChange,
   showUnchangedWhenNoChanges = false,
   latestOnly = false,
@@ -55,10 +59,9 @@ export function DiffView({
   const changeElementsRef = useRef(new Map<string, HTMLDivElement>())
   const onActiveBlockChangeRef = useRef(onActiveBlockChange)
   const focusBlockIdRef = useRef(focusBlockId)
-  const latestOnlyRef = useRef(latestOnly)
+  const navigatingRef = useRef(false)
   onActiveBlockChangeRef.current = onActiveBlockChange
   focusBlockIdRef.current = focusBlockId
-  latestOnlyRef.current = latestOnly
 
   const hasChanges = diff.changes.some((change) => change.change !== 'unchanged')
   const versions = useMemo(() => ({
@@ -83,32 +86,62 @@ export function DiffView({
     const blockId = focusBlockIdRef.current
     if (!blockId) return
     const element = changeElementsRef.current.get(`after:${blockId}`)
-      ?? (!latestOnlyRef.current ? changeElementsRef.current.get(`before:${blockId}`) : undefined)
-    element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [focusRequest])
+      ?? (!latestOnly ? changeElementsRef.current.get(`before:${blockId}`) : undefined)
+    if (!element) return
+    // Keep the explicitly selected block active as other blocks pass through the
+    // viewport. Manual scrolling resumes the observer's selection updates.
+    navigatingRef.current = true
+    element.scrollIntoView({ behavior: 'smooth', block: 'start', inline: 'nearest' })
+  }, [focusRequest, diff.changes, latestOnly])
 
   useEffect(() => {
     if (!onActiveBlockChangeRef.current || typeof IntersectionObserver === 'undefined') return
+    const root = scrollContainerRef?.current ?? null
+    const resumeObservation = () => { navigatingRef.current = false }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+        resumeObservation()
+      }
+    }
+    const scrollSurface = root ?? document.documentElement
+    scrollSurface.addEventListener('wheel', resumeObservation, { passive: true })
+    scrollSurface.addEventListener('touchstart', resumeObservation, { passive: true })
+    scrollSurface.addEventListener('pointerdown', resumeObservation, { passive: true })
+    scrollSurface.addEventListener('keydown', onKeyDown)
     // Observe a single location per change; deleted blocks only exist on the left.
-    const elements = diff.changes.filter((change) => change.change !== 'unchanged').flatMap((change) => {
+    const elements = diff.changes.filter((change) => change.change !== 'unchanged' && (
+      !latestOnly || change.change !== 'removed'
+    )).flatMap((change) => {
       const side = change.change === 'removed' ? 'before' : 'after'
       const element = changeElementsRef.current.get(`${side}:${change.block_id}`)
       return element ? [element] : []
     })
+    const visibleElements = new Set<HTMLElement>()
     const observer = new IntersectionObserver((entries) => {
-      const visible = entries.filter((entry) => entry.isIntersecting && (
-        !latestOnlyRef.current || (entry.target as HTMLElement).dataset.diffChange !== 'removed'
-      ))
-        .sort((left, right) => right.intersectionRatio - left.intersectionRatio)
-      const blockId = (visible[0]?.target as HTMLElement | undefined)?.dataset.diffBlockId
-      if (blockId) onActiveBlockChangeRef.current?.(blockId)
+      for (const entry of entries) {
+        if (entry.isIntersecting) visibleElements.add(entry.target as HTMLElement)
+        else visibleElements.delete(entry.target as HTMLElement)
+      }
+      if (navigatingRef.current) return
+      const top = (root?.getBoundingClientRect().top ?? 0) + 16
+      const visible = [...visibleElements].sort((left, right) =>
+        Math.abs(left.getBoundingClientRect().top - top) - Math.abs(right.getBoundingClientRect().top - top),
+      )
+      const blockId = visible[0]?.dataset.diffBlockId
+      if (blockId && blockId !== focusBlockIdRef.current) onActiveBlockChangeRef.current?.(blockId)
     }, {
-      rootMargin: '-18% 0px -52% 0px',
+      root,
       threshold: [0, 0.25, 0.5, 0.75, 1],
     })
     elements.forEach((element) => observer.observe(element))
-    return () => observer.disconnect()
-  }, [diff.changes])
+    return () => {
+      observer.disconnect()
+      scrollSurface.removeEventListener('wheel', resumeObservation)
+      scrollSurface.removeEventListener('touchstart', resumeObservation)
+      scrollSurface.removeEventListener('pointerdown', resumeObservation)
+      scrollSurface.removeEventListener('keydown', onKeyDown)
+    }
+  }, [diff.changes, latestOnly, scrollContainerRef])
 
   if (!hasChanges && !showUnchangedWhenNoChanges) {
     return <p className="py-10 text-center text-[0.95rem] text-muted-foreground">{t('doc.diff.noChanges')}</p>
@@ -129,18 +162,44 @@ export function DiffView({
           ) : changes.map((change) => {
             const content = normalizeContent(change[side])
             const textChanged = hasTextChanges(change)
+            const label = blockLabels?.get(change.block_id)
+              ?? t('proposal.block', { n: (change.from_index ?? change.to_index ?? 0) + 1 })
+            const identified = change.change !== 'unchanged' || blockLabels?.has(change.block_id)
+            const focused = change.block_id === focusBlockId
             return (
               <div
                 key={change.block_id}
                 data-diff-block-id={change.block_id}
                 data-diff-change={change.change}
+                data-diff-active={focused || undefined}
                 ref={(element) => {
                   const key = `${side}:${change.block_id}`
                   if (element) changeElementsRef.current.set(key, element)
                   else changeElementsRef.current.delete(key)
                 }}
-                className="min-w-0 break-words"
+                className={cn(
+                  'min-w-0 scroll-mt-4 break-words',
+                  identified && !latestOnly && 'border-l-2 border-border pl-3',
+                  focused && 'border-l-2 border-primary bg-primary-soft/20 pl-3',
+                )}
               >
+                {identified ? (
+                  <div
+                    data-diff-block-label
+                    hidden={latestOnly}
+                    className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-muted-foreground"
+                  >
+                    <span title={change.block_id} className={cn(focused && 'text-primary')}>{label}</span>
+                    {change.change !== 'unchanged' ? (
+                      <span className={cn(
+                        change.change === 'added' ? 'text-success'
+                          : change.change === 'removed' ? 'text-destructive' : 'text-primary',
+                      )}>
+                        {t(`doc.diff.${change.change}`)}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 {change.change === 'moved' ? (
                   <p
                     aria-hidden={latestOnly || undefined}

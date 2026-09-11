@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { ComponentProps } from 'react'
 import { describe, expect, it } from 'vitest'
 import { DiffView } from '@/components/docs/DiffView'
 import { I18nContext } from '@/i18n/context'
+import { translate } from '@/i18n'
 import type { BlockChange, BlockKind } from '@/types/docs'
 
 function renderDiff(before: string, after: string, kind?: BlockKind) {
@@ -129,10 +131,14 @@ describe('DiffView inline Markdown', () => {
   })
 })
 
-function renderChanges(changes: BlockChange[], latestOnly = false) {
+function renderChanges(
+  changes: BlockChange[],
+  latestOnly = false,
+  props: Pick<ComponentProps<typeof DiffView>, 'blockLabels' | 'focusBlockId'> = {},
+) {
   return renderToStaticMarkup(
     <I18nContext.Provider value={{ locale: 'en-US', setLocale: () => undefined, t: (key) => key }}>
-      <DiffView diff={{ from: 1, to: 2, changes }} latestOnly={latestOnly} showUnchangedWhenNoChanges />
+      <DiffView diff={{ from: 1, to: 2, changes }} latestOnly={latestOnly} showUnchangedWhenNoChanges {...props} />
     </I18nContext.Provider>,
   )
 }
@@ -193,7 +199,11 @@ describe('DiffView full documents', () => {
     expect(markedText(latest)).toEqual(markedText(diff))
     expect(latest).toContain('bg-transparent text-inherit')
     expect(latest).not.toContain('bg-success-soft')
-    expect(latest.replace(/ class="[^"]*"/g, '')).toBe(diff.replace(/ class="[^"]*"/g, ''))
+    expect(latest).toMatch(/data-diff-block-label="true" hidden=""/)
+    const documentContent = (html: string) => html
+      .replace(/<div data-diff-block-label[^>]*>[\s\S]*?<\/div>/g, '')
+      .replace(/ class="[^"]*"/g, '')
+    expect(documentContent(latest)).toBe(documentContent(diff))
   })
 
   it('labels document regions accessibly without visible headers or legends', () => {
@@ -245,5 +255,47 @@ describe('DiffView full documents', () => {
     expect(versionHtml(html, 'before')).toContain('上下文3')
     expect(versionHtml(html, 'after')).toContain('上下文3')
     expect(html).not.toContain('<mark')
+  })
+
+  it('identifies the same block in both versions with the matching candidate label', () => {
+    const html = renderChanges(changes, false, {
+      blockLabels: new Map([['moved', 'C03 · 段落 3'], ['added', 'C04 · 新增于段落 5 之后']]),
+      focusBlockId: 'moved',
+    })
+    for (const side of ['before', 'after'] as const) {
+      const version = versionHtml(html, side)
+      expect(version).toContain('C03 · 段落 3')
+      expect(version).toContain('title="moved"')
+      expect(version).toMatch(/data-diff-block-id="moved"[^>]*data-diff-active="true"/)
+    }
+    expect(html.match(/data-diff-active="true"/g)).toHaveLength(2)
+    expect(versionHtml(html, 'before')).not.toContain('C04')
+    expect(versionHtml(html, 'after')).toContain('C04 · 新增于段落 5 之后')
+  })
+
+  it('uses the original block number on both sides when an earlier insertion shifts its position', () => {
+    const html = renderToStaticMarkup(
+      <I18nContext.Provider value={{
+        locale: 'en-US', setLocale: () => undefined,
+        t: (key, params) => translate('en-US', key, params),
+      }}>
+        <DiffView diff={{ from: 1, to: 2, changes: [{
+          block_id: 'shifted', change: 'modified', before: 'Before', after: 'After',
+          from_index: 2, to_index: 4,
+        }] }} />
+      </I18nContext.Provider>,
+    )
+    expect(html.match(/>Block 3</g)).toHaveLength(2)
+    expect(html).not.toContain('Block 5')
+  })
+
+  it('keeps a focused proposal identifiable even if its block has no text change', () => {
+    const html = renderChanges(changes.filter((change) => change.change === 'unchanged'), false, {
+      blockLabels: new Map([['same-0', 'C01 · 段落 1']]),
+      focusBlockId: 'same-0',
+    })
+    expect(html.match(/C01 · 段落 1/g)).toHaveLength(2)
+    expect(html.match(/data-diff-block-label="true"/g)).toHaveLength(2)
+    expect(html.match(/data-diff-active="true"/g)).toHaveLength(2)
   })
 })
