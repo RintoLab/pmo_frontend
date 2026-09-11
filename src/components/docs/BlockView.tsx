@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Image as ImageIcon } from 'lucide-react'
 import { InlineMarkdown, type InlineHighlight } from '@/components/docs/InlineMarkdown'
+import { HtmlBlock } from '@/components/docs/HtmlBlock'
 import { MermaidBlock } from '@/components/docs/MermaidBlock'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useT } from '@/i18n/context'
@@ -139,6 +140,9 @@ function CodeBlock({ content, presentation }: { content: string; presentation: B
     : content
   if (lang.toLowerCase() === 'mermaid') {
     return <MermaidBlock code={code} />
+  }
+  if (/^(html|htm)$/i.test(lang.split(/\s+/)[0])) {
+    return <HtmlBlock code={code} source={<HighlightedCode code={code} lang="html" />} />
   }
   return <HighlightedCode code={code} lang={lang} />
 }
