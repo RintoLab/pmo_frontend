@@ -36,7 +36,7 @@ const WORKSPACE_VIEWS = ['board', 'gantt'] as const
 type WorkspaceView = (typeof WORKSPACE_VIEWS)[number]
 
 function workspaceView(value: string | null): WorkspaceView {
-  return value === 'board' ? 'board' : 'gantt'
+  return value === 'gantt' ? 'gantt' : 'board'
 }
 
 export function HomePage() {
@@ -215,7 +215,7 @@ export function HomePage() {
             onValueChange={(value) => {
               setSearchParams((previous) => {
                 const next = new URLSearchParams(previous)
-                if (value === 'gantt') next.delete('view')
+                if (value === 'board') next.delete('view')
                 else next.set('view', value)
                 if (value !== 'board') next.delete(BOARD_TASK_PARAM)
                 return next
