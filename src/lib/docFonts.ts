@@ -12,6 +12,7 @@ export type DocFontId =
   | 'theme'
   | 'sans'
   | 'serif'
+  | 'source-han-serif'
   | 'kai'
   | 'round'
   | 'yueguangwu'
@@ -36,6 +37,11 @@ export const DOC_FONT_OPTIONS: DocFontOption[] = [
     id: 'serif',
     stack:
       '"Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif SC", "SimSun", serif',
+  },
+  {
+    id: 'source-han-serif',
+    stack:
+      '"Source Han Serif SC", "Source Han Serif SC VF", "思源宋体", "思源宋体 VF", "Noto Serif SC", "Songti SC", "SimSun", serif',
   },
   {
     id: 'kai',

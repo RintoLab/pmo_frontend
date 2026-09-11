@@ -799,6 +799,7 @@ export default {
   'doc.reader.font.theme': '跟随主题',
   'doc.reader.font.sans': '黑体（无衬线）',
   'doc.reader.font.serif': '宋体（衬线）',
+  'doc.reader.font.source-han-serif': '思源宋体',
   'doc.reader.font.kai': '楷体',
   'doc.reader.font.round': '圆体',
   'doc.reader.font.yueguangwu': '汉仪月光舞',

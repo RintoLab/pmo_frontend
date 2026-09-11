@@ -869,6 +869,7 @@ const dict: Record<MessageKey, string> = {
   'doc.reader.font.theme': 'Theme default',
   'doc.reader.font.sans': 'Sans',
   'doc.reader.font.serif': 'Serif',
+  'doc.reader.font.source-han-serif': 'Source Han Serif',
   'doc.reader.font.kai': 'Kai',
   'doc.reader.font.round': 'Rounded',
   'doc.reader.font.yueguangwu': 'HY YueGuangWu',
