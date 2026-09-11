@@ -54,8 +54,8 @@ import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import {
   estimateInputFromMinutes,
   hourInputFromHours,
-  hoursToMinutes,
   minutesToHours,
+  parseActualMinutesInput,
   parseHourInput,
   pertHours,
 } from '@/lib/taskEstimate'
@@ -118,7 +118,7 @@ export function TaskCardDetail({
   const [optimistic, setOptimistic] = useState('')
   const [likely, setLikely] = useState('')
   const [pessimistic, setPessimistic] = useState('')
-  const [actualHours, setActualHours] = useState('')
+  const [actualMinutesInput, setActualMinutesInput] = useState('')
   const [plannedDate, setPlannedDate] = useState('')
 
   const hasEstimate = Boolean(card && (card.estimateConfirmed || card.estimateHours > 0))
@@ -160,12 +160,7 @@ export function TaskCardDetail({
     setOptimistic(hourInputFromHours(currentCard.estimateOptimistic, filled))
     setLikely(hourInputFromHours(currentCard.estimateLikely, filled))
     setPessimistic(hourInputFromHours(currentCard.estimatePessimistic, filled))
-    setActualHours(
-      hourInputFromHours(
-        minutesToHours(currentCard.actualMinutes),
-        currentCard.actualMinutes != null,
-      ),
-    )
+    setActualMinutesInput(String(currentCard.actualMinutes ?? ''))
     setPlannedDate(currentCard.plannedStartOn ?? '')
     setActionError(null)
   }, [estimateSignature])
@@ -262,20 +257,16 @@ export function TaskCardDetail({
 
   /** 耗时气泡关闭时：有改动且合法则保存，否则还原 */
   function commitActual() {
-    const origInput = hourInputFromHours(
-      minutesToHours(current.actualMinutes),
-      current.actualMinutes != null,
-    )
-    if (actualHours === origInput) return
-    const hours = parseHourInput(actualHours)
-    if (hours == null) {
-      if (actualHours.trim() !== '') flash.error(t('task.actualInvalid'))
-      setActualHours(origInput)
+    const origInput = String(current.actualMinutes ?? '')
+    if (actualMinutesInput === origInput) return
+    const minutes = parseActualMinutesInput(actualMinutesInput)
+    if (minutes == null) {
+      if (actualMinutesInput.trim() !== '') flash.error(t('task.actualInvalid'))
+      setActualMinutesInput(origInput)
       return
     }
-    const minutes = hoursToMinutes(hours)
     if (current.actualMinutes != null && minutes === current.actualMinutes) {
-      setActualHours(origInput)
+      setActualMinutesInput(origInput)
       return
     }
     void run('actual', () =>
@@ -606,12 +597,12 @@ export function TaskCardDetail({
                     <TextInput
                       type="number"
                       min="0"
-                      step="0.25"
-                      inputMode="decimal"
-                      aria-label={t('task.actual')}
-                      value={actualHours}
+                      step="1"
+                      inputMode="numeric"
+                      aria-label={t('task.actualMinutes')}
+                      value={actualMinutesInput}
                       disabled={busy != null}
-                      onChange={(event) => setActualHours(event.target.value)}
+                      onChange={(event) => setActualMinutesInput(event.target.value)}
                       className="px-2.5 py-1.5"
                     />
                     <p className="text-[0.72rem] leading-snug text-muted-foreground">

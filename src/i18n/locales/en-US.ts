@@ -517,8 +517,9 @@ const dict: Record<MessageKey, string> = {
   'task.unrated': '{n} unrated',
   'task.unestimated': '{n} unestimated',
   'task.actual': 'Actual time',
+  'task.actualMinutes': 'Actual time (minutes)',
   'task.actualHint':
-    'How long the work took, not wall-clock. Enter hours; they are saved as minutes.',
+    'Enter the time spent in minutes. Saved automatically; displayed in hours.',
   'task.actualNone': 'Not recorded',
   'task.unmeasured': '{n} unmeasured',
   'task.actualSave': 'Save actual time',

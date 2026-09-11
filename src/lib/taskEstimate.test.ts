@@ -3,6 +3,7 @@ import {
   estimateInputFromMinutes,
   hoursToMinutes,
   minutesToHours,
+  parseActualMinutesInput,
   parseHourInput,
   pertHours,
 } from '@/lib/taskEstimate'
@@ -19,6 +20,18 @@ describe('taskEstimate', () => {
     expect(parseHourInput(' 1.5 ')).toBe(1.5)
     expect(parseHourInput('-1')).toBeNull()
     expect(parseHourInput('nope')).toBeNull()
+  })
+
+  it('saves actual time as minutes without multiplying by 60', () => {
+    expect(parseActualMinutesInput('90')).toBe(90)
+    expect(minutesToHours(parseActualMinutesInput('90'))).toBe(1.5)
+    expect(parseActualMinutesInput('0')).toBe(0)
+    expect(parseActualMinutesInput(' 45 ')).toBe(45)
+    expect(parseActualMinutesInput('1.5')).toBe(2)
+    expect(parseActualMinutesInput('')).toBeNull()
+    expect(parseActualMinutesInput('-1')).toBeNull()
+    expect(parseActualMinutesInput('nope')).toBeNull()
+    expect(parseActualMinutesInput('Infinity')).toBeNull()
   })
 
   it('builds a three-point estimate in minutes', () => {

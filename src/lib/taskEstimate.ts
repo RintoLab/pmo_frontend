@@ -17,6 +17,12 @@ export function parseHourInput(raw: string): number | null {
   return n
 }
 
+/** 实际耗时按分钟输入，保存为整数分钟，不做小时换算。 */
+export function parseActualMinutesInput(raw: string): number | null {
+  const minutes = parseHourInput(raw)
+  return minutes == null ? null : Math.round(minutes)
+}
+
 export function pertHours(
   optimistic: number,
   likely: number,
