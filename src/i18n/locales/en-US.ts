@@ -1283,7 +1283,7 @@ const dict: Record<MessageKey, string> = {
   'conv.question.no': 'No',
   'conv.linked': 'Related topics',
   'conv.linkedCount': 'Related topics · {n}',
-  'conv.moreCold': '{n} more cold topics',
+  'conv.moreCold': '{n} more historical topics',
 
   // Profile
   'profile.title': 'Profile',

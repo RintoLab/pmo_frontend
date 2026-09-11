@@ -211,6 +211,8 @@ export type ListMessagesParams = {
 /** 列表行：Conversation + 派生 UI 状态 */
 export type ConversationListItem = Conversation & {
   status: ConversationUiStatus
+  /** 图标显示的交互状态，独立于用于排序/折叠的内部状态。 */
+  activity?: 'ready' | 'waiting' | 'running'
   /** 由 message refs 派生；本篇文档侧栏用 */
   annotation_ids: string[]
 }

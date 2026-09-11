@@ -103,6 +103,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useAiModelSelection } from '@/hooks/useAiModelSelection'
 import { useAsync } from '@/hooks/useAsync'
+import { useConversationActivities } from '@/hooks/useConversationActivities'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
 import {
@@ -265,6 +266,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     [docId],
   )
   const reloadConversations = conversationsQuery.reload
+  const conversationActivities = useConversationActivities(conversationsQuery.data, reloadConversations)
   const actorsQuery = useAsync(
     async (signal) => (await listActors(signal)).data,
     [],
@@ -952,12 +954,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       const annotation_ids = annIdsByConv.get(c.id) ?? []
       if (c.id === activeConvId) {
         return toListItem(activeConvMeta ?? c, {
-          pendingUi: pendingUi.length > 0,
-          streaming: streamingConv,
+          pendingUi: pendingUi.length > 0 || conversationActivities[c.id]?.pendingUi,
+          streaming: streamingConv || conversationActivities[c.id]?.streaming,
           annotation_ids,
         })
       }
-      return toListItem(c, { annotation_ids })
+      return toListItem(c, { ...conversationActivities[c.id], annotation_ids })
     })
   }, [
     conversationsQuery.data,
@@ -966,6 +968,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     activeConvMeta,
     pendingUi.length,
     streamingConv,
+    conversationActivities,
   ])
 
   const activeConversation = useMemo(() => {

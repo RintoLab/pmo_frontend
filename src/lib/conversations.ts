@@ -39,6 +39,11 @@ export function deriveConversationStatus(
   return 'idle'
 }
 
+/** 仅供图标和文案展示；排序、筛选、折叠继续使用原始 status。 */
+export function conversationDisplayStatus(status: ConversationUiStatus | 'ready') {
+  return status === 'waiting' || status === 'running' ? status : 'ready'
+}
+
 export function toListItem(
   conv: Conversation,
   opts?: {
@@ -50,6 +55,7 @@ export function toListItem(
   return {
     ...conv,
     status: deriveConversationStatus(conv, opts),
+    activity: opts?.pendingUi ? 'waiting' : opts?.streaming ? 'running' : 'ready',
     annotation_ids: opts?.annotation_ids ?? [],
   }
 }

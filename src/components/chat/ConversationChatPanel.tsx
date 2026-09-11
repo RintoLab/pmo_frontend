@@ -37,6 +37,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useFlash } from '@/components/ui/flashContext'
 import { useAiModelSelection } from '@/hooks/useAiModelSelection'
 import { useAsync } from '@/hooks/useAsync'
+import { useConversationActivities } from '@/hooks/useConversationActivities'
 import { useT } from '@/i18n/context'
 import {
   finalizeStreamingTurns,
@@ -129,6 +130,7 @@ export const ConversationChatPanel = forwardRef<
     [],
   )
   const reloadConversations = conversationsQuery.reload
+  const activities = useConversationActivities(conversationsQuery.data, reloadConversations)
   const actorsQuery = useAsync(
     async (signal) => (await listActors(signal)).data,
     [],
@@ -175,12 +177,12 @@ export const ConversationChatPanel = forwardRef<
     return (conversationsQuery.data ?? []).map((conversation) =>
       conversation.id === activeId
         ? toListItem(activeMeta ?? conversation, {
-            pendingUi: pendingUi.length > 0,
-            streaming,
+            pendingUi: pendingUi.length > 0 || activities[conversation.id]?.pendingUi,
+            streaming: streaming || activities[conversation.id]?.streaming,
           })
-        : toListItem(conversation),
+        : toListItem(conversation, activities[conversation.id]),
     )
-  }, [conversationsQuery.data, activeId, activeMeta, pendingUi.length, streaming])
+  }, [conversationsQuery.data, activeId, activeMeta, pendingUi.length, streaming, activities])
 
   const activeConversation = useMemo(() => {
     if (!activeId) return null

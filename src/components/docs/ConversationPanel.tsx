@@ -25,13 +25,13 @@ import {
   Link2,
   Loader2,
   Maximize2,
+  MessageCircle,
   MessageSquare,
   MessageSquarePlus,
   Minimize2,
   Paperclip,
   Plus,
   SendHorizontal,
-  Snowflake,
   User,
   X,
 } from 'lucide-react'
@@ -80,6 +80,7 @@ import { resolveAiModelSelection, type AiModelSelection } from '@/lib/aiModelSel
 import {
   attachmentIdsFromRefs,
   coalesceAdjacentAiTurns,
+  conversationDisplayStatus,
   conversationTitle,
   groupConversationsByDate,
   sortConversations,
@@ -297,7 +298,7 @@ export function ConversationList({
                     c.id === activeId && 'bg-primary-soft/60 before:bg-primary',
                   )}
                 >
-                  <StatusIcon status={c.status} />
+                  <StatusIcon status={c.activity ?? c.status} />
                   <span className="min-w-0 flex-1 overflow-hidden">
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="block min-w-0 flex-1 truncate text-[0.82rem] font-medium text-heading">
@@ -329,49 +330,31 @@ export function ConversationList({
   )
 }
 
-function StatusIcon({ status }: { status: ConversationUiStatus }) {
+function StatusIcon({ status }: { status: ConversationUiStatus | 'ready' }) {
   const { t } = useI18n()
-  const label = t(`conv.status.${status}`)
+  const label = t(`conv.status.${conversationDisplayStatus(status)}`)
   const wrap = 'flex size-4 shrink-0 items-center justify-center'
   if (status === 'running') {
     return (
       <span className={cn(wrap, 'text-primary')} title={label} aria-label={label}>
-        <Loader2 className="size-3 animate-spin" />
+        <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
       </span>
     )
   }
   if (status === 'waiting') {
     return (
       <span className={cn(wrap, 'text-info')} title={label} aria-label={label}>
-        <HelpCircle className="size-3" />
-      </span>
-    )
-  }
-  if (status === 'unread') {
-    return (
-      <span className={cn(wrap, 'text-primary')} title={label} aria-label={label}>
-        <span className="size-1.5 rounded-full bg-primary" />
-      </span>
-    )
-  }
-  if (status === 'cold') {
-    return (
-      <span
-        className={cn(wrap, 'text-muted-foreground/45')}
-        title={label}
-        aria-label={label}
-      >
-        <Snowflake className="size-3" />
+        <HelpCircle aria-hidden className="size-3.5" />
       </span>
     )
   }
   return (
     <span
-      className={cn(wrap, 'text-muted-foreground/45')}
+      className={cn(wrap, 'text-muted-foreground')}
       title={label}
       aria-label={label}
     >
-      <Circle className="size-2.5" />
+      <MessageCircle aria-hidden className="size-3.5" />
     </span>
   )
 }
@@ -620,16 +603,8 @@ export function ConversationDetail({
     ? modelSelectionReady
     : Boolean(conversation.assistant_actor_id)
   const backLabel = backToAnnotation ? t('conv.backToAnn') : t('conv.back')
-  // 详情头部只提示当前交互阶段；hot/cold/idle 是后台资源状态，
-  // 不应在会话内作为用户可见状态展示。
-  const activityStatus: 'ready' | 'waiting' | 'running' =
+  const activityStatus =
     pendingUi.length > 0 ? 'waiting' : streaming ? 'running' : 'ready'
-  const activityLabel =
-    activityStatus === 'ready'
-      ? t('conv.status.ready')
-      : t(`conv.status.${activityStatus}`)
-  const activityGlyphStatus: ConversationUiStatus =
-    activityStatus === 'ready' ? 'idle' : activityStatus
   const panelToggle = onToggleExpanded ? (
     <ConversationPanelExpandButton
       expanded={expanded}
@@ -992,9 +967,7 @@ export function ConversationDetail({
             ) : null}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span title={activityLabel} aria-label={activityLabel}>
-                  <StatusGlyph status={activityGlyphStatus} />
-                </span>
+                <StatusIcon status={activityStatus} />
                 <h2
                   className={cn(
                     'min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading',
@@ -1014,9 +987,7 @@ export function ConversationDetail({
         )}
         {backToAnnotation ? (
           <div className="flex min-w-0 items-center gap-1.5 px-1.5 pb-0.5">
-            <span title={activityLabel} aria-label={activityLabel}>
-              <StatusGlyph status={activityGlyphStatus} />
-            </span>
+            <StatusIcon status={activityStatus} />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-1.5">
                 <h2
@@ -1449,14 +1420,6 @@ export function ConversationDetail({
   )
 }
 
-function StatusGlyph({ status }: { status: ConversationUiStatus }) {
-  if (status === 'waiting') return <span className="text-info">❓</span>
-  if (status === 'unread') return <span className="text-primary">●</span>
-  if (status === 'running') return <span className="text-primary">⏳</span>
-  if (status === 'cold') return <span className="text-muted-foreground">◌</span>
-  return <span className="text-muted-foreground">○</span>
-}
-
 function resourceLabel(type: string, t: ReturnType<typeof useI18n>['t']): string {
   if (type === 'document') return t('conv.ref.document')
   if (type === 'annotation') return t('conv.ref.annotation')
@@ -1859,7 +1822,7 @@ export function LinkedConversations({
             className="flex cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-[0.8rem] hover:bg-muted"
             onClick={() => onOpen(c.id)}
           >
-            <StatusGlyph status={c.status} />
+            <StatusIcon status={c.activity ?? c.status} />
             <span className="truncate text-heading">
               {conversationTitle(c, t('conv.untitled'))}
             </span>
@@ -1966,13 +1929,13 @@ export function AnnTopicButton({
                     onOpen(c.id)
                   }}
                 >
-                  <StatusIcon status={c.status} />
+                  <StatusIcon status={c.activity ?? c.status} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[0.84rem] font-medium leading-snug text-heading">
                       {conversationTitle(c, t('conv.untitled'))}
                     </span>
                     <span className="mt-0.5 flex items-center gap-1 text-[0.7rem] text-muted-foreground">
-                      <span>{t(`conv.status.${c.status}`)}</span>
+                      <span>{t(`conv.status.${conversationDisplayStatus(c.activity ?? c.status)}`)}</span>
                     </span>
                   </span>
                   <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
