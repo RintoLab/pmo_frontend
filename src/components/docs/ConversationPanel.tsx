@@ -1864,7 +1864,7 @@ export function LinkedConversations({
 
 /**
  * 批注卡右上角：空心=未确认，脉冲=有 hot 话题正在讨论。
- * 不从话题阶段推导“该你处理”。点开可查看关联话题。
+ * 不从话题阶段推导“该你处理”。单个关联话题直接打开，多个则展示列表。
  */
 export function AnnTopicButton({
   visual,
@@ -1890,32 +1890,39 @@ export function AnnTopicButton({
         ? conversationTitle(sorted[0]!, t('conv.untitled'))
         : label
 
+  const trigger = (
+    <button
+      type="button"
+      className={cn(
+        'doc-ann-gutter-btn',
+        `doc-ann-collab--${displayVisual}`,
+      )}
+      title={countLabel}
+      aria-label={countLabel}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (sorted.length === 1) onOpen(sorted[0]!.id)
+      }}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <Circle
+        className="doc-ann-collab__icon"
+        fill={displayVisual === 'discussing' ? 'currentColor' : 'none'}
+        aria-hidden
+      />
+      {sorted.length > 1 ? (
+        <span className="doc-ann-gutter-btn__n">
+          {sorted.length > 9 ? '9+' : sorted.length}
+        </span>
+      ) : null}
+    </button>
+  )
+
+  if (sorted.length === 1) return trigger
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            'doc-ann-gutter-btn',
-            `doc-ann-collab--${displayVisual}`,
-          )}
-          title={countLabel}
-          aria-label={countLabel}
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.preventDefault()}
-        >
-          <Circle
-            className="doc-ann-collab__icon"
-            fill={displayVisual === 'discussing' ? 'currentColor' : 'none'}
-            aria-hidden
-          />
-          {sorted.length > 1 ? (
-            <span className="doc-ann-gutter-btn__n">
-              {sorted.length > 9 ? '9+' : sorted.length}
-            </span>
-          ) : null}
-        </button>
-      </PopoverTrigger>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         side="left"
         align="start"
