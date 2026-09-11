@@ -371,18 +371,6 @@ export function DocumentListPage() {
       ) : null}
 
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        <li className="min-h-36">
-          <button
-            type="button"
-            className="flex size-full min-h-36 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border bg-card text-muted-foreground shadow-card transition hover:-translate-y-0.5 hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            aria-label={t('docs.import')}
-            title={t('docs.import')}
-            onClick={() => setImportOpen(true)}
-          >
-            <Plus aria-hidden className="size-8" />
-          </button>
-        </li>
-
         {!loading
           ? pageDocs.map((doc) => {
               const project = doc.project_id
@@ -472,6 +460,18 @@ export function DocumentListPage() {
               )
             })
           : null}
+
+        <li className="min-h-36">
+          <button
+            type="button"
+            className="flex size-full min-h-36 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border bg-card text-muted-foreground shadow-card transition hover:-translate-y-0.5 hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            aria-label={t('docs.import')}
+            title={t('docs.import')}
+            onClick={() => setImportOpen(true)}
+          >
+            <Plus aria-hidden className="size-8" />
+          </button>
+        </li>
       </ul>
 
       {!loading && docs.length > 0 ? (
