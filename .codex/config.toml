@@ -1,0 +1,7 @@
+[mcp_servers.tidewave-frontend]
+url = "http://127.0.0.1:5173/tidewave/mcp"
+default_tools_approval_mode = "approve"
+
+[mcp_servers.tidewave-api]
+url = "http://localhost:4000/tidewave/mcp"
+default_tools_approval_mode = "approve"
