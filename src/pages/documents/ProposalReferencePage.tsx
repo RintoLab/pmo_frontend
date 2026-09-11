@@ -152,12 +152,7 @@ export function ProposalReferencePage() {
                   {proposal.content}
                 </h2>
               ) : diff ? (
-                <DiffView
-                  diff={diff}
-                  collapseUnchanged={false}
-                  showChangeBadges={false}
-                  showChangeShells={false}
-                />
+                <DiffView diff={diff} />
               ) : (
                 <BlockView block={{ content: proposal.content ?? '' }} />
               )}

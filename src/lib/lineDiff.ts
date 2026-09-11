@@ -58,31 +58,54 @@ function tokenize(line: string): string[] {
 }
 
 /**
- * 两行文本的词级 diff。返回两侧各自的片段序列，未变片段 changed=false。
- * 用于单行替换（一删一增相邻）时高亮确切改动位置。
+ * 两段文本的词级 diff，支持跨行比较。返回两侧各自的片段序列。
+ * 先剥离公共首尾；大范围重写超过预算时标记整个中段，避免全文比较占满内存。
  */
 export function diffWords(
   before: string,
   after: string,
 ): { before: WordSegment[]; after: WordSegment[] } {
-  const a = tokenize(before)
-  const b = tokenize(after)
+  const beforeTokens = tokenize(before)
+  const afterTokens = tokenize(after)
+  let start = 0
+  while (start < beforeTokens.length && start < afterTokens.length && beforeTokens[start] === afterTokens[start]) start++
+  let beforeEnd = beforeTokens.length
+  let afterEnd = afterTokens.length
+  while (beforeEnd > start && afterEnd > start && beforeTokens[beforeEnd - 1] === afterTokens[afterEnd - 1]) {
+    beforeEnd--
+    afterEnd--
+  }
+  const a = beforeTokens.slice(start, beforeEnd)
+  const b = afterTokens.slice(start, afterEnd)
   const m = a.length
   const n = b.length
-
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0))
-  for (let i = m - 1; i >= 0; i--) {
-    for (let j = n - 1; j >= 0; j--) {
-      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
-    }
-  }
 
   const beforeSegs: WordSegment[] = []
   const afterSegs: WordSegment[] = []
   const push = (list: WordSegment[], text: string, changed: boolean) => {
+    if (!text) return
     const last = list[list.length - 1]
     if (last && last.changed === changed) last.text += text
     else list.push({ text, changed })
+  }
+
+  const prefix = beforeTokens.slice(0, start).join('')
+  const suffix = beforeTokens.slice(beforeEnd).join('')
+  push(beforeSegs, prefix, false)
+  push(afterSegs, prefix, false)
+  if ((m + 1) * (n + 1) > 1_000_000) {
+    push(beforeSegs, a.join(''), true)
+    push(afterSegs, b.join(''), true)
+    push(beforeSegs, suffix, false)
+    push(afterSegs, suffix, false)
+    return { before: beforeSegs, after: afterSegs }
+  }
+
+  const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1))
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+    }
   }
 
   let i = 0
@@ -103,6 +126,9 @@ export function diffWords(
   }
   while (i < m) push(beforeSegs, a[i++], true)
   while (j < n) push(afterSegs, b[j++], true)
+
+  push(beforeSegs, suffix, false)
+  push(afterSegs, suffix, false)
 
   return { before: beforeSegs, after: afterSegs }
 }

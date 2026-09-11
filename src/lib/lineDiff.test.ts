@@ -59,6 +59,29 @@ describe('diffWords', () => {
     expect(before.every((s) => !s.changed)).toBe(true)
     expect(after.every((s) => !s.changed)).toBe(true)
   })
+
+  it('跨行插入只标记换行，保留相同文字', () => {
+    const { before, after } = diffWords('第一句。第二句。', '第一句。\n第二句。')
+    expect(before.filter((segment) => segment.changed)).toEqual([])
+    expect(after.filter((segment) => segment.changed)).toEqual([{ text: '\n', changed: true }])
+  })
+
+  it('长篇文档只标记修改的字，保留公共首尾', () => {
+    const prefix = '前文内容。\n'.repeat(2000)
+    const suffix = '\n后文内容。'.repeat(2000)
+    const { before, after } = diffWords(`${prefix}旧值${suffix}`, `${prefix}新值${suffix}`)
+    expect(before.filter((segment) => segment.changed)).toEqual([{ text: '旧', changed: true }])
+    expect(after.filter((segment) => segment.changed)).toEqual([{ text: '新', changed: true }])
+    expect(before.map((segment) => segment.text).join('')).toBe(`${prefix}旧值${suffix}`)
+  })
+
+  it('大范围重写仍完整保留两侧文本', () => {
+    const oldText = '甲'.repeat(5000)
+    const newText = '乙'.repeat(5000)
+    const { before, after } = diffWords(oldText, newText)
+    expect(before).toEqual([{ text: oldText, changed: true }])
+    expect(after).toEqual([{ text: newText, changed: true }])
+  })
 })
 
 describe('pairDiffLines', () => {

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Image as ImageIcon } from 'lucide-react'
-import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
+import { InlineMarkdown, type InlineHighlight } from '@/components/docs/InlineMarkdown'
 import { MermaidBlock } from '@/components/docs/MermaidBlock'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useT } from '@/i18n/context'
@@ -22,6 +22,46 @@ export interface RenderableBlock {
   heading_level?: number | null
 }
 
+type BlockPresentation = {
+  highlights?: readonly InlineHighlight[]
+  highlightClassName?: string
+  renderLinks?: boolean | 'source'
+}
+
+function slicePresentation(presentation: BlockPresentation, start: number, end: number): BlockPresentation {
+  return {
+    ...presentation,
+    highlights: presentation.highlights
+      ?.filter((range) => range.start < end && start < range.end)
+      .map((range) => ({ start: Math.max(0, range.start - start), end: Math.min(end, range.end) - start })),
+  }
+}
+
+function contentLines(content: string) {
+  let offset = 0
+  return content.split('\n').map((text) => {
+    const start = offset
+    offset += text.length + 1
+    return { text, start }
+  })
+}
+
+function LiteralContent({ content, presentation }: { content: string; presentation: BlockPresentation }) {
+  let offset = 0
+  const parts = []
+  for (const [index, range] of (presentation.highlights ?? []).entries()) {
+    parts.push(content.slice(offset, range.start))
+    parts.push(
+      <mark key={index} className={cn('rounded-[3px] px-0.5', presentation.highlightClassName)}>
+        {content.slice(range.start, range.end)}
+      </mark>,
+    )
+    offset = range.end
+  }
+  parts.push(content.slice(offset))
+  return <>{parts}</>
+}
+
 // 标题字号由 .doc-reader hN 的 CSS 控制（跟随 --doc-heading-size）；这里只负责间距
 const HEADING_STYLE: Record<number, string> = {
   1: 'mt-2 mb-3',
@@ -36,10 +76,12 @@ function HeadingBlock({
   content,
   level,
   id,
+  presentation,
 }: {
   content: string
   level: number
   id?: string
+  presentation: BlockPresentation
 }) {
   const clamped = Math.min(Math.max(level, 1), 6)
   const Tag = `h${clamped}` as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
@@ -51,16 +93,19 @@ function HeadingBlock({
         HEADING_STYLE[clamped],
       )}
     >
-      <InlineMarkdown text={content} />
+      <InlineMarkdown text={content} {...presentation} />
     </Tag>
   )
 }
 
-function ListBlock({ content }: { content: string }) {
-  const lines = content.split('\n').filter((l) => l.trim().length > 0)
+function ListBlock({ content, presentation }: { content: string; presentation: BlockPresentation }) {
+  const lines = contentLines(content).filter((line) => line.text.trim().length > 0)
   const ordered =
-    lines.length > 0 && lines.every((l) => /^\s*\d+[.)]\s+/.test(l))
-  const items = lines.map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''))
+    lines.length > 0 && lines.every((line) => /^\s*\d+[.)]\s+/.test(line.text))
+  const items = lines.map(({ text, start }) => {
+    const prefix = text.match(/^\s*(?:[-*+]|\d+[.)])\s+/)?.[0].length ?? 0
+    return { text: text.slice(prefix), presentation: slicePresentation(presentation, start + prefix, start + text.length) }
+  })
   const Tag = ordered ? 'ol' : 'ul'
   return (
     <Tag
@@ -71,17 +116,27 @@ function ListBlock({ content }: { content: string }) {
     >
       {items.map((item, i) => (
         <li key={i} className="pl-1">
-          <InlineMarkdown text={item} />
+          <InlineMarkdown text={item.text} {...item.presentation} />
         </li>
       ))}
     </Tag>
   )
 }
 
-function CodeBlock({ content }: { content: string }) {
-  const fenced = content.match(/^```(\S*)\r?\n([\s\S]*?)\r?\n?```\s*$/)
-  const lang = fenced?.[1] ?? ''
-  const code = fenced ? fenced[2] : content
+function CodeBlock({ content, presentation }: { content: string; presentation: BlockPresentation }) {
+  // In comparison mode retain code source, including language/fence edits.
+  if (presentation.renderLinks === 'source') {
+    return (
+      <pre className="my-3 overflow-x-auto rounded-lg border border-border bg-muted/40 p-3.5 font-mono text-[0.91em] leading-relaxed">
+        <code><LiteralContent content={content} presentation={presentation} /></code>
+      </pre>
+    )
+  }
+  const opening = content.match(/^ {0,3}(`{3,}|~{3,})([^\n]*)\n/)
+  const lang = opening?.[2].trim() ?? ''
+  const code = opening
+    ? content.slice(opening[0].length).replace(new RegExp(`\\n? {0,3}${opening[1][0]}{${opening[1].length},}\\s*$`), '')
+    : content
   if (lang.toLowerCase() === 'mermaid') {
     return <MermaidBlock code={code} />
   }
@@ -178,12 +233,19 @@ function isDarkHex(color: string): boolean {
   return (r * 299 + g * 587 + b * 114) / 1000 < 140
 }
 
-function TableBlock({ content }: { content: string }) {
-  const rows = content
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0)
-    .map((l) => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim()))
+function TableBlock({ content, presentation }: { content: string; presentation: BlockPresentation }) {
+  const rows = contentLines(content)
+    .filter((line) => line.text.trim().length > 0)
+    .map(({ text, start }) => {
+      const trimmed = text.trim()
+      let offset = start + text.indexOf(trimmed) + (trimmed.startsWith('|') ? 1 : 0)
+      return trimmed.replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => {
+        const value = cell.trim()
+        const cellStart = offset + cell.indexOf(value)
+        offset += cell.length + 1
+        return { text: value, presentation: slicePresentation(presentation, cellStart, cellStart + value.length) }
+      })
+    })
   const [head, , ...body] = rows
   if (!head) return null
   return (
@@ -196,7 +258,7 @@ function TableBlock({ content }: { content: string }) {
                 key={i}
                 className="border-b border-border px-3 py-2 text-left font-semibold text-heading"
               >
-                <InlineMarkdown text={cell} />
+                <InlineMarkdown text={cell.text} {...cell.presentation} />
               </th>
             ))}
           </tr>
@@ -206,7 +268,7 @@ function TableBlock({ content }: { content: string }) {
             <tr key={r} className="border-b border-border last:border-0">
               {row.map((cell, c) => (
                 <td key={c} className="px-3 py-2 align-top leading-relaxed">
-                  <InlineMarkdown text={cell} />
+                  <InlineMarkdown text={cell.text} {...cell.presentation} />
                 </td>
               ))}
             </tr>
@@ -217,16 +279,16 @@ function TableBlock({ content }: { content: string }) {
   )
 }
 
-function QuoteBlock({ content }: { content: string }) {
-  const lines = content
-    .split('\n')
-    .map((l) => l.replace(/^\s*>\s?/, ''))
-    .filter((l) => l.length > 0)
+function QuoteBlock({ content, presentation }: { content: string; presentation: BlockPresentation }) {
+  const lines = contentLines(content).map(({ text, start }) => {
+    const prefix = text.match(/^\s*>\s?/)?.[0].length ?? 0
+    return { text: text.slice(prefix), presentation: slicePresentation(presentation, start + prefix, start + text.length) }
+  }).filter((line) => line.text.length > 0)
   return (
     <blockquote className="my-3 flex flex-col gap-1.5 border-l-[3px] border-primary/50 bg-primary-soft/40 px-4 py-2.5 leading-relaxed text-muted-foreground">
       {lines.map((line, i) => (
         <p key={i}>
-          <InlineMarkdown text={line} />
+          <InlineMarkdown text={line.text} {...line.presentation} />
         </p>
       ))}
     </blockquote>
@@ -262,9 +324,11 @@ function ImageBlock({ content }: { content: string }) {
 function TypedBlock({
   block,
   headingId,
+  presentation,
 }: {
   block: RenderableBlock & { kind: BlockKind }
   headingId?: string
+  presentation: BlockPresentation
 }) {
   switch (block.kind) {
     case 'heading':
@@ -273,23 +337,24 @@ function TypedBlock({
           content={block.content}
           level={block.heading_level ?? 2}
           id={headingId}
+          presentation={presentation}
         />
       )
     case 'list':
-      return <ListBlock content={block.content} />
+      return <ListBlock content={block.content} presentation={presentation} />
     case 'code':
-      return <CodeBlock content={block.content} />
+      return <CodeBlock content={block.content} presentation={presentation} />
     case 'table':
-      return <TableBlock content={block.content} />
+      return <TableBlock content={block.content} presentation={presentation} />
     case 'quote':
-      return <QuoteBlock content={block.content} />
+      return <QuoteBlock content={block.content} presentation={presentation} />
     case 'image':
       return <ImageBlock content={block.content} />
     case 'paragraph':
     default:
       return (
         <p className="my-2 leading-relaxed">
-          <InlineMarkdown text={block.content} />
+          <InlineMarkdown text={block.content} {...presentation} />
         </p>
       )
   }
@@ -303,26 +368,37 @@ function TypedBlock({
 export function BlockView({
   block,
   headingIds,
+  ...presentation
 }: {
   block: RenderableBlock
   headingIds?: readonly string[]
-}) {
+} & BlockPresentation) {
   if (block.kind) {
     return (
       <TypedBlock
         block={{ ...block, kind: block.kind }}
         headingId={block.kind === 'heading' ? headingIds?.[0] : undefined}
+        presentation={presentation}
       />
     )
   }
 
   const segments = parseMarkdownSegments(block.content)
   if (segments.length === 0) return null
+  const segmentPresentation = (segment: typeof segments[number]) => {
+    const sliced = slicePresentation(presentation, segment.contentStart, segment.contentStart + segment.content.length)
+    // Heading syntax is hidden by rendering, so mark its text on a level-only edit.
+    if (!sliced.highlights?.length && presentation.highlights?.some(
+      (range) => range.start < segment.contentStart && segment.sourceStart < range.end,
+    )) sliced.highlights = [{ start: 0, end: segment.content.length }]
+    return sliced
+  }
   if (segments.length === 1) {
     return (
       <TypedBlock
         block={segments[0]}
         headingId={segments[0].kind === 'heading' ? headingIds?.[0] : undefined}
+        presentation={segmentPresentation(segments[0])}
       />
     )
   }
@@ -332,7 +408,7 @@ export function BlockView({
       {segments.map((seg, i) => {
         const headingId =
           seg.kind === 'heading' ? headingIds?.[headingIndex++] : undefined
-        return <TypedBlock key={i} block={seg} headingId={headingId} />
+        return <TypedBlock key={i} block={seg} headingId={headingId} presentation={segmentPresentation(seg)} />
       })}
     </div>
   )

@@ -227,7 +227,6 @@ export function ProposalReviewDialog({
     () => new Map(blocks.map((block, index) => [block.id, index])),
     [blocks],
   )
-  const blockById = useMemo(() => new Map(blocks.map((block) => [block.id, block])), [blocks])
 
   const [viewKey, setViewKey] = useState<string | null>(null)
   const [focusedCandidateKey, setFocusedCandidateKey] = useState<string | null>(null)
@@ -676,6 +675,7 @@ export function ProposalReviewDialog({
   const previewDisplayToggle = (
     <button
       type="button"
+      aria-pressed={previewDisplay === 'latest'}
       aria-label={
         previewDisplay === 'latest'
           ? t('proposal.assembly.showDiff')
@@ -982,11 +982,6 @@ export function ProposalReviewDialog({
             {localPreviewCandidate ? (
               <ProposalLocalPreview
                 proposal={localPreviewCandidate.proposal}
-                originalBlock={
-                  localPreviewCandidate.proposal.block_id
-                    ? blockById.get(localPreviewCandidate.proposal.block_id) ?? null
-                    : null
-                }
                 baseBlocks={blocks}
                 display={previewDisplay}
               />
@@ -1457,15 +1452,11 @@ function RevisionPreview({
         >
           <DiffView
             diff={fullDiff}
-            collapseUnchanged={display === 'diff'}
             focusBlockId={focusBlockId}
             focusRequest={focusRequest}
             onActiveBlockChange={handleActiveBlockChange}
             showUnchangedWhenNoChanges
-            showChangeBadges={false}
-            showChangeShells={false}
             latestOnly={display === 'latest'}
-            expandableContext={display === 'diff'}
           />
         </article>
       </ReferenceResolutionProvider>
@@ -1475,37 +1466,17 @@ function RevisionPreview({
 
 function ProposalLocalPreview({
   proposal,
-  originalBlock,
   baseBlocks,
   display,
 }: {
   proposal: BlockProposal
-  originalBlock: DocBlock | null
   baseBlocks: DocBlock[]
   display: PreviewDisplay
 }) {
   const { settings } = useDocReaderSettings()
   const readerStyle = getDocumentReaderStyle(settings)
-  const localDiff = useMemo<DocDiff | null>(() => {
-    // 保留完整上下文，由 DiffView 按需展开，与已勾选提案的预览一致。
-    if (display === 'diff') return proposalDiff(baseBlocks, proposal)
-
-    // 一段的改写就只给那一段的 diff：把整篇摊开会把这一条要说的事情埋掉。
-    if (proposal.operation === 'update' && proposal.scope === 'block' && originalBlock) {
-      return {
-        from: 0,
-        to: 1,
-        changes: computeDocDiff(
-          [originalBlock],
-          [{ ...originalBlock, content: proposal.content ?? originalBlock.content }],
-        ),
-      }
-    }
-    const diff = proposalDiff(baseBlocks, proposal)
-    return diff
-      ? { ...diff, changes: diff.changes.filter((change) => change.change !== 'unchanged') }
-      : null
-  }, [baseBlocks, display, originalBlock, proposal])
+  // Display mode only changes visibility; both modes share the same full document.
+  const localDiff = useMemo(() => proposalDiff(baseBlocks, proposal), [baseBlocks, proposal])
 
   return (
     <div className="w-full">
@@ -1516,11 +1487,7 @@ function ProposalLocalPreview({
         {localDiff && localDiff.changes.length > 0 ? (
           <DiffView
             diff={localDiff}
-            collapseUnchanged={display === 'diff'}
-            showChangeBadges={false}
-            showChangeShells={false}
             latestOnly={display === 'latest'}
-            expandableContext={display === 'diff'}
           />
         ) : (
           <ReferenceResolutionProvider sources={[{ content: proposal.content ?? '' }]}>

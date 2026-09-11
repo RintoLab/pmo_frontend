@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { DiffView } from '@/components/docs/DiffView'
 import { I18nContext } from '@/i18n/context'
-import type { BlockKind } from '@/types/docs'
+import type { BlockChange, BlockKind } from '@/types/docs'
 
 function renderDiff(before: string, after: string, kind?: BlockKind) {
   return renderToStaticMarkup(
@@ -18,8 +18,6 @@ function renderDiff(before: string, after: string, kind?: BlockKind) {
             from_index: 0, to_index: 0, kind,
           }],
         }}
-        showChangeBadges={false}
-        showChangeShells={false}
       />
     </I18nContext.Provider>,
   )
@@ -84,7 +82,7 @@ describe('DiffView inline Markdown', () => {
 
   it('renders formatting on unpaired added lines too', () => {
     const html = renderDiff('保留', '保留\n**新增加粗**')
-    expect(html).toMatch(/<strong[^>]*>新增加粗<\/strong>/)
+    expect(html).toMatch(/<strong[^>]*><mark[^>]*>新增加粗<\/mark><\/strong>/)
     expect(html).not.toContain('**')
   })
 
@@ -96,13 +94,156 @@ describe('DiffView inline Markdown', () => {
     expect(html.replace(/<[^>]+>/g, '')).toContain('**旧值**')
     expect(html.replace(/<[^>]+>/g, '')).toContain('**新值**')
     expect(html.match(/<strong/g)).toHaveLength(2)
-    expect(markedText(html)).toEqual(['旧', '新', '旧', '新'])
+    expect(markedText(html)).toEqual(['旧', '旧', '新', '新'])
   })
 
-  it.each(['code', 'table'] as const)('keeps typed %s block diffs literal', (kind) => {
-    const html = renderDiff('**旧值**', '**新值**', kind)
+  it('keeps typed code block diffs literal', () => {
+    const html = renderDiff('**旧值**', '**新值**', 'code')
     expect(html).not.toContain('<strong')
     expect(html.replace(/<[^>]+>/g, '')).toContain('**新值**')
     expect(markedText(html)).toEqual(['旧', '新'])
+  })
+
+  it('preserves document structures and highlights repeated text at its own position', () => {
+    const before = '## 标题\n\n保留旧值\n\n- 保留旧值\n\n- 项目旧值\n\n> 引用旧值\n\n| 列 | 值 |\n|---|---|\n| 内容 | 旧值 |'
+    const after = before.replace('项目旧值', '项目新值').replace('引用旧值', '引用新值').replace('| 旧值 |', '| 新值 |')
+    const html = renderDiff(before, after)
+    expect(html.match(/<h2\b/g)).toHaveLength(2)
+    expect(html.match(/<ul\b/g)).toHaveLength(2)
+    expect(html.match(/<blockquote\b/g)).toHaveLength(2)
+    expect(html.match(/<table\b/g)).toHaveLength(2)
+    expect(markedText(html)).toEqual(['旧', '旧', '旧', '新', '新', '新'])
+    expect(html.match(/保留旧值/g)).toHaveLength(4)
+  })
+
+  it('shows heading-level edits even though Markdown delimiters are hidden', () => {
+    const html = renderDiff('## 标题', '### 标题')
+    expect(html).toMatch(/<h2\b/)
+    expect(html).toMatch(/<h3\b[^>]*><mark[^>]*>标题<\/mark><\/h3>/)
+  })
+
+  it('compares across a line break without marking the unchanged words', () => {
+    const html = renderDiff('第一句话。第二句话。', '第一句话。\n第二句话。')
+    expect(markedText(html).join('').trim()).toBe('')
+    expect(html.match(/<p\b/g)).toHaveLength(2)
+  })
+})
+
+function renderChanges(changes: BlockChange[], latestOnly = false) {
+  return renderToStaticMarkup(
+    <I18nContext.Provider value={{ locale: 'en-US', setLocale: () => undefined, t: (key) => key }}>
+      <DiffView diff={{ from: 1, to: 2, changes }} latestOnly={latestOnly} showUnchangedWhenNoChanges />
+    </I18nContext.Provider>,
+  )
+}
+
+function versionHtml(html: string, side: 'before' | 'after') {
+  return html.match(new RegExp(`<section[^>]*data-diff-version="${side}"[^>]*>([\\s\\S]*?)</section>`))?.[1] ?? ''
+}
+
+describe('DiffView full documents', () => {
+  const changes: BlockChange[] = [
+    { block_id: 'moved', change: 'moved', before: '移动段落', after: '移动段落', from_index: 2, to_index: 0 },
+    ...Array.from({ length: 4 }, (_, index): BlockChange => ({
+      block_id: `same-${index}`, change: 'unchanged', before: `上下文${index}`, after: `上下文${index}`,
+      from_index: index < 2 ? index : index + 1, to_index: index + 1,
+    })),
+    { block_id: 'removed', change: 'removed', before: '删除段落', after: null, from_index: 5, to_index: null },
+    { block_id: 'added', change: 'added', before: null, after: '新增段落', from_index: null, to_index: 5 },
+  ]
+
+  it('renders both complete versions in their own order without folding context', () => {
+    const html = renderChanges(changes)
+    const before = versionHtml(html, 'before')
+    const after = versionHtml(html, 'after')
+    for (let index = 0; index < 4; index++) {
+      expect(before).toContain(`上下文${index}`)
+      expect(after).toContain(`上下文${index}`)
+    }
+    expect(before.indexOf('上下文1')).toBeLessThan(before.indexOf('移动段落'))
+    expect(after.indexOf('移动段落')).toBeLessThan(after.indexOf('上下文0'))
+    expect(before).toContain('删除段落')
+    expect(before).not.toContain('新增段落')
+    expect(after).toContain('新增段落')
+    expect(after).not.toContain('删除段落')
+    expect(html).not.toContain('<button')
+  })
+
+  it('removes the old version from layout and expands the mounted latest document', () => {
+    const html = renderChanges(changes, true)
+    expect(html).toMatch(/<section[^>]*data-diff-version="before"[^>]*hidden=""[^>]*aria-hidden="true"[^>]*inert=""/)
+    expect(html).not.toContain('grid-cols-2')
+    const after = versionHtml(html, 'after')
+    expect(after).not.toContain('删除段落')
+    expect(after).toContain('新增段落')
+    expect(after).toContain('上下文0')
+    expect(after).toContain('bg-transparent text-inherit')
+    expect(after).not.toContain('bg-success-soft')
+    expect(after).toMatch(/<p aria-hidden="true"[^>]*invisible/)
+  })
+
+  it('clears highlight colors without replacing marked text or link/code representations', () => {
+    const content = '正文**旧值** [guide](https://example.com)\n\n```md\n**旧值**\n```'
+    const modified: BlockChange[] = [{
+      block_id: 'modified', change: 'modified', before: content, after: content.replaceAll('旧', '新'),
+      from_index: 0, to_index: 0,
+    }]
+    const diff = versionHtml(renderChanges(modified), 'after')
+    const latest = versionHtml(renderChanges(modified, true), 'after')
+    expect(markedText(latest)).toEqual(markedText(diff))
+    expect(latest).toContain('bg-transparent text-inherit')
+    expect(latest).not.toContain('bg-success-soft')
+    expect(latest.replace(/ class="[^"]*"/g, '')).toBe(diff.replace(/ class="[^"]*"/g, ''))
+  })
+
+  it('labels document regions accessibly without visible headers or legends', () => {
+    const html = renderChanges(changes)
+    expect(html).toContain('aria-label="doc.diff.before"')
+    expect(html).toContain('aria-label="doc.diff.after"')
+    const text = html.replace(/<[^>]+>/g, '')
+    expect(text).not.toContain('doc.diff.before')
+    expect(text).not.toContain('doc.diff.after')
+    expect(text).not.toContain('doc.diff.removedHighlight')
+    expect(text).not.toContain('doc.diff.addedHighlight')
+  })
+
+  it('uses the same text highlights for a new block and content added within a block', () => {
+    const addition = '## 新增标题\n\n- 新增列表项\n\n> 新增引用\n\n```md\n新增代码\n```'
+    const inserted = versionHtml(renderChanges([{
+      block_id: 'inserted', change: 'added', before: null, after: addition,
+      from_index: null, to_index: 1,
+    }]), 'after')
+    const modified = versionHtml(renderDiff('保留正文', `保留正文\n\n${addition}`), 'after')
+    expect(markedText(inserted)).toEqual(markedText(modified))
+    expect(markedText(inserted)).toContain('新增标题')
+    expect(markedText(inserted)).toContain('新增列表项')
+    expect(markedText(inserted)).toContain('新增引用')
+    expect(inserted).toContain('<h2')
+    expect(inserted).toContain('<ul')
+    expect(inserted).toContain('<blockquote')
+    expect(inserted).toContain('<pre')
+  })
+
+  it('highlights removed blocks with the same ranges as a deletion within a block', () => {
+    const removal = '## 删除标题\n\n删除正文'
+    const removed = versionHtml(renderChanges([{
+      block_id: 'removed', change: 'removed', before: removal, after: null,
+      from_index: 1, to_index: null,
+    }]), 'before')
+    const modified = versionHtml(renderDiff(`保留正文\n\n${removal}`, '保留正文'), 'before')
+    expect(markedText(removed)).toEqual(markedText(modified))
+    expect(markedText(removed)).toEqual(['删除标题', '删除正文'])
+  })
+
+  it('renders an empty version when all content was inserted or removed', () => {
+    expect(versionHtml(renderChanges([changes.at(-1)!]), 'before')).toContain('doc.diff.emptyDocument')
+    expect(versionHtml(renderChanges([changes.at(-2)!]), 'after')).toContain('doc.diff.emptyDocument')
+  })
+
+  it('keeps identical full documents readable when requested', () => {
+    const html = renderChanges(changes.filter((change) => change.change === 'unchanged'))
+    expect(versionHtml(html, 'before')).toContain('上下文3')
+    expect(versionHtml(html, 'after')).toContain('上下文3')
+    expect(html).not.toContain('<mark')
   })
 })

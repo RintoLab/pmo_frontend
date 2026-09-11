@@ -8,11 +8,14 @@ export type MarkdownSegment = {
   kind: BlockKind
   content: string
   heading_level: number | null
+  /** UTF-16 offsets in the newline-normalized Markdown, for document diff marks. */
+  sourceStart: number
+  contentStart: number
+  sourceEnd: number
 }
 
 const HEADING_RE = /^(#{1,6})\s+(.+?)\s*$/
-const FENCE_OPEN_RE = /^```(\S*)\s*$/
-const FENCE_CLOSE_RE = /^```\s*$/
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 const UL_RE = /^\s*[-*+]\s+/
 const OL_RE = /^\s*\d+[.)]\s+/
 const QUOTE_RE = /^\s*>/
@@ -36,16 +39,29 @@ export function parseMarkdownSegments(source: string): MarkdownSegment[] {
   if (!text.trim()) return []
 
   const lines = text.split('\n')
+  let offset = 0
+  const offsets = lines.map((line) => {
+    const start = offset
+    offset += line.length + 1
+    return start
+  })
   const segments: MarkdownSegment[] = []
   let i = 0
 
-  const pushParagraph = (buf: string[]) => {
+  const sourceRange = (start: number, end: number) => ({
+    sourceStart: offsets[start],
+    contentStart: offsets[start],
+    sourceEnd: offsets[end - 1] + lines[end - 1].length,
+  })
+
+  const pushParagraph = (buf: string[], start: number) => {
     const content = buf.join('\n').trimEnd()
     if (content.trim().length === 0) return
-    segments.push({ kind: 'paragraph', content, heading_level: null })
+    segments.push({ kind: 'paragraph', content, heading_level: null, ...sourceRange(start, i) })
   }
 
   while (i < lines.length) {
+    const start = i
     const line = lines[i]
 
     // 空行：跳过（段落边界）
@@ -56,17 +72,17 @@ export function parseMarkdownSegments(source: string): MarkdownSegment[] {
 
     // fenced code
     const fenceOpen = line.match(FENCE_OPEN_RE)
-    if (fenceOpen) {
-      const lang = fenceOpen[1] ?? ''
-      const body: string[] = []
+    if (fenceOpen && (fenceOpen[1][0] !== '`' || !fenceOpen[2].includes('`'))) {
+      const closingFence = new RegExp(`^ {0,3}${fenceOpen[1][0]}{${fenceOpen[1].length},}\\s*$`)
       i += 1
-      while (i < lines.length && !FENCE_CLOSE_RE.test(lines[i])) {
-        body.push(lines[i])
+      while (i < lines.length && !closingFence.test(lines[i])) {
         i += 1
       }
-      if (i < lines.length) i += 1 // closing ```
-      const fenced = `\`\`\`${lang}\n${body.join('\n')}\n\`\`\``
-      segments.push({ kind: 'code', content: fenced, heading_level: null })
+      if (i < lines.length) i += 1
+      segments.push({
+        kind: 'code', content: lines.slice(start, i).join('\n'), heading_level: null,
+        ...sourceRange(start, i),
+      })
       continue
     }
 
@@ -77,6 +93,8 @@ export function parseMarkdownSegments(source: string): MarkdownSegment[] {
         kind: 'heading',
         content: heading[2],
         heading_level: heading[1].length,
+        ...sourceRange(start, start + 1),
+        contentStart: offsets[start] + line.indexOf(heading[2], heading[1].length),
       })
       i += 1
       continue
@@ -94,7 +112,7 @@ export function parseMarkdownSegments(source: string): MarkdownSegment[] {
         rows.push(lines[i])
         i += 1
       }
-      segments.push({ kind: 'table', content: rows.join('\n'), heading_level: null })
+      segments.push({ kind: 'table', content: rows.join('\n'), heading_level: null, ...sourceRange(start, i) })
       continue
     }
 
@@ -107,6 +125,7 @@ export function parseMarkdownSegments(source: string): MarkdownSegment[] {
         if (next.trim() === '') {
           // 允许列表项之间空一行；若再下一行仍是列表则继续
           if (i + 1 < lines.length && isListLine(lines[i + 1])) {
+            items.push(next)
             i += 1
             continue
           }
@@ -119,7 +138,7 @@ export function parseMarkdownSegments(source: string): MarkdownSegment[] {
         }
         break
       }
-      segments.push({ kind: 'list', content: items.join('\n'), heading_level: null })
+      segments.push({ kind: 'list', content: items.join('\n'), heading_level: null, ...sourceRange(start, i) })
       continue
     }
 
@@ -139,7 +158,7 @@ export function parseMarkdownSegments(source: string): MarkdownSegment[] {
         q.push(lines[i])
         i += 1
       }
-      segments.push({ kind: 'quote', content: q.join('\n'), heading_level: null })
+      segments.push({ kind: 'quote', content: q.join('\n'), heading_level: null, ...sourceRange(start, i) })
       continue
     }
 
@@ -163,7 +182,7 @@ export function parseMarkdownSegments(source: string): MarkdownSegment[] {
       para.push(next)
       i += 1
     }
-    pushParagraph(para)
+    pushParagraph(para, start)
   }
 
   return segments
