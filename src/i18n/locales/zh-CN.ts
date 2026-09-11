@@ -954,6 +954,8 @@ export default {
   'proposal.assembly.previewOnly': '仅预览',
   'proposal.assembly.selectVersion': '请选择一个 Version',
   'proposal.assembly.adoptAction': '采用',
+  'proposal.assembly.adoptAll': '全部采用',
+  'proposal.assembly.adoptAllHint': '纳入所有无冲突且可发布的提案',
   'proposal.assembly.adoptVersion': '采用 Version {n} 并解决冲突',
   'proposal.assembly.resolveAgain': '解决',
   'proposal.assembly.contentionResolved': '冲突已解决',

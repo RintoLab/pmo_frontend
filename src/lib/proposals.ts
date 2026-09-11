@@ -86,6 +86,31 @@ export function proposalCanBePublished(
   return !proposal.contended || proposal.adopted
 }
 
+/** 批量纳入只补选可发布的无冲突提案，不替用户挑选竞争版本。 */
+export function proposalsForAdoptAll(
+  proposals: readonly BlockProposal[],
+  selectedIds: ReadonlySet<string>,
+): BlockProposal[] {
+  const live = proposals.filter((proposal) => proposal.status === 'live')
+  const liveIds = new Set(live.map((proposal) => proposal.id))
+  const slots = proposalsByOperationSlot(live)
+  const conflictedIds = new Set<string>()
+  for (const proposal of live) {
+    for (const competitorId of proposal.conflicting_proposal_ids) {
+      if (!liveIds.has(competitorId)) continue
+      conflictedIds.add(proposal.id)
+      conflictedIds.add(competitorId)
+    }
+  }
+
+  return live.filter((proposal) =>
+    !selectedIds.has(proposal.id) &&
+    !conflictedIds.has(proposal.id) &&
+    slots.get(proposalSlotKey(proposal))?.length === 1 &&
+    proposalCanBePublished(proposal),
+  )
+}
+
 /** 服务端保证同一轮撤下的提案共用 decided_at；列表顺序本身不能作为轮次依据。 */
 export function latestSupersededRound(
   proposals: readonly BlockProposal[],

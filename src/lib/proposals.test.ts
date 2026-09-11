@@ -3,6 +3,7 @@ import {
   defaultWorkingSetProposalIds,
   latestSupersededRound,
   proposalsByOperationSlot,
+  proposalsForAdoptAll,
   proposalCanBePublished,
   proposalReferenceBlockId,
   proposalSlotKey,
@@ -150,6 +151,78 @@ describe('proposal publication eligibility', () => {
     ).toBe(true)
     expect(proposalCanBePublished({ state: 'already_applied', adopted: true })).toBe(false)
     expect(proposalCanBePublished({ state: 'not_applicable', adopted: true })).toBe(false)
+  })
+})
+
+describe('adopt all', () => {
+  const live = (id: string, overrides: Partial<BlockProposal> = {}): BlockProposal => ({
+    ...proposal(id, null),
+    status: 'live',
+    ...overrides,
+  })
+  const eligibleIds = (proposals: BlockProposal[], selected = new Set<string>()) =>
+    proposalsForAdoptAll(proposals, selected).map((item) => item.id)
+
+  it('includes a title and compatible operations on the same block without replacing existing selections', () => {
+    const selected = new Set(['selected', 'chosen-conflict-version'])
+    expect(eligibleIds([
+      live('title', { scope: 'title', block_id: null }),
+      live('update', { block_id: 'block' }),
+      live('move', { block_id: 'block', operation: 'move' }),
+      live('insert', { operation: 'insert', after_block_id: 'block' }),
+      live('delete', { operation: 'delete' }),
+      live('selected', { staged: true }),
+    ], selected)).toEqual(['title', 'update', 'move', 'insert', 'delete'])
+    expect([...selected]).toEqual(['selected', 'chosen-conflict-version'])
+  })
+
+  it('skips both ends of cross-operation conflicts, even if one version was previously adopted', () => {
+    expect(eligibleIds([
+      live('update', { block_id: 'block', conflicting_proposal_ids: ['delete'] }),
+      live('delete', { block_id: 'block', operation: 'delete', adopted: true }),
+      live('unrelated'),
+    ])).toEqual(['unrelated'])
+  })
+
+  it('does not choose among competing block or title versions in the same slot', () => {
+    expect(eligibleIds([
+      live('update-a', { block_id: 'block' }),
+      live('update-b', { block_id: 'block' }),
+      live('title-a', { scope: 'title', block_id: null }),
+      live('title-b', { scope: 'title', block_id: null }),
+    ])).toEqual([])
+  })
+
+  it('ignores historical proposals and their former conflicts', () => {
+    expect(eligibleIds([
+      live('rejected', { status: 'rejected' }),
+      live('superseded', { status: 'superseded', block_id: 'block' }),
+      live('accepted', { status: 'accepted' }),
+      live('current', {
+        block_id: 'block',
+        conflicting_proposal_ids: ['rejected', 'superseded', 'missing'],
+      }),
+    ])).toEqual(['current'])
+  })
+
+  it('skips unavailable changes and changes still requiring individual confirmation', () => {
+    expect(eligibleIds([
+      live('applied', { state: 'already_applied' }),
+      live('unavailable', { state: 'not_applicable', adopted: true }),
+      live('stale', { state: 'needs_confirmation', adoption_stale: true }),
+      live('confirmed', { state: 'needs_confirmation', adopted: true }),
+      live('ready'),
+    ])).toEqual(['confirmed', 'ready'])
+  })
+
+  it('uses the current selection for pending checkbox changes and is idempotent', () => {
+    const proposals = [live('a', { staged: true }), live('b')]
+    const selected = new Set(['b'])
+    const additions = proposalsForAdoptAll(proposals, selected)
+    expect(additions.map((item) => item.id)).toEqual(['a'])
+    const next = new Set([...selected, ...additions.map((item) => item.id)])
+    expect(eligibleIds(proposals, next)).toEqual([])
+    expect(eligibleIds([])).toEqual([])
   })
 })
 

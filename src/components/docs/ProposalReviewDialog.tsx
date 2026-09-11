@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   FilePenLine,
@@ -49,6 +50,7 @@ import { LatestValueQueue } from '@/lib/latestValueQueue'
 import { proposalTopicIds, proposalVersions } from '@/lib/proposalTopicContext'
 import {
   proposalsByOperationSlot,
+  proposalsForAdoptAll,
   proposalCanBePublished,
   proposalReferenceBlockId,
   replaceProposalSelection,
@@ -439,6 +441,10 @@ export function ProposalReviewDialog({
     ]
   }, [candidates, committableTitleProposal])
   const selectedCount = selectedProposalList.length
+  const adoptAllProposals = useMemo(
+    () => proposalsForAdoptAll(liveProposals, selectedProposalIds),
+    [liveProposals, selectedProposalIds],
+  )
   const sourceConversationIds = new Set(
     selectedProposalList.map((proposal) => proposal.conversation_id).filter(Boolean),
   )
@@ -449,6 +455,12 @@ export function ProposalReviewDialog({
     setSelectedProposalIds((previous) => updateProposalSelection(previous, proposal.id, selected))
     setCommitError(null)
     stageQueue.schedule(proposal.id, selected, proposal.staged)
+  }
+
+  function adoptAll() {
+    if (busy || adoptAllProposals.length === 0) return
+    for (const proposal of adoptAllProposals) stage(proposal, true)
+    returnToProposalList()
   }
 
   function selectTitleProposal(proposalId: string | null) {
@@ -794,6 +806,47 @@ export function ProposalReviewDialog({
       : stagedActionCandidate
         ? t('proposal.assembly.deferAction')
         : t('proposal.assembly.includeAction')
+  // 按列表中的候选判断全选；已解决的冲突只需纳入选定版本。
+  const publishIsPrimary =
+    !activeConflictCandidate &&
+    selectedCount > 0 &&
+    candidates.every((candidate) => candidate.selected && !candidate.blocked)
+  const adoptAction = {
+    label: t('proposal.assembly.adoptAction'),
+    description: adoptActionLabel,
+    icon: <Check />,
+    pressed: activeConflictCandidate ? actionProposalIsAdopted : Boolean(stagedActionCandidate),
+    loading: busy === `adopt:${actionProposal?.id}`,
+    disabled:
+      !actionProposal ||
+      actionProposal.state === 'already_applied' ||
+      actionProposal.state === 'not_applicable' ||
+      Boolean(busy),
+    run: () => {
+      if (!actionProposal) return
+      if (activeConflictCandidate && actionProposalIsAdopted) {
+        stage(actionProposal, true)
+        returnToProposalList(activeConflictCandidate)
+        return
+      }
+      if (adoptControlsFocusedStage && focusedCandidate) {
+        toggleCandidateSelection(focusedCandidate)
+        return
+      }
+      void adopt(actionProposal.id)
+    },
+  }
+  const publishAction = {
+    label: t('proposal.assembly.publishAction'),
+    description: t('proposal.assembly.publishAction'),
+    icon: <GitCommitHorizontal />,
+    pressed: undefined,
+    loading: busy === 'commit',
+    disabled: selectedCount === 0 || Boolean(busy),
+    run: () => setPublishOpen(true),
+  }
+  const primaryAction = publishIsPrimary ? publishAction : adoptAction
+  const menuAction = publishIsPrimary ? adoptAction : publishAction
   const toolbarActions = (
     <>
       {previewDisplayToggle}
@@ -815,34 +868,15 @@ export function ProposalReviewDialog({
             toolbarActionButtonClassName,
             '-ml-px w-24 rounded-none border-primary bg-primary text-primary-foreground hover:bg-primary-hover hover:text-primary-foreground',
           )}
-          aria-label={adoptActionLabel}
-          title={adoptActionLabel}
-          aria-pressed={
-            activeConflictCandidate ? actionProposalIsAdopted : Boolean(stagedActionCandidate)
-          }
-          loading={busy === `adopt:${actionProposal?.id}`}
-          disabled={
-            !actionProposal ||
-            actionProposal.state === 'already_applied' ||
-            actionProposal.state === 'not_applicable' ||
-            Boolean(busy)
-          }
-          onClick={() => {
-            if (!actionProposal) return
-            if (activeConflictCandidate && actionProposalIsAdopted) {
-              stage(actionProposal, true)
-              returnToProposalList(activeConflictCandidate)
-              return
-            }
-            if (adoptControlsFocusedStage && focusedCandidate) {
-              toggleCandidateSelection(focusedCandidate)
-              return
-            }
-            void adopt(actionProposal.id)
-          }}
+          aria-label={primaryAction.description}
+          title={primaryAction.description}
+          aria-pressed={primaryAction.pressed}
+          loading={primaryAction.loading}
+          disabled={primaryAction.disabled}
+          onClick={primaryAction.run}
         >
-          <Check />
-          {t('proposal.assembly.adoptAction')}
+          {primaryAction.icon}
+          {primaryAction.label}
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -865,6 +899,15 @@ export function ProposalReviewDialog({
             sideOffset={6}
             className="min-w-40 rounded-lg border-border/80 bg-popover p-1 shadow-lg"
           >
+            <DropdownMenuItem
+              className="h-8 gap-2 rounded-md px-2.5 py-0 text-xs font-medium"
+              title={t('proposal.assembly.adoptAllHint')}
+              disabled={adoptAllProposals.length === 0 || Boolean(busy)}
+              onSelect={adoptAll}
+            >
+              <CheckCheck />
+              {t('proposal.assembly.adoptAll')}
+            </DropdownMenuItem>
             {!activeConflictCandidate && focusedCandidate?.conflictResolved ? (
               <DropdownMenuItem
                 className="h-8 gap-2 rounded-md px-2.5 py-0 text-xs font-medium"
@@ -877,11 +920,12 @@ export function ProposalReviewDialog({
             ) : null}
             <DropdownMenuItem
               className="h-8 gap-2 rounded-md px-2.5 py-0 text-xs font-medium"
-              disabled={selectedCount === 0 || Boolean(busy)}
-              onSelect={() => setPublishOpen(true)}
+              title={menuAction.description}
+              disabled={menuAction.disabled}
+              onSelect={menuAction.run}
             >
-              <GitCommitHorizontal />
-              {t('proposal.assembly.publishAction')}
+              {menuAction.icon}
+              {menuAction.label}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

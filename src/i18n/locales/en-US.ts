@@ -1024,6 +1024,8 @@ const dict: Record<MessageKey, string> = {
   'proposal.assembly.previewOnly': 'Preview only',
   'proposal.assembly.selectVersion': 'Select a version',
   'proposal.assembly.adoptAction': 'Adopt',
+  'proposal.assembly.adoptAll': 'Adopt all',
+  'proposal.assembly.adoptAllHint': 'Include all conflict-free changes ready to publish',
   'proposal.assembly.adoptVersion': 'Adopt Version {n} and resolve',
   'proposal.assembly.resolveAgain': 'Resolve',
   'proposal.assembly.contentionResolved': 'Conflict resolved',
