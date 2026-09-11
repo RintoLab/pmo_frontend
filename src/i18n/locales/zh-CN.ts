@@ -1093,6 +1093,8 @@ export default {
   'conv.tab': '话题',
   'conv.tabs.label': '侧栏视图',
   'conv.new': '新话题',
+  'conv.delete': '删除话题',
+  'conv.deleteAgain': '再次点击删除',
   'conv.newOptions': '新话题选项',
   'conv.newFresh': '新建空白话题',
   'conv.newFreshHint': '开启全新聊天，不关联任何资源',

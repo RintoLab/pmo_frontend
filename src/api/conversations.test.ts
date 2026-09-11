@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { listCompletedTurnMessages, listConversations } from '@/api/conversations'
+import { deleteConversation, listCompletedTurnMessages, listConversations } from '@/api/conversations'
 import type { ConversationMessage } from '@/types/conversations'
 
 function message(role: 'user' | 'assistant', position: number): ConversationMessage {
@@ -29,6 +29,25 @@ function jsonResponse(body: unknown) {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+describe('deleteConversation', () => {
+  it('deletes an encoded conversation ID and accepts an empty response', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const signal = new AbortController().signal
+
+    await expect(deleteConversation('topic/1', signal)).resolves.toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/conversations/topic%2F1',
+      expect.objectContaining({ method: 'DELETE', signal, body: undefined }),
+    )
+  })
+
+  it('propagates deletion failures to the caller', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 500 })))
+    await expect(deleteConversation('topic-1')).rejects.toMatchObject({ status: 500 })
+  })
 })
 
 describe('listCompletedTurnMessages', () => {

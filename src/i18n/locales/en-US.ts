@@ -1172,6 +1172,8 @@ const dict: Record<MessageKey, string> = {
   'conv.tab': 'Topics',
   'conv.tabs.label': 'Sidebar view',
   'conv.new': 'New topic',
+  'conv.delete': 'Delete topic',
+  'conv.deleteAgain': 'Click again to delete',
   'conv.newOptions': 'New topic options',
   'conv.newFresh': 'New fresh topic',
   'conv.newFreshHint': 'Start a blank chat with no linked resources',

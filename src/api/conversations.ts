@@ -47,7 +47,11 @@ export function updateConversation(
   )
 }
 
-/** 转冷：关 pi 进程，消息保留。话题没有删除接口。 */
+export function deleteConversation(id: string, signal?: AbortSignal) {
+  return api.delete(`/conversations/${encodeURIComponent(id)}`, signal)
+}
+
+/** 转冷：关 pi 进程，消息保留。 */
 export function closeConversation(id: string, signal?: AbortSignal) {
   return api.post<DataResponse<Conversation>>(
     `/conversations/${encodeURIComponent(id)}/close`,

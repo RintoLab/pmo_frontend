@@ -16,6 +16,7 @@ import { getAnnotation } from '@/api/annotations'
 import { ConversationChannelClient } from '@/api/conversationChannel'
 import {
   createConversation,
+  deleteConversation,
   getConversation,
   listCompletedTurnMessages,
   listConversations,
@@ -156,6 +157,7 @@ export const ConversationChatPanel = forwardRef<
   const [creating, setCreating] = useState(false)
   const [topicResources, setTopicResources] = useState<TopicResourceRef[]>([])
   const [listCollapsed, setListCollapsed] = useState(false)
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set())
 
   const channelRef = useRef<ConversationChannelClient | null>(null)
   const activeIdRef = useRef<string | null>(null)
@@ -174,15 +176,17 @@ export const ConversationChatPanel = forwardRef<
   )
   const defaults = useMemo(() => resolveActors(actors), [actors])
   const conversations = useMemo((): ConversationListItem[] => {
-    return (conversationsQuery.data ?? []).map((conversation) =>
-      conversation.id === activeId
-        ? toListItem(activeMeta ?? conversation, {
-            pendingUi: pendingUi.length > 0 || activities[conversation.id]?.pendingUi,
-            streaming: streaming || activities[conversation.id]?.streaming,
-          })
-        : toListItem(conversation, activities[conversation.id]),
-    )
-  }, [conversationsQuery.data, activeId, activeMeta, pendingUi.length, streaming, activities])
+    return (conversationsQuery.data ?? [])
+      .filter((conversation) => !deletedIds.has(conversation.id))
+      .map((conversation) =>
+        conversation.id === activeId
+          ? toListItem(activeMeta ?? conversation, {
+              pendingUi: pendingUi.length > 0 || activities[conversation.id]?.pendingUi,
+              streaming: streaming || activities[conversation.id]?.streaming,
+            })
+          : toListItem(conversation, activities[conversation.id]),
+      )
+  }, [conversationsQuery.data, deletedIds, activeId, activeMeta, pendingUi.length, streaming, activities])
 
   const activeConversation = useMemo(() => {
     if (!activeId) return null
@@ -729,6 +733,7 @@ export const ConversationChatPanel = forwardRef<
       setTurns(messagesToTurns(messages))
       await connectConversation(id)
     } catch (error) {
+      if (activeIdRef.current !== id) return
       setConnecting(false)
       const message = errorText(error, t('common.loadFailed'))
       setChannelError(message)
@@ -926,6 +931,21 @@ export const ConversationChatPanel = forwardRef<
     void reloadConversations()
   }
 
+  async function removeConversation(id: string) {
+    try {
+      await deleteConversation(id)
+      setDeletedIds((previous) => new Set(previous).add(id))
+      if (activeIdRef.current === id) {
+        showList()
+        if (splitLayout) setView('draft')
+      } else {
+        void reloadConversations()
+      }
+    } catch (error) {
+      flash.error(errorText(error, t('common.deleteFailed')))
+    }
+  }
+
   useImperativeHandle(ref, () => ({ startConversation, showList }))
 
   const displayedConversation = view === 'draft' ? draftConversation : activeConversation
@@ -991,6 +1011,7 @@ export const ConversationChatPanel = forwardRef<
         <ConversationList
           items={conversations}
           onOpen={(id) => void openConversation(id)}
+          onDelete={removeConversation}
           onNew={() => void startConversation()}
           hasUnconfirmedAnnotations={false}
           onGoAnnotations={() => undefined}

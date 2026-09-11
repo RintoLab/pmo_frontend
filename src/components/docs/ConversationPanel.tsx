@@ -32,6 +32,7 @@ import {
   Paperclip,
   Plus,
   SendHorizontal,
+  Trash2,
   User,
   X,
 } from 'lucide-react'
@@ -137,9 +138,69 @@ function mentionAtCaret(
   }
 }
 
+function ConversationDeleteButton({ title, onDelete }: {
+  title: string
+  onDelete: () => Promise<void>
+}) {
+  const { t } = useI18n()
+  const [armed, setArmed] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const deletingRef = useRef(false)
+  const label = deleting ? t('common.processing') : armed ? t('conv.deleteAgain') : t('conv.delete')
+
+  async function handleClick() {
+    if (deletingRef.current) return
+    if (!armed) {
+      setArmed(true)
+      return
+    }
+    deletingRef.current = true
+    setDeleting(true)
+    try {
+      await onDelete()
+    } finally {
+      deletingRef.current = false
+      setDeleting(false)
+      setArmed(false)
+    }
+  }
+
+  return (
+    <div className="group/delete relative mr-2 shrink-0">
+      <button
+        type="button"
+        aria-label={`${label}：${title}`}
+        disabled={deleting}
+        onClick={() => void handleClick()}
+        onMouseLeave={() => setArmed(false)}
+        onBlur={() => setArmed(false)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') setArmed(false)
+        }}
+        className={cn(
+          'flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground/50 transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait',
+          armed && 'bg-destructive-soft text-destructive',
+        )}
+      >
+        {deleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+      </button>
+      <span
+        role="tooltip"
+        className={cn(
+          'pointer-events-none absolute right-full top-1/2 z-10 mr-1 -translate-y-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-sm',
+          !armed && 'hidden group-hover/delete:block group-focus-within/delete:block',
+        )}
+      >
+        {label}
+      </span>
+    </div>
+  )
+}
+
 export function ConversationList({
   items,
   onOpen,
+  onDelete,
   onNew,
   hasUnconfirmedAnnotations,
   onGoAnnotations,
@@ -150,6 +211,7 @@ export function ConversationList({
 }: {
   items: ConversationListItem[]
   onOpen: (id: string) => void
+  onDelete?: (id: string) => Promise<void>
   onNew: () => void
   hasUnconfirmedAnnotations: boolean
   onGoAnnotations: () => void
@@ -288,31 +350,41 @@ export function ConversationList({
                 )}
               </h3>
               {!collapsed && group.items.map((c) => (
-                <button
+                <div
                   key={c.id}
-                  type="button"
-                  onClick={() => onOpen(c.id)}
                   className={cn(
-                    'relative flex min-h-12 min-w-0 w-full cursor-pointer items-center gap-2 overflow-hidden border-0 border-t border-border/60 bg-card px-3 py-2 text-left transition-colors before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-r-full before:bg-transparent hover:bg-muted/45',
+                    'relative flex min-h-12 min-w-0 w-full items-center border-0 border-t border-border/60 bg-card text-left transition-colors before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-r-full before:bg-transparent hover:bg-muted/45',
                     c.status === 'waiting' && 'bg-info-soft/20',
                     c.id === activeId && 'bg-primary-soft/60 before:bg-primary',
                   )}
                 >
-                  <StatusIcon status={c.activity ?? c.status} />
-                  <span className="min-w-0 flex-1 overflow-hidden">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="block min-w-0 flex-1 truncate text-[0.82rem] font-medium text-heading">
-                        {conversationTitle(c, t('conv.untitled'))}
+                  <button
+                    type="button"
+                    onClick={() => onOpen(c.id)}
+                    className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-2 text-left"
+                  >
+                    <StatusIcon status={c.activity ?? c.status} />
+                    <span className="min-w-0 flex-1 overflow-hidden">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="block min-w-0 flex-1 truncate text-[0.82rem] font-medium text-heading">
+                          {conversationTitle(c, t('conv.untitled'))}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 block min-w-0 truncate text-[0.68rem] text-muted-foreground">
+                        {formatRelativeTime(c.updated_at, locale)}
+                        {c.annotation_ids.length > 0
+                          ? ` · ${t('conv.annCount', { n: c.annotation_ids.length })}`
+                          : ''}
                       </span>
                     </span>
-                    <span className="mt-0.5 block min-w-0 truncate text-[0.68rem] text-muted-foreground">
-                      {formatRelativeTime(c.updated_at, locale)}
-                      {c.annotation_ids.length > 0
-                        ? ` · ${t('conv.annCount', { n: c.annotation_ids.length })}`
-                        : ''}
-                    </span>
-                  </span>
-                </button>
+                  </button>
+                  {onDelete ? (
+                    <ConversationDeleteButton
+                      title={conversationTitle(c, t('conv.untitled'))}
+                      onDelete={() => onDelete(c.id)}
+                    />
+                  ) : null}
+                </div>
               ))}
             </section>
           )
