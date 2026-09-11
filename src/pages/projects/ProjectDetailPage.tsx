@@ -1,33 +1,23 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { getProject } from '@/api/projects'
-import { listDocuments } from '@/api/documents'
 import { listProjectTasks } from '@/api/tasks'
-import { documentTitle } from '@/types/docs'
 import { taskDetailCard } from '@/lib/boardFromTasks'
 import { tasksToWbsForest } from '@/lib/wbsFromTasks'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
-import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { WbsTree } from '@/components/wbs/WbsTree'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  FileText,
-  ListTree,
-  Settings,
-  Upload,
-} from 'lucide-react'
+import { ListTree, Settings } from 'lucide-react'
 import { useAsync } from '@/hooks/useAsync'
 import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
-import { formatDateTime } from '@/lib/format'
 import { ProjectSettingsTab } from '@/pages/projects/ProjectSettingsTab'
 
-const PROJECT_TABS = ['wbs', 'docs', 'settings'] as const
+const PROJECT_TABS = ['wbs', 'settings'] as const
 const PROJECT_TASK_PARAM = 'task'
 type ProjectTab = (typeof PROJECT_TABS)[number]
 
@@ -42,21 +32,12 @@ export function ProjectDetailPage() {
   const { slug = '' } = useParams()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { t, locale } = useI18n()
+  const { t } = useI18n()
   const activeTab = parseProjectTab(searchParams.get('tab'))
 
   const projectQuery = useAsync(
     async (signal) => (await getProject(slug, signal)).data,
     [slug],
-  )
-
-  const docsQuery = useAsync(
-    async (signal) => {
-      const project = projectQuery.data
-      if (!project) return []
-      return (await listDocuments({ scope: 'project', projectId: project.id }, signal)).data
-    },
-    [projectQuery.data?.id],
   )
 
   const tasksQuery = useAsync(
@@ -77,8 +58,6 @@ export function ProjectDetailPage() {
   const selectedTaskCard = activeTab === 'wbs' && selectedTaskId
     ? (taskCardsById.get(selectedTaskId) ?? null)
     : null
-
-  const [importOpen, setImportOpen] = useState(false)
 
   if (projectQuery.status === 'loading' && !projectQuery.data) {
     return (
@@ -142,7 +121,7 @@ export function ProjectDetailPage() {
         ) : null}
       </header>
 
-      {/* 项目空间聚焦任务拆解、文档和项目配置；执行与排期统一在全局工作台处理。 */}
+      {/* 项目空间聚焦任务拆解和项目配置；执行与排期统一在全局工作台处理。 */}
       <Tabs
         className="gap-3"
         value={activeTab}
@@ -162,10 +141,6 @@ export function ProjectDetailPage() {
           <TabsTrigger value="wbs" variant="line">
             <ListTree />
             {t('project.tab.wbs')}
-          </TabsTrigger>
-          <TabsTrigger value="docs" variant="line">
-            <FileText />
-            {t('project.tab.docs')}
           </TabsTrigger>
           <TabsTrigger value="settings" variant="line">
             <Settings />
@@ -197,72 +172,6 @@ export function ProjectDetailPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="docs">
-          <section className="rounded-lg border border-border bg-card px-5 py-[18px]">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="font-serif text-[1.05rem] text-heading">{t('docs.title')}</h2>
-              <div className="flex items-center gap-2">
-                {project.status === 'active' ? (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => setImportOpen(true)}
-                  >
-                    <Upload />
-                    {t('docs.import')}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-            {docsQuery.status === 'loading' && !docsQuery.data ? (
-              <Spinner />
-            ) : docsQuery.error ? (
-              <Alert variant="error">{docsQuery.error.summary}</Alert>
-            ) : (docsQuery.data ?? []).length === 0 ? (
-              <EmptyState
-                title={t('docs.emptyTitle')}
-                description={t('project.docsEmptyDesc')}
-                action={
-                  project.status === 'active' ? (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={() => setImportOpen(true)}
-                    >
-                      <Upload />
-                      {t('docs.import')}
-                    </Button>
-                  ) : null
-                }
-              />
-            ) : (
-              <ul className="flex flex-col divide-y divide-border">
-                {(docsQuery.data ?? []).map((doc) => (
-                  <li key={doc.id}>
-                    <Link
-                      to={`/documents/${doc.id}`}
-                      className="flex items-center gap-3 py-2.5 text-inherit no-underline hover:no-underline"
-                    >
-                      <span className="font-medium text-heading">{documentTitle(doc)}</span>
-                      {doc.status === 'draft' ? (
-                        <Badge variant="warning">{t('docs.status.draft')}</Badge>
-                      ) : null}
-                      {doc.status === 'formal' ? (
-                        <Badge variant="accent">{t('docs.status.formal')}</Badge>
-                      ) : null}
-                      <span className="ml-auto text-[0.85rem] text-muted-foreground">
-                        {doc.latest_revision.inserted_at
-                          ? formatDateTime(doc.latest_revision.inserted_at, locale)
-                          : null}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </TabsContent>
-
         <TabsContent value="settings">
           <ProjectSettingsTab
             project={project}
@@ -278,18 +187,6 @@ export function ProjectDetailPage() {
         onClose={closeTask}
         onOpenCard={openTask}
         onMutated={() => void tasksQuery.reload()}
-      />
-
-      <DocumentImportModal
-        open={importOpen}
-        projects={[project]}
-        initialProjectId={project.id}
-        projectLocked
-        onClose={() => setImportOpen(false)}
-        onImported={(document) => {
-          setImportOpen(false)
-          navigate(`/documents/${document.id}`)
-        }}
       />
     </div>
   )
