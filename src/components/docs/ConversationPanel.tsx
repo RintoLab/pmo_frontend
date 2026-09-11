@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -439,6 +440,8 @@ export function ConversationDetail({
   topicResources = [],
   showTopicRefs = true,
   isNewConversation = false,
+  requestedShortcutLabel = null,
+  onShortcutApplied,
   /** 从批注跳入时，返回应回到该批注 */
   backToAnnotation = false,
   aiModelCatalog = [],
@@ -472,6 +475,9 @@ export function ConversationDetail({
   showTopicRefs?: boolean
   /** 尚未发送首条消息的新话题；其待发送引用会参与资源区与快捷推荐。 */
   isNewConversation?: boolean
+  /** 外部入口请求填入快捷提示词；仅填入草稿，不发送。 */
+  requestedShortcutLabel?: string | null
+  onShortcutApplied?: () => void
   backToAnnotation?: boolean
   aiModelCatalog?: readonly AiProviderModels[]
   aiSelection: AiModelSelection | null
@@ -581,9 +587,9 @@ export function ConversationDetail({
       : resources,
     [composerAttachments, resources],
   )
-  const quickStartActions = shownPromptShortcuts(
-    promptShortcuts ?? [],
-    shortcutReferences,
+  const quickStartActions = useMemo(
+    () => shownPromptShortcuts(promptShortcuts ?? [], shortcutReferences),
+    [promptShortcuts, shortcutReferences],
   )
   const aiModelOptions = useMemo(
     () =>
@@ -743,7 +749,7 @@ export function ConversationDetail({
     setMention(candidate)
   }
 
-  function fillQuickStartPrompt(prompt: string) {
+  const fillQuickStartPrompt = useCallback((prompt: string) => {
     setComposer(prompt)
     setMention(null)
     dismissedMentionStartRef.current = null
@@ -751,7 +757,15 @@ export function ConversationDetail({
       editorRef.current?.focus({ preventScroll: true })
       editorRef.current?.setCaret(prompt.length)
     })
-  }
+  }, [])
+
+  useEffect(() => {
+    if (!isNewConversation || !isEmpty || !requestedShortcutLabel) return
+    const shortcut = quickStartActions.find((item) => item.label === requestedShortcutLabel)
+    if (!shortcut) return
+    fillQuickStartPrompt(shortcut.prompt)
+    onShortcutApplied?.()
+  }, [isNewConversation, isEmpty, requestedShortcutLabel, quickStartActions, fillQuickStartPrompt, onShortcutApplied])
 
   function addImages(files: FileList | readonly File[] | null) {
     if (!files || !attachmentActorId) return

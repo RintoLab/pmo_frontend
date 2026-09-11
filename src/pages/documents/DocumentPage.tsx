@@ -363,6 +363,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const [topicPanelExpanded, setTopicPanelExpanded] = useState(false)
   const [draftConversation, setDraftConversation] =
     useState<ConversationListItem | null>(null)
+  const [requestedShortcutLabel, setRequestedShortcutLabel] = useState<string | null>(null)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [activeConvMeta, setActiveConvMeta] = useState<Conversation | null>(null)
   const [activeTurns, setActiveTurns] = useState<ConversationTurn[]>([])
@@ -2183,6 +2184,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   ) {
     detachChannel()
     setConnectingConv(true)
+    setRequestedShortcutLabel(null)
     draftCreatedRef.current = null
     setDraftConversation(null)
     activeConvIdRef.current = id
@@ -2279,6 +2281,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     refs: MessageRefInput[] = [],
     { fresh = false }: { fresh?: boolean } = {},
   ) {
+    setRequestedShortcutLabel(null)
     const contextualRefs = fresh
       ? []
       : reviewMode
@@ -2673,6 +2676,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   }
 
   function handleSidebarViewChange(next: SidebarView) {
+    setRequestedShortcutLabel(null)
     setSidebarView(next)
     if (next === 'annotations') setTopicPanelOpen(false)
     if (next !== 'detail') {
@@ -3472,7 +3476,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 }}
                 reviewFilter={reviewBatchIds}
                 onClearReviewFilter={() => setReviewBatchIds(null)}
-                onRequestReview={() => void startReview()}
+                onRequestReview={() => {
+                  handleNewConversation()
+                  setRequestedShortcutLabel('通读文档')
+                }}
                 className="min-h-0 flex-1"
               />
             </div>
@@ -3524,6 +3531,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               topicAnnotations={topicAnnotations}
               topicResources={topicResources}
               isNewConversation={Boolean(draftConversation)}
+              requestedShortcutLabel={draftConversation ? requestedShortcutLabel : null}
+              onShortcutApplied={() => setRequestedShortcutLabel(null)}
               backToAnnotation={Boolean(entryAnnotationId)}
               onBack={() => {
                 if (entryAnnotationId) {
