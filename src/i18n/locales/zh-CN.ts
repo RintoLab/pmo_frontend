@@ -593,6 +593,8 @@ export default {
   'docs.status.draft': '草稿',
   'docs.status.formal': '正式',
   'docs.status.applied': '已落库',
+  'docs.changes.loading': '正在检查改动…',
+  'docs.changes.unknown': '改动状态未知',
   'docs.unassigned': '未归属',
   'docs.updatedAt': '修订于 {time}',
   'docs.archive': '归档',

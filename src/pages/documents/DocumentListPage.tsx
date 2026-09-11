@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { archiveDocument, listDocuments } from '@/api/documents'
 import { listProjects } from '@/api/projects'
 import { ApiError } from '@/api/errors'
+import { DocumentChangesBadge } from '@/components/docs/DocumentChangesBadge'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { DocumentRefileModal } from '@/components/docs/DocumentRefileModal'
 import { PageHeader } from '@/components/PageHeader'
@@ -456,6 +457,10 @@ export function DocumentListPage() {
                           </Badge>
                         </button>
                       )}
+                      <DocumentChangesBadge
+                        key={`${doc.id}:${doc.latest_revision.id}`}
+                        documentId={doc.id}
+                      />
                     </span>
                     {doc.latest_revision.change_summary ? (
                       <p className="mt-2 line-clamp-1 text-[0.82rem] leading-relaxed text-muted-foreground">

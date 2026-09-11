@@ -648,6 +648,8 @@ const dict: Record<MessageKey, string> = {
   'docs.status.draft': 'Draft',
   'docs.status.formal': 'Formal',
   'docs.status.applied': 'Applied',
+  'docs.changes.loading': 'Checking changes…',
+  'docs.changes.unknown': 'Changes unavailable',
   'docs.unassigned': 'Unassigned',
   'docs.updatedAt': 'Revised {time}',
   'docs.archive': 'Archive',
