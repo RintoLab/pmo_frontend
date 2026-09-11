@@ -407,11 +407,16 @@ export function DocumentListPage() {
               return (
                 <li
                   key={doc.id}
-                  className="relative flex min-h-36 overflow-hidden rounded-xl border border-border bg-card shadow-card transition hover:-translate-y-0.5 hover:border-primary"
+                  className={cn(
+                    'relative flex min-h-36 overflow-hidden rounded-xl border bg-card shadow-card transition hover:-translate-y-0.5',
+                    doc.status === 'formal'
+                      ? 'border-[var(--success)]'
+                      : 'border-border hover:border-primary',
+                  )}
                 >
                   <Link
                     to={`/documents/${doc.id}`}
-                    aria-label={documentTitle(doc)}
+                    aria-label={`${documentTitle(doc)} · ${t(`docs.status.${doc.status}`)}`}
                     className="absolute inset-0 z-0 rounded-xl text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary hover:no-underline"
                   />
                   <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col p-4 pr-12">
@@ -424,15 +429,6 @@ export function DocumentListPage() {
                       </h2>
                     </div>
                     <span className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[0.8rem] text-muted-foreground">
-                      {doc.status === 'draft' ? (
-                        <Badge variant="warning">{t('docs.status.draft')}</Badge>
-                      ) : null}
-                      {doc.status === 'formal' ? (
-                        <Badge variant="accent">{t('docs.status.formal')}</Badge>
-                      ) : null}
-                      {doc.status === 'applied' ? (
-                        <Badge variant="muted">{t('docs.status.applied')}</Badge>
-                      ) : null}
                       {doc.status === 'applied' ? (
                         <Badge variant={project ? 'accent' : 'muted'}>
                           {project?.name ?? t('docs.unassigned')}
