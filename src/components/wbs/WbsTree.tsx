@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Gauge,
   Lock,
 } from 'lucide-react'
 import {
@@ -14,6 +16,9 @@ import {
   statusBadgeVariant,
 } from '@/components/board/format'
 import { Badge } from '@/components/ui/badge'
+import { Alert } from '@/components/ui/alert'
+import { WbsEstimationActions } from '@/components/wbs/WbsEstimationActions'
+import { useWbsEstimation, type WbsEstimation } from '@/hooks/useWbsEstimation'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import { formatIsoDay } from '@/lib/date'
@@ -27,14 +32,18 @@ export function WbsTree({
   forest,
   className,
   onOpenNode,
+  onMutated,
 }: {
   forest: WbsForest
   className?: string
   onOpenNode?: (id: string) => void
+  onMutated?: () => void | Promise<void>
 }) {
   const { t } = useI18n()
 
   const ungrouped = Boolean(forest.ungrouped)
+  const roots = useMemo(() => [...forest.scheduled, ...forest.unscheduled], [forest.scheduled, forest.unscheduled])
+  const estimation = useWbsEstimation(roots, forest.sample ? undefined : onMutated)
   const allIds = useMemo(
     () => collectIds([...forest.scheduled, ...forest.unscheduled]),
     [forest.scheduled, forest.unscheduled],
@@ -116,12 +125,21 @@ export function WbsTree({
         </button>
       </div>
 
+      {estimation.missingActor ? (
+        <Alert variant="warning" title={t('error.code.no_estimation_ai')}>
+          <Link to="/settings/actors" className="underline">
+            {t('task.estimation.openSettings')}
+          </Link>
+        </Alert>
+      ) : null}
+
       <div className="flex flex-col divide-y divide-border">
         {ungrouped ? (
           <WbsSection
             title={t('wbs.section.all')}
             meta=""
             nodes={forest.unscheduled}
+            estimation={estimation}
             expanded={expanded}
             onToggle={toggle}
             onOpenNode={onOpenNode}
@@ -139,6 +157,7 @@ export function WbsTree({
                   : ''
               }
               nodes={forest.scheduled}
+              estimation={estimation}
               expanded={expanded}
               onToggle={toggle}
               onOpenNode={onOpenNode}
@@ -148,6 +167,7 @@ export function WbsTree({
               title={t('wbs.section.unscheduled')}
               meta={t('wbs.section.unscheduledMeta')}
               nodes={forest.unscheduled}
+              estimation={estimation}
               expanded={expanded}
               onToggle={toggle}
               onOpenNode={onOpenNode}
@@ -174,6 +194,7 @@ function WbsSection({
   onOpenNode,
   emptyLabel,
   emphasize = false,
+  estimation,
 }: {
   title: string
   meta: string
@@ -183,6 +204,7 @@ function WbsSection({
   onOpenNode?: (id: string) => void
   emptyLabel: string
   emphasize?: boolean
+  estimation: WbsEstimation
 }) {
   const count = countNodes(nodes)
 
@@ -212,6 +234,7 @@ function WbsSection({
               expanded={expanded}
               onToggle={onToggle}
               onOpenNode={onOpenNode}
+              estimation={estimation}
             />
           ))}
         </ul>
@@ -226,12 +249,14 @@ function WbsRow({
   expanded,
   onToggle,
   onOpenNode,
+  estimation,
 }: {
   node: WbsNode
   depth: number
   expanded: Set<string>
   onToggle: (id: string) => void
   onOpenNode?: (id: string) => void
+  estimation: WbsEstimation
 }) {
   const { t, locale } = useI18n()
   const isOpen = expanded.has(node.id)
@@ -252,12 +277,23 @@ function WbsRow({
       )
     : t('board.estimateNone')
   const isCancelled = node.status === 'cancelled'
+  const hasDifficulty = !node.isContainer && node.difficulty != null
+  const difficultyLabel = node.isContainer
+    ? (node.unratedTasks ?? 0) > 0
+      ? '~'
+      : '—'
+    : node.difficulty ?? '~'
+  const difficultyTitle = node.isContainer
+    ? `${t('task.difficulty')} · ${t('task.unrated', { n: node.unratedTasks ?? 0 })}`
+    : hasDifficulty
+      ? t('task.difficulty')
+      : `${t('task.difficulty')} · ${t('task.difficultyNone')}`
 
   return (
     <li role="treeitem" aria-expanded={hasKids ? isOpen : undefined}>
       <div
         className={cn(
-          'group flex items-center gap-2 rounded-md py-1.5 pr-2',
+          'group flex flex-wrap items-center gap-2 rounded-md py-1.5 pr-2',
           'hover:bg-muted/60',
           isCancelled && 'opacity-60',
         )}
@@ -311,8 +347,24 @@ function WbsRow({
             {t(STATUS_LABEL_KEY[node.status])}
           </Badge>
 
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.68rem] font-semibold tabular-nums text-heading">
-            {formatPriority(node.priority)}
+          <span className="inline-flex shrink-0 items-center gap-1">
+            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.68rem] font-semibold tabular-nums text-heading">
+              {formatPriority(node.priority)}
+            </span>
+            <Badge
+              variant={hasDifficulty ? 'accent' : 'muted'}
+              className={cn(
+                'gap-1 rounded-md border px-1.5 text-[0.68rem]',
+                hasDifficulty
+                  ? 'border-primary/15 font-mono tabular-nums'
+                  : 'border-dashed border-border bg-transparent font-medium',
+              )}
+              title={difficultyTitle}
+            >
+              <Gauge className="size-3 shrink-0" aria-hidden />
+              <span className="sr-only">{t('task.difficulty')} · </span>
+              {difficultyLabel}
+            </Badge>
           </span>
           <span className="text-[0.7rem] text-muted-foreground">
             {node.plannedStartOn
@@ -325,26 +377,6 @@ function WbsRow({
             </span>
           ) : null}
 
-          <span
-            className={cn(
-              'font-mono text-[0.75rem] tabular-nums',
-              node.isContainer
-                ? 'text-muted-foreground'
-                : node.difficulty != null
-                  ? 'text-heading'
-                  : 'text-muted-foreground',
-            )}
-            title={t('task.difficulty')}
-          >
-            {node.isContainer
-              ? (node.unratedTasks ?? 0) > 0
-                ? t('task.unrated', { n: node.unratedTasks ?? 0 })
-                : t('task.difficultyNone')
-              : node.difficulty != null
-                ? node.difficulty
-                : t('task.difficultyNone')}
-          </span>
-
           {node.blocked ? (
             <span
               className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-warning"
@@ -356,7 +388,8 @@ function WbsRow({
           ) : null}
         </button>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2.5 sm:gap-3">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5 sm:gap-3">
+          <WbsEstimationActions node={node} estimation={estimation} />
           <button
             type="button"
             className={cn(
@@ -419,6 +452,7 @@ function WbsRow({
               expanded={expanded}
               onToggle={onToggle}
               onOpenNode={onOpenNode}
+              estimation={estimation}
             />
           ))}
         </ul>

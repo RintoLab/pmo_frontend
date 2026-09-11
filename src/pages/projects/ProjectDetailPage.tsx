@@ -168,6 +168,7 @@ export function ProjectDetailPage() {
               key={project.slug}
               forest={wbsForest}
               onOpenNode={openTask}
+              onMutated={tasksQuery.reload}
             />
           )}
         </TabsContent>
