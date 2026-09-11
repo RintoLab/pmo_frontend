@@ -34,7 +34,6 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
-  X,
 } from 'lucide-react'
 
 type Scope = 'all' | 'unassigned' | string // string = project slug
@@ -226,8 +225,6 @@ export function DocumentListPage() {
   const loading =
     projectsQuery.status === 'loading' ||
     (docsReady && docsQuery.status === 'loading' && !docsQuery.data)
-  const hasActiveFilters =
-    scope !== 'all' || stage !== 'all' || titleQuery.trim().length > 0
 
   return (
     <div className="flex flex-col gap-5">
@@ -319,19 +316,6 @@ export function DocumentListPage() {
                   </button>
                 ))}
               </div>
-
-              {hasActiveFilters ? (
-                <button
-                  type="button"
-                  className="flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent bg-card px-3 text-[0.82rem] font-medium text-muted-foreground shadow-sm transition-colors hover:border-border hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                  title={t('docs.filter.clear')}
-                  aria-label={t('docs.filter.clear')}
-                  onClick={() => updateParams('all', 'all', '')}
-                >
-                  <X aria-hidden className="size-4" />
-                  <span className="hidden xl:inline">{t('docs.filter.clear')}</span>
-                </button>
-              ) : null}
             </div>
           </div>
         </div>
