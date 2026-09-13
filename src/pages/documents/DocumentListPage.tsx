@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { archiveDocument, listDocuments } from '@/api/documents'
+import { archiveDocument, listDocuments, setDocumentPin } from '@/api/documents'
 import { listProjects } from '@/api/projects'
 import { ApiError } from '@/api/errors'
 import { DocumentChangesBadge } from '@/components/docs/DocumentChangesBadge'
@@ -21,7 +21,7 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { filterAndSortDocuments } from '@/lib/documentList'
 import { cn } from '@/lib/utils'
-import type { Document, DocumentDetail, DocumentListFilter } from '@/types/docs'
+import type { Document, DocumentListFilter } from '@/types/docs'
 import { documentTitle } from '@/types/docs'
 import type { ProjectSummary } from '@/types/api'
 import {
@@ -29,10 +29,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  FileText,
   FolderKanban,
+  LoaderCircle,
   Plus,
   Search,
+  Star,
   SlidersHorizontal,
 } from 'lucide-react'
 
@@ -41,6 +42,12 @@ type Scope = 'all' | 'unassigned' | string // string = project slug
 type Stage = 'all' | 'draft' | 'formal'
 
 const DOCUMENTS_PER_PAGE = 100
+
+function PinStar({ pinned }: { pinned: boolean }) {
+  return (
+    <Star aria-hidden className="size-4" stroke="#b77900" fill={pinned ? '#facc15' : 'none'} />
+  )
+}
 
 function scopeFromSearch(raw: string | null): Scope {
   if (!raw) return 'all'
@@ -135,9 +142,10 @@ export function DocumentListPage() {
 
   const [importOpen, setImportOpen] = useState(false)
   const [refilingDocument, setRefilingDocument] = useState<Document | null>(null)
-  const [refiledDocuments, setRefiledDocuments] = useState(
-    () => new Map<string, DocumentDetail>(),
+  const [documentUpdates, setDocumentUpdates] = useState(
+    () => new Map<string, Partial<Pick<Document, 'pin' | 'project_id'>>>(),
   )
+  const [pinBusyIds, setPinBusyIds] = useState(() => new Set<string>())
 
   const [archiving, setArchiving] = useState<Document | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
@@ -187,7 +195,12 @@ export function DocumentListPage() {
   }
 
   async function confirmArchive() {
-    if (!archiving) return
+    if (!archiving || archiveBusy || pinBusyIds.has(archiving.id)) return
+    const currentDocument = listedDocuments.find((document) => document.id === archiving.id)
+    if ((currentDocument ?? archiving).pin === true) {
+      setArchiving(null)
+      return
+    }
     setArchiveBusy(true)
     try {
       await archiveDocument(archiving.id)
@@ -206,22 +219,52 @@ export function DocumentListPage() {
     }
   }
 
+  async function togglePin(document: Document) {
+    if (pinBusyIds.has(document.id) || archiving?.id === document.id) return
+    setPinBusyIds((previous) => new Set(previous).add(document.id))
+    try {
+      const { data } = await setDocumentPin(document.id, document.pin !== true)
+      setDocumentUpdates((previous) => {
+        const next = new Map(previous)
+        next.set(document.id, { ...next.get(document.id), pin: data.pin })
+        return next
+      })
+      flash.success(t(data.pin ? 'docs.pin.success' : 'docs.pin.removed', {
+        title: documentTitle(document),
+      }))
+    } catch (err) {
+      flash.error(err instanceof ApiError ? err.summary : t('docs.pin.failed'))
+    } finally {
+      setPinBusyIds((previous) => {
+        const next = new Set(previous)
+        next.delete(document.id)
+        return next
+      })
+    }
+  }
+
   const listedDocuments = useMemo(() => {
     const documents = (docsQuery.data ?? []).map(
-      (document) => refiledDocuments.get(document.id) ?? document,
+      (document) => ({ ...document, ...documentUpdates.get(document.id) }),
     )
     return listFilter
       ? documents.filter((document) => matchesListFilter(document, listFilter))
       : documents
-  }, [docsQuery.data, listFilter, refiledDocuments])
+  }, [docsQuery.data, listFilter, documentUpdates])
   const docs = useMemo(
     () => filterAndSortDocuments(listedDocuments, titleQuery),
     [listedDocuments, titleQuery],
   )
-  const totalPages = Math.max(1, Math.ceil(docs.length / DOCUMENTS_PER_PAGE))
+  const pinnedDocs = docs.filter((doc) => doc.pin === true)
+  const otherDocs = docs.filter((doc) => doc.pin !== true)
+  const totalPages = Math.max(1, Math.ceil(otherDocs.length / DOCUMENTS_PER_PAGE))
   const currentPage = Math.min(requestedPage, totalPages)
   const pageStart = (currentPage - 1) * DOCUMENTS_PER_PAGE
-  const pageDocs = docs.slice(pageStart, pageStart + DOCUMENTS_PER_PAGE)
+  const pageDocs = otherDocs.slice(pageStart, pageStart + DOCUMENTS_PER_PAGE)
+  const documentGroups = [
+    { id: 'pinned', documents: pinnedDocs },
+    { id: 'other', documents: pageDocs },
+  ]
   const loading =
     projectsQuery.status === 'loading' ||
     (docsReady && docsQuery.status === 'loading' && !docsQuery.data)
@@ -236,7 +279,7 @@ export function DocumentListPage() {
       <div className="rounded-xl border border-border/80 bg-muted/35 p-2.5 shadow-sm">
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
           <div className="flex shrink-0 items-center gap-2 px-1.5 lg:pr-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-primary-soft text-primary">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-muted-foreground">
               <SlidersHorizontal aria-hidden className="size-3.5" />
             </span>
             <span className="text-[0.82rem] font-semibold text-heading">
@@ -308,7 +351,7 @@ export function DocumentListPage() {
                     className={cn(
                       'cursor-pointer rounded-md px-3 text-[0.84rem] transition-colors',
                       stage === item.id
-                        ? 'bg-primary-soft font-semibold text-primary'
+                        ? 'bg-muted font-semibold text-heading'
                         : 'text-muted-foreground hover:bg-muted/60 hover:text-heading',
                     )}
                   >
@@ -370,120 +413,169 @@ export function DocumentListPage() {
         />
       ) : null}
 
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {!loading
-          ? pageDocs.map((doc) => {
-              const project = doc.project_id
-                ? projectById.get(doc.project_id)
-                : null
-              return (
-                <li
-                  key={doc.id}
-                  className={cn(
-                    'relative flex min-h-36 overflow-hidden rounded-xl border bg-card shadow-card transition hover:-translate-y-0.5',
-                    doc.status === 'formal'
-                      ? 'border-[var(--success)]'
-                      : 'border-border hover:border-primary',
-                  )}
-                >
-                  <Link
-                    to={`/documents/${doc.id}`}
-                    aria-label={`${documentTitle(doc)} · ${t(`docs.status.${doc.status}`)}`}
-                    className="absolute inset-0 z-0 rounded-xl text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary hover:no-underline"
-                  />
-                  <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col p-4 pr-12">
-                    <div className="flex min-w-0 items-start gap-3">
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                        <FileText className="size-4" />
-                      </span>
-                      <h2 className="min-w-0 pt-0.5 line-clamp-2 font-serif text-[1rem] leading-snug text-heading">
-                        {documentTitle(doc)}
-                      </h2>
-                    </div>
-                    <span className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[0.8rem] text-muted-foreground">
-                      {doc.status === 'applied' ? (
-                        <Badge variant={project ? 'accent' : 'muted'}>
-                          {project?.name ?? t('docs.unassigned')}
-                        </Badge>
-                      ) : (
-                        <button
-                          type="button"
-                          className="pointer-events-auto cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
-                          aria-label={t('docs.refile.projectBadgeLabel', {
-                            title: documentTitle(doc),
-                            project: project?.name ?? t('docs.unassigned'),
-                          })}
-                          title={t('docs.refile.projectBadgeTitle')}
-                          onClick={() => setRefilingDocument(doc)}
-                        >
-                          <Badge
-                            variant={project ? 'accent' : 'muted'}
-                            className="cursor-pointer transition-colors hover:bg-primary-soft hover:text-primary"
-                          >
-                            {project?.name ?? t('docs.unassigned')}
-                            <ChevronDown aria-hidden className="ml-0.5 size-3" />
-                          </Badge>
-                        </button>
-                      )}
-                      <DocumentChangesBadge
-                        key={`${doc.id}:${doc.latest_revision.id}`}
-                        documentId={doc.id}
-                      />
-                    </span>
-                    {doc.latest_revision.change_summary ? (
-                      <p className="mt-2 line-clamp-1 text-[0.82rem] leading-relaxed text-muted-foreground">
-                        {doc.latest_revision.change_summary}
-                      </p>
-                    ) : null}
-                    {doc.latest_revision.inserted_at ? (
-                      <time
-                        dateTime={doc.latest_revision.inserted_at}
-                        className="mt-auto pt-3 text-[0.76rem] text-muted-foreground"
-                      >
-                        {t('docs.updatedAt', {
-                          time: formatDateTime(doc.latest_revision.inserted_at, locale),
-                        })}
-                      </time>
-                    ) : null}
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="absolute top-3 right-3 z-10 text-muted-foreground hover:text-destructive"
-                    title={t('docs.archive')}
-                    aria-label={t('docs.archive')}
-                    onClick={() => setArchiving(doc)}
-                  >
-                    <Archive className="size-4" />
-                  </Button>
-                </li>
-              )
-            })
-          : null}
-
-        <li className="min-h-36">
-          <button
-            type="button"
-            className="flex size-full min-h-36 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border bg-card text-muted-foreground shadow-card transition hover:-translate-y-0.5 hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            aria-label={t('docs.import')}
-            title={t('docs.import')}
-            onClick={() => setImportOpen(true)}
+      {documentGroups.map((group) => {
+        if (group.id === 'pinned' && (loading || docsQuery.error || unknownProjectSlug)) return null
+        const showHeading = !loading
+        const DocumentHeading = showHeading ? 'h3' : 'h2'
+        return (
+          <section
+            key={group.id}
+            aria-labelledby={showHeading ? `documents-${group.id}-heading` : undefined}
+            className={cn(
+              'space-y-3',
+              group.id === 'pinned' && 'rounded-xl border border-border/80 bg-muted/25 p-4',
+            )}
           >
-            <Plus aria-hidden className="size-8" />
-          </button>
-        </li>
-      </ul>
+            {showHeading ? (
+              <h2 id={`documents-${group.id}-heading`} className="flex items-center gap-2 text-sm font-semibold text-heading">
+                {group.id === 'pinned' ? <PinStar pinned /> : null}
+                {t(group.id === 'pinned' ? 'docs.pinned' : 'docs.otherDocuments')}
+                <span className="font-normal text-muted-foreground">
+                  {group.id === 'pinned' ? pinnedDocs.length : otherDocs.length}
+                </span>
+              </h2>
+            ) : null}
+            {group.id === 'pinned' && group.documents.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t('docs.pin.empty')}</p>
+            ) : null}
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {!loading
+                ? group.documents.map((doc) => {
+                    const project = doc.project_id
+                      ? projectById.get(doc.project_id)
+                      : null
+                    return (
+                      <li
+                        key={doc.id}
+                        className={cn(
+                          'relative flex min-h-36 overflow-hidden rounded-xl border bg-card shadow-card transition hover:-translate-y-0.5',
+                          doc.status === 'formal'
+                            ? 'border-[var(--success)]'
+                            : 'border-border hover:border-input',
+                        )}
+                      >
+                        <Link
+                          to={`/documents/${doc.id}`}
+                          aria-label={`${documentTitle(doc)} · ${t(`docs.status.${doc.status}`)}`}
+                          className="absolute inset-0 z-0 rounded-xl text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading hover:no-underline"
+                        />
+                        <div className={cn(
+                          'pointer-events-none relative z-[1] flex min-w-0 flex-1 flex-col p-4',
+                          doc.pin !== true && 'pr-12',
+                        )}>
+                          <div className="flex min-w-0 items-start gap-3">
+                            <button
+                              type="button"
+                              className="pointer-events-auto flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading disabled:cursor-wait disabled:opacity-60"
+                              title={t(doc.pin === true ? 'docs.pin.unset' : 'docs.pin.set')}
+                              aria-label={t(doc.pin === true ? 'docs.pin.unsetLabel' : 'docs.pin.setLabel', { title: documentTitle(doc) })}
+                              aria-pressed={doc.pin === true}
+                              aria-busy={pinBusyIds.has(doc.id)}
+                              disabled={pinBusyIds.has(doc.id) || archiving?.id === doc.id}
+                              onClick={() => void togglePin(doc)}
+                            >
+                              {pinBusyIds.has(doc.id) ? (
+                                <LoaderCircle aria-hidden className="size-4 animate-spin" />
+                              ) : (
+                                <PinStar pinned={doc.pin === true} />
+                              )}
+                            </button>
+                            <DocumentHeading className="min-w-0 pt-0.5 line-clamp-2 font-serif text-[1rem] leading-snug text-heading">
+                              {documentTitle(doc)}
+                            </DocumentHeading>
+                          </div>
+                          <span className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[0.8rem] text-muted-foreground">
+                            {doc.status === 'applied' ? (
+                              <Badge variant="muted">
+                                {project?.name ?? t('docs.unassigned')}
+                              </Badge>
+                            ) : (
+                              <button
+                                type="button"
+                                className="pointer-events-auto cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-heading focus-visible:ring-offset-1"
+                                aria-label={t('docs.refile.projectBadgeLabel', {
+                                  title: documentTitle(doc),
+                                  project: project?.name ?? t('docs.unassigned'),
+                                })}
+                                title={t('docs.refile.projectBadgeTitle')}
+                                onClick={() => setRefilingDocument(doc)}
+                              >
+                                <Badge
+                                  variant="muted"
+                                  className="cursor-pointer transition-colors hover:bg-muted-hover hover:text-heading"
+                                >
+                                  {project?.name ?? t('docs.unassigned')}
+                                  <ChevronDown aria-hidden className="ml-0.5 size-3" />
+                                </Badge>
+                              </button>
+                            )}
+                            <DocumentChangesBadge
+                              key={`${doc.id}:${doc.latest_revision.id}`}
+                              documentId={doc.id}
+                            />
+                          </span>
+                          {doc.latest_revision.change_summary ? (
+                            <p className="mt-2 line-clamp-1 text-[0.82rem] leading-relaxed text-muted-foreground">
+                              {doc.latest_revision.change_summary}
+                            </p>
+                          ) : null}
+                          {doc.latest_revision.inserted_at ? (
+                            <time
+                              dateTime={doc.latest_revision.inserted_at}
+                              className="mt-auto pt-3 text-[0.76rem] text-muted-foreground"
+                            >
+                              {t('docs.updatedAt', {
+                                time: formatDateTime(doc.latest_revision.inserted_at, locale),
+                              })}
+                            </time>
+                          ) : null}
+                        </div>
+                        {doc.pin !== true ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="absolute top-3 right-3 z-10 text-muted-foreground hover:text-destructive"
+                            title={t('docs.archive')}
+                            aria-label={t('docs.archive')}
+                            disabled={pinBusyIds.has(doc.id)}
+                            onClick={() => setArchiving(doc)}
+                          >
+                            <Archive className="size-4" />
+                          </Button>
+                        ) : null}
+                      </li>
+                    )
+                  })
+                : null}
 
-      {!loading && docs.length > 0 ? (
+              {group.id === 'other' ? (
+                <li className="min-h-36">
+                  <button
+                    type="button"
+                    className="flex size-full min-h-36 cursor-pointer items-center justify-center rounded-xl border border-dashed border-border bg-card text-muted-foreground shadow-card transition hover:-translate-y-0.5 hover:border-input hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading"
+                    aria-label={t('docs.import')}
+                    title={t('docs.import')}
+                    onClick={() => setImportOpen(true)}
+                  >
+                    <Plus aria-hidden className="size-8" />
+                  </button>
+                </li>
+              ) : null}
+            </ul>
+          </section>
+        )
+      })}
+
+      {!loading && otherDocs.length > 0 ? (
         <nav
           className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"
           aria-label={t('docs.pagination.label')}
         >
           <span className="text-[0.84rem] text-muted-foreground">
-            {t('docs.pagination.summary', {
+            {t('docs.pagination.otherSummary', {
               from: pageStart + 1,
-              to: Math.min(pageStart + DOCUMENTS_PER_PAGE, docs.length),
-              total: docs.length,
+              to: Math.min(pageStart + DOCUMENTS_PER_PAGE, otherDocs.length),
+              total: otherDocs.length,
             })}
           </span>
           <div className="flex items-center gap-2">
@@ -527,9 +619,9 @@ export function DocumentListPage() {
         projects={projects}
         onClose={() => setRefilingDocument(null)}
         onRefiled={(document, project) => {
-          setRefiledDocuments((previous) => {
+          setDocumentUpdates((previous) => {
             const next = new Map(previous)
-            next.set(document.id, document)
+            next.set(document.id, { ...next.get(document.id), project_id: document.project_id })
             return next
           })
           setRefilingDocument(null)

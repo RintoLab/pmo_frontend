@@ -71,6 +71,8 @@ export type DocumentLifecycleStatus = 'draft' | 'formal' | 'applied'
 export interface Document {
   id: string
   project_id: string | null
+  /** 是否置顶；置顶文档优先显示。 */
+  pin: boolean
   /** 文档被认到什么程度（勿与拆解 attempt 的 status 混淆） */
   status: DocumentLifecycleStatus
   archived_at: string | null

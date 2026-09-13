@@ -643,6 +643,17 @@ const dict: Record<MessageKey, string> = {
 
   // Document browse (T9.2, top-level)
   'docs.title': 'Documents',
+  'docs.pinned': 'Pinned documents',
+  'docs.otherDocuments': 'Other documents',
+  'docs.pin.set': 'Pin',
+  'docs.pin.unset': 'Unpin',
+  'docs.pin.setLabel': 'Pin “{title}”',
+  'docs.pin.unsetLabel': 'Unpin “{title}”',
+  'docs.pin.success': 'Pinned “{title}”',
+  'docs.pin.removed': 'Unpinned “{title}”',
+  'docs.pin.failed': 'Could not update pin. Please try again.',
+  'docs.pin.empty': 'No pinned documents match these filters. Click the star before a document title to pin it.',
+  'docs.pagination.otherSummary': 'Other documents: {from}–{to} of {total}',
   'docs.desc':
     'Top-level entry to the knowledge base. Projects are just filters; being unassigned is a normal state.',
   'docs.import': 'Import document',

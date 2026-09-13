@@ -24,6 +24,8 @@ export function filterAndSortDocuments(
         : true,
     )
     .sort((left, right) => {
+      const pinDifference = Number(right.pin === true) - Number(left.pin === true)
+      if (pinDifference !== 0) return pinDifference
       const timeDifference = documentTime(right) - documentTime(left)
       if (timeDifference !== 0) return timeDifference
       return documentTitle(left).localeCompare(documentTitle(right))

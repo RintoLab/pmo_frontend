@@ -5,6 +5,8 @@
  *   POST   /documents
  *   GET    /documents/:id
  *   DELETE /documents/:id                       → 软归档
+ *   POST   /documents/:id/pin                  → 置顶
+ *   POST   /documents/:id/unpin                → 取消置顶
  *   POST   /documents/:id/refile                 → 纠正所属项目
  *   POST   /documents/:id/formalize             → draft → formal
  *   POST   /documents/:id/decompose             → 202 attempt
@@ -99,6 +101,19 @@ export async function archiveDocument(
   signal?: AbortSignal,
 ): Promise<void> {
   await api.delete(`/documents/${encodeURIComponent(docId)}`, signal)
+}
+
+/** 设置置顶状态；两种操作均幂等，返回更新后的文档。 */
+export async function setDocumentPin(
+  docId: string,
+  pin: boolean,
+  signal?: AbortSignal,
+): Promise<DataResponse<DocumentDetail>> {
+  return api.post<DataResponse<DocumentDetail>>(
+    `/documents/${encodeURIComponent(docId)}/${pin ? 'pin' : 'unpin'}`,
+    undefined,
+    signal,
+  )
 }
 
 /**

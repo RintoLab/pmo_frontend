@@ -592,6 +592,17 @@ export default {
 
   // 文档浏览（T9.2，顶层入口）
   'docs.title': '文档',
+  'docs.pinned': '置顶文档',
+  'docs.otherDocuments': '其他文档',
+  'docs.pin.set': '置顶',
+  'docs.pin.unset': '取消置顶',
+  'docs.pin.setLabel': '置顶「{title}」',
+  'docs.pin.unsetLabel': '取消置顶「{title}」',
+  'docs.pin.success': '已置顶「{title}」',
+  'docs.pin.removed': '已取消置顶「{title}」',
+  'docs.pin.failed': '更新置顶状态失败，请重试。',
+  'docs.pin.empty': '当前筛选下暂无置顶文档。点击文档标题前的星标即可置顶。',
+  'docs.pagination.otherSummary': '其他文档：第 {from}–{to} 篇，共 {total} 篇',
   'docs.desc': '知识库的顶层入口。项目只是筛选器；未归属任何项目也是正常状态。',
   'docs.import': '导入文档',
   'docs.import.title': '导入文档',

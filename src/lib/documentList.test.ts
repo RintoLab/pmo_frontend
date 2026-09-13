@@ -6,6 +6,7 @@ function document(id: string, title: string, revisedAt: string): Document {
   return {
     id,
     project_id: null,
+    pin: false,
     status: 'draft',
     archived_at: null,
     inserted_at: revisedAt,
@@ -39,6 +40,45 @@ describe('filterAndSortDocuments', () => {
   it('filters titles case-insensitively and keeps newest first', () => {
     expect(filterAndSortDocuments(documents, '  aP  ').map((item) => item.id)).toEqual([
       'newer',
+    ])
+  })
+
+  it('puts pinned documents first, newest first within each group, without mutating input', () => {
+    const input = [
+      documents[2],
+      { ...documents[0], pin: true },
+      documents[1],
+      { ...document('pinned-newer', 'API Reference', '2026-08-15T10:00:00Z'), pin: true },
+    ]
+
+    expect(filterAndSortDocuments(input, '').map((item) => item.id)).toEqual([
+      'pinned-newer', 'older', 'newest', 'newer',
+    ])
+    expect(input.map((item) => item.id)).toEqual([
+      'newest', 'older', 'newer', 'pinned-newer',
+    ])
+    expect(filterAndSortDocuments(input, ' api ').map((item) => item.id)).toEqual([
+      'pinned-newer', 'newer',
+    ])
+  })
+
+  it('prioritizes pinned documents before pagination', () => {
+    const input = [
+      ...Array.from({ length: 100 }, (_, index) =>
+        document(`regular-${index}`, 'Recent document', '2026-09-01T10:00:00Z'),
+      ),
+      { ...documents[0], pin: true },
+    ]
+    const sorted = filterAndSortDocuments(input, '')
+    expect(sorted.slice(0, 100)[0].id).toBe('older')
+    expect(sorted.slice(100).every((item) => !item.pin)).toBe(true)
+  })
+
+  it('treats a missing pin from an older response as unpinned', () => {
+    const { pin: _pin, ...legacyDocument } = documents[2]
+    const input = [legacyDocument as Document, { ...documents[0], pin: true }]
+    expect(filterAndSortDocuments(input, '').map((item) => item.id)).toEqual([
+      'older', 'newest',
     ])
   })
 })
