@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, MessageCircle, MessageSquarePlus, Plus, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, GripVertical, MessageCircle, MessageSquarePlus, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -42,6 +42,41 @@ export function FloatingConversationWindow({
 }) {
   const t = useT()
   const [dragOver, setDragOver] = useState(false)
+  const windowRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{
+    pointerId: number
+    x: number
+    y: number
+    right: number
+    bottom: number
+  } | null>(null)
+  const [position, setPosition] = useState({ right: 20, bottom: 20 })
+  const [moving, setMoving] = useState(false)
+
+  function constrainPosition(next: typeof position) {
+    const element = windowRef.current
+    if (!element) return next
+    return {
+      right: Math.max(8, Math.min(next.right, window.innerWidth - element.offsetWidth - 8)),
+      bottom: Math.max(8, Math.min(next.bottom, window.innerHeight - element.offsetHeight - 8)),
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (expanded) return
+    const keepInViewport = () => setPosition((current) => {
+      const next = constrainPosition(current)
+      return next.right === current.right && next.bottom === current.bottom ? current : next
+    })
+    keepInViewport()
+    const observer = new ResizeObserver(keepInViewport)
+    if (windowRef.current) observer.observe(windowRef.current)
+    window.addEventListener('resize', keepInViewport)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', keepInViewport)
+    }
+  }, [expanded])
 
   useEffect(() => {
     if (!expanded) return
@@ -70,6 +105,8 @@ export function FloatingConversationWindow({
       ) : null}
 
       <div
+        ref={windowRef}
+        style={open && expanded ? undefined : position}
         className={cn(
           'pointer-events-none fixed right-5 bottom-5 z-40 flex flex-col items-end gap-3',
           open && expanded &&
@@ -121,6 +158,69 @@ export function FloatingConversationWindow({
             onDropRefs(refs)
           }}
         >
+          {!expanded ? (
+            <button
+              type="button"
+              aria-label={t('conv.moveWindow')}
+              title={t('conv.moveWindow')}
+              className={cn(
+                'flex h-full w-6 shrink-0 touch-none select-none items-center justify-center text-muted-foreground hover:bg-muted hover:text-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                moving ? 'cursor-grabbing' : 'cursor-grab',
+              )}
+              onPointerDown={(event) => {
+                if (event.button !== 0 || !event.isPrimary) return
+                event.preventDefault()
+                event.currentTarget.focus()
+                event.currentTarget.setPointerCapture(event.pointerId)
+                dragRef.current = {
+                  pointerId: event.pointerId,
+                  x: event.clientX,
+                  y: event.clientY,
+                  ...position,
+                }
+                setMoving(true)
+              }}
+              onPointerMove={(event) => {
+                const drag = dragRef.current
+                if (!drag || drag.pointerId !== event.pointerId) return
+                setPosition(constrainPosition({
+                  right: drag.right + drag.x - event.clientX,
+                  bottom: drag.bottom + drag.y - event.clientY,
+                }))
+              }}
+              onPointerUp={(event) => {
+                if (dragRef.current?.pointerId !== event.pointerId) return
+                dragRef.current = null
+                setMoving(false)
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              }}
+              onPointerCancel={() => {
+                dragRef.current = null
+                setMoving(false)
+              }}
+              onLostPointerCapture={() => {
+                dragRef.current = null
+                setMoving(false)
+              }}
+              onKeyDown={(event) => {
+                const step = event.shiftKey ? 40 : 10
+                const direction = {
+                  ArrowLeft: { right: step, bottom: 0 },
+                  ArrowRight: { right: -step, bottom: 0 },
+                  ArrowUp: { right: 0, bottom: step },
+                  ArrowDown: { right: 0, bottom: -step },
+                }[event.key]
+                if (!direction) return
+                event.preventDefault()
+                setPosition((current) => constrainPosition({
+                  right: current.right + direction.right,
+                  bottom: current.bottom + direction.bottom,
+                }))
+              }}
+            >
+              <GripVertical className="size-3.5" />
+            </button>
+          ) : null}
           <button
             type="button"
             aria-label={open ? t('chat.collapse') : t('chat.open')}

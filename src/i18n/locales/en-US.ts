@@ -1204,6 +1204,7 @@ const dict: Record<MessageKey, string> = {
   'conv.delete': 'Delete topic',
   'conv.deleteAgain': 'Click again to delete',
   'conv.newOptions': 'New topic options',
+  'conv.moveWindow': 'Drag to move the conversation window, or use arrow keys',
   'conv.newFresh': 'New fresh topic',
   'conv.newFreshHint': 'Start a blank chat with no linked resources',
   'conv.back': 'Back to topics',

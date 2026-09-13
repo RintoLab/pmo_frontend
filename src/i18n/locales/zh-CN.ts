@@ -1125,6 +1125,7 @@ export default {
   'conv.delete': '删除话题',
   'conv.deleteAgain': '再次点击删除',
   'conv.newOptions': '新话题选项',
+  'conv.moveWindow': '拖动以移动会话窗口，也可使用方向键',
   'conv.newFresh': '新建空白话题',
   'conv.newFreshHint': '开启全新聊天，不关联任何资源',
   'conv.back': '返回话题列表',
