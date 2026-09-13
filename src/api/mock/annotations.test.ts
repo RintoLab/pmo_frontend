@@ -48,6 +48,20 @@ describe('mock annotation data layer', () => {
     expect(documentLevel.block_id).toBeNull()
   })
 
+  it('creates a selected-text annotation without a comment for AI chat', async () => {
+    const created = await mockCreateAnnotation(DOC_ID, {
+      kind: 'comment',
+      body: '',
+      anchors: [{ block_id: BLOCK_ID, selected_text: '通过批注迭代' }],
+    })
+
+    expect(created.body).toBe('')
+    expect(created.content).toBe('')
+    expect(created.selected_text).toBe('通过批注迭代')
+    expect(created.replies).toEqual([])
+    expect((await mockListAnnotations(DOC_ID)).find((ann) => ann.id === created.id)).toEqual(created)
+  })
+
   it('adds and deletes a human reply without renumbering others', async () => {
     const annotation = (await mockListAnnotations(DOC_ID, { confirmed: false }))[0]!
     const beforePositions = annotation.replies.map((reply) => reply.position)

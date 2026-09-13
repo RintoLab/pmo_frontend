@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Bot,
   Copy,
   MessageSquarePlus,
   ThumbsDown,
@@ -12,58 +13,57 @@ import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { AnnotationKind } from '@/types/docs'
 
+export type SelectionAction = AnnotationKind | 'chat'
+
 const MENU_ITEMS: {
-  kind: AnnotationKind
+  kind: SelectionAction
   icon: LucideIcon
   shortcut: string
   className: string
 }[] = [
   {
+    kind: 'chat',
+    icon: Bot,
+    shortcut: '1',
+    className: 'text-primary hover:bg-primary-soft',
+  },
+  {
     kind: 'agree',
     icon: ThumbsUp,
-    shortcut: '1',
+    shortcut: '2',
     className: 'text-success hover:bg-success-soft',
   },
   {
     kind: 'comment',
     icon: MessageSquarePlus,
-    shortcut: '2',
+    shortcut: '3',
     className: 'text-primary hover:bg-primary-soft',
   },
   {
     kind: 'disagree',
     icon: ThumbsDown,
-    shortcut: '3',
+    shortcut: '4',
     className: 'text-warning hover:bg-warning-soft',
   },
   {
     kind: 'remove',
     icon: Trash2,
-    shortcut: '4',
+    shortcut: '5',
     className: 'text-destructive hover:bg-destructive-soft',
   },
 ]
 
-const SHORTCUT_KIND: Record<string, AnnotationKind> = {
-  '1': 'agree',
-  '2': 'comment',
-  '3': 'disagree',
-  '4': 'remove',
-  Digit1: 'agree',
-  Digit2: 'comment',
-  Digit3: 'disagree',
-  Digit4: 'remove',
-  Numpad1: 'agree',
-  Numpad2: 'comment',
-  Numpad3: 'disagree',
-  Numpad4: 'remove',
-}
+const SHORTCUT_ACTION: Record<string, SelectionAction> = Object.fromEntries(
+  MENU_ITEMS.flatMap(({ kind, shortcut }) =>
+    [shortcut, `Digit${shortcut}`, `Numpad${shortcut}`].map((key) => [key, kind]),
+  ),
+)
 
 /**
  * 划选 / 选中已有批注后的轻量动作菜单。
- * - 新建选区：4 个意图按钮 + 复制
- * - 已有批注：同上 + 删除批注（快捷键仍为 5）
- * 快捷键：隐藏 input 持焦接收 1–4（及可选 5 / Delete）/ Esc、Ctrl/Cmd+C
+ * - 新建选区：AI 对话 + 4 个意图按钮 + 复制
+ * - 已有批注：同上 + 删除批注（快捷键为 6）
+ * 快捷键：隐藏 input 持焦接收 1–5（及可选 6 / Delete）/ Esc、Ctrl/Cmd+C
  *
  * 批注动作会「复用同一锚点新建一条同级批注」，只在锚点能指到具体文字
  * 时才成立；指不到时调用方直接不渲染本组件（见 DocumentPage 的 visible）。
@@ -80,7 +80,7 @@ export function SelectionActionMenu({
   visible: boolean
   anchorRect: DOMRect | null
   busy?: boolean
-  onAction: (kind: AnnotationKind) => void
+  onAction: (kind: SelectionAction) => void
   onCopy: () => void
   onClear: () => void
   /** 传入时展示「删除批注」按钮（选中已有批注） */
@@ -108,7 +108,7 @@ export function SelectionActionMenu({
       setPos(null)
       return
     }
-    const width = showDelete ? 280 : 220
+    const width = showDelete ? 318 : 258
     if (!anchorRect) {
       setPos({ top: 96, left: Math.max(12, window.innerWidth / 2 - width / 2) })
       return
@@ -153,9 +153,9 @@ export function SelectionActionMenu({
 
       if (
         onDeleteRef.current &&
-        (e.key === '5' ||
-          e.code === 'Digit5' ||
-          e.code === 'Numpad5' ||
+        (e.key === '6' ||
+          e.code === 'Digit6' ||
+          e.code === 'Numpad6' ||
           e.key === 'Delete' ||
           e.key === 'Backspace')
       ) {
@@ -166,7 +166,7 @@ export function SelectionActionMenu({
         return
       }
 
-      const kind = SHORTCUT_KIND[e.code] ?? SHORTCUT_KIND[e.key]
+      const kind = SHORTCUT_ACTION[e.code] ?? SHORTCUT_ACTION[e.key]
       if (!kind) return
       if (busyRef.current) return
 
@@ -225,7 +225,7 @@ export function SelectionActionMenu({
       />
 
       {MENU_ITEMS.map((item) => {
-        const label = t(`ann.kind.${item.kind}`)
+        const label = item.kind === 'chat' ? t('ann.menu.chat') : t(`ann.kind.${item.kind}`)
         const hint = `${label} (${item.shortcut})`
         return (
           <button
@@ -275,9 +275,9 @@ export function SelectionActionMenu({
             type="button"
             data-ann-kind="delete-annotation"
             disabled={busy}
-            title={`${t('ann.delete')} (5)`}
-            aria-keyshortcuts="5 Delete"
-            aria-label={`${t('ann.delete')} (5)`}
+            title={`${t('ann.delete')} (6)`}
+            aria-keyshortcuts="6 Delete"
+            aria-label={`${t('ann.delete')} (6)`}
             onClick={() => onDelete?.()}
             className={cn(
               'relative flex size-9 cursor-pointer items-center justify-center rounded-full transition-colors',
@@ -290,7 +290,7 @@ export function SelectionActionMenu({
               aria-hidden
               className="pointer-events-none absolute right-0.5 bottom-0.5 rounded px-0.5 text-[0.55rem] leading-none font-semibold text-current opacity-55"
             >
-              5
+              6
             </kbd>
           </button>
         </>

@@ -91,7 +91,7 @@ import {
   ProposalReviewDialog,
   type ProposalCommitDraft,
 } from '@/components/docs/ProposalReviewDialog'
-import { SelectionActionMenu } from '@/components/docs/SelectionActionMenu'
+import { SelectionActionMenu, type SelectionAction } from '@/components/docs/SelectionActionMenu'
 import { SelectionComposer } from '@/components/docs/SelectionComposer'
 import { TextHighlight } from '@/components/docs/TextHighlight'
 import { PageHeader } from '@/components/PageHeader'
@@ -1547,7 +1547,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }
 
-  async function handleSelectionAction(kind: AnnotationKind) {
+  async function handleSelectionAction(kind: SelectionAction) {
     if (selectionActionLockRef.current) return
 
     let drafts = composeDraftsRef.current.slice()
@@ -1587,8 +1587,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       const actorId = await requireHumanActorId()
       if (!actorId) return
       const created = await createAnnotation(docId, {
-        kind,
-        body: t(`ann.kind.${kind}.defaultBody`) || t(`ann.kind.${kind}`),
+        kind: kind === 'chat' ? 'comment' : kind,
+        body: kind === 'chat' ? '' : t(`ann.kind.${kind}.defaultBody`) || t(`ann.kind.${kind}`),
         anchors: draftsAsAnchors(drafts),
         actor_id: actorId,
       })
@@ -1596,6 +1596,13 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       composeDraftsRef.current = []
       setComposerOpen(false)
       await reloadAnnotations()
+      if (kind === 'chat') {
+        handleNewConversation(
+          [{ type: 'annotation', id: created.data.id, document_id: created.data.document_id }],
+          { fresh: true },
+        )
+        return
+      }
       setFocusedAnnotationId(created.data.id)
       requestAnimationFrame(() => {
         requestAnimationFrame(() => measureFocusToolbar(created.data.id))
@@ -2287,7 +2294,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   ) {
     setRequestedShortcutLabel(null)
     const contextualRefs = fresh
-      ? []
+      ? uniqueRefInputs(refs)
       : reviewMode
         ? withProposalTopicRefs(docId, reviewTopicProposalIds, refs)
         : withDocumentRef(docId, refs)

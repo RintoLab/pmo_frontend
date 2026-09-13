@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   confirmAnnotation,
+  createAnnotation,
   listAnnotations,
   normalizeAnnotation,
   replyAnnotation,
@@ -77,6 +78,41 @@ describe('annotation normalization', () => {
 })
 
 describe('annotation REST API', () => {
+  it('preserves an empty comment and the selected text when creating a chat reference', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/actors')) return jsonResponse({ data: [] })
+      return jsonResponse({ data: { ...rawAnnotation, content: '' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await createAnnotation('doc-1', {
+      actor_id: 'human-1',
+      kind: 'comment',
+      body: '',
+      anchors: [{
+        block_id: 'block-1',
+        block_text: 'A whole paragraph',
+        selected_text: 'paragraph',
+      }],
+    })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/documents/doc-1/annotations',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          actor_id: 'human-1',
+          content: '',
+          block_id: 'block-1',
+          block_text: 'A whole paragraph',
+          selected_text: 'paragraph',
+        }),
+      }),
+    )
+    expect(result.data.body).toBe('')
+    expect(result.data.replies).toEqual([])
+  })
+
   it('encodes confirmation and block filters', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

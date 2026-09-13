@@ -341,8 +341,10 @@ export async function mockCreateAnnotation(
   const kind = input.kind ?? 'comment'
   let content = input.body.trim()
   if (!content) {
-    if (kind === 'comment') throw new Error('mock: body 不能为空')
-    content = kind
+    if (kind !== 'comment') content = kind
+    else if (!input.anchors.some((anchor) => anchor.selected_text?.trim())) {
+      throw new Error('mock: body 不能为空')
+    }
   }
 
   const doc = await mockGetDocument(docId)

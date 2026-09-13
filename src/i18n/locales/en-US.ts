@@ -1121,6 +1121,7 @@ const dict: Record<MessageKey, string> = {
 
   // Annotations (T9.4)
   'ann.menu.label': 'Selection action menu',
+  'ann.menu.chat': 'Chat with AI',
   'ann.menu.copy': 'Copy',
   'ann.menu.copySuccess': 'Selected text copied',
   'ann.menu.copyFailed': 'Could not copy text. Allow clipboard access and try again.',
