@@ -2,6 +2,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
+import { ProjectsMenu } from '@/components/layout/ProjectsMenu'
 import { SettingsMenu } from '@/components/SettingsMenu'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
@@ -43,6 +44,7 @@ export function AppShell() {
               </NavLink>
             </div>
             <nav className="flex items-center gap-1" aria-label={t('nav.main')}>
+              <ProjectsMenu />
               <NavLink
                 to="/documents"
                 className={({ isActive }) => cn(

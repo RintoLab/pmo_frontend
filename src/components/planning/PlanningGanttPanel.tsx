@@ -13,10 +13,12 @@ import { scheduleAndHistoryToGantt } from '@/lib/ganttFromSchedule'
 export function PlanningGanttPanel({
   projectId,
   weekNavigation = false,
+  embedded = false,
   onOpenTask,
 }: {
   projectId?: string
   weekNavigation?: boolean
+  embedded?: boolean
   onOpenTask?: (taskId: string) => void
 }) {
   const { t, locale } = useI18n()
@@ -83,6 +85,7 @@ export function PlanningGanttPanel({
       ) : null}
       <MiniGantt
         schedule={schedule}
+        className={embedded ? 'rounded-none border-0 bg-transparent' : undefined}
         showDateRange={!weekNavigation}
         onOpenTask={onOpenTask}
         headerActions={weekNavigation ? (

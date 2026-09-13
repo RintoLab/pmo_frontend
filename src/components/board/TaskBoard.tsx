@@ -43,14 +43,17 @@ export function TaskBoard({
   className,
   projectNames,
   embedded = false,
+  fillHeight = false,
   columnMaxHeight = DEFAULT_COLUMN_MAX_HEIGHT,
   onOpenCard,
 }: {
   board: TaskBoardData
   className?: string
   projectNames?: ReadonlyMap<string, string>
-  /** 已经嵌在一张卡片（如首页任务工作台）里时，去掉自己的外框与重复标题。 */
+  /** 嵌入工作区时，去掉自己的外框与重复标题。 */
   embedded?: boolean
+  /** 填满父级工作区，任务列表在各泳道内滚动。 */
+  fillHeight?: boolean
   /** 单列卡片区最大高度，任意 CSS 长度；超出列内滚动。 */
   columnMaxHeight?: string
   onOpenCard: (id: string) => void
@@ -110,6 +113,7 @@ export function TaskBoard({
     <div
       className={cn(
         'rounded-lg',
+        fillHeight && 'flex h-full min-h-0 flex-col',
         !embedded && 'overflow-hidden border border-border bg-card',
         className,
       )}
@@ -120,7 +124,7 @@ export function TaskBoard({
     >
       <div
         className={cn(
-          'flex flex-wrap items-center justify-between gap-x-4 gap-y-2',
+          'flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2',
           embedded ? 'pb-2.5' : 'items-start border-b border-border px-4 py-3',
         )}
       >
@@ -254,11 +258,12 @@ export function TaskBoard({
         </div>
       </div>
 
-      <div className={cn('overflow-x-auto', embedded && 'rounded-lg')}>
+      <div className={cn('overflow-x-auto', embedded && 'rounded-lg', fillHeight && 'min-h-0 flex-1')}>
         <div
           className={cn(
             'flex min-w-max items-start gap-3 sm:min-w-0 sm:gap-3.5',
             embedded ? 'p-0' : 'p-3',
+            fillHeight && 'h-full items-stretch',
           )}
         >
           {columns.map((col) => (
@@ -269,6 +274,7 @@ export function TaskBoard({
               cards={col.cards}
               projectNames={projectNames}
               maxHeight={columnMaxHeight}
+              fillHeight={fillHeight}
               onOpenCard={onOpenCard}
             />
           ))}
@@ -277,7 +283,7 @@ export function TaskBoard({
 
       <p
         className={cn(
-          'text-muted-foreground',
+          'shrink-0 text-muted-foreground',
           embedded
             ? 'pt-2.5 text-[0.75rem]'
             : 'border-t border-border px-4 py-2 text-[0.78rem]',
@@ -295,6 +301,7 @@ function BoardColumn({
   cards,
   projectNames,
   maxHeight,
+  fillHeight,
   onOpenCard,
 }: {
   status: BoardTaskStatus
@@ -302,6 +309,7 @@ function BoardColumn({
   cards: BoardCard[]
   projectNames?: ReadonlyMap<string, string>
   maxHeight: string
+  fillHeight: boolean
   onOpenCard: (id: string) => void
 }) {
   const { t } = useI18n()
@@ -312,13 +320,14 @@ function BoardColumn({
     <section
       className={cn(
         'flex w-[min(260px,78vw)] shrink-0 flex-col rounded-lg sm:w-0 sm:min-w-0 sm:flex-1',
+        fillHeight && 'min-h-0',
         // 用底色深浅表达「弱化」，不要用 opacity：整段透明会把 text-muted
         // 往页面底色上混，正文对比度掉到 WCAG AA 4.5:1 以下。
         isCancelled ? 'bg-muted/25' : status === 'done' ? 'bg-muted/40' : 'bg-muted/55',
       )}
       aria-label={`${title} (${cards.length})`}
     >
-      <header className="flex items-center gap-2 px-2.5 pt-2.5 pb-2">
+      <header className="flex shrink-0 items-center gap-2 px-2.5 pt-2.5 pb-2">
         <ColumnDot status={status} />
         <h3
           className={cn(
@@ -336,8 +345,11 @@ function BoardColumn({
       </header>
 
       <ul
-        className="flex min-h-[120px] flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2.5"
-        style={{ maxHeight }}
+        className={cn(
+          'flex min-h-[120px] flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2.5',
+          fillHeight && 'min-h-0 flex-1',
+        )}
+        style={fillHeight ? undefined : { maxHeight }}
       >
         {cards.length === 0 ? (
           <li className="rounded-md border border-dashed border-border/80 px-3 py-6 text-center text-[0.78rem] text-muted-foreground">
