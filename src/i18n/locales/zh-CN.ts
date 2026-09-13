@@ -479,6 +479,7 @@ export default {
   'board.disclaimerLive': '未排期任务收在「待规划」列；点卡片看详情、补估时、取消或重开。领取和开工由客户端做。容器不上板。',
   'board.estimateNone': '未估时',
   'task.difficulty': '难度',
+  'task.difficultyShort': '难',
   'task.difficultyHint': '故事点，不是时长。',
   'task.difficultyNone': '未打点',
   'task.unrated': '{n} 条未打点',

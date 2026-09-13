@@ -346,7 +346,7 @@ function BoardColumn({
 
       <ul
         className={cn(
-          'flex min-h-[120px] flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2.5',
+          'flex min-h-[120px] flex-col gap-1.5 overflow-y-auto overscroll-contain px-2 pb-2.5',
           fillHeight && 'min-h-0 flex-1',
         )}
         style={fillHeight ? undefined : { maxHeight }}
@@ -390,7 +390,7 @@ function BoardCardView({
         type="button"
         onClick={onOpen}
         className={cn(
-          'flex w-full flex-col gap-2 rounded-md border border-border bg-card px-3 py-2.5 text-left shadow-card',
+          'flex w-full min-w-0 flex-col gap-1 rounded-md border border-border bg-card p-2 text-left shadow-sm',
           'outline-none transition hover:-translate-y-px hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/25',
           isCancelled && 'bg-muted/40 shadow-none hover:border-border',
           isBacklog && 'border-dashed bg-muted/20 shadow-none',
@@ -405,42 +405,21 @@ function BoardCardView({
             'border-l-[3px] border-l-info',
         )}
       >
-        <p
-          className={cn(
-            'text-[0.92rem] leading-snug font-medium text-heading',
-            isCancelled &&
-              'text-muted-foreground line-through decoration-muted-foreground/50',
-          )}
-        >
-          {card.title}
-        </p>
-
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.72rem] text-muted-foreground">
-          <PriorityBadge
-            priority={card.priority}
-            muted={isCancelled || isBacklog}
-          />
-          {projectName ? (
-            <span
-              className="min-w-0 max-w-full truncate rounded bg-primary-soft px-1.5 py-0.5 font-semibold text-primary"
-              title={projectName}
-            >
-              {projectName}
-            </span>
-          ) : null}
-          <span
+        <div className="flex min-w-0 items-start gap-1.5">
+          <p
             className={cn(
-              'font-mono text-[0.72rem] tabular-nums',
-              card.difficulty != null ? 'text-heading' : 'text-muted-foreground',
+              'min-w-0 flex-1 line-clamp-2 break-words text-sm leading-5 font-medium text-heading',
+              isCancelled &&
+                'text-muted-foreground line-through decoration-muted-foreground/50',
             )}
-            title={t('task.difficulty')}
+            title={card.title}
           >
-            {card.difficulty != null ? card.difficulty : t('task.difficultyNone')}
-          </span>
+            {card.title}
+          </p>
 
           {!isCancelled && !isBacklog && card.blocked ? (
             <span
-              className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-warning"
+              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-warning-soft px-1 py-0.5 text-[0.625rem] font-semibold text-warning"
               title={t('board.blockedBy', { n: card.blockedBy.length })}
             >
               <Lock className="size-3" aria-hidden />
@@ -451,7 +430,7 @@ function BoardCardView({
 
           {!isCancelled && !isBacklog && card.sourceChanged ? (
             <span
-              className="inline-flex items-center gap-0.5 rounded bg-info-soft px-1.5 py-0.5 text-[0.72rem] font-semibold text-info"
+              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-info-soft px-1 py-0.5 text-[0.625rem] font-semibold text-info"
               title={t('board.sourceChanged')}
             >
               <AlertTriangle className="size-3" aria-hidden />
@@ -460,45 +439,53 @@ function BoardCardView({
           ) : null}
         </div>
 
-        <div className="flex items-start justify-between gap-2 text-[0.72rem] text-muted-foreground">
-          <span className="shrink-0">
+        <div className="flex min-w-0 items-center gap-1 text-[0.625rem] leading-[17px] text-muted-foreground">
+          <PriorityBadge
+            priority={card.priority}
+            muted={isCancelled || isBacklog}
+            className="px-1 py-0 text-[0.6875rem] leading-[18px]"
+          />
+          {projectName ? (
+            <span className="min-w-0 truncate text-primary" title={projectName}>
+              {projectName}
+            </span>
+          ) : null}
+          <span
+            className="shrink-0 whitespace-nowrap"
+            title={`${t('task.difficulty')}: ${card.difficulty ?? t('task.difficultyNone')}`}
+            aria-label={`${t('task.difficulty')}: ${card.difficulty ?? t('task.difficultyNone')}`}
+          >
+            {t('task.difficultyShort')}{card.difficulty ?? '—'}
+          </span>
+          <span className="ml-auto shrink-0 whitespace-nowrap">
             {card.plannedStartOn
               ? formatIsoDay(card.plannedStartOn, locale)
               : t('task.backlog')}
           </span>
-          <span className="flex min-w-0 flex-col items-end gap-0.5 text-right">
-            {hasEstimate ? (
-              <>
-                <span
-                  className={cn(
-                    'font-mono text-[0.78rem] tabular-nums text-heading',
-                    !isCancelled && !card.estimateConfirmed && 'text-warning',
-                  )}
-                >
-                  {formatMinutes(card.estimateHours)}
-                </span>
-                <span
-                  className="font-mono text-[0.7rem] tabular-nums text-muted-foreground"
-                  title={t('board.detail.estimate')}
-                >
-                  {formatThreePointPreview(
-                    card.estimateOptimistic,
-                    card.estimateLikely,
-                    card.estimatePessimistic,
-                  )}
-                </span>
-              </>
-            ) : (
-              <span className="text-[0.72rem] text-muted-foreground">
-                {t('board.estimateNone')}
-              </span>
+          <span aria-hidden className="shrink-0 text-input">·</span>
+          <span
+            className={cn(
+              'shrink-0 whitespace-nowrap',
+              hasEstimate && 'font-mono text-[0.6875rem] tabular-nums text-heading',
+              hasEstimate && !isCancelled && !card.estimateConfirmed && 'text-warning',
             )}
+            title={hasEstimate
+              ? `${t('board.detail.estimate')}: ${formatThreePointPreview(
+                  card.estimateOptimistic,
+                  card.estimateLikely,
+                  card.estimatePessimistic,
+                )}`
+              : undefined}
+          >
+            {hasEstimate
+              ? formatMinutes(card.estimateHours)
+              : t('board.estimateNone')}
           </span>
         </div>
 
         {card.parent ? (
           <p
-            className="truncate text-[0.75rem] text-muted-foreground"
+            className="w-full truncate border-t border-border/50 pt-1 text-[0.625rem] leading-4 text-muted-foreground"
             title={card.parent.title}
           >
             <span className="text-muted-foreground/70">↑ </span>

@@ -519,6 +519,7 @@ const dict: Record<MessageKey, string> = {
     'Unscheduled tasks stay in Backlog. Click a card for details, fill estimates, cancel, or reopen. Claiming and starting are done by the client. Containers stay off the board.',
   'board.estimateNone': 'No estimate',
   'task.difficulty': 'Difficulty',
+  'task.difficultyShort': 'D',
   'task.difficultyHint': 'Story points, not duration.',
   'task.difficultyNone': 'Unrated',
   'task.unrated': '{n} unrated',
