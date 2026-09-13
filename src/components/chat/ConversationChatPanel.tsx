@@ -25,6 +25,7 @@ import {
 } from '@/api/conversations'
 import { getDocument } from '@/api/documents'
 import { getProject } from '@/api/projects'
+import { getTask } from '@/api/tasks'
 import { getConversationWorkingSet } from '@/api/proposals'
 import {
   ConversationDetail,
@@ -33,7 +34,7 @@ import {
 } from '@/components/docs/ConversationPanel'
 import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
 import { WorkingSetReviewButton } from '@/components/docs/WorkingSetReviewDialog'
-import type { ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
+import type { ComposerResourceRef, ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
 import { Spinner } from '@/components/ui/spinner'
 import { useFlash } from '@/components/ui/flashContext'
 import { useAiModelSelection } from '@/hooks/useAiModelSelection'
@@ -53,6 +54,7 @@ import {
   toListItem,
   conversationTitle,
 } from '@/lib/conversations'
+import { withPendingConversationRefs } from '@/lib/conversationDraft'
 import { cn } from '@/lib/utils'
 import {
   chatConversationInput,
@@ -92,7 +94,7 @@ function errorText(error: unknown, fallback: string): string {
  * 数据和生命周期都来自持久化 Conversation；pi session 只是后端的冷热实现细节。
  */
 export type ConversationChatPanelHandle = {
-  startConversation: () => Promise<boolean>
+  startConversation: (resource?: ComposerResourceRef) => Promise<boolean>
   showList: () => void
 }
 
@@ -156,6 +158,7 @@ export const ConversationChatPanel = forwardRef<
   const [channelError, setChannelError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [topicResources, setTopicResources] = useState<TopicResourceRef[]>([])
+  const [draftResources, setDraftResources] = useState<ComposerResourceRef[]>([])
   const [listCollapsed, setListCollapsed] = useState(false)
   const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set())
 
@@ -233,6 +236,8 @@ export const ConversationChatPanel = forwardRef<
             ? `/documents/${encodeURIComponent(resource.document_id)}`
             : resource.type === 'project'
               ? `/projects/${encodeURIComponent(resource.id)}`
+              : resource.type === 'task'
+                ? `/planning?task=${encodeURIComponent(resource.id)}`
               : undefined,
     }))
     setTopicResources(placeholders)
@@ -278,6 +283,10 @@ export const ConversationChatPanel = forwardRef<
           if (resource.type === 'project') {
             const project = await getProject(resource.id)
             return { ...fallback, title: project.data.name }
+          }
+          if (resource.type === 'task') {
+            const task = await getTask(resource.id)
+            return { ...fallback, title: task.data.title }
           }
           if (resource.type === 'attachment') {
             const attachment = await getAttachment(resource.id)
@@ -741,9 +750,14 @@ export const ConversationChatPanel = forwardRef<
     }
   }
 
-  async function startConversation(): Promise<boolean> {
+  async function startConversation(resource?: ComposerResourceRef): Promise<boolean> {
     if (creating) return false
     if (deferCreationUntilFirstMessage) {
+      setDraftResources((previous) => {
+        const resources = view === 'draft' ? previous : []
+        if (!resource || resources.some((item) => item.key === resource.key)) return resources
+        return [...resources, resource]
+      })
       // 重复点击「新话题」时保留当前草稿，避免发送失败后再次创建空话题。
       if (view === 'draft') return true
       detachChannel()
@@ -854,7 +868,13 @@ export const ConversationChatPanel = forwardRef<
       const connected = await connectConversation(conversation.id)
       if (!connected) throw new Error(t('conv.notConnected'))
 
-      await sendMessage(body, refs, selection)
+      // 保留输入框引用的编号，把任务入口带入的引用补在正文末尾。
+      const message = withPendingConversationRefs(
+        body,
+        refs,
+        draftResources.map((item) => item.ref),
+      )
+      await sendMessage(message.body, message.refs, selection)
       draftCreatedRef.current = null
       void reloadConversations()
 
@@ -864,6 +884,7 @@ export const ConversationChatPanel = forwardRef<
       window.setTimeout(() => {
         if (activeIdRef.current !== conversationId) return
         setActiveId(conversationId)
+        setDraftResources([])
         setView('detail')
       }, 0)
     } catch (error) {
@@ -1032,7 +1053,7 @@ export const ConversationChatPanel = forwardRef<
       connecting={connecting || (isDraft && creating)}
       streaming={streaming}
       channelError={channelError}
-      topicResources={isDraft ? [] : topicResources}
+      topicResources={isDraft ? draftResources : topicResources}
       showTopicRefs
       isNewConversation={isDraft}
       showBackAction={!splitLayout}

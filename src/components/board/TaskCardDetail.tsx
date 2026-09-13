@@ -49,6 +49,7 @@ import { Modal } from '@/components/ui/modal'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useFlash } from '@/components/ui/flashContext'
 import { useAsync } from '@/hooks/useAsync'
+import { useConversationLauncher } from '@/hooks/ConversationLauncherContext'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { formatIsoDay } from '@/lib/date'
@@ -115,6 +116,7 @@ export function TaskCardDetail({
 }) {
   const { t, locale } = useI18n()
   const flash = useFlash()
+  const openConversation = useConversationLauncher()
   const [busy, setBusy] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [optimistic, setOptimistic] = useState('')
@@ -343,35 +345,71 @@ export function TaskCardDetail({
             bodyClassName="min-h-0 flex-1 p-0"
             title={
               <span className="block text-xl leading-snug [overflow-wrap:anywhere] md:text-2xl">
-                <span
+                <button
+                  type="button"
+                  aria-description={t('board.detail.copyLink')}
                   className={cn(
+                    'cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
                     isCancelled && 'text-muted-foreground line-through decoration-muted-foreground/50',
                   )}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(`rinto://task/${encodeURIComponent(current.id)}`)
+                      flash.success(t('board.detail.linkCopied'))
+                    } catch {
+                      flash.error(t('board.detail.copyLinkFailed'))
+                    }
+                  }}
                 >
                   {current.title}
-                </span>
+                </button>
               </span>
             }
             headerExtra={
-              <div className="flex flex-wrap items-center gap-2 pt-2">
-                <Badge variant={statusBadgeVariant(current.status)}>
-                  {t(STATUS_LABEL_KEY[current.status])}
-                </Badge>
-                {current.blocked ? (
-                  <Badge variant="warning">
-                    <span className="inline-flex items-center gap-1">
-                      <Lock className="size-3" aria-hidden />
-                      {t('board.blocked')}
-                    </span>
+              <div className="flex items-start justify-between gap-3 pt-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Badge variant={statusBadgeVariant(current.status)}>
+                    {t(STATUS_LABEL_KEY[current.status])}
                   </Badge>
-                ) : null}
-                {current.sourceChanged ? (
-                  <Badge variant="accent">
-                    <span className="inline-flex items-center gap-1">
-                      <AlertTriangle className="size-3" aria-hidden />
-                      {t('board.detail.sourceChangedBadge')}
-                    </span>
-                  </Badge>
+                  {current.blocked ? (
+                    <Badge variant="warning">
+                      <span className="inline-flex items-center gap-1">
+                        <Lock className="size-3" aria-hidden />
+                        {t('board.blocked')}
+                      </span>
+                    </Badge>
+                  ) : null}
+                  {current.sourceChanged ? (
+                    <Badge variant="accent">
+                      <span className="inline-flex items-center gap-1">
+                        <AlertTriangle className="size-3" aria-hidden />
+                        {t('board.detail.sourceChangedBadge')}
+                      </span>
+                    </Badge>
+                  ) : null}
+                </div>
+                {live && openConversation ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="-mt-0.5 shrink-0 rounded-md bg-primary/5 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/10 hover:text-primary"
+                    disabled={busy != null}
+                    onClick={async () => {
+                      const opened = await openConversation({
+                        key: `task:${current.id}`,
+                        type: 'task',
+                        id: current.id,
+                        title: current.title,
+                        href: `/planning?task=${encodeURIComponent(current.id)}`,
+                        ref: { type: 'task', id: current.id },
+                      })
+                      if (opened) onClose()
+                    }}
+                  >
+                    <Sparkles className="size-3.5" aria-hidden />
+                    {t('board.detail.askAi')}
+                  </Button>
                 ) : null}
               </div>
             }

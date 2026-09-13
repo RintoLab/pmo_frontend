@@ -1,6 +1,10 @@
+import { useCallback, useRef } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
+import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
+import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
+import { ConversationLauncherContext } from '@/hooks/ConversationLauncherContext'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { ProjectsMenu } from '@/components/layout/ProjectsMenu'
 import { SettingsMenu } from '@/components/SettingsMenu'
@@ -19,6 +23,10 @@ function isDocumentWorkspacePath(pathname: string): boolean {
 }
 
 export function AppShell() {
+  const chatRef = useRef<ChatWindowHandle>(null)
+  const openConversation = useCallback(async (resource: ComposerResourceRef) => {
+    return await chatRef.current?.openWithReference(resource) ?? false
+  }, [])
   const { t } = useI18n()
   const { pathname } = useLocation()
   // 首页、文档工作区与全局话题页占满剩余视口；其他页保持原内容宽
@@ -30,6 +38,7 @@ export function AppShell() {
   // Provider 挂在壳层：全局主题切换时能立刻取消文档副主题覆盖（不必在文档页）
   return (
     <DocReaderSettingsProvider>
+      <ConversationLauncherContext value={openConversation}>
       <div className="flex h-svh flex-col overflow-hidden">
         <header className="z-20 flex h-14 shrink-0 items-center gap-6 border-b border-border bg-card/90 px-7 backdrop-blur-[10px]">
             <div>
@@ -102,8 +111,9 @@ export function AppShell() {
               </div>
             )}
         </main>
-        <ChatWindow />
+        <ChatWindow ref={chatRef} />
       </div>
+      </ConversationLauncherContext>
     </DocReaderSettingsProvider>
   )
 }

@@ -1,11 +1,15 @@
-import { useMemo, useRef, useState } from 'react'
+import { useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   ConversationChatPanel,
   type ConversationChatPanelHandle,
 } from '@/components/chat/ConversationChatPanel'
 import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
-import type { ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
+import type { ComposerResourceRef, ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
+
+export type ChatWindowHandle = {
+  openWithReference: (resource: ComposerResourceRef) => Promise<boolean>
+}
 
 function mentionContextForPath(pathname: string): ResourceMentionContext {
   if (pathname === '/') return { kind: 'home' }
@@ -31,7 +35,7 @@ function isDocumentWorkspacePath(pathname: string): boolean {
 /**
  * 全局话题入口。文档工作区复用同一浮动窗口外壳，但使用文档自己的批注关联数据。
  */
-export function ChatWindow() {
+export function ChatWindow({ ref }: { ref?: Ref<ChatWindowHandle> }) {
   const { pathname } = useLocation()
   const panelRef = useRef<ConversationChatPanelHandle>(null)
   const mentionContext = useMemo(() => mentionContextForPath(pathname), [pathname])
@@ -65,6 +69,17 @@ export function ChatWindow() {
       setStarting(false)
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    async openWithReference(resource) {
+      if (hidden) return false
+      const started = await panelRef.current?.startConversation(resource)
+      if (!started) return false
+      setExpanded(false)
+      setPanelOpen(true)
+      return true
+    },
+  }))
 
   if (hidden) return null
 
