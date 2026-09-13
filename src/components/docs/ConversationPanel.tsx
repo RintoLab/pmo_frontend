@@ -566,6 +566,7 @@ export function ConversationDetail({
   const [composer, setComposer] = useState('')
   const [composerExpanded, setComposerExpanded] = useState(false)
   const [sending, setSending] = useState(false)
+  const submissionRef = useRef<object | null>(null)
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [renameBusy, setRenameBusy] = useState(false)
@@ -736,6 +737,8 @@ export function ConversationDetail({
   }
 
   useEffect(() => {
+    submissionRef.current = null
+    setSending(false)
     followLatest()
     setComposer('')
     setComposerRefs([])
@@ -752,6 +755,7 @@ export function ConversationDetail({
 
   useEffect(
     () => () => {
+      submissionRef.current = null
       discardAttachments(composerAttachmentsRef.current)
     },
     [],
@@ -815,7 +819,7 @@ export function ConversationDetail({
   }, [isNewConversation, isEmpty, requestedShortcutLabel, quickStartActions, fillQuickStartPrompt, onShortcutApplied])
 
   function addImages(files: FileList | readonly File[] | null) {
-    if (!files || !attachmentActorId) return
+    if (!files || !attachmentActorId || submissionRef.current) return
     for (const sourceFile of Array.from(files)) {
       const clientId = globalThis.crypto?.randomUUID?.() ??
         `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -896,13 +900,6 @@ export function ConversationDetail({
     setComposerAttachments(remaining)
   }
 
-  function clearSentImages() {
-    const sent = composerAttachmentsRef.current
-    composerAttachmentsRef.current = []
-    for (const item of sent) URL.revokeObjectURL(item.previewUrl)
-    setComposerAttachments([])
-  }
-
   async function submit() {
     const body = composer.trim()
     const attachmentBlocked = composerAttachments.some(
@@ -910,7 +907,7 @@ export function ConversationDetail({
     )
     if (
       !body ||
-      sending ||
+      submissionRef.current ||
       connecting ||
       attachmentBlocked ||
       documentLinks.resolving ||
@@ -920,23 +917,40 @@ export function ConversationDetail({
     const attachmentRefs: MessageRefInput[] = composerAttachments.flatMap((item) =>
       item.attachment ? [{ type: 'attachment', id: item.attachment.id }] : [],
     )
+    const submission = {}
+    const sentAttachments = composerAttachmentsRef.current
+    submissionRef.current = submission
     followLatest()
     setSending(true)
+    // 输入立即移到消息区；上传资源暂由本次发送持有，失败后可完整恢复。
+    setComposer('')
+    setComposerRefs([])
+    composerAttachmentsRef.current = []
+    setComposerAttachments([])
+    setMention(null)
+    dismissedMentionStartRef.current = null
     try {
       await onSend(
         compacted.content,
         [...compacted.refs.map((item) => item.ref), ...attachmentRefs],
         usesChatModel ? aiSelection : null,
       )
-      setComposer('')
-      setComposerRefs([])
-      clearSentImages()
-      setMention(null)
-      dismissedMentionStartRef.current = null
+      for (const item of sentAttachments) URL.revokeObjectURL(item.previewUrl)
     } catch {
-      /* 错误由上层展示；保留输入与图片，方便重试。 */
+      // 切换话题/卸载后，不把旧消息恢复到另一个话题的输入框。
+      if (submissionRef.current === submission) {
+        setComposer(composer)
+        setComposerRefs(composerRefs)
+        composerAttachmentsRef.current = sentAttachments
+        setComposerAttachments(sentAttachments)
+      } else {
+        discardAttachments(sentAttachments)
+      }
     } finally {
-      setSending(false)
+      if (submissionRef.current === submission) {
+        submissionRef.current = null
+        setSending(false)
+      }
     }
   }
 
@@ -963,6 +977,10 @@ export function ConversationDetail({
         setDragOverPanel(false)
       }}
       onDrop={(event) => {
+        if (submissionRef.current) {
+          event.preventDefault()
+          return
+        }
         const items = readAnnotationDrag(event.dataTransfer)
         if (items.length === 0) return
         event.preventDefault()
@@ -1353,7 +1371,7 @@ export function ConversationDetail({
                     ? t('conv.composer.emptyPlaceholder')
                     : t('conv.composer.placeholder')
               }
-              disabled={Boolean(connecting)}
+              disabled={Boolean(connecting) || sending}
               onKeyDown={(e) => {
                 // Escape 直接在输入框这一层消费。菜单卸载/重渲染不能参与焦点处理，
                 // 否则 selection 事件会用仍在文本里的 @ 把菜单再次打开。
