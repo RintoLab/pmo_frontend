@@ -13,6 +13,7 @@ import {
   releaseTask,
   reopenTask,
   startTask,
+  transitionTaskWithClaim,
 } from '@/api/tasks'
 import type { Task } from '@/types/tasks'
 
@@ -81,6 +82,88 @@ function jsonResponse(body: unknown, status = 200) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('manual status transitions with automatic claiming', () => {
+  const planned = { ...work, planned_start_on: '2026-09-14' }
+
+  it.each([
+    ['start', 'open', 'in_progress'],
+    ['complete', 'in_progress', 'done'],
+  ] as const)('claims with the token identity before %s', async (action, status, nextStatus) => {
+    const result = { ...planned, status: nextStatus, assignee_id: 'current-actor' }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: { ...planned, status } }))
+      .mockResolvedValueOnce(jsonResponse({ data: { ...planned, status, assignee_id: 'current-actor' } }))
+      .mockResolvedValueOnce(jsonResponse({ data: result }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(transitionTaskWithClaim(work.id, action)).resolves.toEqual({ data: result })
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method, init.body])).toEqual([
+      ['/api/v1/tasks/t-work', 'GET', undefined],
+      ['/api/v1/tasks/t-work/claim', 'POST', undefined],
+      [`/api/v1/tasks/t-work/${action}`, 'POST', undefined],
+    ])
+  })
+
+  it('does not attempt the status change when someone else wins the claim', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: planned }))
+      .mockResolvedValueOnce(jsonResponse({ code: 'task_already_claimed', message: 'Already claimed' }, 409))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(transitionTaskWithClaim(work.id, 'start')).rejects.toMatchObject({ code: 'task_already_claimed' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves existing ownership intact and lets the server enforce permissions', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: { ...planned, assignee_id: 'other-actor' } }))
+      .mockResolvedValueOnce(jsonResponse({ code: 'task_not_yours', message: 'Not yours' }, 403))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(transitionTaskWithClaim(work.id, 'start')).rejects.toMatchObject({ code: 'task_not_yours' })
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/tasks/t-work', '/api/v1/tasks/t-work/start',
+    ])
+  })
+
+  it('re-reads ownership on retry after claiming succeeds but starting fails', async () => {
+    const claimed = { ...planned, assignee_id: 'current-actor' }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: planned }))
+      .mockResolvedValueOnce(jsonResponse({ data: claimed }))
+      .mockResolvedValueOnce(jsonResponse({ code: 'task_blocked', message: 'Blocked' }, 409))
+      .mockResolvedValueOnce(jsonResponse({ data: claimed }))
+      .mockResolvedValueOnce(jsonResponse({ data: { ...claimed, status: 'in_progress' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(transitionTaskWithClaim(work.id, 'start')).rejects.toMatchObject({ code: 'task_blocked' })
+    await expect(transitionTaskWithClaim(work.id, 'start')).resolves.toMatchObject({ data: { status: 'in_progress' } })
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/tasks/t-work', '/api/v1/tasks/t-work/claim', '/api/v1/tasks/t-work/start',
+      '/api/v1/tasks/t-work', '/api/v1/tasks/t-work/start',
+    ])
+  })
+
+  it.each([
+    { ...work },
+    { ...planned, status: 'cancelled' as const },
+    { ...planned, kind: 'summary' as const },
+  ])('does not claim tasks that are no longer eligible for starting', async (task) => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ data: task }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(transitionTaskWithClaim(work.id, 'start')).rejects.toMatchObject({ code: 'task_state_conflict' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reopens completed work without claiming it', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: { ...planned, status: 'done' } }))
+      .mockResolvedValueOnce(jsonResponse({ data: planned }))
+    vi.stubGlobal('fetch', fetchMock)
+    await transitionTaskWithClaim(work.id, 'reopen')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/v1/tasks/t-work', '/api/v1/tasks/t-work/reopen',
+    ])
+  })
 })
 
 describe('parseTask', () => {

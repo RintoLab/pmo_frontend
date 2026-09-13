@@ -503,6 +503,12 @@ export default {
   'board.aria': '迭代 {name} 的任务看板',
   'board.ariaAll': '项目任务看板',
   'board.detail.body': '说明',
+  'board.detail.statusUnavailable': '暂不支持此切换',
+  'board.detail.statusNotSwitchable': '仅待领取、进行中和完成的任务可切换状态。',
+  'board.detail.changeStatus': '切换状态',
+  'board.detail.statusNeedsPlan': '待规划任务不能切换状态，请先安排计划。',
+  'board.detail.autoClaim': '自动领取给我',
+  'board.detail.terminate': '终止任务',
   'board.detail.askAi': '问 AI',
   'board.detail.copyLink': '点击复制任务链接（rinto://）',
   'board.detail.linkCopied': '已复制任务链接',
@@ -545,7 +551,7 @@ export default {
   'board.detail.notStarted': '尚未开始',
   'board.detail.notCompleted': '尚未完成',
   'board.detail.readonlyHint': '当前为只读详情。领取、改估时、裂解、改依赖等任务 API 就绪后在此操作。',
-  'board.detail.readonlyHintLive': '领取和开工由客户端完成。裂解和改依赖稍后。',
+  'board.detail.readonlyHintLive': '开始或完成任务时，未领取的任务会自动领取给你。',
 
   // WBS（design/05 §8，只读结构视图；任务 API 就绪前用示例数据）
   'wbs.title': 'WBS',

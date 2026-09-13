@@ -545,6 +545,12 @@ const dict: Record<MessageKey, string> = {
   'board.aria': 'Task board for iteration {name}',
   'board.ariaAll': 'Project task board',
   'board.detail.body': 'Description',
+  'board.detail.statusUnavailable': 'Transition not supported yet',
+  'board.detail.statusNotSwitchable': 'Only To do, In progress, and Done tasks can change status.',
+  'board.detail.changeStatus': 'Change status',
+  'board.detail.statusNeedsPlan': 'Schedule this task before changing its status.',
+  'board.detail.autoClaim': 'Claim for me automatically',
+  'board.detail.terminate': 'Terminate task',
   'board.detail.askAi': 'Ask AI',
   'board.detail.copyLink': 'Click to copy task link (rinto://)',
   'board.detail.linkCopied': 'Task link copied',
@@ -593,7 +599,7 @@ const dict: Record<MessageKey, string> = {
   'board.detail.readonlyHint':
     'Read-only for now. Claim, edit estimates, split, and edit dependencies land with the task API.',
   'board.detail.readonlyHintLive':
-    'Claiming and starting are done by the client. Split and dependency edits come later.',
+    'Starting or completing an unassigned task automatically claims it for you.',
 
   // WBS (design/05 §8, read-only structure view; sample data until task API is ready)
   'wbs.title': 'WBS',

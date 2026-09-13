@@ -213,6 +213,33 @@ export function reopenTask(
   return mutateTask(`${taskPath(id)}/reopen`, 'POST', undefined, signal)
 }
 
+/** Manual UI transition: claim unassigned work as the authenticated actor first. */
+export async function transitionTaskWithClaim(
+  id: string,
+  action: 'start' | 'complete' | 'reopen',
+  signal?: AbortSignal,
+): Promise<DataResponse<Task>> {
+  const { data: task } = await getTask(id, signal)
+  const expectedStatus = { start: 'open', complete: 'in_progress', reopen: 'done' } as const
+  if (
+    task.kind !== 'work' ||
+    task.status !== expectedStatus[action] ||
+    (action !== 'complete' && task.planned_start_on === null)
+  ) {
+    throw new ApiError({
+      status: 409,
+      code: 'task_state_conflict',
+      message: translate(getActiveLocale(), 'error.code.task_state_conflict'),
+    })
+  }
+
+  if (action === 'reopen') return reopenTask(id, signal)
+  // The claim endpoint uses the token identity and refuses an existing owner.
+  // If it fails, stop here; never overwrite ownership or continue the transition.
+  if (task.assignee_id === null) await claimTask(id, signal)
+  return action === 'start' ? startTask(id, signal) : completeTask(id, undefined, signal)
+}
+
 export function deleteTask(id: string, signal?: AbortSignal): Promise<void> {
   return api.delete(taskPath(id), signal)
 }

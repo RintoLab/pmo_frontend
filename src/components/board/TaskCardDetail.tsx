@@ -5,6 +5,7 @@ import {
   Ban,
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   FileText,
   Flag,
   Gauge,
@@ -12,7 +13,6 @@ import {
   Lock,
   Maximize2,
   Minimize2,
-  MoreHorizontal,
   Sparkles,
   Timer,
   Trash2,
@@ -23,7 +23,7 @@ import {
   deleteTask,
   listTaskDependencies,
   patchTask,
-  reopenTask,
+  transitionTaskWithClaim,
 } from '@/api/tasks'
 import { ApiError } from '@/api/errors'
 import {
@@ -33,6 +33,7 @@ import {
 import { TaskMarkdown } from '@/components/board/TaskMarkdown'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { badgeVariants } from '@/components/ui/badgeVariants'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { TextInput } from '@/components/ui/field'
@@ -67,6 +68,7 @@ import {
   boardCanEstimateTime,
 } from '@/lib/taskEstimation'
 import { cn } from '@/lib/utils'
+import { taskStatusOptions } from '@/lib/taskStatus'
 import {
   TASK_DIFFICULTIES,
   TASK_PRIORITIES,
@@ -93,8 +95,7 @@ const STATUS_DOT: Record<BoardTaskStatus, string> = {
 }
 
 /**
- * 任务详情。网页侧：补三点估时、取消、重开、删除。
- * 领取 / 开工由客户端做。示例数据仍只读。
+ * 任务详情。网页侧：编辑属性、切换状态、问 AI、取消、删除。示例数据仍只读。
  *
  * 布局：左侧阅读说明与来源，右侧编辑属性并查看层级、依赖；窄屏按此顺序堆叠。
  * 属性仍通过下拉与气泡编辑，关闭即持久化。默认宽版，可放大至窗口可用空间。
@@ -187,7 +188,7 @@ export function TaskCardDetail({
   const isCancelled = current.status === 'cancelled'
   const isSummary = current.kind === 'summary'
   const editable = live && !isSummary
-  const canMutateWork = editable
+  const statusOptions = taskStatusOptions(current)
   const canEstimateDifficulty = boardCanEstimateDifficulty({
     kind: current.kind,
     difficulty: current.difficulty ?? null,
@@ -342,14 +343,15 @@ export function TaskCardDetail({
                 : 'max-h-[84dvh] sm:max-w-[1040px]',
             )}
             headerClassName="shrink-0 border-b border-border px-5 pt-5 pb-5 md:px-7"
-            bodyClassName="min-h-0 flex-1 p-0"
+            bodyClassName="flex min-h-0 flex-1 flex-col p-0"
+            footerClassName="mt-0 shrink-0 bg-muted/35 px-5 py-4 md:px-7"
             title={
-              <span className="block text-xl leading-snug [overflow-wrap:anywhere] md:text-2xl">
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xl leading-snug [overflow-wrap:anywhere] md:text-2xl">
                 <button
                   type="button"
                   aria-description={t('board.detail.copyLink')}
                   className={cn(
-                    'cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
+                    'min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
                     isCancelled && 'text-muted-foreground line-through decoration-muted-foreground/50',
                   )}
                   onClick={async () => {
@@ -363,56 +365,74 @@ export function TaskCardDetail({
                 >
                   {current.title}
                 </button>
-              </span>
-            }
-            headerExtra={
-              <div className="flex items-start justify-between gap-3 pt-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Badge variant={statusBadgeVariant(current.status)}>
+                {editable && statusOptions.length > 0 ? (
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild disabled={busy != null}>
+                      <button
+                        type="button"
+                        aria-label={`${t('board.detail.changeStatus')}: ${t(STATUS_LABEL_KEY[current.status])}`}
+                        className={cn(
+                          badgeVariants({ variant: statusBadgeVariant(current.status) }),
+                          'shrink-0 cursor-pointer gap-1.5 font-[family-name:var(--ui)] outline-none transition-colors hover:ring-1 hover:ring-border-strong focus-visible:ring-3 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-55',
+                        )}
+                      >
+                        {t(STATUS_LABEL_KEY[current.status])}
+                        {busy && ['start', 'complete', 'cancel', 'reopen'].includes(busy) ? (
+                          <Loader2 className="size-3 animate-spin" aria-hidden />
+                        ) : (
+                          <ChevronDown className="size-3" aria-hidden />
+                        )}
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      {statusOptions.map((option) => (
+                        <DropdownMenuItem
+                          key={option.status}
+                          disabled={busy != null || !option.action}
+                          onSelect={() => {
+                            const action = option.action
+                            if (busy != null || !action) return
+                            void run(action, () => transitionTaskWithClaim(current.id, action))
+                          }}
+                        >
+                          <span className={cn('size-1.5 rounded-full', STATUS_DOT[option.status])} aria-hidden />
+                          {t(STATUS_LABEL_KEY[option.status])}
+                          {!option.action || option.autoClaim ? (
+                            <span className="ml-2 text-xs text-muted-foreground">
+                              {t(option.autoClaim ? 'board.detail.autoClaim' : 'board.detail.statusUnavailable')}
+                            </span>
+                          ) : null}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <Badge variant={statusBadgeVariant(current.status)} className="font-[family-name:var(--ui)]">
                     {t(STATUS_LABEL_KEY[current.status])}
                   </Badge>
-                  {current.blocked ? (
-                    <Badge variant="warning">
-                      <span className="inline-flex items-center gap-1">
-                        <Lock className="size-3" aria-hidden />
-                        {t('board.blocked')}
-                      </span>
-                    </Badge>
-                  ) : null}
-                  {current.sourceChanged ? (
-                    <Badge variant="accent">
-                      <span className="inline-flex items-center gap-1">
-                        <AlertTriangle className="size-3" aria-hidden />
-                        {t('board.detail.sourceChangedBadge')}
-                      </span>
-                    </Badge>
-                  ) : null}
-                </div>
-                {live && openConversation ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="-mt-0.5 shrink-0 rounded-md bg-primary/5 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/10 hover:text-primary"
-                    disabled={busy != null}
-                    onClick={async () => {
-                      const opened = await openConversation({
-                        key: `task:${current.id}`,
-                        type: 'task',
-                        id: current.id,
-                        title: current.title,
-                        href: `/planning?task=${encodeURIComponent(current.id)}`,
-                        ref: { type: 'task', id: current.id },
-                      })
-                      if (opened) onClose()
-                    }}
-                  >
-                    <Sparkles className="size-3.5" aria-hidden />
-                    {t('board.detail.askAi')}
-                  </Button>
+                )}
+              </span>
+            }
+            headerExtra={current.blocked || current.sourceChanged ? (
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                {current.blocked ? (
+                  <Badge variant="warning">
+                    <span className="inline-flex items-center gap-1">
+                      <Lock className="size-3" aria-hidden />
+                      {t('board.blocked')}
+                    </span>
+                  </Badge>
+                ) : null}
+                {current.sourceChanged ? (
+                  <Badge variant="accent">
+                    <span className="inline-flex items-center gap-1">
+                      <AlertTriangle className="size-3" aria-hidden />
+                      {t('board.detail.sourceChangedBadge')}
+                    </span>
+                  </Badge>
                 ) : null}
               </div>
-            }
+            ) : null}
             headerActions={
               <>
                 <IconButton
@@ -427,59 +447,68 @@ export function TaskCardDetail({
                     <Maximize2 aria-hidden className="size-4" />
                   )}
                 </IconButton>
-                {editable ? (
-                  <DropdownMenu modal={false}>
-                    <DropdownMenuTrigger asChild disabled={busy != null}>
-                      <IconButton title={t('common.actions')} aria-label={t('common.actions')}>
-                        <MoreHorizontal aria-hidden className="size-4" />
-                      </IconButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {current.status === 'backlog' ||
-                      current.status === 'todo' ||
-                      current.status === 'in_progress' ? (
-                        <DropdownMenuItem
-                          disabled={busy != null}
-                          onSelect={() => void run('cancel', () => cancelTask(current.id))}
-                        >
-                          <Ban aria-hidden className="size-4" />
-                          {t('board.cancelTask')}
-                        </DropdownMenuItem>
-                      ) : null}
-                      <DropdownMenuItem
-                        disabled={busy != null}
-                        onSelect={() => setDeleteOpen(true)}
-                        className="text-destructive focus:bg-destructive-soft focus:text-destructive [&_svg]:text-destructive"
-                      >
-                        <Trash2 aria-hidden className="size-4" />
-                        {t('board.detail.delete')}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null}
               </>
             }
             onClose={onClose}
             footer={
-              <div className="flex w-full flex-wrap items-center justify-between gap-3 md:px-2">
+              <div className="flex w-full flex-wrap items-center justify-between gap-3">
                 <p className="text-[0.75rem] text-muted-foreground">
-                  {live ? t('board.detail.readonlyHintLive') : t('board.detail.readonlyHint')}
+                  {live
+                    ? t(current.status === 'backlog' ? 'board.detail.statusNeedsPlan' : statusOptions.length > 0 ? 'board.detail.readonlyHintLive' : 'board.detail.statusNotSwitchable')
+                    : t('board.detail.readonlyHint')}
                 </p>
-                {canMutateWork &&
-                (current.status === 'done' || current.status === 'cancelled') ? (
-                  <Button
-                    size="sm"
-                    loading={busy === 'reopen'}
-                    disabled={busy != null}
-                    onClick={() => void run('reopen', () => reopenTask(current.id))}
-                  >
-                    {t('board.reopen')}
-                  </Button>
+                {live && (openConversation || editable) ? (
+                  <div role="group" aria-label={t('common.actions')} className="ml-auto flex shrink-0 items-center gap-1.5">
+                    {openConversation ? (
+                      <IconButton
+                        title={t('board.detail.askAi')}
+                        aria-label={t('board.detail.askAi')}
+                        className="size-9 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                        disabled={busy != null}
+                        onClick={() => void run('askAi', async () => {
+                          const opened = await openConversation({
+                            key: `task:${current.id}`,
+                            type: 'task',
+                            id: current.id,
+                            title: current.title,
+                            href: `/planning?task=${encodeURIComponent(current.id)}`,
+                            ref: { type: 'task', id: current.id },
+                          })
+                          if (opened) onClose()
+                        })}
+                      >
+                        {busy === 'askAi' ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Sparkles className="size-4" aria-hidden />}
+                      </IconButton>
+                    ) : null}
+                    {editable ? (
+                      <>
+                        {openConversation ? <span aria-hidden className="mx-2 h-5 border-l border-border" /> : null}
+                        <IconButton
+                          title={t('board.detail.terminate')}
+                          aria-label={t('board.detail.terminate')}
+                          className="size-9 hover:bg-warning/10 hover:text-warning"
+                          disabled={busy != null || (current.status !== 'todo' && current.status !== 'in_progress')}
+                          onClick={() => void run('cancel', () => cancelTask(current.id))}
+                        >
+                          {busy === 'cancel' ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Ban className="size-4" aria-hidden />}
+                        </IconButton>
+                        <IconButton
+                          title={t('board.detail.delete')}
+                          aria-label={t('board.detail.delete')}
+                          className="size-9 text-destructive hover:bg-destructive-soft hover:text-destructive"
+                          disabled={busy != null}
+                          onClick={() => setDeleteOpen(true)}
+                        >
+                          <Trash2 className="size-4" aria-hidden />
+                        </IconButton>
+                      </>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
             }
           >
-            <div className="grid min-h-full md:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="grid flex-1 shrink-0 md:grid-cols-[minmax(0,1fr)_300px]">
               <div className="flex min-w-0 flex-col gap-7 p-5 [overflow-wrap:anywhere] md:min-h-[420px] md:p-7">
                 {actionError ? (
                   <Alert variant="error">{actionError}</Alert>

@@ -27,6 +27,7 @@ export function Modal({
   className,
   headerClassName,
   bodyClassName,
+  footerClassName,
 }: {
   open: boolean
   title: ReactNode
@@ -45,6 +46,7 @@ export function Modal({
   className?: string
   headerClassName?: string
   bodyClassName?: string
+  footerClassName?: string
 }) {
   return (
     <Dialog
@@ -81,7 +83,7 @@ export function Modal({
           {headerExtra}
         </DialogHeader>
         <DialogBody className={bodyClassName}>{children}</DialogBody>
-        {footer ? <DialogFooter>{footer}</DialogFooter> : null}
+        {footer ? <DialogFooter className={footerClassName}>{footer}</DialogFooter> : null}
       </DialogContent>
     </Dialog>
   )
