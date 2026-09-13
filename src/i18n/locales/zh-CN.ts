@@ -521,6 +521,7 @@ export default {
   'board.detail.delete': '删除任务',
   'board.detail.deleteConfirm': '删除后无法恢复。这行本不该存在就删；只是不做了请用取消。',
   'board.detail.summaryEstimate': '汇总节点的估时由子任务求和，不能手改。',
+  'board.detail.properties': '任务属性',
   'board.detail.hierarchy': '层级',
   'board.detail.parent': '父任务',
   'board.detail.noParent': '无（顶层）',

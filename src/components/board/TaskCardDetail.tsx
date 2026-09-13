@@ -12,6 +12,7 @@ import {
   Lock,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Sparkles,
   Timer,
   Trash2,
@@ -38,6 +39,7 @@ import { TextInput } from '@/components/ui/field'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -93,9 +95,8 @@ const STATUS_DOT: Record<BoardTaskStatus, string> = {
  * 任务详情。网页侧：补三点估时、取消、重开、删除。
  * 领取 / 开工由客户端做。示例数据仍只读。
  *
- * 布局：难度 / 三点估时 / 实际耗时都收进头部「元信息条」的弹出控件——
- * 难度点值用下拉、估时与耗时用气泡输入框，关闭即持久化；正文只留层级、依赖、
- * 说明与来源。操作收进底栏。
+ * 布局：左侧阅读说明与来源，右侧编辑属性并查看层级、依赖；窄屏按此顺序堆叠。
+ * 属性仍通过下拉与气泡编辑，关闭即持久化。默认宽版，可放大至窗口可用空间。
  */
 export function TaskCardDetail({
   card,
@@ -329,551 +330,572 @@ export function TaskCardDetail({
     >
       {(estimation) => (
         <>
-    <Modal
-      open
-      wide
-      zoomed={zoomed}
-      title={
-        <span className="flex flex-wrap items-center gap-2">
-          <span
+          <Modal
+            open
+            zoomed={zoomed}
             className={cn(
-              isCancelled && 'text-muted-foreground line-through decoration-muted-foreground/50',
+              'overflow-hidden',
+              zoomed
+                ? 'h-[88dvh] max-h-[88dvh] sm:max-w-none'
+                : 'max-h-[84dvh] sm:max-w-[1040px]',
             )}
-          >
-            {current.title}
-          </span>
-          <Badge variant={statusBadgeVariant(current.status)}>
-            {t(STATUS_LABEL_KEY[current.status])}
-          </Badge>
-          {current.blocked ? (
-            <Badge variant="warning">
-              <span className="inline-flex items-center gap-1">
-                <Lock className="size-3" aria-hidden />
-                {t('board.blocked')}
-              </span>
-            </Badge>
-          ) : null}
-          {current.sourceChanged ? (
-            <Badge variant="accent">
-              <span className="inline-flex items-center gap-1">
-                <AlertTriangle className="size-3" aria-hidden />
-                {t('board.detail.sourceChangedBadge')}
-              </span>
-            </Badge>
-          ) : null}
-        </span>
-      }
-      headerExtra={
-        <div className="flex flex-col gap-1 pt-1.5">
-          <div className="-ml-1.5 flex flex-wrap items-center gap-x-1 gap-y-1 text-[0.85rem]">
-            {live ? (
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild disabled={busy != null}>
-                  <MetaButton icon={Flag} label={t('task.priority')}>
-                    {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
-                  </MetaButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuLabel>{t('task.priorityHint')}</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup
-                    value={String(current.priority)}
-                    onValueChange={(value) =>
-                      void run('priority', () =>
-                        patchTask(current.id, {
-                          priority: Number(value) as TaskPriority,
-                        }),
-                      )
-                    }
-                  >
-                    {TASK_PRIORITIES.map((priority) => (
-                      <DropdownMenuRadioItem key={priority} value={String(priority)}>
-                        {formatPriority(priority)} · {t(`task.priority.${priority}`)}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : (
-              <MetaItem icon={Flag} label={t('task.priority')}>
-                {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
-              </MetaItem>
-            )}
-
-            {!isSummary ? (
-              editable ? (
-                <Popover onOpenChange={(next) => { if (!next) commitPlannedDate() }}>
-                  <PopoverTrigger asChild disabled={busy != null}>
-                    <MetaButton icon={CalendarDays} label={t('task.planned')}>
-                      {current.plannedStartOn
-                        ? formatIsoDay(current.plannedStartOn, locale)
-                        : t('task.backlog')}
-                    </MetaButton>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-64" align="start">
-                    <div className="flex flex-col gap-2">
-                      <TextInput
-                        type="date"
-                        value={plannedDate}
-                        disabled={busy != null}
-                        onChange={(event) => setPlannedDate(event.target.value)}
-                      />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy != null || plannedDate === ''}
-                        onClick={() => setPlannedDate('')}
-                      >
-                        {t('task.moveToBacklog')}
-                      </Button>
-                      <p className="text-[0.72rem] leading-snug text-muted-foreground">
-                        {t('task.plannedHint')}
-                      </p>
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              ) : (
-                <MetaItem icon={CalendarDays} label={t('task.planned')}>
-                  {current.plannedStartOn
-                    ? formatIsoDay(current.plannedStartOn, locale)
-                    : t('task.backlog')}
-                </MetaItem>
-              )
-            ) : null}
-
-            {!isSummary ? (
-              editable ? (
-                <span className="inline-flex items-center gap-0.5">
-                  <DropdownMenu modal={false}>
-                    <DropdownMenuTrigger asChild disabled={busy != null}>
-                      <MetaButton icon={Gauge} label={t('task.difficulty')}>
-                        {current.difficulty ?? (
-                          <span className="font-sans font-normal text-muted-foreground">
-                            {t('task.difficultyNone')}
-                          </span>
-                        )}
-                      </MetaButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start">
-                      <DropdownMenuLabel>{t('task.difficultyHint')}</DropdownMenuLabel>
-                      <DropdownMenuRadioGroup
-                        value={String(current.difficulty ?? '')}
-                        onValueChange={(value) =>
-                          void run('difficulty', () =>
-                            patchTask(current.id, {
-                              difficulty: Number(value) as TaskDifficulty,
-                            }),
-                          )
-                        }
-                      >
-                        {TASK_DIFFICULTIES.map((point) => (
-                          <DropdownMenuRadioItem key={point} value={String(point)}>
-                            <span className="font-mono tabular-nums">{point}</span>
-                          </DropdownMenuRadioItem>
-                        ))}
-                      </DropdownMenuRadioGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                  {canEstimateDifficulty ||
-                  estimation.difficulty.running ||
-                  estimation.difficulty.failed ? (
-                    <EstimationIconButton
-                      slot={estimation.difficulty}
-                      label={t('task.difficultyAi')}
-                      busy={estimation.busyKind === 'difficulty'}
-                      disabled={busy != null}
-                      onStart={() => estimation.start('difficulty')}
-                    />
-                  ) : null}
-                </span>
-              ) : (
-                <MetaItem icon={Gauge} label={t('task.difficulty')}>
-                  {current.difficulty ?? (
-                    <span className="font-sans font-normal text-muted-foreground">
-                      {t('task.difficultyNone')}
-                    </span>
+            headerClassName="shrink-0 border-b border-border px-5 pt-5 pb-5 md:px-7"
+            bodyClassName="min-h-0 flex-1 p-0"
+            title={
+              <span className="block text-xl leading-snug [overflow-wrap:anywhere] md:text-2xl">
+                <span
+                  className={cn(
+                    isCancelled && 'text-muted-foreground line-through decoration-muted-foreground/50',
                   )}
-                </MetaItem>
-              )
-            ) : null}
-
-            {editable ? (
-              <span className="inline-flex items-center gap-0.5">
-                <Popover onOpenChange={(next) => { if (!next) commitEstimate() }}>
-                  <PopoverTrigger asChild disabled={busy != null}>
-                    <MetaButton
-                      icon={Timer}
-                      label={t('board.detail.estimateE')}
-                      title={
-                        hasEstimate && !current.estimateConfirmed
-                          ? t('board.estimateUnconfirmed')
-                          : undefined
-                      }
-                    >
-                    {hasEstimate ? (
-                      <>
-                        {current.estimateConfirmed ? '' : '~'}
-                        {formatMinutes(current.estimateHours)}
-                      </>
-                    ) : (
-                      '—'
-                    )}
-                  </MetaButton>
-                </PopoverTrigger>
-                <PopoverContent className="w-64" align="start">
-                  <div className="flex flex-col gap-2.5">
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[
-                        { label: t('board.detail.estimateO'), value: optimistic, set: setOptimistic },
-                        { label: t('board.detail.estimateM'), value: likely, set: setLikely },
-                        { label: t('board.detail.estimateP'), value: pessimistic, set: setPessimistic },
-                      ].map((field) => (
-                        <label key={field.label} className="flex flex-col gap-1">
-                          <span className="text-[0.72rem] text-muted-foreground">
-                            {field.label}
-                          </span>
-                          <TextInput
-                            type="number"
-                            min="0"
-                            max="480"
-                            step="1"
-                            inputMode="numeric"
-                            value={field.value}
-                            disabled={busy != null}
-                            onChange={(event) => field.set(event.target.value)}
-                            className="px-2 py-1.5"
-                          />
-                        </label>
-                      ))}
-                    </div>
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-[0.78rem] text-muted-foreground">
-                        {t('board.detail.estimateE')}
-                      </span>
-                      <span className="font-mono text-[0.95rem] font-semibold tabular-nums text-heading">
-                        {previewE != null ? formatMinutes(previewE) : '—'}
-                      </span>
-                    </div>
-                    <p className="text-[0.72rem] leading-snug text-muted-foreground">
-                      {t('board.detail.estimateHintLive')}
-                    </p>
-                  </div>
-                </PopoverContent>
-                </Popover>
-                {canEstimateTime ||
-                estimation.time.running ||
-                estimation.time.failed ? (
-                  <EstimationIconButton
-                    slot={estimation.time}
-                    label={t('task.estimateAi')}
-                    busy={estimation.busyKind === 'time'}
-                    disabled={busy != null}
-                    onStart={() => estimation.start('time')}
-                  />
-                ) : null}
-              </span>
-            ) : (
-              <MetaItem icon={Timer} label={t('board.detail.estimateE')}>
-                {hasEstimate ? (
-                  <>
-                    {current.estimateConfirmed ? '' : '~'}
-                    {formatMinutes(current.estimateHours)}
-                  </>
-                ) : (
-                  '—'
-                )}
-              </MetaItem>
-            )}
-
-            {editable ? (
-              <Popover onOpenChange={(next) => { if (!next) commitActual() }}>
-                <PopoverTrigger asChild disabled={busy != null}>
-                  <MetaButton icon={CheckCircle2} label={t('task.actual')}>
-                    {current.actualMinutes != null
-                      ? formatHours(minutesToHours(current.actualMinutes))
-                      : '—'}
-                  </MetaButton>
-                </PopoverTrigger>
-                <PopoverContent className="w-56" align="start">
-                  <div className="flex flex-col gap-2">
-                    <TextInput
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputMode="numeric"
-                      aria-label={t('task.actualMinutes')}
-                      value={actualMinutesInput}
-                      disabled={busy != null}
-                      onChange={(event) => setActualMinutesInput(event.target.value)}
-                      className="px-2.5 py-1.5"
-                    />
-                    <p className="text-[0.72rem] leading-snug text-muted-foreground">
-                      {t('task.actualHint')}
-                    </p>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            ) : (
-              <MetaItem icon={CheckCircle2} label={t('task.actual')}>
-                {current.actualMinutes != null
-                  ? formatHours(minutesToHours(current.actualMinutes))
-                  : '—'}
-              </MetaItem>
-            )}
-          </div>
-
-          {summaryNotes.length > 0 ? (
-            <div className="text-[0.75rem] text-muted-foreground">
-              {summaryNotes.join(' · ')}
-            </div>
-          ) : null}
-          {isSummary && live ? (
-            <div className="text-[0.75rem] text-muted-foreground">
-              {t('task.summaryScheduleHint')}
-            </div>
-          ) : null}
-
-          {current.firstPlannedOn ? (
-            <div className="text-[0.75rem] text-muted-foreground">
-              {t('task.firstPlanned')} {formatIsoDay(current.firstPlannedOn, locale, {
-                year: 'numeric',
-                month: 'short',
-                day: 'numeric',
-              })}
-            </div>
-          ) : null}
-
-          {current.startedAt || current.completedAt ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 font-mono text-[0.75rem] tabular-nums text-muted-foreground">
-              {current.startedAt ? (
-                <span>
-                  {t('board.detail.startedAt')} {formatDateTime(current.startedAt, locale)}
-                </span>
-              ) : null}
-              {current.completedAt ? (
-                <span>
-                  {t('board.detail.completedAt')} {formatDateTime(current.completedAt, locale)}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      }
-      headerActions={
-        <>
-          <IconButton
-            title={zoomed ? t('board.detail.zoomOut') : t('board.detail.zoomIn')}
-            aria-label={zoomed ? t('board.detail.zoomOut') : t('board.detail.zoomIn')}
-            aria-pressed={zoomed}
-            onClick={() => setZoomed((v) => !v)}
-          >
-            {zoomed ? (
-              <Minimize2 aria-hidden className="size-4" />
-            ) : (
-              <Maximize2 aria-hidden className="size-4" />
-            )}
-          </IconButton>
-          {editable ? (
-            <>
-              {current.status === 'backlog' ||
-              current.status === 'todo' ||
-              current.status === 'in_progress' ? (
-                <IconButton
-                  title={t('board.cancelTask')}
-                  disabled={busy != null}
-                  onClick={() =>
-                    void run('cancel', () => cancelTask(current.id))
-                  }
                 >
-                  {busy === 'cancel' ? (
-                    <Loader2 aria-hidden className="size-4 animate-spin" />
+                  {current.title}
+                </span>
+              </span>
+            }
+            headerExtra={
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <Badge variant={statusBadgeVariant(current.status)}>
+                  {t(STATUS_LABEL_KEY[current.status])}
+                </Badge>
+                {current.blocked ? (
+                  <Badge variant="warning">
+                    <span className="inline-flex items-center gap-1">
+                      <Lock className="size-3" aria-hidden />
+                      {t('board.blocked')}
+                    </span>
+                  </Badge>
+                ) : null}
+                {current.sourceChanged ? (
+                  <Badge variant="accent">
+                    <span className="inline-flex items-center gap-1">
+                      <AlertTriangle className="size-3" aria-hidden />
+                      {t('board.detail.sourceChangedBadge')}
+                    </span>
+                  </Badge>
+                ) : null}
+              </div>
+            }
+            headerActions={
+              <>
+                <IconButton
+                  title={zoomed ? t('board.detail.zoomOut') : t('board.detail.zoomIn')}
+                  aria-label={zoomed ? t('board.detail.zoomOut') : t('board.detail.zoomIn')}
+                  aria-pressed={zoomed}
+                  onClick={() => setZoomed((v) => !v)}
+                >
+                  {zoomed ? (
+                    <Minimize2 aria-hidden className="size-4" />
                   ) : (
-                    <Ban aria-hidden className="size-4" />
+                    <Maximize2 aria-hidden className="size-4" />
                   )}
                 </IconButton>
-              ) : null}
-              <IconButton
-                title={t('board.detail.delete')}
-                disabled={busy != null}
-                onClick={() => setDeleteOpen(true)}
-                className="text-destructive hover:bg-destructive-soft hover:text-destructive"
+                {editable ? (
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild disabled={busy != null}>
+                      <IconButton title={t('common.actions')} aria-label={t('common.actions')}>
+                        <MoreHorizontal aria-hidden className="size-4" />
+                      </IconButton>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {current.status === 'backlog' ||
+                      current.status === 'todo' ||
+                      current.status === 'in_progress' ? (
+                        <DropdownMenuItem
+                          disabled={busy != null}
+                          onSelect={() => void run('cancel', () => cancelTask(current.id))}
+                        >
+                          <Ban aria-hidden className="size-4" />
+                          {t('board.cancelTask')}
+                        </DropdownMenuItem>
+                      ) : null}
+                      <DropdownMenuItem
+                        disabled={busy != null}
+                        onSelect={() => setDeleteOpen(true)}
+                        className="text-destructive focus:bg-destructive-soft focus:text-destructive [&_svg]:text-destructive"
+                      >
+                        <Trash2 aria-hidden className="size-4" />
+                        {t('board.detail.delete')}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
+              </>
+            }
+            onClose={onClose}
+            footer={
+              <div className="flex w-full flex-wrap items-center justify-between gap-3 md:px-2">
+                <p className="text-[0.75rem] text-muted-foreground">
+                  {live ? t('board.detail.readonlyHintLive') : t('board.detail.readonlyHint')}
+                </p>
+                {canMutateWork &&
+                (current.status === 'done' || current.status === 'cancelled') ? (
+                  <Button
+                    size="sm"
+                    loading={busy === 'reopen'}
+                    disabled={busy != null}
+                    onClick={() => void run('reopen', () => reopenTask(current.id))}
+                  >
+                    {t('board.reopen')}
+                  </Button>
+                ) : null}
+              </div>
+            }
+          >
+            <div className="grid min-h-full md:grid-cols-[minmax(0,1fr)_300px]">
+              <div className="flex min-w-0 flex-col gap-7 p-5 [overflow-wrap:anywhere] md:min-h-[420px] md:p-7">
+                {actionError ? (
+                  <Alert variant="error">{actionError}</Alert>
+                ) : null}
+
+                {estimation.missingActor ? (
+                  <Alert
+                    variant="warning"
+                    title={t('error.code.no_estimation_ai')}
+                  >
+                    <Link to="/settings/actors" className="underline">
+                      {t('task.estimation.openSettings')}
+                    </Link>
+                  </Alert>
+                ) : null}
+
+                <section className="flex flex-col gap-1.5">
+                  <SectionLabel>{t('board.detail.body')}</SectionLabel>
+                  {current.body ? (
+                    live ? (
+                      <div className="min-w-0">
+                        <TaskMarkdown
+                          text={current.body}
+                          className={
+                            zoomed
+                              ? 'text-[1.15rem] leading-8 [&_pre]:text-[1.05rem]'
+                              : 'text-base leading-7'
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <p
+                        className={cn(
+                          'whitespace-pre-wrap text-card-foreground',
+                          zoomed
+                            ? 'text-[1.15rem] leading-8'
+                            : 'text-base leading-7',
+                        )}
+                      >
+                        {current.body}
+                      </p>
+                    )
+                  ) : (
+                    <p
+                      className={cn(
+                        'text-muted-foreground',
+                        zoomed ? 'text-[1.1rem]' : 'text-[0.95rem]',
+                      )}
+                    >
+                      {t('board.detail.bodyEmpty')}
+                    </p>
+                  )}
+                </section>
+
+                <section className="flex flex-col gap-3 border-t border-border pt-6">
+                  <SectionLabel>{t('board.detail.sources')}</SectionLabel>
+                  {current.documentId ? (
+                    <Link
+                      to={`/documents/${encodeURIComponent(current.documentId)}`}
+                      className="inline-flex w-fit items-center gap-1.5 rounded text-[0.88rem] text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/25"
+                    >
+                      <FileText aria-hidden className="size-3.5" />
+                      {t('board.detail.openSourceDoc')}
+                    </Link>
+                  ) : current.sources.length === 0 ? (
+                    <p className="text-[0.88rem] text-muted-foreground">
+                      {t('board.detail.noSources')}
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-2">
+                      {current.sources.map((src) => (
+                        <li key={src.id} className="rounded-lg bg-muted/70 px-3 py-2.5">
+                          <div className="text-[0.88rem] font-medium text-heading">
+                            {src.docTitle}
+                          </div>
+                          <p className="mt-0.5 text-[0.82rem] text-muted-foreground">
+                            {src.excerpt}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {current.sourceChanged ? (
+                    <p className="text-[0.82rem] text-info">{t('board.sourceChanged')}</p>
+                  ) : null}
+                </section>
+
+              </div>
+              <aside
+                aria-label={t('board.detail.properties')}
+                className="flex min-w-0 flex-col gap-6 border-t border-border bg-muted/35 p-5 md:border-t-0 md:border-l"
               >
-                <Trash2 aria-hidden className="size-4" />
-              </IconButton>
-            </>
-          ) : null}
-        </>
-      }
-      onClose={onClose}
-      footer={
-        canMutateWork &&
-        (current.status === 'done' || current.status === 'cancelled') ? (
-          <Button
-            size="sm"
-            loading={busy === 'reopen'}
-            disabled={busy != null}
-            onClick={() => void run('reopen', () => reopenTask(current.id))}
-          >
-            {t('board.reopen')}
-          </Button>
-        ) : undefined
-      }
-    >
-      <div className="flex flex-col gap-5 pt-1">
-        {actionError ? (
-          <Alert variant="error">{actionError}</Alert>
-        ) : null}
+                <section className="flex flex-col gap-3">
+                  <SectionLabel>{t('board.detail.properties')}</SectionLabel>
+                  <div className="flex flex-col gap-3">
+                    <div className="-mx-1.5 flex flex-col gap-1">
+                      {live ? (
+                        <DropdownMenu modal={false}>
+                          <DropdownMenuTrigger asChild disabled={busy != null}>
+                            <MetaButton icon={Flag} label={t('task.priority')}>
+                              {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
+                            </MetaButton>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start">
+                            <DropdownMenuLabel>{t('task.priorityHint')}</DropdownMenuLabel>
+                            <DropdownMenuRadioGroup
+                              value={String(current.priority)}
+                              onValueChange={(value) =>
+                                void run('priority', () =>
+                                  patchTask(current.id, {
+                                    priority: Number(value) as TaskPriority,
+                                  }),
+                                )
+                              }
+                            >
+                              {TASK_PRIORITIES.map((priority) => (
+                                <DropdownMenuRadioItem key={priority} value={String(priority)}>
+                                  {formatPriority(priority)} · {t(`task.priority.${priority}`)}
+                                </DropdownMenuRadioItem>
+                              ))}
+                            </DropdownMenuRadioGroup>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : (
+                        <MetaItem icon={Flag} label={t('task.priority')}>
+                          {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
+                        </MetaItem>
+                      )}
 
-        {estimation.missingActor ? (
-          <Alert
-            variant="warning"
-            title={t('error.code.no_estimation_ai')}
-          >
-            <Link to="/settings/actors" className="underline">
-              {t('task.estimation.openSettings')}
-            </Link>
-          </Alert>
-        ) : null}
+                      {!isSummary ? (
+                        editable ? (
+                          <Popover onOpenChange={(next) => { if (!next) commitPlannedDate() }}>
+                            <PopoverTrigger asChild disabled={busy != null}>
+                              <MetaButton icon={CalendarDays} label={t('task.planned')}>
+                                {current.plannedStartOn
+                                  ? formatIsoDay(current.plannedStartOn, locale)
+                                  : t('task.backlog')}
+                              </MetaButton>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-64" align="start">
+                              <div className="flex flex-col gap-2">
+                                <TextInput
+                                  type="date"
+                                  value={plannedDate}
+                                  disabled={busy != null}
+                                  onChange={(event) => setPlannedDate(event.target.value)}
+                                />
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busy != null || plannedDate === ''}
+                                  onClick={() => setPlannedDate('')}
+                                >
+                                  {t('task.moveToBacklog')}
+                                </Button>
+                                <p className="text-[0.72rem] leading-snug text-muted-foreground">
+                                  {t('task.plannedHint')}
+                                </p>
+                              </div>
+                            </PopoverContent>
+                          </Popover>
+                        ) : (
+                          <MetaItem icon={CalendarDays} label={t('task.planned')}>
+                            {current.plannedStartOn
+                              ? formatIsoDay(current.plannedStartOn, locale)
+                              : t('task.backlog')}
+                          </MetaItem>
+                        )
+                      ) : null}
 
-        <section className="flex flex-col gap-1.5">
-          <SectionLabel>{t('board.detail.hierarchy')}</SectionLabel>
-          <div className="flex flex-col gap-1.5">
-            <RefRow label={t('board.detail.parent')}>
-              {current.parent ? (
-                <RefChip
-                  refItem={current.parent}
-                  cardsById={cardsById}
-                  onOpenCard={onOpenCard}
-                />
-              ) : (
-                <RefEmpty>{t('board.detail.noParent')}</RefEmpty>
-              )}
-            </RefRow>
-            <RefRow label={t('board.detail.children')}>
-              {current.children.length === 0 ? (
-                <RefEmpty>{t('board.detail.noChildren')}</RefEmpty>
-              ) : (
-                current.children.map((child) => (
-                  <RefChip
-                    key={child.id}
-                    refItem={child}
+                      {!isSummary ? (
+                        editable ? (
+                          <span className="flex min-w-0 items-center gap-1">
+                            <DropdownMenu modal={false}>
+                              <DropdownMenuTrigger asChild disabled={busy != null}>
+                                <MetaButton icon={Gauge} label={t('task.difficulty')}>
+                                  {current.difficulty ?? (
+                                    <span className="font-sans font-normal text-muted-foreground">
+                                      {t('task.difficultyNone')}
+                                    </span>
+                                  )}
+                                </MetaButton>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="start">
+                                <DropdownMenuLabel>{t('task.difficultyHint')}</DropdownMenuLabel>
+                                <DropdownMenuRadioGroup
+                                  value={String(current.difficulty ?? '')}
+                                  onValueChange={(value) =>
+                                    void run('difficulty', () =>
+                                      patchTask(current.id, {
+                                        difficulty: Number(value) as TaskDifficulty,
+                                      }),
+                                    )
+                                  }
+                                >
+                                  {TASK_DIFFICULTIES.map((point) => (
+                                    <DropdownMenuRadioItem key={point} value={String(point)}>
+                                      <span className="font-mono tabular-nums">{point}</span>
+                                    </DropdownMenuRadioItem>
+                                  ))}
+                                </DropdownMenuRadioGroup>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                            {canEstimateDifficulty ||
+                            estimation.difficulty.running ||
+                            estimation.difficulty.failed ? (
+                              <EstimationIconButton
+                                slot={estimation.difficulty}
+                                label={t('task.difficultyAi')}
+                                busy={estimation.busyKind === 'difficulty'}
+                                disabled={busy != null}
+                                onStart={() => estimation.start('difficulty')}
+                              />
+                            ) : null}
+                          </span>
+                        ) : (
+                          <MetaItem icon={Gauge} label={t('task.difficulty')}>
+                            {current.difficulty ?? (
+                              <span className="font-sans font-normal text-muted-foreground">
+                                {t('task.difficultyNone')}
+                              </span>
+                            )}
+                          </MetaItem>
+                        )
+                      ) : null}
+
+                      {editable ? (
+                        <span className="flex min-w-0 items-center gap-1">
+                          <Popover onOpenChange={(next) => { if (!next) commitEstimate() }}>
+                            <PopoverTrigger asChild disabled={busy != null}>
+                              <MetaButton
+                                icon={Timer}
+                                label={t('board.detail.estimateE')}
+                                title={
+                                  hasEstimate && !current.estimateConfirmed
+                                    ? t('board.estimateUnconfirmed')
+                                    : undefined
+                                }
+                              >
+                              {hasEstimate ? (
+                                <>
+                                  {current.estimateConfirmed ? '' : '~'}
+                                  {formatMinutes(current.estimateHours)}
+                                </>
+                              ) : (
+                                '—'
+                              )}
+                            </MetaButton>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-64" align="start">
+                            <div className="flex flex-col gap-2.5">
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {[
+                                  { label: t('board.detail.estimateO'), value: optimistic, set: setOptimistic },
+                                  { label: t('board.detail.estimateM'), value: likely, set: setLikely },
+                                  { label: t('board.detail.estimateP'), value: pessimistic, set: setPessimistic },
+                                ].map((field) => (
+                                  <label key={field.label} className="flex flex-col gap-1">
+                                    <span className="text-[0.72rem] text-muted-foreground">
+                                      {field.label}
+                                    </span>
+                                    <TextInput
+                                      type="number"
+                                      min="0"
+                                      max="480"
+                                      step="1"
+                                      inputMode="numeric"
+                                      value={field.value}
+                                      disabled={busy != null}
+                                      onChange={(event) => field.set(event.target.value)}
+                                      className="px-2 py-1.5"
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                              <div className="flex items-baseline justify-between">
+                                <span className="text-[0.78rem] text-muted-foreground">
+                                  {t('board.detail.estimateE')}
+                                </span>
+                                <span className="font-mono text-[0.95rem] font-semibold tabular-nums text-heading">
+                                  {previewE != null ? formatMinutes(previewE) : '—'}
+                                </span>
+                              </div>
+                              <p className="text-[0.72rem] leading-snug text-muted-foreground">
+                                {t('board.detail.estimateHintLive')}
+                              </p>
+                            </div>
+                          </PopoverContent>
+                          </Popover>
+                          {canEstimateTime ||
+                          estimation.time.running ||
+                          estimation.time.failed ? (
+                            <EstimationIconButton
+                              slot={estimation.time}
+                              label={t('task.estimateAi')}
+                              busy={estimation.busyKind === 'time'}
+                              disabled={busy != null}
+                              onStart={() => estimation.start('time')}
+                            />
+                          ) : null}
+                        </span>
+                      ) : (
+                        <MetaItem icon={Timer} label={t('board.detail.estimateE')}>
+                          {hasEstimate ? (
+                            <>
+                              {current.estimateConfirmed ? '' : '~'}
+                              {formatMinutes(current.estimateHours)}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </MetaItem>
+                      )}
+
+                      {editable ? (
+                        <Popover onOpenChange={(next) => { if (!next) commitActual() }}>
+                          <PopoverTrigger asChild disabled={busy != null}>
+                            <MetaButton icon={CheckCircle2} label={t('task.actual')}>
+                              {current.actualMinutes != null
+                                ? formatHours(minutesToHours(current.actualMinutes))
+                                : '—'}
+                            </MetaButton>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-56" align="start">
+                            <div className="flex flex-col gap-2">
+                              <TextInput
+                                type="number"
+                                min="0"
+                                step="1"
+                                inputMode="numeric"
+                                aria-label={t('task.actualMinutes')}
+                                value={actualMinutesInput}
+                                disabled={busy != null}
+                                onChange={(event) => setActualMinutesInput(event.target.value)}
+                                className="px-2.5 py-1.5"
+                              />
+                              <p className="text-[0.72rem] leading-snug text-muted-foreground">
+                                {t('task.actualHint')}
+                              </p>
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                      ) : (
+                        <MetaItem icon={CheckCircle2} label={t('task.actual')}>
+                          {current.actualMinutes != null
+                            ? formatHours(minutesToHours(current.actualMinutes))
+                            : '—'}
+                        </MetaItem>
+                      )}
+                    </div>
+
+                    {summaryNotes.length > 0 ? (
+                      <div className="text-[0.75rem] text-muted-foreground">
+                        {summaryNotes.join(' · ')}
+                      </div>
+                    ) : null}
+                    {isSummary && live ? (
+                      <div className="text-[0.75rem] text-muted-foreground">
+                        {t('task.summaryScheduleHint')}
+                      </div>
+                    ) : null}
+
+                    {current.firstPlannedOn ? (
+                      <div className="text-[0.75rem] text-muted-foreground">
+                        {t('task.firstPlanned')} {formatIsoDay(current.firstPlannedOn, locale, {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </div>
+                    ) : null}
+
+                    {current.startedAt || current.completedAt ? (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 font-mono text-[0.75rem] tabular-nums text-muted-foreground">
+                        {current.startedAt ? (
+                          <span>
+                            {t('board.detail.startedAt')} {formatDateTime(current.startedAt, locale)}
+                          </span>
+                        ) : null}
+                        {current.completedAt ? (
+                          <span>
+                            {t('board.detail.completedAt')} {formatDateTime(current.completedAt, locale)}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </section>
+                <div aria-hidden className="border-t border-border" />
+                <section className="flex flex-col gap-1.5">
+                  <SectionLabel>{t('board.detail.hierarchy')}</SectionLabel>
+                  <div className="flex flex-col gap-1.5">
+                    <RefRow label={t('board.detail.parent')}>
+                      {current.parent ? (
+                        <RefChip
+                          refItem={current.parent}
+                          cardsById={cardsById}
+                          onOpenCard={onOpenCard}
+                        />
+                      ) : (
+                        <RefEmpty>{t('board.detail.noParent')}</RefEmpty>
+                      )}
+                    </RefRow>
+                    <RefRow label={t('board.detail.children')}>
+                      {current.children.length === 0 ? (
+                        <RefEmpty>{t('board.detail.noChildren')}</RefEmpty>
+                      ) : (
+                        current.children.map((child) => (
+                          <RefChip
+                            key={child.id}
+                            refItem={child}
+                            cardsById={cardsById}
+                            onOpenCard={onOpenCard}
+                          />
+                        ))
+                      )}
+                    </RefRow>
+                  </div>
+                </section>
+
+                {dependenciesQuery.error ? (
+                  <Alert variant="warning">{dependenciesQuery.error.summary}</Alert>
+                ) : null}
+                <section className="grid gap-5">
+                  <DepGroup
+                    title={t('board.detail.dependsOn')}
+                    empty={t('board.detail.noDependsOn')}
+                    items={dependsOn}
+                    cardsById={cardsById}
+                    onOpenCard={onOpenCard}
+                    highlightBlocked
+                  />
+                  <DepGroup
+                    title={t('board.detail.dependents')}
+                    empty={t('board.detail.noDependents')}
+                    items={dependents}
                     cardsById={cardsById}
                     onOpenCard={onOpenCard}
                   />
-                ))
-              )}
-            </RefRow>
-          </div>
-        </section>
+                </section>
 
-        {dependenciesQuery.error ? (
-          <Alert variant="warning">{dependenciesQuery.error.summary}</Alert>
-        ) : null}
-        <section className="grid gap-4 sm:grid-cols-2">
-          <DepGroup
-            title={t('board.detail.dependsOn')}
-            empty={t('board.detail.noDependsOn')}
-            items={dependsOn}
-            cardsById={cardsById}
-            onOpenCard={onOpenCard}
-            highlightBlocked
-          />
-          <DepGroup
-            title={t('board.detail.dependents')}
-            empty={t('board.detail.noDependents')}
-            items={dependents}
-            cardsById={cardsById}
-            onOpenCard={onOpenCard}
-          />
-        </section>
-
-        <div aria-hidden className="border-t border-border" />
-
-        <section className="flex flex-col gap-1.5">
-          <SectionLabel>{t('board.detail.body')}</SectionLabel>
-          {current.body ? (
-            live ? (
-              <div className="px-2">
-                <TaskMarkdown
-                  text={current.body}
-                  className={
-                    zoomed
-                      ? 'text-[1.15rem] leading-8 [&_pre]:text-[1.05rem]'
-                      : undefined
-                  }
-                />
-              </div>
-            ) : (
-              <p
-                className={cn(
-                  'whitespace-pre-wrap px-2 text-card-foreground',
-                  zoomed
-                    ? 'text-[1.15rem] leading-8'
-                    : 'text-[0.95rem] leading-relaxed',
-                )}
-              >
-                {current.body}
-              </p>
-            )
-          ) : (
-            <p
-              className={cn(
-                'px-2 text-muted-foreground',
-                zoomed ? 'text-[1.1rem]' : 'text-[0.95rem]',
-              )}
-            >
-              {t('board.detail.bodyEmpty')}
-            </p>
-          )}
-        </section>
-
-        <section className="flex flex-col gap-2">
-          <SectionLabel>{t('board.detail.sources')}</SectionLabel>
-          {current.documentId ? (
-            <Link
-              to={`/documents/${encodeURIComponent(current.documentId)}`}
-              className="inline-flex w-fit items-center gap-1.5 rounded text-[0.88rem] text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/25"
-            >
-              <FileText aria-hidden className="size-3.5" />
-              {t('board.detail.openSourceDoc')}
-            </Link>
-          ) : current.sources.length === 0 ? (
-            <p className="text-[0.88rem] text-muted-foreground">
-              {t('board.detail.noSources')}
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {current.sources.map((src) => (
-                <li key={src.id} className="rounded-lg bg-muted/70 px-3 py-2.5">
-                  <div className="text-[0.88rem] font-medium text-heading">
-                    {src.docTitle}
-                  </div>
-                  <p className="mt-0.5 text-[0.82rem] text-muted-foreground">
-                    {src.excerpt}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-          {current.sourceChanged ? (
-            <p className="text-[0.82rem] text-info">{t('board.sourceChanged')}</p>
-          ) : null}
-        </section>
-
-        <p className="text-[0.75rem] text-muted-foreground">
-          {live ? t('board.detail.readonlyHintLive') : t('board.detail.readonlyHint')}
-        </p>
-      </div>
-    </Modal>
-    <ConfirmDialog
-      open={deleteOpen}
-      title={t('board.detail.delete')}
-      confirmLabel={t('common.delete')}
-      loading={busy === 'delete'}
-      onCancel={() => setDeleteOpen(false)}
-      onConfirm={() => void confirmDelete()}
-    >
-      {t('board.detail.deleteConfirm')}
-    </ConfirmDialog>
+              </aside>
+            </div>
+          </Modal>
+          <ConfirmDialog
+            open={deleteOpen}
+            title={t('board.detail.delete')}
+            confirmLabel={t('common.delete')}
+            loading={busy === 'delete'}
+            onCancel={() => setDeleteOpen(false)}
+            onConfirm={() => void confirmDelete()}
+          >
+            {t('board.detail.deleteConfirm')}
+          </ConfirmDialog>
         </>
       )}
     </TaskEstimationController>
@@ -900,7 +922,7 @@ function SectionLabel({ children }: { children: ReactNode }) {
   )
 }
 
-/** 头部元信息条的一项（只读）：图标 + 标签 + 值 */
+/** 侧栏属性：图标与标签靠左，值靠右。 */
 function MetaItem({
   icon: Icon,
   label,
@@ -911,17 +933,17 @@ function MetaItem({
   children: ReactNode
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 px-1.5 py-0.5 text-[0.85rem]">
-      <Icon aria-hidden className="size-3.5 text-muted-foreground" />
+    <span className="flex min-w-0 items-center gap-2 px-1.5 py-2 text-[0.85rem]">
+      <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-mono font-medium tabular-nums text-heading">
+      <span className="ml-auto min-w-0 text-right font-mono font-medium tabular-nums text-heading">
         {children}
       </span>
     </span>
   )
 }
 
-/** 头部元信息条的可点触发器：hover 高亮，点开弹出编辑控件 */
+/** 可编辑属性行，点击打开下拉或气泡。 */
 function MetaButton({
   icon: Icon,
   label,
@@ -937,20 +959,20 @@ function MetaButton({
       type="button"
       {...props}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[0.85rem] outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-55',
+        'flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-2 text-left text-[0.85rem] outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-55',
         props.className,
       )}
     >
-      <Icon aria-hidden className="size-3.5 text-muted-foreground" />
+      <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-mono font-medium tabular-nums text-heading">
+      <span className="ml-auto min-w-0 text-right font-mono font-medium tabular-nums text-heading">
         {children}
       </span>
     </button>
   )
 }
 
-/** 元信息条旁的 AI 估算小按钮：点击直接触发，失败后点同一按钮重试 */
+/** 属性值旁的 AI 估算按钮：点击直接触发，失败后点同一按钮重试。 */
 function EstimationIconButton({
   slot,
   label,

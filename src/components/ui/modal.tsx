@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import {
   Dialog,
   DialogBody,
@@ -23,6 +24,9 @@ export function Modal({
   wide = false,
   zoomed = false,
   hideClose = false,
+  className,
+  headerClassName,
+  bodyClassName,
 }: {
   open: boolean
   title: ReactNode
@@ -38,6 +42,9 @@ export function Modal({
   zoomed?: boolean
   /** 隐藏默认关闭按钮，供 headerActions 自行提供成组的关闭操作。 */
   hideClose?: boolean
+  className?: string
+  headerClassName?: string
+  bodyClassName?: string
 }) {
   return (
     <Dialog
@@ -48,13 +55,14 @@ export function Modal({
     >
       <DialogContent
         showClose={!hideClose}
-        className={
+        className={cn(
           zoomed
             ? 'sm:max-w-[1200px] max-h-[88vh]'
             : wide
               ? 'sm:max-w-[640px]'
-              : undefined
-        }
+              : undefined,
+          className,
+        )}
       >
         {headerActions ? (
           <div
@@ -66,13 +74,13 @@ export function Modal({
             {headerActions}
           </div>
         ) : null}
-        <DialogHeader>
+        <DialogHeader className={headerClassName}>
           <DialogTitle className={headerActions ? 'pr-[92px]' : undefined}>
             {title}
           </DialogTitle>
           {headerExtra}
         </DialogHeader>
-        <DialogBody>{children}</DialogBody>
+        <DialogBody className={bodyClassName}>{children}</DialogBody>
         {footer ? <DialogFooter>{footer}</DialogFooter> : null}
       </DialogContent>
     </Dialog>

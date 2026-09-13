@@ -567,6 +567,7 @@ const dict: Record<MessageKey, string> = {
     'Deletion cannot be undone. Delete if this row should not exist; use Cancel if the work is simply dropped.',
   'board.detail.summaryEstimate':
     'A summary node takes its estimate from its children and cannot be edited.',
+  'board.detail.properties': 'Task properties',
   'board.detail.hierarchy': 'Hierarchy',
   'board.detail.parent': 'Parent',
   'board.detail.noParent': 'None (top-level)',
