@@ -46,7 +46,6 @@ import {
   latestMessagePosition,
   mergeRuntimeErrorTurns,
   mergeTurnsFromHistoryDelta,
-  messageRefsFromInputs,
   messagesToTurns,
   patchTrailingAiTurn,
   resolveActors,
@@ -55,6 +54,7 @@ import {
   conversationTitle,
 } from '@/lib/conversations'
 import { withPendingConversationRefs } from '@/lib/conversationDraft'
+import { optimisticConversationSend } from '@/lib/optimisticConversationSend'
 import { cn } from '@/lib/utils'
 import {
   chatConversationInput,
@@ -791,10 +791,11 @@ export const ConversationChatPanel = forwardRef<
     }
   }
 
-  async function sendMessage(
+  async function promptMessage(
     body: string,
     refs: MessageRefInput[] = [],
     _selection: AiModelSelection | null,
+    meta = activeMeta,
   ) {
     const id = activeIdRef.current
     const client = channelRef.current
@@ -804,7 +805,7 @@ export const ConversationChatPanel = forwardRef<
       throw new Error(message)
     }
 
-    if ((activeMeta?.mode ?? 'actor') !== 'chat' && !activeMeta?.assistant_actor_id) {
+    if ((meta?.mode ?? 'actor') !== 'chat' && !meta?.assistant_actor_id) {
       if (!_selection) throw new Error(t('actors.modelsLoadFailed'))
       const updated = await updateConversation(id, {
         mode: 'chat',
@@ -815,17 +816,6 @@ export const ConversationChatPanel = forwardRef<
       void reloadConversations()
     }
 
-    const localId = `local-${Date.now()}`
-    setTurns((previous) => [
-      ...previous,
-      {
-        id: localId,
-        role: 'user',
-        body,
-        refs: refs.length > 0 ? messageRefsFromInputs(refs) : undefined,
-        inserted_at: new Date().toISOString(),
-      },
-    ])
     setStreaming(true)
     setChannelError(null)
 
@@ -835,13 +825,32 @@ export const ConversationChatPanel = forwardRef<
       refs: refs.length > 0 ? refs : undefined,
     })
     if (!result.ok) {
-      setTurns((previous) => previous.filter((turn) => turn.id !== localId))
       setStreaming(false)
       const message = t('conv.channelError', { reason: result.reason })
       setChannelError(message)
       throw new Error(message)
     }
     void refreshActiveMeta(id).catch(() => undefined)
+  }
+
+  async function sendMessage(
+    body: string,
+    refs: MessageRefInput[] = [],
+    selection: AiModelSelection | null,
+  ) {
+    const id = activeIdRef.current
+    setChannelError(null)
+    try {
+      await optimisticConversationSend({ body, refs }, setTurns, async () => {
+        await promptMessage(body, refs, selection)
+      })
+    } catch (error) {
+      if (activeIdRef.current === id) {
+        setStreaming(false)
+        setChannelError(errorText(error, t('common.saveFailed')))
+      }
+      throw error
+    }
   }
 
   async function sendDraftMessage(
@@ -854,33 +863,34 @@ export const ConversationChatPanel = forwardRef<
 
     setCreating(true)
     setChannelError(null)
+    const message = withPendingConversationRefs(
+      body,
+      refs,
+      draftResources.map((item) => item.ref),
+    )
     try {
-      let conversation = draftCreatedRef.current
-      if (!conversation) {
-        const result = await createConversation(chatConversationInput(selection))
-        conversation = result.data
-        draftCreatedRef.current = conversation
-      }
+      await optimisticConversationSend(message, setTurns, async () => {
+        let conversation = draftCreatedRef.current
+        if (!conversation) {
+          const result = await createConversation(chatConversationInput(selection))
+          conversation = result.data
+          draftCreatedRef.current = conversation
+        }
 
-      activeIdRef.current = conversation.id
-      setActiveId(conversation.id)
-      setActiveMeta(conversation)
-      const connected = await connectConversation(conversation.id)
-      if (!connected) throw new Error(t('conv.notConnected'))
+        activeIdRef.current = conversation.id
+        setActiveId(conversation.id)
+        setActiveMeta(conversation)
+        const connected = await connectConversation(conversation.id)
+        if (!connected) throw new Error(t('conv.notConnected'))
 
-      // 保留输入框引用的编号，把任务入口带入的引用补在正文末尾。
-      const message = withPendingConversationRefs(
-        body,
-        refs,
-        draftResources.map((item) => item.ref),
-      )
-      await sendMessage(message.body, message.refs, selection)
+        await promptMessage(message.body, message.refs, selection, conversation)
+      })
       draftCreatedRef.current = null
       void reloadConversations()
 
       // 先让 ConversationDetail 完成发送后的输入框/附件清理，再切换真实 id。
       // 否则其 conversation.id 变更清理会把刚发送的附件当成草稿删除。
-      const conversationId = conversation.id
+      const conversationId = activeIdRef.current
       window.setTimeout(() => {
         if (activeIdRef.current !== conversationId) return
         setActiveId(conversationId)
@@ -889,7 +899,8 @@ export const ConversationChatPanel = forwardRef<
       }, 0)
     } catch (error) {
       const message = errorText(error, t('common.saveFailed'))
-      if (!channelRef.current?.isJoined) setChannelError(message)
+      setStreaming(false)
+      setChannelError(message)
       flash.error(message)
       throw error
     } finally {

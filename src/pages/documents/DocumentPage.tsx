@@ -162,6 +162,7 @@ import {
   getCachedReviewJob,
   setCachedReviewJob,
 } from '@/lib/reviewJobCache'
+import { optimisticConversationSend } from '@/lib/optimisticConversationSend'
 import { cn } from '@/lib/utils'
 import type {
   Conversation,
@@ -2546,54 +2547,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     if (sendingDraft && !selection) throw new Error(t('actors.modelsLoadFailed'))
     let conversationId = activeConvIdRef.current
 
-    if (sendingDraft) {
-      let conversation = draftCreatedRef.current
-      if (!conversation) {
-        try {
-          const created = await createConversation(chatConversationInput(selection!))
-          conversation = created.data
-          draftCreatedRef.current = conversation
-        } catch (err) {
-          const message =
-            err instanceof ApiError
-              ? err.summary
-              : err instanceof Error
-                ? err.message
-                : t('common.saveFailed')
-          flash.error(message)
-          throw err
-        }
-      }
-
-      conversationId = conversation.id
-      activeConvIdRef.current = conversation.id
-      setActiveConvId(conversation.id)
-      setActiveConvMeta(conversation)
-
-      if (!channelRef.current?.isJoined) {
-        const connected = await connectConversation(conversation.id)
-        if (!connected) throw new Error(t('conv.notConnected'))
-      }
-    }
-
-    if (!conversationId) throw new Error(t('conv.notConnected'))
-
-    if (
-      (activeConvMeta?.mode ?? 'actor') !== 'chat' &&
-      !activeConvMeta?.assistant_actor_id
-    ) {
-      if (!selection) throw new Error(t('actors.modelsLoadFailed'))
-      const updated = await updateConversation(conversationId, {
-        mode: 'chat',
-        ...selection,
-      })
-      if (activeConvIdRef.current !== conversationId) {
-        throw new Error(t('conv.notConnected'))
-      }
-      setActiveConvMeta(updated.data)
-      void reloadConversations()
-    }
-
     // 输入框里的 refs 已由 [type](reference#N) 定位，必须保持在数组前部。
     // 开话题时预填、但没有光标位置的 refs 追加到正文末尾并补上 link。
     const inlineRefs = uniqueRefInputs(droppedRefs)
@@ -2606,28 +2559,67 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       ? `${body}${/\s$/.test(body) ? '' : ' '}${pendingMarkers.join(' ')}`
       : body
     const refs = mergedRefs.length > 0 ? mergedRefs : undefined
-    const localId = `local-${Date.now()}`
-    setActiveTurns((prev) => [
-      ...prev,
-      {
-        id: localId,
-        role: 'user',
-        body: messageBody,
-        refs: refs ? messageRefsFromInputs(refs) : undefined,
-        inserted_at: new Date().toISOString(),
-      },
-    ])
-    setStreamingConv(true)
     setChannelError(null)
     setMissingRefsPrompt(null)
+    try {
+      await optimisticConversationSend({ body: messageBody, refs }, setActiveTurns, async (localId) => {
+        if (sendingDraft) {
+          let conversation = draftCreatedRef.current
+          if (!conversation) {
+            try {
+              const created = await createConversation(chatConversationInput(selection!))
+              conversation = created.data
+              draftCreatedRef.current = conversation
+            } catch (err) {
+              const message =
+                err instanceof ApiError
+                  ? err.summary
+                  : err instanceof Error
+                    ? err.message
+                    : t('common.saveFailed')
+              flash.error(message)
+              throw err
+            }
+          }
 
-    await promptOnChannel({
-      conversationId,
-      body: messageBody,
-      refs,
-      localId,
-    })
-    if (sendingDraft) finishDraftConversation(conversationId)
+          conversationId = conversation.id
+          activeConvIdRef.current = conversation.id
+          setActiveConvId(conversation.id)
+          setActiveConvMeta(conversation)
+
+          if (!channelRef.current?.isJoined) {
+            const connected = await connectConversation(conversation.id)
+            if (!connected) throw new Error(t('conv.notConnected'))
+          }
+        }
+
+        if (!conversationId) throw new Error(t('conv.notConnected'))
+
+        if (
+          !sendingDraft &&
+          (activeConvMeta?.mode ?? 'actor') !== 'chat' &&
+          !activeConvMeta?.assistant_actor_id
+        ) {
+          if (!selection) throw new Error(t('actors.modelsLoadFailed'))
+          const updated = await updateConversation(conversationId, {
+            mode: 'chat',
+            ...selection,
+          })
+          if (activeConvIdRef.current !== conversationId) {
+            throw new Error(t('conv.notConnected'))
+          }
+          setActiveConvMeta(updated.data)
+          void reloadConversations()
+        }
+
+        setStreamingConv(true)
+        await promptOnChannel({ conversationId, body: messageBody, refs, localId })
+        if (sendingDraft) finishDraftConversation(conversationId)
+      })
+    } catch (error) {
+      if (activeConvIdRef.current === conversationId) setStreamingConv(false)
+      throw error
+    }
   }
 
   async function handleSkipMissingRefsAndResend() {
