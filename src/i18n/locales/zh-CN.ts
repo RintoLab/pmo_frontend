@@ -3,6 +3,25 @@
  * key 的全集即全站文案契约：新增语言的字典必须覆盖所有 key（有类型检查）。
  */
 export default {
+  'requirements.title': '需求',
+  'requirements.new': '新建需求',
+  'requirements.subtitle': '记录目标与背景，逐步完善需求。',
+  'requirements.emptyTitle': '还没有需求',
+  'requirements.emptyDescription': '从一个想法开始，描述你希望解决的问题。',
+  'requirements.form.title': '需求标题',
+  'requirements.form.titlePlaceholder': '例如：支持第三方登录',
+  'requirements.form.description': '需求描述',
+  'requirements.form.descriptionHint': '说明背景、目标和预期结果，也可以稍后补充。',
+  'requirements.form.descriptionPlaceholder': '希望解决什么问题？完成后应该是什么样？',
+  'requirements.status.draft': '草稿',
+  'requirements.status.active': '进行中',
+  'requirements.status.completed': '已完成',
+  'requirements.status.cancelled': '已取消',
+  'requirements.back': '返回需求列表',
+  'requirements.archive': '归档需求',
+  'requirements.archiveConfirm': '归档后将从需求列表隐藏，仍可通过原链接查看。需求内容会保留。',
+  'requirements.archivedNotice': '此需求已归档，内容仅供查看。',
+  'requirements.archiveFailed': '归档失败，请重试。',
   // 通用
   'common.cancel': '取消',
   'common.confirm': '确认',

@@ -5,6 +5,25 @@ import type { MessageKey } from '@/i18n'
  * 漏翻会在编译期报错。
  */
 const dict: Record<MessageKey, string> = {
+  'requirements.title': 'Requirements',
+  'requirements.new': 'New requirement',
+  'requirements.subtitle': 'Capture the goal and context, then refine the requirement.',
+  'requirements.emptyTitle': 'No requirements yet',
+  'requirements.emptyDescription': 'Start with an idea and describe the problem you want to solve.',
+  'requirements.form.title': 'Title',
+  'requirements.form.titlePlaceholder': 'For example: Support third-party sign-in',
+  'requirements.form.description': 'Description',
+  'requirements.form.descriptionHint': 'Describe the context, goal and expected outcome. You can add details later.',
+  'requirements.form.descriptionPlaceholder': 'What problem should this solve? What should the result look like?',
+  'requirements.status.draft': 'Draft',
+  'requirements.status.active': 'Active',
+  'requirements.status.completed': 'Completed',
+  'requirements.status.cancelled': 'Cancelled',
+  'requirements.back': 'Back to requirements',
+  'requirements.archive': 'Archive requirement',
+  'requirements.archiveConfirm': 'The requirement will be hidden from the list. Its content and original link will remain available.',
+  'requirements.archivedNotice': 'This requirement is archived and is read-only.',
+  'requirements.archiveFailed': 'Failed to archive. Please try again.',
   // Common
   'common.cancel': 'Cancel',
   'common.confirm': 'Confirm',

@@ -11,13 +11,14 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ListTree, Settings } from 'lucide-react'
+import { ClipboardList, ListTree, Settings } from 'lucide-react'
 import { useAsync } from '@/hooks/useAsync'
 import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { ProjectSettingsTab } from '@/pages/projects/ProjectSettingsTab'
+import { RequirementsTab } from '@/pages/requirements/RequirementsTab'
 
-const PROJECT_TABS = ['wbs', 'settings'] as const
+const PROJECT_TABS = ['wbs', 'requirements', 'settings'] as const
 const PROJECT_TASK_PARAM = 'task'
 type ProjectTab = (typeof PROJECT_TABS)[number]
 
@@ -138,6 +139,10 @@ export function ProjectDetailPage() {
         }}
       >
         <TabsList aria-label={t('project.tabsAria')} variant="line">
+          <TabsTrigger value="requirements" variant="line">
+            <ClipboardList />
+            {t('requirements.title')}
+          </TabsTrigger>
           <TabsTrigger value="wbs" variant="line">
             <ListTree />
             {t('project.tab.wbs')}
@@ -171,6 +176,10 @@ export function ProjectDetailPage() {
               onMutated={tasksQuery.reload}
             />
           )}
+        </TabsContent>
+
+        <TabsContent value="requirements">
+          <RequirementsTab key={project.id} project={project} />
         </TabsContent>
 
         <TabsContent value="settings">

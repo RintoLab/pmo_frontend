@@ -7,6 +7,7 @@ import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
 import { HomePage } from '@/pages/HomePage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
+import { RequirementPage } from '@/pages/requirements/RequirementPage'
 import { ActorsPage } from '@/pages/settings/ActorsPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="documents/:docId/review" element={<DocumentPage reviewMode />} />
         <Route path="projects" element={<Navigate to="/" replace />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />
+        <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />
         <Route path="planning" element={<PlanningRoute />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="conversations" element={<ConversationsPage />} />
