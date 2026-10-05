@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { archiveRequirement, createRequirement, getRequirement, listRequirements, updateRequirement } from './requirements'
+import { prioritizeRequirement, estimateRequirements, archiveRequirement, createRequirement, getRequirement, listRequirements, updateRequirement } from './requirements'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -8,6 +8,22 @@ function jsonResponse(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('project requirement API', () => {
+  it('starts a direct priority update for only the named requirement', async () => {
+    const job = { id: 15, status: 'running' }
+    const fetchMock = vi.fn(async () => jsonResponse({ data: job }, 202))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await prioritizeRequirement('req/id')).toEqual({ data: job })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/requirements/req%2Fid/prioritize', expect.objectContaining({ method: 'POST', body: '{}' }))
+  })
+
+  it('estimates multiple requirements without a project scope', async () => {
+    const entries = [{ requirement_id: 'a', title: 'A', job: { id: 12, status: 'running' }, reason: null }, { requirement_id: 'b', title: 'B', job: null, reason: 'no_tasks' }]
+    const fetchMock = vi.fn(async () => jsonResponse({ data: entries }, 202))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await estimateRequirements(['a', 'b'])).toEqual({ data: entries })
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/requirements/estimate', expect.objectContaining({ method: 'POST', body: JSON.stringify({ requirement_ids: ['a', 'b'] }) }))
+  })
+
   it('creates under the selected project without any repository association', async () => {
     const input = { title: '第三方登录', description: '目标与背景' }
     const fetchMock = vi.fn(async () => jsonResponse({ data: { id: 'req-1', ...input } }, 201))
@@ -38,4 +54,16 @@ describe('project requirement API', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'validation_error', message: 'Invalid', details: { title: ['cannot be blank'] } }, 422)))
     await expect(createRequirement('alpha', { title: '', description: '' })).rejects.toMatchObject({ status: 422, fieldErrors: { title: ['cannot be blank'] } })
   })
+
+  it('lists direct children and sends parent ownership only when creating', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await listRequirements('alpha', undefined, 'parent/id')
+    const input = { title: '短信登录', description: '范围与验收', parent_id: 'parent-id' }
+    await createRequirement('alpha', input)
+    expect(fetchMock.mock.calls).toHaveLength(2)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/v1/projects/alpha/requirements?parent_id=parent%2Fid', expect.objectContaining({ method: 'GET' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/projects/alpha/requirements', expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }))
+  })
+
 })

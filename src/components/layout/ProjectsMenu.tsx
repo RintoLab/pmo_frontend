@@ -88,7 +88,7 @@ export function ProjectsMenu() {
           type="button"
           className={cn(
             'inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[0.82rem] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-heading focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-muted',
-            pathname.startsWith('/projects/') && 'bg-primary-soft text-primary',
+            /^\/projects\/[^/]+$/.test(pathname) && 'bg-primary-soft text-primary',
           )}
         >
           {t('nav.projects')}

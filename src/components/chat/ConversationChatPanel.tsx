@@ -26,6 +26,7 @@ import {
 import { getDocument } from '@/api/documents'
 import { getProject } from '@/api/projects'
 import { getTask } from '@/api/tasks'
+import { getRequirementById } from '@/api/requirements'
 import { getConversationWorkingSet } from '@/api/proposals'
 import {
   ConversationDetail,
@@ -283,6 +284,13 @@ export const ConversationChatPanel = forwardRef<
           if (resource.type === 'project') {
             const project = await getProject(resource.id)
             return { ...fallback, title: project.data.name }
+          }
+          if (resource.type === 'requirement') {
+            const { data: requirement } = await getRequirementById(resource.id)
+            return {
+              ...fallback, title: requirement.title, subtitle: requirement.project.name,
+              href: `/projects/${encodeURIComponent(requirement.project.slug)}/requirements/${encodeURIComponent(requirement.id)}`,
+            }
           }
           if (resource.type === 'task') {
             const task = await getTask(resource.id)

@@ -9,6 +9,7 @@ import type { Task } from '@/types/tasks'
 function task(partial: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
   return {
     project_id: 'p1',
+    requirement_id: 'req1',
     parent_id: null,
     document_id: 'doc-source',
     description: null,

@@ -99,7 +99,7 @@ describe('document decomposition API', () => {
     const tasks = [
       {
         id: 't1',
-        project_id: 'p1',
+        project_id: 'p1', requirement_id: 'req1',
         parent_id: null,
         document_id: 'doc-source',
         title: '后端',

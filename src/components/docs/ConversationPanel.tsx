@@ -1514,6 +1514,7 @@ function resourceLabel(type: string, t: ReturnType<typeof useI18n>['t']): string
   if (type === 'document') return t('conv.ref.document')
   if (type === 'annotation') return t('conv.ref.annotation')
   if (type === 'project') return t('conv.ref.project')
+  if (type === 'requirement') return t('conv.ref.requirement')
   if (type === 'attachment') return t('conv.ref.attachment')
   if (type === 'proposal') return t('conv.ref.proposal')
   return t('conv.ref.resource')

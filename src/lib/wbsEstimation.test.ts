@@ -14,7 +14,7 @@ const rows = [
   { id: 'empty', parent_id: 'root', kind: 'summary' },
 ]
 const root = tasksToWbsForest(rows.map((row) => parseTask({
-  title: row.id, project_id: 'project', status: 'open', kind: 'work', ...row,
+  title: row.id, project_id: 'project', requirement_id: 'req1', status: 'open', kind: 'work', ...row,
 })!)).unscheduled[0]
 const [backend, frontend, release, empty] = root.children
 

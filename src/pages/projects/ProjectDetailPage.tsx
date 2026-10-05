@@ -13,6 +13,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ClipboardList, ListTree, Settings } from 'lucide-react'
 import { useAsync } from '@/hooks/useAsync'
+import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { ProjectSettingsTab } from '@/pages/projects/ProjectSettingsTab'
@@ -35,6 +36,7 @@ export function ProjectDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { t } = useI18n()
   const activeTab = parseProjectTab(searchParams.get('tab'))
+  const { revision: requirementRevision } = useRequirementCards()
 
   const projectQuery = useAsync(
     async (signal) => (await getProject(slug, signal)).data,
@@ -43,7 +45,7 @@ export function ProjectDetailPage() {
 
   const tasksQuery = useAsync(
     async (signal) => (await listProjectTasks(slug, {}, signal)).data,
-    [slug],
+    [slug, requirementRevision],
   )
   const tasks = tasksQuery.data
   const wbsForest = useMemo(() => tasksToWbsForest(tasks ?? []), [tasks])

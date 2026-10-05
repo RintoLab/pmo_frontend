@@ -13,6 +13,7 @@ import type { Task } from '@/types/tasks'
 const task: Task = {
   id: 'task-1',
   project_id: 'project-1',
+    requirement_id: 'req1',
   parent_id: null,
   document_id: null,
   title: '接排期',

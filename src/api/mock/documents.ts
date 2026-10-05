@@ -356,6 +356,8 @@ export async function mockGetDocumentDetail(docId: string): Promise<DocumentDeta
     id: doc.id,
     // 示例页不挂真实项目，避免依赖后端项目列表
     project_id: null,
+    kind: 'general',
+    requirement_id: null,
     pin: false,
     // 示例页视为已采纳文档
     status: 'formal',

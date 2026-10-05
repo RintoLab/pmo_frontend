@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
@@ -10,6 +10,7 @@ import { ProjectsMenu } from '@/components/layout/ProjectsMenu'
 import { SettingsMenu } from '@/components/SettingsMenu'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
+import { RequirementCardsProvider } from '@/pages/requirements/RequirementCardsProvider'
 import { useI18n } from '@/i18n/context'
 
 function isDocumentWorkspacePath(pathname: string): boolean {
@@ -29,6 +30,7 @@ export function AppShell() {
   }, [])
   const { t } = useI18n()
   const { pathname } = useLocation()
+  const isRequirements = pathname === '/requirements' || /^\/projects\/[^/]+\/requirements\//.test(pathname)
   // 首页、文档工作区与全局话题页占满剩余视口；其他页保持原内容宽
   const isHome = pathname === '/'
   const isDocWorkspace = isDocumentWorkspacePath(pathname)
@@ -39,6 +41,7 @@ export function AppShell() {
   return (
     <DocReaderSettingsProvider>
       <ConversationLauncherContext value={openConversation}>
+      <RequirementCardsProvider>
       <div className="flex h-svh flex-col overflow-hidden">
         <header className="z-20 flex h-14 shrink-0 items-center gap-6 border-b border-border bg-card/90 px-7 backdrop-blur-[10px]">
             <div>
@@ -54,6 +57,16 @@ export function AppShell() {
             </div>
             <nav className="flex items-center gap-1" aria-label={t('nav.main')}>
               <ProjectsMenu />
+              <Link
+                to="/requirements"
+                aria-current={isRequirements ? 'page' : undefined}
+                className={cn(
+                  'rounded-md px-2.5 py-1.5 text-[0.82rem] font-semibold text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-heading hover:no-underline',
+                  isRequirements && 'bg-primary-soft text-primary',
+                )}
+              >
+                {t('nav.requirements')}
+              </Link>
               <NavLink
                 to="/documents"
                 className={({ isActive }) => cn(
@@ -113,6 +126,7 @@ export function AppShell() {
         </main>
         <ChatWindow ref={chatRef} />
       </div>
+      </RequirementCardsProvider>
       </ConversationLauncherContext>
     </DocReaderSettingsProvider>
   )

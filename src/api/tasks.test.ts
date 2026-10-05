@@ -20,6 +20,7 @@ import type { Task } from '@/types/tasks'
 const work: Task = {
   id: 't-work',
   project_id: 'p1',
+    requirement_id: 'req1',
   parent_id: 't-sum',
   document_id: 'doc-source',
   title: '写接口',
@@ -48,6 +49,7 @@ const work: Task = {
 const summary: Task = {
   id: 't-sum',
   project_id: 'p1',
+    requirement_id: 'req1',
   parent_id: null,
   document_id: 'doc-source',
   title: '后端',

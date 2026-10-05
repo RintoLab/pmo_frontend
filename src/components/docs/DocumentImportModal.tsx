@@ -15,13 +15,14 @@ import {
 } from '@/lib/documentImport'
 import { cn } from '@/lib/utils'
 import type { ProjectSummary } from '@/types/api'
-import type { DocumentDetail } from '@/types/docs'
+import { DOCUMENT_KINDS, type DocumentDetail, type DocumentKind } from '@/types/docs'
 
 export function DocumentImportModal({
   open,
   projects,
   initialProjectId = '',
   projectLocked = false,
+  requirementId,
   onClose,
   onImported,
 }: {
@@ -29,6 +30,7 @@ export function DocumentImportModal({
   projects: ProjectSummary[]
   initialProjectId?: string
   projectLocked?: boolean
+  requirementId?: string
   onClose: () => void
   onImported: (document: DocumentDetail) => void
 }) {
@@ -36,6 +38,7 @@ export function DocumentImportModal({
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [projectId, setProjectId] = useState(initialProjectId)
+  const [kind, setKind] = useState<DocumentKind>('general')
   const [markdown, setMarkdown] = useState('')
   const [dragging, setDragging] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -46,6 +49,7 @@ export function DocumentImportModal({
     setFile(null)
     setTitle('')
     setProjectId(initialProjectId)
+    setKind('general')
     setMarkdown('')
     setDragging(false)
     setError(null)
@@ -94,6 +98,8 @@ export function DocumentImportModal({
       const { data } = await createDocument({
         title: title.trim(),
         project_id: projectId,
+        kind,
+        requirement_id: requirementId,
         change_summary: t('docs.import.changeSummary'),
         actor_id: actor.id,
         markdown,
@@ -213,6 +219,10 @@ export function DocumentImportModal({
             placeholder={t('docs.form.titlePlaceholder')}
             required
           />
+        </Field>
+
+        <Field label={t('docs.kind.label')} error={error instanceof ApiError ? error.fieldErrors.kind : undefined}>
+          <Select value={kind} onValueChange={(value) => setKind(value as DocumentKind)} options={DOCUMENT_KINDS.map((value) => ({ value, label: t(`docs.kind.${value}`) }))} />
         </Field>
 
         {!projectLocked ? (

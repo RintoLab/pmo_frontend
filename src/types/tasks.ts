@@ -40,7 +40,6 @@ export type TaskUpdateInput = {
   actual_minutes?: number | null
   /** 选入该日期所在周；null = Backlog。 */
   planned_start_on?: string | null
-  priority?: TaskPriority
 }
 
 /**
@@ -68,6 +67,7 @@ export interface EstimationEvent {
 export interface Task {
   id: string
   project_id: string
+  requirement_id: string
   parent_id: string | null
   /**
    * 实现依据。落库任务指向**被拆解的方案文档**，不是任务清单本身。
@@ -101,7 +101,7 @@ export interface Task {
   first_planned_on: string | null
   /** summary：后代中仍在 Backlog 的 work 数；work 为 null。 */
   unscheduled_tasks: number | null
-  /** 1 最高，3 普通；服务端保证永不为 null。 */
+  /** 继承所属需求的当前优先级，只读。1 最高，3 普通。 */
   priority: TaskPriority
   due_on: string | null
   started_at: string | null

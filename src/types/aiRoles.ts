@@ -1,6 +1,6 @@
 import type { ThinkingLevel } from '@/types/api'
 
-export type AIRoleKey = 'topic_naming' | 'task_estimation'
+export type AIRoleKey = 'topic_naming' | 'task_estimation' | 'requirement_prioritization'
 
 /** A system-owned AI job and the model configuration used to run it. */
 export interface AIRole {

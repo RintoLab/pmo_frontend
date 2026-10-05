@@ -264,6 +264,7 @@ export function parseTask(raw: unknown): Task | null {
   if (!rec) return null
   if (typeof rec.id !== 'string' || rec.id.length === 0) return null
   if (typeof rec.project_id !== 'string' || rec.project_id.length === 0) return null
+  if (typeof rec.requirement_id !== 'string' || rec.requirement_id.length === 0) return null
   if (typeof rec.title !== 'string') return null
 
   const kind =
@@ -333,6 +334,7 @@ export function parseTask(raw: unknown): Task | null {
     first_planned_on,
     unscheduled_tasks,
     priority,
+    requirement_id: rec.requirement_id,
     due_on,
     started_at,
     completed_at,

@@ -20,6 +20,8 @@ export function Modal({
   headerActions,
   children,
   onClose,
+  onCloseAutoFocus,
+  onEscapeKeyDown,
   footer,
   wide = false,
   zoomed = false,
@@ -37,6 +39,8 @@ export function Modal({
   headerActions?: ReactNode
   children: ReactNode
   onClose: () => void
+  onCloseAutoFocus?: (event: Event) => void
+  onEscapeKeyDown?: (event: KeyboardEvent) => void
   footer?: ReactNode
   wide?: boolean
   /** 放大阅读：用更宽的版心铺开整张卡片 */
@@ -57,6 +61,8 @@ export function Modal({
     >
       <DialogContent
         showClose={!hideClose}
+        onCloseAutoFocus={onCloseAutoFocus}
+        onEscapeKeyDown={onEscapeKeyDown}
         className={cn(
           zoomed
             ? 'sm:max-w-[1200px] max-h-[88vh]'

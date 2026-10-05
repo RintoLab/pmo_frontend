@@ -1,6 +1,7 @@
 import { api } from '@/api/client'
+import type { Job } from '@/types/jobs'
 import type { DataResponse, ListResponse } from '@/types/api'
-import type { Requirement, RequirementInput } from '@/types/requirements'
+import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementInput, RequirementOverview, RequirementEstimationEntry } from '@/types/requirements'
 
 function collectionPath(slug: string) {
   return `/projects/${encodeURIComponent(slug)}/requirements`
@@ -10,22 +11,39 @@ function requirementPath(slug: string, id: string) {
   return `${collectionPath(slug)}/${encodeURIComponent(id)}`
 }
 
-export function listRequirements(slug: string, signal?: AbortSignal) {
-  return api.get<ListResponse<Requirement>>(collectionPath(slug), signal)
+export function listRequirementOverview(signal?: AbortSignal) {
+  return api.get<ListResponse<RequirementOverview>>('/requirements', signal)
+}
+
+export function listRequirements(slug: string, signal?: AbortSignal, parentId?: string) {
+  const query = parentId ? `?${new URLSearchParams({ parent_id: parentId })}` : ''
+  return api.get<ListResponse<Requirement>>(`${collectionPath(slug)}${query}`, signal)
 }
 
 export function getRequirement(slug: string, id: string, signal?: AbortSignal) {
-  return api.get<DataResponse<Requirement>>(requirementPath(slug, id), signal)
+  return api.get<DataResponse<RequirementDetail>>(requirementPath(slug, id), signal)
 }
 
-export function createRequirement(slug: string, input: RequirementInput) {
-  return api.post<DataResponse<Requirement>>(collectionPath(slug), input)
+export function createRequirement(slug: string, input: RequirementCreateInput) {
+  return api.post<DataResponse<RequirementDetail>>(collectionPath(slug), input)
 }
 
 export function updateRequirement(slug: string, id: string, input: Partial<RequirementInput>) {
-  return api.patch<DataResponse<Requirement>>(requirementPath(slug, id), input)
+  return api.patch<DataResponse<RequirementDetail>>(requirementPath(slug, id), input)
 }
 
 export function archiveRequirement(slug: string, id: string) {
   return api.delete(requirementPath(slug, id))
+}
+
+export function estimateRequirements(ids: string[]) {
+  return api.post<ListResponse<RequirementEstimationEntry>>('/requirements/estimate', { requirement_ids: ids })
+}
+
+export function prioritizeRequirement(id: string) {
+  return api.post<DataResponse<Job>>(`/requirements/${encodeURIComponent(id)}/prioritize`, {})
+}
+
+export function getRequirementById(id: string, signal?: AbortSignal) {
+  return api.get<DataResponse<RequirementDetail>>(`/requirements/${encodeURIComponent(id)}`, signal)
 }

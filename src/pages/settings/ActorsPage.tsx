@@ -73,6 +73,12 @@ const ROLE_DEFS: RoleDef[] = [
     titleKey: 'actors.estimationActor',
     descKey: 'actors.estimationActorDesc',
   },
+  {
+    key: 'requirement_prioritization',
+    icon: Gauge,
+    titleKey: 'actors.priorityActor',
+    descKey: 'actors.priorityActorDesc',
+  },
 ]
 
 function pickThinkingLevel(

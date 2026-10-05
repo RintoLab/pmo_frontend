@@ -6,6 +6,8 @@ function document(id: string, title: string, revisedAt: string): Document {
   return {
     id,
     project_id: null,
+    kind: 'general',
+    requirement_id: null,
     pin: false,
     status: 'draft',
     archived_at: null,

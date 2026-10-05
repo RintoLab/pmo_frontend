@@ -7,6 +7,7 @@ function task(id: string, partial: Partial<Task> = {}): Task {
   return {
     id,
     project_id: 'p1',
+    requirement_id: 'req1',
     parent_id: null,
     document_id: null,
     title: id,

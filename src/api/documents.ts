@@ -32,6 +32,7 @@ import type {
   DocumentCreateInput,
   DocumentDetail,
   DocumentListFilter,
+  DocumentMetadataInput,
   DocRevision,
   DocRevisionSummary,
 } from '@/types/docs'
@@ -47,6 +48,8 @@ function listPath(filter: DocumentListFilter = { scope: 'all' }): string {
   if (filter.status) {
     params.set('status', filter.status)
   }
+  if (filter.kind) params.set('kind', filter.kind)
+  if (filter.requirementId) params.set('requirement_id', filter.requirementId)
   const qs = params.toString()
   return qs ? `/documents?${qs}` : '/documents'
 }
@@ -83,6 +86,8 @@ export async function createDocument(
   if (input.project_id) {
     body.project_id = input.project_id
   }
+  if (input.kind) body.kind = input.kind
+  if (input.requirement_id) body.requirement_id = input.requirement_id
   if (input.change_summary) {
     body.change_summary = input.change_summary
   }
@@ -93,6 +98,11 @@ export async function createDocument(
     body.markdown = input.markdown
   }
   return api.post<DataResponse<DocumentDetail>>('/documents', body, signal)
+}
+
+/** 分类与归属只改元信息，不生成正文修订。null 显式解除需求关联。 */
+export function updateDocumentMetadata(docId: string, input: DocumentMetadataInput) {
+  return api.patch<DataResponse<DocumentDetail>>(`/documents/${encodeURIComponent(docId)}`, input)
 }
 
 /** 软归档。直链仍可访问；默认列表不再出现。 */

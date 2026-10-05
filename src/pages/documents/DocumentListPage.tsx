@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { archiveDocument, listDocuments, setDocumentPin } from '@/api/documents'
 import { listProjects } from '@/api/projects'
@@ -22,7 +22,7 @@ import { formatDateTime } from '@/lib/format'
 import { filterAndSortDocuments } from '@/lib/documentList'
 import { cn } from '@/lib/utils'
 import type { Document, DocumentListFilter } from '@/types/docs'
-import { documentTitle } from '@/types/docs'
+import { LIBRARY_DOCUMENT_KINDS, documentTitle } from '@/types/docs'
 import type { ProjectSummary } from '@/types/api'
 import {
   Archive,
@@ -79,6 +79,8 @@ function filterFromScope(
 }
 
 function matchesListFilter(document: Document, filter: DocumentListFilter): boolean {
+  if (filter.kind && document.kind !== filter.kind) return false
+  if (document.requirement_id) return false
   if (filter.status && document.status !== filter.status) return false
   if (filter.scope === 'project') return document.project_id === filter.projectId
   if (filter.scope === 'unassigned') return document.project_id === null
@@ -95,7 +97,17 @@ export function DocumentListPage() {
     searchParams.get('status') ?? searchParams.get('fleeting'),
   )
   const titleQuery = searchParams.get('q') ?? ''
+  const kind = LIBRARY_DOCUMENT_KINDS.find((value) => value === searchParams.get('kind'))
   const requestedPage = pageFromSearch(searchParams.get('page'))
+
+  // Old library links cannot expand into requirement documents or artifact filters.
+  useEffect(() => {
+    if (!searchParams.has('requirements') && (!searchParams.has('kind') || kind)) return
+    const next = new URLSearchParams(searchParams)
+    next.delete('requirements')
+    if (!kind) next.delete('kind')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams, kind])
 
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
@@ -107,12 +119,13 @@ export function DocumentListPage() {
   )
 
   const listFilter = useMemo<DocumentListFilter | null>(() => {
-    const base = filterFromScope(scope, projects)
-    if (!base) return null
+    const projectFilter = filterFromScope(scope, projects)
+    if (!projectFilter) return null
+    const base = { ...projectFilter, kind, requirementId: 'none' }
     if (stage === 'draft') return { ...base, status: 'draft' as const }
     if (stage === 'formal') return { ...base, status: 'formal' as const }
     return base
-  }, [scope, projects, stage])
+  }, [scope, projects, stage, kind])
 
   // 等项目列表就绪后再按 slug 解析 project_id；全部/未归属可立刻拉
   const docsReady =
@@ -125,7 +138,7 @@ export function DocumentListPage() {
       if (!docsReady || !listFilter) return [] as Document[]
       return (await listDocuments(listFilter, signal)).data
     },
-    [docsReady, listFilter?.scope, listFilter && 'projectId' in listFilter ? listFilter.projectId : null, stage],
+    [docsReady, listFilter?.scope, listFilter && 'projectId' in listFilter ? listFilter.projectId : null, stage, kind],
   )
 
   const projectById = useMemo(() => {
@@ -150,7 +163,7 @@ export function DocumentListPage() {
   const [archiving, setArchiving] = useState<Document | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
 
-  function updateParams(nextScope: Scope, nextStage: Stage, nextTitleQuery = titleQuery) {
+  function updateParams(nextScope: Scope, nextStage: Stage, nextTitleQuery = titleQuery, nextKind = kind ?? '') {
     const params: Record<string, string> = {}
     if (nextScope === 'unassigned') {
       params.project = 'none'
@@ -165,6 +178,7 @@ export function DocumentListPage() {
     if (nextTitleQuery) {
       params.q = nextTitleQuery
     }
+    if (nextKind) params.kind = nextKind
     setSearchParams(params, { replace: true })
   }
 
@@ -287,7 +301,7 @@ export function DocumentListPage() {
             </span>
           </div>
 
-          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(170px,0.7fr)_minmax(230px,1.2fr)_auto]">
+          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(170px,0.7fr)_minmax(200px,1.2fr)_140px_auto]">
             <label className="relative min-w-0">
               <span className="sr-only">{t('docs.filter.project')}</span>
               <FolderKanban
@@ -329,7 +343,12 @@ export function DocumentListPage() {
               />
             </label>
 
-            <div className="flex min-w-0 items-center gap-2 sm:col-span-2 lg:col-span-1">
+            <Select aria-label={t('docs.kind.label')} className="h-10 border-transparent bg-card shadow-sm hover:border-input" value={kind ?? ''} onValueChange={(value) => updateParams(scope, stage, titleQuery, value)} options={[
+              { value: '', label: t('docs.kind.all') },
+              ...LIBRARY_DOCUMENT_KINDS.map((value) => ({ value, label: t(`docs.kind.${value}`) })),
+            ]} />
+
+            <div className="flex min-w-0 items-center gap-2">
               <div
                 className="grid h-10 min-w-0 flex-1 grid-cols-3 rounded-lg bg-card p-1 shadow-sm ring-1 ring-border/70"
                 role="tablist"
@@ -363,6 +382,7 @@ export function DocumentListPage() {
           </div>
         </div>
       </div>
+
 
       {unknownProjectSlug ? (
         <Alert variant="warning" title={t('docs.filter.unknownProject')}>
@@ -485,6 +505,7 @@ export function DocumentListPage() {
                             </DocumentHeading>
                           </div>
                           <span className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[0.8rem] text-muted-foreground">
+                            <Badge variant="muted">{t(`docs.kind.${doc.kind ?? 'general'}`)}</Badge>
                             {doc.status === 'applied' ? (
                               <Badge variant="muted">
                                 {project?.name ?? t('docs.unassigned')}

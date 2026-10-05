@@ -71,9 +71,7 @@ import { cn } from '@/lib/utils'
 import { taskStatusOptions } from '@/lib/taskStatus'
 import {
   TASK_DIFFICULTIES,
-  TASK_PRIORITIES,
   type TaskDifficulty,
-  type TaskPriority,
 } from '@/types/tasks'
 import type { BoardCard, BoardTaskRef, BoardTaskStatus } from '@/types/board'
 import {
@@ -605,38 +603,10 @@ export function TaskCardDetail({
                   <SectionLabel>{t('board.detail.properties')}</SectionLabel>
                   <div className="flex flex-col gap-3">
                     <div className="-mx-1.5 flex flex-col gap-1">
-                      {live ? (
-                        <DropdownMenu modal={false}>
-                          <DropdownMenuTrigger asChild disabled={busy != null}>
-                            <MetaButton icon={Flag} label={t('task.priority')}>
-                              {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
-                            </MetaButton>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="start">
-                            <DropdownMenuLabel>{t('task.priorityHint')}</DropdownMenuLabel>
-                            <DropdownMenuRadioGroup
-                              value={String(current.priority)}
-                              onValueChange={(value) =>
-                                void run('priority', () =>
-                                  patchTask(current.id, {
-                                    priority: Number(value) as TaskPriority,
-                                  }),
-                                )
-                              }
-                            >
-                              {TASK_PRIORITIES.map((priority) => (
-                                <DropdownMenuRadioItem key={priority} value={String(priority)}>
-                                  {formatPriority(priority)} · {t(`task.priority.${priority}`)}
-                                </DropdownMenuRadioItem>
-                              ))}
-                            </DropdownMenuRadioGroup>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      ) : (
-                        <MetaItem icon={Flag} label={t('task.priority')}>
-                          {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
-                        </MetaItem>
-                      )}
+                      <MetaItem icon={Flag} label={t('task.priority')}>
+                        {formatPriority(current.priority)} · {t(`task.priority.${current.priority}`)}
+                      </MetaItem>
+                      <p className="px-1.5 text-xs text-muted-foreground">{t('task.priorityInherited')}</p>
 
                       {!isSummary ? (
                         editable ? (

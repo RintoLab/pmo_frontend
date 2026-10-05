@@ -66,11 +66,18 @@ export interface DocRevision extends DocRevisionSummary {
  * - applied：已被下游消费（落库）；此前端版本通常遇不到
  */
 export type DocumentLifecycleStatus = 'draft' | 'formal' | 'applied'
+export const DOCUMENT_KINDS = ['general', 'rfc', 'spec', 'plan', 'task'] as const
+export type DocumentKind = typeof DOCUMENT_KINDS[number]
+/** Only library types are offered as filters; the API accepts every DocumentKind. */
+export const LIBRARY_DOCUMENT_KINDS = ['general', 'rfc'] as const satisfies readonly DocumentKind[]
+export type DocumentMetadataInput = { kind?: DocumentKind; requirement_id?: string | null }
 
 /** 文档列表项 / 详情共用骨架 */
 export interface Document {
   id: string
   project_id: string | null
+  kind: DocumentKind
+  requirement_id: string | null
   /** 是否置顶；置顶文档优先显示。 */
   pin: boolean
   /** 文档被认到什么程度（勿与拆解 attempt 的 status 混淆） */
@@ -108,8 +115,10 @@ export interface DocumentDetail extends Document {
 
 export type DocumentCreateInput = {
   title: string
-  /** 可空：未归属任何项目 */
+  /** 省略时从所属需求推导；未指定需求时使用默认项目。 */
   project_id?: string | null
+  kind?: DocumentKind
+  requirement_id?: string | null
   change_summary?: string | null
   /** 正文作者；正文非空时必传。 */
   actor_id?: string
@@ -320,6 +329,9 @@ export type DocumentListFilter = (
 ) & {
   /** 缺省 = 不过滤；与 project_id 可组合 */
   status?: DocumentLifecycleStatus
+  kind?: DocumentKind
+  /** 缺省只列公共文档；all 包含需求文档；UUID 只列该需求的直接文档。 */
+  requirementId?: string
 }
 
 // ---- 兼容旧阅读器 mock 的版本 / diff 类型（T9.3） ---------------------------

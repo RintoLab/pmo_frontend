@@ -16,6 +16,7 @@ const topicNaming: AIRole = {
 const emptyRoles: AIRoles = {
   topic_naming: null,
   task_estimation: null,
+  requirement_prioritization: null,
 }
 
 function jsonResponse(body: unknown) {

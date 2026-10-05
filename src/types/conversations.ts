@@ -90,8 +90,11 @@ export type AttachmentRefInput = {
   id: string
 }
 
+export type RequirementRefInput = { type: 'requirement'; id: string }
+
 export type MessageRefInput =
   | DocumentRefInput
+  | RequirementRefInput
   | AnnotationRefInput
   | ProposalRefInput
   | ProjectRefInput

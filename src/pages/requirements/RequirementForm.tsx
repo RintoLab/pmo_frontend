@@ -2,13 +2,16 @@ import { useState } from 'react'
 import { ApiError } from '@/api/errors'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Field, TextArea, TextInput } from '@/components/ui/field'
+import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
+import { TASK_PRIORITIES, type TaskPriority } from '@/types/tasks'
+import { formatPriority } from '@/components/board/format'
 import { useI18n } from '@/i18n/context'
 import type { RequirementInput } from '@/types/requirements'
 
-export function RequirementForm({ initial, creating = false, onSubmit, onCancel, onBusyChange }: {
+export function RequirementForm({ initial, creating = false, submitDisabled = false, onSubmit, onCancel, onBusyChange }: {
   initial: RequirementInput
   creating?: boolean
+  submitDisabled?: boolean
   onSubmit: (input: RequirementInput) => Promise<void>
   onCancel: () => void
   onBusyChange?: (busy: boolean) => void
@@ -20,12 +23,12 @@ export function RequirementForm({ initial, creating = false, onSubmit, onCancel,
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (busy || !form.title.trim()) return
+    if (busy || submitDisabled || !form.title.trim()) return
     setBusy(true)
     onBusyChange?.(true)
     setError(null)
     try {
-      await onSubmit({ title: form.title.trim(), description: form.description })
+      await onSubmit({ title: form.title.trim(), description: form.description, priority: form.priority ?? 3 })
     } catch (err) {
       setError(err instanceof ApiError ? err : new ApiError({ status: 0, code: 'unknown', message: t('common.saveFailed') }))
     } finally {
@@ -48,6 +51,11 @@ export function RequirementForm({ initial, creating = false, onSubmit, onCancel,
           disabled={busy}
         />
       </Field>
+      <Field label={t('task.priority')} hint={t('requirements.priorityHint')} error={error?.fieldErrors.priority}>
+        <Select value={String(form.priority ?? 3)} disabled={busy}
+          onValueChange={(value) => setForm({ ...form, priority: Number(value) as TaskPriority })}
+          options={TASK_PRIORITIES.map((priority) => ({ value: String(priority), label: `${formatPriority(priority)} · ${t(`task.priority.${priority}`)}` }))} />
+      </Field>
       <Field label={t('requirements.form.description')} hint={t('requirements.form.descriptionHint')} error={error?.fieldErrors.description}>
         <TextArea
           value={form.description}
@@ -59,7 +67,7 @@ export function RequirementForm({ initial, creating = false, onSubmit, onCancel,
       </Field>
       <div className="flex justify-end gap-2">
         <Button type="button" onClick={onCancel} disabled={busy}>{t('common.cancel')}</Button>
-        <Button type="submit" variant="primary" loading={busy} disabled={!form.title.trim()}>
+        <Button type="submit" variant="primary" loading={busy} disabled={submitDisabled || !form.title.trim()}>
           {t(creating ? 'common.create' : 'common.save')}
         </Button>
       </div>

@@ -11,7 +11,7 @@ function record(
 ): HistoryRecord {
   const task = parseTask({
     id,
-    project_id: 'p1',
+    project_id: 'p1', requirement_id: 'req1',
     title: id,
     kind: 'work',
     status: 'done',

@@ -1,0 +1,117 @@
+import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { listProjects } from '@/api/projects'
+import { createRequirement, listRequirementOverview } from '@/api/requirements'
+import { PageHeader } from '@/components/PageHeader'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Field, Select } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
+import { Spinner } from '@/components/ui/spinner'
+import { useRequirementCards } from '@/hooks/RequirementCardsContext'
+import { useAsync } from '@/hooks/useAsync'
+import { useI18n } from '@/i18n/context'
+import { RequirementForm } from './RequirementForm'
+import { RequirementList } from './RequirementList'
+
+const statuses = ['draft', 'active', 'completed', 'cancelled'] as const
+
+export function RequirementListPage() {
+  const { t } = useI18n()
+  const cards = useRequirementCards()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const projectSlug = searchParams.get('project') ?? ''
+  const status = statuses.find((value) => value === searchParams.get('status')) ?? ''
+  const titleQuery = searchParams.get('q') ?? ''
+  const query = useAsync(async (signal) => {
+    const [requirements, projects] = await Promise.all([listRequirementOverview(signal), listProjects(signal)])
+    return { requirements: requirements.data, projects: projects.data }
+  }, [cards.revision])
+  const [creating, setCreating] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [createProjectSlug, setCreateProjectSlug] = useState('')
+  const projects = [...new Map([
+    ...(query.data?.projects ?? []).map((project) => [project.id, project] as const),
+    ...(query.data?.requirements ?? []).map(({ project }) => [project.id, project] as const),
+  ]).values()]
+  const activeProjects = projects.filter((project) => project.status === 'active')
+  const selectedProject = activeProjects.find((project) => project.slug === createProjectSlug)
+  const items = useMemo(() => {
+    const search = titleQuery.trim().toLocaleLowerCase()
+    return (query.data?.requirements ?? []).flatMap((requirement) => {
+      const project = requirement.project
+      if (projectSlug && project.slug !== projectSlug) return []
+      if (status && requirement.status !== status) return []
+      if (search && !requirement.title.toLocaleLowerCase().includes(search)) return []
+      return [{ requirement, project }]
+    })
+  }, [query.data, projectSlug, status, titleQuery])
+
+
+  function updateFilters(project: string, nextStatus: string, q = titleQuery) {
+    const params = new URLSearchParams()
+    if (project) params.set('project', project)
+    if (nextStatus) params.set('status', nextStatus)
+    if (q) params.set('q', q)
+    setSearchParams(params, { replace: true })
+  }
+
+  function openCreate() {
+    setCreateProjectSlug(activeProjects.some((project) => project.slug === projectSlug) ? projectSlug : '')
+    setCreating(true)
+  }
+
+  return <div className="flex flex-col gap-5">
+    <PageHeader title={t('requirements.title')} description={t('requirements.list.description')} actions={
+      <Button variant="primary" disabled={activeProjects.length === 0} onClick={openCreate}><Plus aria-hidden className="size-4" />{t('requirements.new')}</Button>
+    } />
+    <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-muted/40 p-4 sm:flex-row sm:items-center">
+      <span className="flex shrink-0 items-center gap-2 text-[0.82rem] font-medium text-muted-foreground"><SlidersHorizontal aria-hidden className="size-4" />{t('requirements.list.filters')}</span>
+      <Select aria-label={t('requirements.list.project')} className="sm:w-64" value={projectSlug} onValueChange={(value) => updateFilters(value, status)} options={[
+        { value: '', label: t('requirements.list.allProjects') },
+        ...projects.map((project) => ({ value: project.slug, label: project.name })),
+      ]} />
+      <label className="relative min-w-0 flex-1">
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input type="search" className="bg-card pl-9" aria-label={t('requirements.list.search')} placeholder={t('requirements.list.search')} value={titleQuery} onChange={(event) => updateFilters(projectSlug, status, event.target.value)} />
+      </label>
+      <Select aria-label={t('requirements.list.status')} className="sm:w-40" value={status} onValueChange={(value) => updateFilters(projectSlug, value)} options={[
+        { value: '', label: t('requirements.list.allStatuses') },
+        ...statuses.map((value) => ({ value, label: t(`requirements.status.${value}`) })),
+      ]} />
+    </div>
+    {query.error ? <Alert variant="error" title={t('common.loadFailed')}>{query.error.summary}<div className="mt-2"><Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></div></Alert> : null}
+    {query.status === 'loading' && !query.data ? <Spinner /> : null}
+    {query.data ? <>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[0.82rem] text-muted-foreground">{t('requirements.list.count', { count: items.length })}</p>
+      </div>
+      {items.length > 0 ? <RequirementList items={items} showProject /> : <EmptyState
+        title={t(query.data.requirements.length === 0 ? 'requirements.emptyTitle' : 'requirements.list.noMatches')}
+        description={t(query.data.requirements.length === 0 ? 'requirements.emptyDescription' : 'requirements.list.noMatchesHint')}
+        action={projectSlug || status || titleQuery ? <Button onClick={() => updateFilters('', '', '')}>{t('requirements.list.clearFilters')}</Button> : undefined}
+      />}
+      {activeProjects.length === 0 ? <p className="text-sm text-muted-foreground">{t('requirements.list.noActiveProjects')}</p> : null}
+    </> : null}
+    <Modal open={creating} title={t('requirements.new')} onClose={() => !busy && setCreating(false)}>
+      {creating ? <div className="space-y-4">
+        <Field label={t('requirements.meta.project')}>
+          <Select aria-label={t('requirements.meta.project')} value={createProjectSlug} disabled={busy} onValueChange={setCreateProjectSlug} options={[
+            { value: '', label: t('requirements.list.selectProject') },
+            ...activeProjects.map((project) => ({ value: project.slug, label: project.name })),
+          ]} />
+        </Field>
+        <RequirementForm creating initial={{ title: '', description: '' }} submitDisabled={!selectedProject} onBusyChange={setBusy} onCancel={() => setCreating(false)} onSubmit={async (input) => {
+          if (!selectedProject) return
+          const { data } = await createRequirement(selectedProject.slug, input)
+          setCreating(false)
+          cards.changed()
+          cards.open({ slug: selectedProject.slug, id: data.id, title: data.title })
+        }} />
+      </div> : null}
+    </Modal>
+  </div>
+}

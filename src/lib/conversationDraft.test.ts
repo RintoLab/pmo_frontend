@@ -11,6 +11,13 @@ describe('withPendingConversationRefs', () => {
     })
   })
 
+  it('carries the requirement id on the first message without including stale document text', () => {
+    const requirement = { type: 'requirement', id: 'req-1' }
+    expect(withPendingConversationRefs('分析这个需求', [], [requirement])).toEqual({
+      body: '分析这个需求 [requirement](reference#0)', refs: [requirement],
+    })
+  })
+
   it('preserves existing reference indices, including repeated inputs', () => {
     const document = { type: 'document', id: 'doc-1' }
     expect(withPendingConversationRefs('[document](reference#1)', [document, document], [task, task])).toEqual({

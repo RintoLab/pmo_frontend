@@ -1,30 +1,36 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useRequirementCards } from '@/hooks/RequirementCardsContext'
+import { ClipboardList, GitBranch, Plus } from 'lucide-react'
 import { createRequirement, listRequirements } from '@/api/requirements'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { EmptyState } from '@/components/ui/empty-state'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
+import { cn } from '@/lib/utils'
 import type { Project } from '@/types/api'
+import type { Requirement } from '@/types/requirements'
 import { RequirementForm } from './RequirementForm'
-import { RequirementStatusBadge } from './RequirementStatusBadge'
+import { RequirementList } from './RequirementList'
 
-export function RequirementsTab({ project }: { project: Project }) {
+export function RequirementsTab({ project, parent }: { project: Project; parent?: Requirement }) {
   const { t } = useI18n()
-  const navigate = useNavigate()
-  const query = useAsync(async (signal) => (await listRequirements(project.slug, signal)).data, [project.slug])
+  const cards = useRequirementCards()
+  const query = useAsync(async (signal) => (await listRequirements(project.slug, signal, parent?.id)).data, [project.slug, parent?.id, cards.revision])
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
-  const canCreate = project.status === 'active'
-  const createButton = canCreate ? <Button variant="primary" onClick={() => setCreating(true)}>{t('requirements.new')}</Button> : undefined
+  const canCreate = project.status === 'active' && (!parent || (!parent.archived_at && ['draft', 'active'].includes(parent.status)))
+  const newLabel = t(parent ? 'requirements.children.new' : 'requirements.new')
+  const createButton = canCreate ? <Button size="sm" variant={parent ? 'ghost' : 'primary'} onClick={() => setCreating(true)}><Plus aria-hidden className="size-3.5" />{newLabel}</Button> : undefined
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{t('requirements.subtitle')}</p>
+        <div className="flex items-center gap-2">
+          <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t(parent ? 'requirements.children.title' : 'requirements.title')}</h2>
+          {query.data ? <span className="rounded bg-muted px-1.5 py-0.5 text-[0.7rem] tabular-nums text-muted-foreground">{query.data.length}</span> : null}
+        </div>
         {createButton}
       </div>
       {query.error ? <Alert variant="error" title={t('common.loadFailed')}>
@@ -32,29 +38,26 @@ export function RequirementsTab({ project }: { project: Project }) {
         <div className="mt-2"><Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></div>
       </Alert> : null}
       {query.status === 'loading' && !query.data ? <Spinner /> : null}
-      {query.data?.length === 0 ? <EmptyState title={t('requirements.emptyTitle')} description={t('requirements.emptyDescription')} /> : null}
-      {query.data?.map((requirement) => (
-        <Link
-          key={requirement.id}
-          to={`/projects/${encodeURIComponent(project.slug)}/requirements/${requirement.id}`}
-          className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4 text-inherit no-underline transition hover:border-primary hover:no-underline"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="break-words text-base font-medium">{requirement.title}</h2>
-            <RequirementStatusBadge status={requirement.status} />
-          </div>
-          <p className="line-clamp-2 whitespace-pre-wrap text-sm text-muted-foreground">{requirement.description || t('common.noDescription')}</p>
-        </Link>
-      ))}
-      <Modal open={creating} title={t('requirements.new')} onClose={() => !busy && setCreating(false)}>
+      {query.data?.length === 0 ? <div className={cn('flex gap-3 py-5', !parent && 'rounded-xl border border-border bg-card px-5')}>
+        <ClipboardList aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-heading">{t(parent ? 'requirements.children.emptyTitle' : 'requirements.emptyTitle')}</p>
+          <p className="max-w-prose text-[0.82rem] leading-relaxed text-muted-foreground">{t(parent ? 'requirements.children.emptyDescription' : 'requirements.emptyDescription')}</p>
+        </div>
+      </div> : null}
+      {query.data && query.data.length > 0 ? <RequirementList items={query.data.map((requirement) => ({ requirement, project }))} compact={Boolean(parent)} /> : null}
+      <Modal open={creating} title={newLabel} onClose={() => !busy && setCreating(false)}>
+        {parent ? <p className="mb-4 flex items-center gap-2 text-[0.82rem] text-muted-foreground"><GitBranch aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{parent.title}</span></p> : null}
         {creating ? <RequirementForm
           creating
           initial={{ title: '', description: '' }}
           onBusyChange={setBusy}
           onCancel={() => setCreating(false)}
           onSubmit={async (input) => {
-            const { data } = await createRequirement(project.slug, input)
-            navigate(`/projects/${encodeURIComponent(project.slug)}/requirements/${data.id}`)
+            const { data } = await createRequirement(project.slug, { ...input, ...(parent ? { parent_id: parent.id } : {}) })
+            setCreating(false)
+            cards.changed()
+            cards.open({ slug: project.slug, id: data.id, title: data.title })
           }}
         /> : null}
       </Modal>
