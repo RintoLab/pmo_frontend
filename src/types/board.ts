@@ -62,8 +62,6 @@ export interface BoardCard {
   status: BoardTaskStatus
   /** 完整正文 */
   body: string
-  /** 看板展示 work；历史汇总任务的详情仍可能是 summary */
-  kind?: 'work' | 'summary'
   assigneeId: string | null
   /** 三点估时 O / M / P（分钟） */
   estimateOptimistic: number
@@ -76,16 +74,11 @@ export interface BoardCard {
   /** estimate_confirmed == false */
   estimateConfirmed: boolean
   difficulty: TaskDifficulty | null
-  unratedTasks: number | null
-  unestimatedTasks: number | null
   actualMinutes: number | null
-  unmeasuredTasks: number | null
   /** 当前选择进入的周；null = Backlog。 */
   plannedStartOn: string | null
   /** 最早承诺日期，只读。 */
   firstPlannedOn: string | null
-  /** summary 后代中未排期的 work 数。 */
-  unscheduledTasks: number | null
   priority: TaskPriority
   /**
    * 推导：status==todo 且存在未完成上游依赖。
@@ -98,13 +91,6 @@ export interface BoardCard {
   dependsOn: BoardTaskRef[]
   /** 下游依赖（谁在等我） */
   dependents: BoardTaskRef[]
-  /** 有 parent_id 时 */
-  parent: BoardTaskRef | null
-  /**
-   * 直接子任务。看板上的叶子通常为空；
-   * 若裂解前点开容器会有（本 mock 仅叶子上板）。
-   */
-  children: BoardTaskRef[]
   /** task_sources */
   sources: BoardSourceBlock[]
   /** source_changed_at 非空 */

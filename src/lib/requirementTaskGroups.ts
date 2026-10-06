@@ -8,13 +8,12 @@ export interface RequirementTaskGroup {
   taskCount: number
 }
 
-/** Requirement ancestry is the only grouping structure; legacy summary tasks add no rows. */
+/** Tasks are grouped by their owning requirement. */
 export function requirementTaskGroups(requirements: Requirement[], tasks: Task[]): RequirementTaskGroup[] {
   const groups = new Map(requirements.map((requirement) => [requirement.id, {
     requirement, children: [], tasks: [], taskCount: 0,
   } as RequirementTaskGroup]))
   for (const task of tasks) {
-    if (task.kind !== 'work') continue
     const group = groups.get(task.requirement_id)
     if (!group) throw new Error(`Missing requirement for task ${task.id}`)
     group.tasks.push(task)

@@ -8,7 +8,7 @@ export function completedHistoryByWeek(
 ): Map<string, HistoryRecord[]> {
   const grouped = new Map(weeks.map((week) => [week, [] as HistoryRecord[]]))
   for (const record of history) {
-    if (record.task.kind !== 'work' || record.task.status !== 'done' || !record.completed_on) continue
+    if (record.task.status !== 'done' || !record.completed_on) continue
     grouped.get(mondayOf(record.completed_on))?.push(record)
   }
   for (const records of grouped.values()) {

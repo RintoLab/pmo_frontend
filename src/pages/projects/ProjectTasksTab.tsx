@@ -28,7 +28,7 @@ export function ProjectTasksTab({ project }: { project: Project }) {
     const byId = new Map(requirements.data.map((requirement) => [requirement.id, requirement]))
     // Collection reads omit archives. Resolve task owners and all missing ancestors
     // so historical tasks keep their names and their place in the requirement tree.
-    const missing = new Set(tasks.data.filter((task) => task.kind === 'work').map((task) => task.requirement_id))
+    const missing = new Set(tasks.data.map((task) => task.requirement_id))
     for (const requirement of byId.values()) if (requirement.parent_id) missing.add(requirement.parent_id)
     while (missing.size) {
       const batch = [...missing].slice(0, 8)

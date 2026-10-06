@@ -20,14 +20,12 @@ import {
   type TaskDependencies,
   type TaskDifficulty,
   type TaskEstimate,
-  type TaskKind,
   type TaskListFilter,
   type TaskPriority,
   type TaskStatus,
   type TaskUpdateInput,
 } from '@/types/tasks'
 
-const TASK_KINDS = new Set<TaskKind>(['work', 'summary'])
 const TASK_STATUSES = new Set<TaskStatus>([
   'open',
   'in_progress',
@@ -38,9 +36,7 @@ const DIFFICULTIES = new Set<TaskDifficulty>(TASK_DIFFICULTIES)
 const PRIORITIES = new Set<TaskPriority>(TASK_PRIORITIES)
 
 function appendListParams(params: URLSearchParams, filter: TaskListFilter): void {
-  if (filter.kind) params.set('kind', filter.kind)
   if (filter.status) params.set('status', filter.status)
-  if (filter.parent_id) params.set('parent_id', filter.parent_id)
   if (filter.assignee_id) params.set('assignee_id', filter.assignee_id)
   if (filter.document_id) params.set('document_id', filter.document_id)
   if (filter.repo_id) params.set('repo_id', filter.repo_id)
@@ -223,7 +219,6 @@ export async function transitionTaskWithClaim(
   const { data: task } = await getTask(id, signal)
   const expectedStatus = { start: 'open', complete: 'in_progress', reopen: 'done' } as const
   if (
-    task.kind !== 'work' ||
     task.status !== expectedStatus[action] ||
     (action !== 'complete' && task.planned_start_on === null)
   ) {
@@ -269,20 +264,10 @@ export function parseTask(raw: unknown): Task | null {
   if (typeof rec.repo_id !== 'string' || rec.repo_id.length === 0) return null
   if (typeof rec.title !== 'string') return null
 
-  const kind =
-    typeof rec.kind === 'string' && TASK_KINDS.has(rec.kind as TaskKind)
-      ? (rec.kind as TaskKind)
-      : 'work'
   const status =
     typeof rec.status === 'string' && TASK_STATUSES.has(rec.status as TaskStatus)
       ? (rec.status as TaskStatus)
       : 'open'
-  const parent_id =
-    rec.parent_id === null || rec.parent_id === undefined
-      ? null
-      : typeof rec.parent_id === 'string'
-        ? rec.parent_id
-        : null
   const document_id =
     rec.document_id === null || rec.document_id === undefined
       ? null
@@ -301,13 +286,9 @@ export function parseTask(raw: unknown): Task | null {
       : typeof rec.assignee_id === 'string'
         ? rec.assignee_id
         : null
-  const unrated_tasks = parseCount(rec.unrated_tasks)
-  const unestimated_tasks = parseCount(rec.unestimated_tasks)
   const actual_minutes = parseCount(rec.actual_minutes)
-  const unmeasured_tasks = parseCount(rec.unmeasured_tasks)
   const planned_start_on = optionalString(rec.planned_start_on)
   const first_planned_on = optionalString(rec.first_planned_on)
-  const unscheduled_tasks = parseCount(rec.unscheduled_tasks)
   const priority = parsePriority(rec.priority)
   const due_on = optionalString(rec.due_on)
   const started_at = optionalString(rec.started_at)
@@ -319,22 +300,16 @@ export function parseTask(raw: unknown): Task | null {
   return {
     id: rec.id,
     project_id: rec.project_id,
-    parent_id,
     document_id,
     title: rec.title,
     description,
-    kind,
     status,
     assignee_id,
     estimate: parseEstimate(rec.estimate),
     difficulty: parseDifficulty(rec.difficulty),
-    unrated_tasks,
-    unestimated_tasks,
     actual_minutes,
-    unmeasured_tasks,
     planned_start_on,
     first_planned_on,
-    unscheduled_tasks,
     priority,
     requirement_id: rec.requirement_id,
     repo_id: rec.repo_id,

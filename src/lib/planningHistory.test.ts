@@ -13,7 +13,6 @@ function record(
     id,
     project_id: 'p1', requirement_id: 'req1', repo_id: 'repo-1',
     title: id,
-    kind: 'work',
     status: 'done',
     started_at: '2026-08-24T08:00:00Z',
     completed_at: completedOn ? `${completedOn}T12:00:00Z` : null,
@@ -50,12 +49,11 @@ describe('completedHistoryByWeek', () => {
     expect(history[0].task.id).toBe('before')
   })
 
-  it('excludes unfinished, cancelled, summary, and undated records and keeps empty weeks', () => {
+  it('excludes unfinished, cancelled and undated records and keeps empty weeks', () => {
     const grouped = completedHistoryByWeek([
       record('working', null, { status: 'in_progress' }),
       record('reopened', '2026-09-08', { status: 'open' }),
       record('cancelled', '2026-09-08', { status: 'cancelled' }),
-      record('summary', '2026-09-08', { kind: 'summary' }),
       record('undated', null),
     ], ['2026-09-07'])
 

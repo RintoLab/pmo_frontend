@@ -483,15 +483,6 @@ function BoardCardView({
           </span>
         </div>
 
-        {card.parent ? (
-          <p
-            className="w-full truncate border-t border-border/50 pt-1 text-[0.625rem] leading-4 text-muted-foreground"
-            title={card.parent.title}
-          >
-            <span className="text-muted-foreground/70">↑ </span>
-            {card.parent.title}
-          </p>
-        ) : null}
       </button>
     </li>
   )

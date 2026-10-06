@@ -139,7 +139,6 @@ export function TaskCardDetail({
         card.plannedStartOn,
         card.firstPlannedOn,
         card.priority,
-        card.unscheduledTasks,
       ].join(':')
     : ''
 
@@ -184,18 +183,13 @@ export function TaskCardDetail({
     : current.dependents
 
   const isCancelled = current.status === 'cancelled'
-  const isSummary = current.kind === 'summary'
-  const editable = live && !isSummary
+  const editable = live
   const statusOptions = taskStatusOptions(current)
   const canEstimateDifficulty = boardCanEstimateDifficulty({
-    kind: current.kind,
     difficulty: current.difficulty ?? null,
-    unratedTasks: current.unratedTasks ?? null,
   })
   const canEstimateTime = boardCanEstimateTime({
-    kind: current.kind,
     estimateConfirmed: current.estimateConfirmed,
-    unestimatedTasks: current.unestimatedTasks ?? null,
   })
   const oHours = parseHourInput(optimistic)
   const mHours = parseHourInput(likely)
@@ -307,19 +301,6 @@ export function TaskCardDetail({
     } finally {
       setBusy(null)
     }
-  }
-
-  // 汇总节点：把「N 条未打点 / 未估时 / 未记耗时」收成一行小字
-  const summaryNotes: string[] = []
-  if (isSummary && live) {
-    if ((current.unratedTasks ?? 0) > 0)
-      summaryNotes.push(t('task.unrated', { n: current.unratedTasks ?? 0 }))
-    if ((current.unestimatedTasks ?? 0) > 0)
-      summaryNotes.push(t('task.unestimated', { n: current.unestimatedTasks ?? 0 }))
-    if ((current.unmeasuredTasks ?? 0) > 0)
-      summaryNotes.push(t('task.unmeasured', { n: current.unmeasuredTasks ?? 0 }))
-    if ((current.unscheduledTasks ?? 0) > 0)
-      summaryNotes.push(t('task.unscheduled', { n: current.unscheduledTasks ?? 0 }))
   }
 
   return (
@@ -608,102 +589,98 @@ export function TaskCardDetail({
                       </MetaItem>
                       <p className="px-1.5 text-xs text-muted-foreground">{t('task.priorityInherited')}</p>
 
-                      {!isSummary ? (
-                        editable ? (
-                          <Popover onOpenChange={(next) => { if (!next) commitPlannedDate() }}>
-                            <PopoverTrigger asChild disabled={busy != null}>
-                              <MetaButton icon={CalendarDays} label={t('task.planned')}>
-                                {current.plannedStartOn
-                                  ? formatIsoDay(current.plannedStartOn, locale)
-                                  : t('task.backlog')}
-                              </MetaButton>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-64" align="start">
-                              <div className="flex flex-col gap-2">
-                                <TextInput
-                                  type="date"
-                                  value={plannedDate}
-                                  disabled={busy != null}
-                                  onChange={(event) => setPlannedDate(event.target.value)}
-                                />
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={busy != null || plannedDate === ''}
-                                  onClick={() => setPlannedDate('')}
-                                >
-                                  {t('task.moveToBacklog')}
-                                </Button>
-                                <p className="text-[0.72rem] leading-snug text-muted-foreground">
-                                  {t('task.plannedHint')}
-                                </p>
-                              </div>
-                            </PopoverContent>
-                          </Popover>
-                        ) : (
-                          <MetaItem icon={CalendarDays} label={t('task.planned')}>
-                            {current.plannedStartOn
-                              ? formatIsoDay(current.plannedStartOn, locale)
-                              : t('task.backlog')}
-                          </MetaItem>
-                        )
-                      ) : null}
-
-                      {!isSummary ? (
-                        editable ? (
-                          <span className="flex min-w-0 items-center gap-1">
-                            <DropdownMenu modal={false}>
-                              <DropdownMenuTrigger asChild disabled={busy != null}>
-                                <MetaButton icon={Gauge} label={t('task.difficulty')}>
-                                  {current.difficulty ?? (
-                                    <span className="font-sans font-normal text-muted-foreground">
-                                      {t('task.difficultyNone')}
-                                    </span>
-                                  )}
-                                </MetaButton>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="start">
-                                <DropdownMenuLabel>{t('task.difficultyHint')}</DropdownMenuLabel>
-                                <DropdownMenuRadioGroup
-                                  value={String(current.difficulty ?? '')}
-                                  onValueChange={(value) =>
-                                    void run('difficulty', () =>
-                                      patchTask(current.id, {
-                                        difficulty: Number(value) as TaskDifficulty,
-                                      }),
-                                    )
-                                  }
-                                >
-                                  {TASK_DIFFICULTIES.map((point) => (
-                                    <DropdownMenuRadioItem key={point} value={String(point)}>
-                                      <span className="font-mono tabular-nums">{point}</span>
-                                    </DropdownMenuRadioItem>
-                                  ))}
-                                </DropdownMenuRadioGroup>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                            {canEstimateDifficulty ||
-                            estimation.difficulty.running ||
-                            estimation.difficulty.failed ? (
-                              <EstimationIconButton
-                                slot={estimation.difficulty}
-                                label={t('task.difficultyAi')}
-                                busy={estimation.busyKind === 'difficulty'}
+                      {editable ? (
+                        <Popover onOpenChange={(next) => { if (!next) commitPlannedDate() }}>
+                          <PopoverTrigger asChild disabled={busy != null}>
+                            <MetaButton icon={CalendarDays} label={t('task.planned')}>
+                              {current.plannedStartOn
+                                ? formatIsoDay(current.plannedStartOn, locale)
+                                : t('task.backlog')}
+                            </MetaButton>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-64" align="start">
+                            <div className="flex flex-col gap-2">
+                              <TextInput
+                                type="date"
+                                value={plannedDate}
                                 disabled={busy != null}
-                                onStart={() => estimation.start('difficulty')}
+                                onChange={(event) => setPlannedDate(event.target.value)}
                               />
-                            ) : null}
-                          </span>
-                        ) : (
-                          <MetaItem icon={Gauge} label={t('task.difficulty')}>
-                            {current.difficulty ?? (
-                              <span className="font-sans font-normal text-muted-foreground">
-                                {t('task.difficultyNone')}
-                              </span>
-                            )}
-                          </MetaItem>
-                        )
-                      ) : null}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy != null || plannedDate === ''}
+                                onClick={() => setPlannedDate('')}
+                              >
+                                {t('task.moveToBacklog')}
+                              </Button>
+                              <p className="text-[0.72rem] leading-snug text-muted-foreground">
+                                {t('task.plannedHint')}
+                              </p>
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                      ) : (
+                        <MetaItem icon={CalendarDays} label={t('task.planned')}>
+                          {current.plannedStartOn
+                            ? formatIsoDay(current.plannedStartOn, locale)
+                            : t('task.backlog')}
+                        </MetaItem>
+                      )}
+
+                      {editable ? (
+                        <span className="flex min-w-0 items-center gap-1">
+                          <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild disabled={busy != null}>
+                              <MetaButton icon={Gauge} label={t('task.difficulty')}>
+                                {current.difficulty ?? (
+                                  <span className="font-sans font-normal text-muted-foreground">
+                                    {t('task.difficultyNone')}
+                                  </span>
+                                )}
+                              </MetaButton>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start">
+                              <DropdownMenuLabel>{t('task.difficultyHint')}</DropdownMenuLabel>
+                              <DropdownMenuRadioGroup
+                                value={String(current.difficulty ?? '')}
+                                onValueChange={(value) =>
+                                  void run('difficulty', () =>
+                                    patchTask(current.id, {
+                                      difficulty: Number(value) as TaskDifficulty,
+                                    }),
+                                  )
+                                }
+                              >
+                                {TASK_DIFFICULTIES.map((point) => (
+                                  <DropdownMenuRadioItem key={point} value={String(point)}>
+                                    <span className="font-mono tabular-nums">{point}</span>
+                                  </DropdownMenuRadioItem>
+                                ))}
+                              </DropdownMenuRadioGroup>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                          {canEstimateDifficulty ||
+                          estimation.difficulty.running ||
+                          estimation.difficulty.failed ? (
+                            <EstimationIconButton
+                              slot={estimation.difficulty}
+                              label={t('task.difficultyAi')}
+                              busy={estimation.busyKind === 'difficulty'}
+                              disabled={busy != null}
+                              onStart={() => estimation.start('difficulty')}
+                            />
+                          ) : null}
+                        </span>
+                      ) : (
+                        <MetaItem icon={Gauge} label={t('task.difficulty')}>
+                          {current.difficulty ?? (
+                            <span className="font-sans font-normal text-muted-foreground">
+                              {t('task.difficultyNone')}
+                            </span>
+                          )}
+                        </MetaItem>
+                      )}
 
                       {editable ? (
                         <span className="flex min-w-0 items-center gap-1">
@@ -830,17 +807,6 @@ export function TaskCardDetail({
                       )}
                     </div>
 
-                    {summaryNotes.length > 0 ? (
-                      <div className="text-[0.75rem] text-muted-foreground">
-                        {summaryNotes.join(' · ')}
-                      </div>
-                    ) : null}
-                    {isSummary && live ? (
-                      <div className="text-[0.75rem] text-muted-foreground">
-                        {t('task.summaryScheduleHint')}
-                      </div>
-                    ) : null}
-
                     {current.firstPlannedOn ? (
                       <div className="text-[0.75rem] text-muted-foreground">
                         {t('task.firstPlanned')} {formatIsoDay(current.firstPlannedOn, locale, {
@@ -868,36 +834,6 @@ export function TaskCardDetail({
                   </div>
                 </section>
                 <div aria-hidden className="border-t border-border" />
-                <section className="flex flex-col gap-1.5">
-                  <SectionLabel>{t('board.detail.hierarchy')}</SectionLabel>
-                  <div className="flex flex-col gap-1.5">
-                    <RefRow label={t('board.detail.parent')}>
-                      {current.parent ? (
-                        <RefChip
-                          refItem={current.parent}
-                          cardsById={cardsById}
-                          onOpenCard={onOpenCard}
-                        />
-                      ) : (
-                        <RefEmpty>{t('board.detail.noParent')}</RefEmpty>
-                      )}
-                    </RefRow>
-                    <RefRow label={t('board.detail.children')}>
-                      {current.children.length === 0 ? (
-                        <RefEmpty>{t('board.detail.noChildren')}</RefEmpty>
-                      ) : (
-                        current.children.map((child) => (
-                          <RefChip
-                            key={child.id}
-                            refItem={child}
-                            cardsById={cardsById}
-                            onOpenCard={onOpenCard}
-                          />
-                        ))
-                      )}
-                    </RefRow>
-                  </div>
-                </section>
 
                 {dependenciesQuery.error ? (
                   <Alert variant="warning">{dependenciesQuery.error.summary}</Alert>
@@ -1065,26 +1001,6 @@ function IconButton({
     >
       {children}
     </button>
-  )
-}
-
-/** 层级里一行「标签 + 引用 chips」 */
-function RefRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-2">
-      <span className="w-14 shrink-0 pt-1 text-[0.8rem] text-muted-foreground">
-        {label}
-      </span>
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {children}
-      </div>
-    </div>
-  )
-}
-
-function RefEmpty({ children }: { children: ReactNode }) {
-  return (
-    <span className="py-1 text-[0.82rem] text-muted-foreground">{children}</span>
   )
 }
 

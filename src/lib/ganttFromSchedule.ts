@@ -42,26 +42,13 @@ export function scheduleAndHistoryToGantt(
     ? Math.max(1, daysBetween(startsOn, finalDate))
     : Math.max(14, daysBetween(startsOn, finalDate) + 1)
 
-  const depthMemo = new Map<string, number>()
-  const depthOf = (task: Task, seen = new Set<string>()): number => {
-    const cached = depthMemo.get(task.id)
-    if (cached !== undefined) return cached
-    if (!task.parent_id || seen.has(task.id)) return 0
-    const parent = tasksById.get(task.parent_id)
-    if (!parent) return 0
-    const nextSeen = new Set(seen).add(task.id)
-    const depth = depthOf(parent, nextSeen) + 1
-    depthMemo.set(task.id, depth)
-    return depth
-  }
-
   const bars: GanttBar[] = [...tasksById.values()].map((task) => {
     const plan = plans.get(task.id)
     const actual = historyById.get(task.id)
     return {
       id: task.id,
       title: task.title,
-      depth: depthOf(task),
+      depth: 0,
       status: mapStatus(task.status),
       planStart: plan ? daysBetween(startsOn, plan.start) : null,
       planEnd: plan ? daysBetween(startsOn, plan.endExclusive) : null,

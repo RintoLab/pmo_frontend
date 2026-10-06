@@ -22,22 +22,16 @@ const work: Task = {
   project_id: 'p1',
     requirement_id: 'req1',
     repo_id: 'repo-1',
-  parent_id: 't-sum',
   document_id: 'doc-source',
   title: '写接口',
   description: '按 `document\\_id` 落字段',
-  kind: 'work',
   status: 'open',
   assignee_id: null,
   estimate: null,
   difficulty: null,
-  unrated_tasks: null,
-  unestimated_tasks: null,
   actual_minutes: null,
-  unmeasured_tasks: null,
   planned_start_on: null,
   first_planned_on: null,
-  unscheduled_tasks: null,
   priority: 3,
   due_on: null,
   started_at: null,
@@ -47,27 +41,21 @@ const work: Task = {
   updated_at: '2026-08-21T13:00:00Z',
 }
 
-const summary: Task = {
+const otherTask: Task = {
   id: 't-sum',
   project_id: 'p1',
     requirement_id: 'req1',
     repo_id: 'repo-1',
-  parent_id: null,
   document_id: 'doc-source',
   title: '后端',
   description: null,
-  kind: 'summary',
   status: 'open',
   assignee_id: null,
   estimate: null,
   difficulty: null,
-  unrated_tasks: 1,
-  unestimated_tasks: 1,
   actual_minutes: null,
-  unmeasured_tasks: 1,
   planned_start_on: null,
   first_planned_on: null,
-  unscheduled_tasks: 1,
   priority: 3,
   due_on: null,
   started_at: null,
@@ -150,7 +138,6 @@ describe('manual status transitions with automatic claiming', () => {
   it.each([
     { ...work },
     { ...planned, status: 'cancelled' as const },
-    { ...planned, kind: 'summary' as const },
   ])('does not claim tasks that are no longer eligible for starting', async (task) => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ data: task }))
     vi.stubGlobal('fetch', fetchMock)
@@ -181,9 +168,9 @@ describe('parseTask', () => {
     expect(parseTask({ title: 'x' })).toBeNull()
   })
 
-  it('defaults unknown kind/status rather than dropping the row', () => {
+  it('ignores retired kind and defaults an unknown status', () => {
     const parsed = parseTask({ ...work, kind: 'nope', status: 'weird' })
-    expect(parsed?.kind).toBe('work')
+    expect(parsed).not.toHaveProperty('kind')
     expect(parsed?.status).toBe('open')
   })
 
@@ -220,12 +207,12 @@ describe('listProjectTasks', () => {
 
   it('lists a project and skips malformed rows', async () => {
     const fetchMock = vi.fn(async () =>
-      jsonResponse({ data: [summary, work, { title: 'nope' }] }),
+      jsonResponse({ data: [otherTask, work, { title: 'nope' }] }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(listProjectTasks('kenton/app')).resolves.toEqual({
-      data: [summary, work],
+      data: [otherTask, work],
     })
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/projects/kenton%2Fapp/tasks',
@@ -233,13 +220,13 @@ describe('listProjectTasks', () => {
     )
   })
 
-  it('passes parent_id=none and live filters', async () => {
+  it('passes repository and live filters', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await listProjectTasks('p', { parent_id: 'none', live: true, kind: 'work', repo_id: 'repo-1' })
+    await listProjectTasks('p', { live: true, repo_id: 'repo-1' })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/projects/p/tasks?kind=work&parent_id=none&repo_id=repo-1&live=true',
+      '/api/v1/projects/p/tasks?repo_id=repo-1&live=true',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -373,11 +360,11 @@ describe('task writes', () => {
 
   it('reads both directions of task dependencies', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({
-      data: { depends_on: [work], dependents: [summary] },
+      data: { depends_on: [work], dependents: [otherTask] },
     }))
     vi.stubGlobal('fetch', fetchMock)
     await expect(listTaskDependencies('t-work')).resolves.toEqual({
-      data: { depends_on: [work], dependents: [summary] },
+      data: { depends_on: [work], dependents: [otherTask] },
     })
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/tasks/t-work/dependencies',

@@ -34,23 +34,15 @@ type Seed = Omit<
   | 'blockedBy'
   | 'dependsOn'
   | 'dependents'
-  | 'parent'
-  | 'children'
   | 'assigneeId'
   | 'difficulty'
-  | 'unratedTasks'
-  | 'unestimatedTasks'
   | 'actualMinutes'
-  | 'unmeasuredTasks'
   | 'plannedStartOn'
   | 'firstPlannedOn'
-  | 'unscheduledTasks'
   | 'priority'
 > & {
-  parentId?: string | null
   /** 上游依赖 id 列表 */
   dependsOnIds?: string[]
-  childrenIds?: string[]
 }
 
 const SEEDS: Seed[] = [
@@ -63,9 +55,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 6,
     estimatePessimistic: 8,
     estimateConfirmed: true,
-    parentId: null,
     dependsOnIds: [],
-    childrenIds: [],
     sources: [
       {
         id: 'b-domain-1',
@@ -87,9 +77,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 5,
     estimatePessimistic: 7,
     estimateConfirmed: true,
-    parentId: null,
     dependsOnIds: ['t1'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-repo-1',
@@ -111,9 +99,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 4,
     estimatePessimistic: 5,
     estimateConfirmed: true,
-    parentId: 'p-docs',
     dependsOnIds: ['t1'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-docs-list',
@@ -135,9 +121,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 10,
     estimatePessimistic: 14,
     estimateConfirmed: true,
-    parentId: 'p-docs',
     dependsOnIds: ['t2a'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-docs-read',
@@ -159,9 +143,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 8,
     estimatePessimistic: 11,
     estimateConfirmed: true,
-    parentId: 'p-docs',
     dependsOnIds: ['t2b'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-ann-1',
@@ -183,9 +165,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 6,
     estimatePessimistic: 10,
     estimateConfirmed: false,
-    parentId: 'p-review',
     dependsOnIds: ['t2c', 't1'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-review-1',
@@ -207,9 +187,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 4,
     estimatePessimistic: 7,
     estimateConfirmed: false,
-    parentId: 'p-review',
     dependsOnIds: ['t3a'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-decomp-1',
@@ -231,9 +209,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 5,
     estimatePessimistic: 7,
     estimateConfirmed: true,
-    parentId: 'p-board',
     dependsOnIds: ['t1'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-board-1',
@@ -255,9 +231,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 8,
     estimatePessimistic: 12,
     estimateConfirmed: false,
-    parentId: 'p-board',
     dependsOnIds: ['t5a'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-board-2',
@@ -272,21 +246,19 @@ const SEEDS: Seed[] = [
   },
   {
     id: 't5c',
-    title: '任务裂解入口',
+    title: '任务详情入口',
     status: 'todo',
-    body: '卡片详情「裂解」：以当前任务为 parent 建子任务，原卡从板上下架。',
+    body: '卡片详情展示任务正文、依赖和执行进度。',
     estimateOptimistic: 4,
     estimateLikely: 6,
     estimatePessimistic: 9,
     estimateConfirmed: false,
-    parentId: 'p-board',
     dependsOnIds: ['t5a', 't5b'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-split-1',
         docTitle: '任务、看板与进度',
-        excerpt: '做不到一口气做完就该裂解……',
+        excerpt: '任务详情展示执行进度与依赖……',
       },
     ],
     sourceChanged: false,
@@ -303,9 +275,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 3,
     estimatePessimistic: 4,
     estimateConfirmed: true,
-    parentId: null,
     dependsOnIds: ['t2c', 't3b', 't5b', 't5c'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-iter-1',
@@ -327,9 +297,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 12,
     estimatePessimistic: 16,
     estimateConfirmed: true,
-    parentId: 'p-board',
     dependsOnIds: ['t5a'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-board-1',
@@ -351,9 +319,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 4,
     estimatePessimistic: 6,
     estimateConfirmed: false,
-    parentId: null,
     dependsOnIds: [],
-    childrenIds: [],
     sources: [],
     sourceChanged: false,
     startedAt: null,
@@ -369,9 +335,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 3,
     estimatePessimistic: 5,
     estimateConfirmed: false,
-    parentId: 'p-board',
     dependsOnIds: ['t5a', 't5b'],
-    childrenIds: [],
     sources: [
       {
         id: 'b-board-2',
@@ -393,9 +357,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 8,
     estimatePessimistic: 13,
     estimateConfirmed: false,
-    parentId: null,
     dependsOnIds: [],
-    childrenIds: [],
     sources: [
       {
         id: 'b-iter-1',
@@ -417,9 +379,7 @@ const SEEDS: Seed[] = [
     estimateLikely: 12,
     estimatePessimistic: 20,
     estimateConfirmed: false,
-    parentId: null,
     dependsOnIds: [],
-    childrenIds: [],
     sources: [],
     sourceChanged: false,
     startedAt: null,
@@ -427,25 +387,6 @@ const SEEDS: Seed[] = [
     position: 160,
   },
 ]
-
-/** 不上板的容器，仅作 parent 引用 */
-const CONTAINERS: Record<string, BoardTaskRef> = {
-  'p-docs': {
-    id: 'p-docs',
-    title: '文档 API 与阅读页',
-    status: 'in_progress',
-  },
-  'p-review': {
-    id: 'p-review',
-    title: '批注与评审轮次',
-    status: 'todo',
-  },
-  'p-board': {
-    id: 'p-board',
-    title: '看板与任务分解',
-    status: 'todo',
-  },
-}
 
 function buildCards(): BoardCard[] {
   const byId = new Map(SEEDS.map((s) => [s.id, s]))
@@ -455,8 +396,6 @@ function buildCards(): BoardCard[] {
     if (seed) {
       return { id: seed.id, title: seed.title, status: seed.status }
     }
-    const container = CONTAINERS[id]
-    if (container) return container
     return { id, title: id, status: 'todo' }
   }
 
@@ -469,8 +408,6 @@ function buildCards(): BoardCard[] {
     const dependents = SEEDS.filter((s) =>
       (s.dependsOnIds ?? []).includes(seed.id),
     ).map((s) => refOf(s.id))
-    const parent = seed.parentId ? refOf(seed.parentId) : null
-    const children = (seed.childrenIds ?? []).map(refOf)
 
     return {
       id: seed.id,
@@ -487,21 +424,15 @@ function buildCards(): BoardCard[] {
       ),
       estimateConfirmed: seed.estimateConfirmed,
       difficulty: null,
-      unratedTasks: null,
-      unestimatedTasks: null,
       actualMinutes: null,
-      unmeasuredTasks: null,
       plannedStartOn: seed.status === 'backlog' ? null : isoDaysFromToday(-6),
       firstPlannedOn: seed.status === 'backlog' ? null : isoDaysFromToday(-6),
-      unscheduledTasks: null,
       priority: 3,
       assigneeId: null,
       blocked,
       blockedBy,
       dependsOn,
       dependents,
-      parent,
-      children,
       sources: seed.sources,
       sourceChanged: seed.sourceChanged,
       startedAt: seed.startedAt,

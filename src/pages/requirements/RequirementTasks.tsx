@@ -61,7 +61,7 @@ export function RequirementTasks({ project, requirement, canEstimate, disabled }
     ids.add(id)
     pending.push(...(children.get(id) ?? []))
   }
-  const tasks = query.data?.tasks.filter((task) => task.kind === 'work' && ids.has(task.requirement_id)) ?? []
+  const tasks = query.data?.tasks.filter((task) => ids.has(task.requirement_id)) ?? []
   const selected = selectedId ? taskCards.get(selectedId) ?? null : null
   const selectedTask = query.data?.tasks.find((task) => task.id === selectedId)
   const selectedRequirement = selectedTask ? requirements.get(selectedTask.requirement_id) : undefined

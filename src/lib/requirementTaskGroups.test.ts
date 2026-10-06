@@ -4,12 +4,12 @@ import type { Task } from '@/types/tasks'
 import { requirementTaskGroups } from './requirementTaskGroups'
 
 const requirement = (id: string, parent_id: string | null = null, archived_at: string | null = null) => ({ id, parent_id, archived_at }) as Requirement
-const task = (id: string, requirement_id: string, kind: Task['kind'] = 'work', parent_id: string | null = null) => ({ id, requirement_id, kind, parent_id }) as Task
+const task = (id: string, requirement_id: string) => ({ id, requirement_id }) as Task
 
-it('groups work by requirement ancestry, ignoring the old summary task hierarchy', () => {
+it('groups executable tasks by requirement ancestry', () => {
   const groups = requirementTaskGroups([
     requirement('root'), requirement('child', 'root'), requirement('leaf', 'child'), requirement('other'),
-  ], [task('summary', 'leaf', 'summary'), task('one', 'leaf', 'work', 'summary'), task('two', 'other', 'work', 'summary')])
+  ], [task('one', 'leaf'), task('two', 'other')])
   expect(groups.map((group) => group.taskCount)).toEqual([1, 1])
   expect(groups[0].tasks).toEqual([])
   expect(groups[0].children[0].children[0].tasks.map((item) => item.id)).toEqual(['one'])

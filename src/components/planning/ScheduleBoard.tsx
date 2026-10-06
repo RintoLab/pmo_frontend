@@ -496,7 +496,7 @@ function PlanningTaskCard({
   const { t, locale } = useI18n()
   const estimated = task.estimate?.expected ?? null
   const completed = task.status === 'done'
-  const draggable = task.kind === 'work' && !completed && task.status !== 'cancelled'
+  const draggable = !completed && task.status !== 'cancelled'
 
   return (
     <article

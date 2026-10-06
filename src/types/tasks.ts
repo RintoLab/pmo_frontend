@@ -1,12 +1,4 @@
-/**
- * 任务域（执行层）。
- *
- * 与文档编辑循环正交：任务消费文档，不参与批注 / 提案。
- * `GET /projects/{slug}/tasks` 与 `POST /documents/{id}/file_breakdown` 同构：
- * 扁平一维、按创建（文档）顺序，带 `parent_id`，前端自己拼树。
- */
-
-export type TaskKind = 'work' | 'summary'
+/** 任务执行层：任务归属叶子需求和仓库，自身没有父子层级。 */
 export type TaskStatus = 'open' | 'in_progress' | 'done' | 'cancelled'
 
 /** 排期优先级：1 最高，3 普通，永不为空。 */
@@ -33,7 +25,6 @@ export type TaskUpdateInput = {
   repo_id?: string
   title?: string
   description?: string | null
-  parent_id?: string | null
   document_id?: string | null
   due_on?: string | null
   estimate?: TaskEstimateInput | null
@@ -43,10 +34,7 @@ export type TaskUpdateInput = {
   planned_start_on?: string | null
 }
 
-/**
- * 任务难度（Fibonacci 故事点）。不是时长。
- * work 手填；summary 永远是 null，只看 unrated_tasks。
- */
+/** 任务难度（Fibonacci 故事点），与时长独立。 */
 export const TASK_DIFFICULTIES = [1, 2, 3, 5, 8, 13, 21] as const
 export type TaskDifficulty = (typeof TASK_DIFFICULTIES)[number]
 
@@ -70,7 +58,6 @@ export interface Task {
   project_id: string
   requirement_id: string
   repo_id: string
-  parent_id: string | null
   /**
    * 实现依据。落库任务指向**被拆解的方案文档**，不是任务清单本身。
    * 手写任务为 null。
@@ -80,29 +67,16 @@ export interface Task {
   title: string
   /** Markdown。字面下划线会写成 `document\_id`。 */
   description: string | null
-  kind: TaskKind
   status: TaskStatus
   assignee_id: string | null
   estimate: TaskEstimate | null
-  /** work：1/2/3/5/8/13/21 或 null。summary：永远 null。 */
   difficulty: TaskDifficulty | null
-  /** summary：底下还有几条 work 没打点。work：永远 null。 */
-  unrated_tasks: number | null
-  /**
-   * 汇总节点：底下有几条 work 后代没填估时。work 行为 null。
-   * 和 estimate 一起读：estimate 为 null 不是 0。
-   */
-  unestimated_tasks: number | null
-  /** work：记下的分钟。summary：有值后代求和，全空则 null。 */
+  /** 实际耗时（分钟）；null 表示尚未记录。 */
   actual_minutes: number | null
-  /** summary：底下还有几条 work 没记实际耗时。work：永远 null。 */
-  unmeasured_tasks: number | null
-  /** 不早于该日；null = Backlog。summary 上是后代最早值。 */
+  /** 不早于该日；null = Backlog。 */
   planned_start_on: string | null
   /** 第一次被选入任何一周的日期，只读且不会随改期移动。 */
   first_planned_on: string | null
-  /** summary：后代中仍在 Backlog 的 work 数；work 为 null。 */
-  unscheduled_tasks: number | null
   /** 继承所属需求的当前优先级，只读。1 最高，3 普通。 */
   priority: TaskPriority
   due_on: string | null
@@ -115,9 +89,7 @@ export interface Task {
 
 export type TaskListFilter = {
   repo_id?: string
-  kind?: TaskKind
   status?: TaskStatus
-  parent_id?: string | 'none'
   assignee_id?: string | 'none'
   document_id?: string
   live?: boolean

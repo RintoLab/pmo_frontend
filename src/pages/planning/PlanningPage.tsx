@@ -80,10 +80,10 @@ export function PlanningPage() {
       }
       const [backlog, scheduled] = await Promise.all([
         listTasks({ live: true, scheduled: false, sort: 'plan' }, signal),
-        listTasks({ kind: 'work', live: true, scheduled: true, sort: 'plan' }, signal),
+        listTasks({ live: true, scheduled: true, sort: 'plan' }, signal),
       ])
       return {
-        backlog: backlog.data.filter((task) => task.kind === 'work'),
+        backlog: backlog.data,
         allBacklogRows: backlog.data,
         scheduled: scheduled.data,
         unestimated: scheduled.data.filter((task) => task.estimate === null),
@@ -144,7 +144,7 @@ export function PlanningPage() {
     return fetched && !tasksById.has(fetched.id) ? [...allTasks, fetched] : allTasks
   }, [allTasks, selectedTaskId, selectedTaskQuery.data, tasksById])
   const cardsById = useMemo(
-    () => new Map(detailTasks.map((task) => [task.id, taskDetailCard(task, detailTasks)])),
+    () => new Map(detailTasks.map((task) => [task.id, taskDetailCard(task)])),
     [detailTasks],
   )
   const selectedCard = selectedTaskId ? cardsById.get(selectedTaskId) ?? null : null
@@ -156,7 +156,7 @@ export function PlanningPage() {
   async function moveTask(taskId: string, plannedStartOn: string | null) {
     if (movingTaskId) return
     const task = tasksById.get(taskId)
-    if (!task || task.kind === 'summary' || task.status === 'done' || task.status === 'cancelled') return
+    if (!task || task.status === 'done' || task.status === 'cancelled') return
     setMovingTaskId(taskId)
     setMoveError(null)
     try {
