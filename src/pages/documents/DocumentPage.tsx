@@ -758,7 +758,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       const slug = projectId
         ? (projectsQuery.data ?? []).find((p) => p.id === projectId)?.slug
         : null
-      if (slug) navigate(`/projects/${slug}?tab=wbs`)
+      if (slug) navigate(`/projects/${slug}?tab=tasks`)
     } catch (err) {
       if (!(err instanceof ApiError)) {
         flash.error(t('docs.file.failed'))

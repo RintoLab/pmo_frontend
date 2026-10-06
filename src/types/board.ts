@@ -62,7 +62,7 @@ export interface BoardCard {
   status: BoardTaskStatus
   /** 完整正文 */
   body: string
-  /** 看板叶子是 work；WBS 详情也可能是 summary */
+  /** 看板展示 work；历史汇总任务的详情仍可能是 summary */
   kind?: 'work' | 'summary'
   assigneeId: string | null
   /** 三点估时 O / M / P（分钟） */

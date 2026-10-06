@@ -47,6 +47,10 @@ const dict: Record<MessageKey, string> = {
   'requirements.list.search': 'Search requirements by name',
   'requirements.list.status': 'Filter by status',
   'requirements.list.allStatuses': 'All statuses',
+  'requirements.list.sort': 'Sort requirements',
+  'requirements.list.sort.created': 'Created: newest first',
+  'requirements.list.sort.updated': 'Updated: newest first',
+  'requirements.list.sort.priority': 'Priority: highest first',
   'requirements.list.count': '{count} top-level requirements',
   'requirements.list.noMatches': 'No matching requirements',
   'requirements.list.noMatchesHint': 'Try another name, project or status.',
@@ -593,9 +597,15 @@ const dict: Record<MessageKey, string> = {
     'No documents in this project yet. Import a Markdown file here.',
   'project.tabsAria': 'Project views',
   'project.tab.board': 'Board',
-  'project.tab.wbs': 'WBS',
+  'project.tab.tasks': 'Tasks',
   'project.tab.gantt': 'Schedule',
   'project.tab.docs': 'Documents',
+  'project.tasks.subtitle': 'Tasks grouped by requirement. Open a requirement or task to view details.',
+  'project.tasks.count': '{count} tasks',
+  'project.tasks.noTasks': 'No tasks yet.',
+  'project.tasks.empty': 'No requirements yet. Create a requirement to organize this project’s tasks.',
+  'project.tasks.expand': 'Expand {title}',
+  'project.tasks.collapse': 'Collapse {title}',
   'project.tab.settings': 'Settings',
 
   // Board (design/05 §7, read-only; sample data until task API is ready)
@@ -606,7 +616,7 @@ const dict: Record<MessageKey, string> = {
   'board.sample': 'Sample data',
   'board.liveTitle': 'Task board',
   'board.liveSubtitle':
-    'Leaf tasks only. Summary nodes live on the WBS. Tasks filed from a document have empty estimates.',
+    'Development tasks only. Browse tasks by requirement in the project task list.',
   'board.progress': 'Progress',
   'board.progressAria': 'Weighted iteration progress {pct}%',
   'board.progressAriaLive': 'Weighted task progress {pct}%',
@@ -715,47 +725,7 @@ const dict: Record<MessageKey, string> = {
   'board.detail.readonlyHintLive':
     'Starting or completing an unassigned task automatically claims it for you.',
 
-  // WBS (design/05 §8, read-only structure view; sample data until task API is ready)
-  'wbs.title': 'WBS',
-  'wbs.pageSubtitle':
-    'Full project task tree. Includes containers and unscheduled work (backlog); Gantt cannot draw unscheduled tasks, and the board only shows current-iteration leaves.',
-  'wbs.pageSubtitleLive':
-    'The complete project tree. Planning stays row metadata so mixed-plan parent/child structure is never split.',
-  'wbs.heading': 'Work breakdown',
-  'wbs.subtitle':
-    'Split by planned_start_on into scheduled work and backlog; a mixed cover may leave descendants in both.',
-  'wbs.subtitleLive': 'The complete parent/child tree; each row shows priority and its current plan or backlog.',
-  'wbs.sample': 'Sample data',
-  'wbs.section.scheduled': 'Scheduled',
-  'wbs.section.unscheduled': 'Unscheduled',
-  'wbs.section.all': 'All tasks',
-  'wbs.section.unscheduledMeta': 'Backlog · planned_start_on is empty',
-  'wbs.empty.scheduled': 'No scheduled tasks.',
-  'wbs.empty.unscheduled': 'No unscheduled tasks.',
-  'wbs.empty.all': 'This project has no tasks yet.',
-  'wbs.loadFailed': 'Could not load tasks',
-  'wbs.container': 'Container',
-  'wbs.estimateSum': 'Sum of child estimates',
-  'wbs.estimateTime': 'AI estimate time',
-  'wbs.estimateDifficulty': 'AI estimate difficulty',
-  'wbs.estimateTimeBatch': 'AI batch estimate time',
-  'wbs.estimateDifficultyBatch': 'AI batch estimate difficulty',
-  'wbs.estimateTaskHint': 'Estimate the missing value for this task',
-  'wbs.estimateSubtreeHint': 'Estimate missing child values in batches grouped by their parent tasks',
-  'wbs.blocked': 'Blocked by upstream work',
-  'wbs.progressAria': 'Subtree weighted progress {pct}%',
-  'wbs.expandAll': 'Expand all',
-  'wbs.collapseAll': 'Collapse all',
-  'wbs.expandNode': 'Expand',
-  'wbs.collapseNode': 'Collapse',
-  'wbs.disclaimer':
-    'Structure and rollups are read-only; open a task to edit priority, plan date, estimates, and actual duration.',
-  'wbs.disclaimerLive':
-    'Open a task to edit priority, plan date, estimates, and actual duration.',
-  'wbs.aria': 'Project WBS (current iteration {name})',
-  'wbs.ariaAll': 'Project task WBS',
-
-  // Document browse (T9.2, top-level)
+  // Document browse
   'docs.title': 'Documents',
   'docs.pinned': 'Pinned documents',
   'docs.otherDocuments': 'Other documents',

@@ -3,6 +3,8 @@ import type { TaskPriority } from '@/types/tasks'
 import type { Job } from '@/types/jobs'
 import type { Document } from '@/types/docs'
 
+export type RequirementSort = 'created' | 'updated' | 'priority'
+
 export type RequirementProject = Pick<ProjectSummary, 'id' | 'slug' | 'name' | 'status'>
 export type RequirementStatus = 'draft' | 'active' | 'completed' | 'cancelled'
 export type RequirementOverview = Requirement & { project: RequirementProject }

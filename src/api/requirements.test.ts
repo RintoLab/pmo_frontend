@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { prioritizeRequirement, estimateRequirements, archiveRequirement, createRequirement, getRequirement, listRequirements, updateRequirement } from './requirements'
+import { prioritizeRequirement, estimateRequirements, archiveRequirement, createRequirement, getRequirement, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -8,6 +8,17 @@ function jsonResponse(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('project requirement API', () => {
+  it('requests server sorting for both lists and preserves the returned order', async () => {
+    const data = [{ id: 'older', priority: 1 }, { id: 'newer', priority: 5 }]
+    const fetchMock = vi.fn(async () => jsonResponse({ data }))
+    vi.stubGlobal('fetch', fetchMock)
+    const signal = new AbortController().signal
+    expect((await listRequirementOverview(signal, 'priority')).data).toEqual(data)
+    expect((await listRequirements('alpha', signal, 'all', 'updated')).data).toEqual(data)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/v1/requirements?sort=priority', expect.objectContaining({ signal }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/projects/alpha/requirements?parent_id=all&sort=updated', expect.objectContaining({ signal }))
+  })
+
   it('starts a direct priority update for only the named requirement', async () => {
     const job = { id: 15, status: 'running' }
     const fetchMock = vi.fn(async () => jsonResponse({ data: job }, 202))

@@ -1,7 +1,7 @@
 import { api } from '@/api/client'
 import type { Job } from '@/types/jobs'
 import type { DataResponse, ListResponse } from '@/types/api'
-import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementEstimationEntry } from '@/types/requirements'
+import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementEstimationEntry, RequirementSort } from '@/types/requirements'
 
 function collectionPath(slug: string) {
   return `/projects/${encodeURIComponent(slug)}/requirements`
@@ -11,12 +11,16 @@ function requirementPath(slug: string, id: string) {
   return `${collectionPath(slug)}/${encodeURIComponent(id)}`
 }
 
-export function listRequirementOverview(signal?: AbortSignal) {
-  return api.get<ListResponse<RequirementOverview>>('/requirements', signal)
+export function listRequirementOverview(signal?: AbortSignal, sort?: RequirementSort) {
+  const query = sort ? `?${new URLSearchParams({ sort })}` : ''
+  return api.get<ListResponse<RequirementOverview>>(`/requirements${query}`, signal)
 }
 
-export function listRequirements(slug: string, signal?: AbortSignal, parentId?: string) {
-  const query = parentId ? `?${new URLSearchParams({ parent_id: parentId })}` : ''
+export function listRequirements(slug: string, signal?: AbortSignal, parentId?: string, sort?: RequirementSort) {
+  const params = new URLSearchParams()
+  if (parentId) params.set('parent_id', parentId)
+  if (sort) params.set('sort', sort)
+  const query = params.size ? `?${params}` : ''
   return api.get<ListResponse<Requirement>>(`${collectionPath(slug)}${query}`, signal)
 }
 

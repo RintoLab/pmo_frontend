@@ -1,25 +1,19 @@
-import { useMemo } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { getProject } from '@/api/projects'
-import { listProjectTasks } from '@/api/tasks'
-import { taskDetailCard } from '@/lib/boardFromTasks'
-import { tasksToWbsForest } from '@/lib/wbsFromTasks'
-import { TaskCardDetail } from '@/components/board/TaskCardDetail'
-import { WbsTree } from '@/components/wbs/WbsTree'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ClipboardList, ListTree, Settings } from 'lucide-react'
+import { ClipboardList, ListTodo, Settings } from 'lucide-react'
 import { useAsync } from '@/hooks/useAsync'
-import { useRequirementCards } from '@/hooks/RequirementCardsContext'
-import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { ProjectSettingsTab } from '@/pages/projects/ProjectSettingsTab'
 import { RequirementsTab } from '@/pages/requirements/RequirementsTab'
 
-const PROJECT_TABS = ['wbs', 'requirements', 'settings'] as const
+import { ProjectTasksTab } from './ProjectTasksTab'
+
+const PROJECT_TABS = ['tasks', 'requirements', 'settings'] as const
 const PROJECT_TASK_PARAM = 'task'
 type ProjectTab = (typeof PROJECT_TABS)[number]
 
@@ -27,7 +21,7 @@ function parseProjectTab(value: string | null): ProjectTab {
   if (value && (PROJECT_TABS as readonly string[]).includes(value)) {
     return value as ProjectTab
   }
-  return 'wbs'
+  return 'tasks'
 }
 
 export function ProjectDetailPage() {
@@ -36,31 +30,11 @@ export function ProjectDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { t } = useI18n()
   const activeTab = parseProjectTab(searchParams.get('tab'))
-  const { revision: requirementRevision } = useRequirementCards()
 
   const projectQuery = useAsync(
     async (signal) => (await getProject(slug, signal)).data,
     [slug],
   )
-
-  const tasksQuery = useAsync(
-    async (signal) => (await listProjectTasks(slug, {}, signal)).data,
-    [slug, requirementRevision],
-  )
-  const tasks = tasksQuery.data
-  const wbsForest = useMemo(() => tasksToWbsForest(tasks ?? []), [tasks])
-  const {
-    value: selectedTaskId,
-    open: openTask,
-    close: closeTask,
-  } = useSearchParamOverlay(PROJECT_TASK_PARAM)
-  const taskCardsById = useMemo(() => {
-    const list = tasks ?? []
-    return new Map(list.map((task) => [task.id, taskDetailCard(task, list)] as const))
-  }, [tasks])
-  const selectedTaskCard = activeTab === 'wbs' && selectedTaskId
-    ? (taskCardsById.get(selectedTaskId) ?? null)
-    : null
 
   if (projectQuery.status === 'loading' && !projectQuery.data) {
     return (
@@ -130,12 +104,12 @@ export function ProjectDetailPage() {
         value={activeTab}
         onValueChange={(value) => {
           const tab = parseProjectTab(value)
-          // push 历史，便于鼠标前进后退切视图；离开 WBS 时清掉任务详情
+          // push 历史，便于鼠标前进后退切视图；离开任务列表时清掉任务详情
           setSearchParams((prev) => {
             const next = new URLSearchParams(prev)
-            if (tab === 'wbs') next.delete('tab')
+            if (tab === 'tasks') next.delete('tab')
             else next.set('tab', tab)
-            if (tab !== 'wbs') next.delete(PROJECT_TASK_PARAM)
+            if (tab !== 'tasks') next.delete(PROJECT_TASK_PARAM)
             return next
           })
         }}
@@ -145,9 +119,9 @@ export function ProjectDetailPage() {
             <ClipboardList />
             {t('requirements.title')}
           </TabsTrigger>
-          <TabsTrigger value="wbs" variant="line">
-            <ListTree />
-            {t('project.tab.wbs')}
+          <TabsTrigger value="tasks" variant="line">
+            <ListTodo />
+            {t('project.tab.tasks')}
           </TabsTrigger>
           <TabsTrigger value="settings" variant="line">
             <Settings />
@@ -155,29 +129,8 @@ export function ProjectDetailPage() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="wbs" className="flex flex-col gap-3">
-          <p className="text-[0.9rem] text-muted-foreground">
-            {t('wbs.pageSubtitleLive')}
-          </p>
-          {tasksQuery.status === 'loading' && !tasksQuery.data ? (
-            <Spinner />
-          ) : tasksQuery.error && !tasksQuery.data ? (
-            <Alert variant="error" title={t('wbs.loadFailed')}>
-              {tasksQuery.error.summary}
-              <div className="mt-2">
-                <Button size="sm" onClick={() => void tasksQuery.reload()}>
-                  {t('common.retry')}
-                </Button>
-              </div>
-            </Alert>
-          ) : (
-            <WbsTree
-              key={project.slug}
-              forest={wbsForest}
-              onOpenNode={openTask}
-              onMutated={tasksQuery.reload}
-            />
-          )}
+        <TabsContent value="tasks">
+          <ProjectTasksTab key={project.id} project={project} />
         </TabsContent>
 
         <TabsContent value="requirements">
@@ -191,15 +144,6 @@ export function ProjectDetailPage() {
           />
         </TabsContent>
       </Tabs>
-
-      <TaskCardDetail
-        card={selectedTaskCard}
-        cardsById={taskCardsById}
-        live
-        onClose={closeTask}
-        onOpenCard={openTask}
-        onMutated={() => void tasksQuery.reload()}
-      />
     </div>
   )
 }

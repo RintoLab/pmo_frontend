@@ -65,7 +65,7 @@ export function tasksToBoard(tasks: readonly Task[]): TaskBoard {
   }
 }
 
-/** 看板或 WBS 点开详情用：summary 也转成卡片，带子任务。 */
+/** 任务详情使用：历史 summary 也转成卡片，带子任务。 */
 export function taskDetailCard(
   task: Task,
   tasks: readonly Task[],

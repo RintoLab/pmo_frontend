@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
+  ClipboardList,
   GanttChart,
   LayoutGrid,
 } from 'lucide-react'
@@ -19,29 +20,34 @@ import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { tasksToBoard, tasksToDetailCards } from '@/lib/boardFromTasks'
 
-const WORKSPACE_VIEWS = ['board', 'gantt'] as const
+import { RequirementListPage } from '@/pages/requirements/RequirementListPage'
+import { useRequirementCards } from '@/hooks/RequirementCardsContext'
+
+const WORKSPACE_VIEWS = ['requirements', 'board', 'gantt'] as const
 type WorkspaceView = (typeof WORKSPACE_VIEWS)[number]
 
 function workspaceView(value: string | null): WorkspaceView {
-  return value === 'gantt' ? 'gantt' : 'board'
+  return value === 'gantt' || value === 'board' ? value : 'requirements'
 }
 
 export function HomePage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { t } = useI18n()
+  const { revision } = useRequirementCards()
+  const activeWorkspaceView = workspaceView(searchParams.get('view') ?? (searchParams.has(BOARD_TASK_PARAM) ? 'board' : null))
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
     [],
   )
   const tasksQuery = useAsync(
-    async (signal) => (await listTasks({}, signal)).data,
-    [],
+    async (signal) => activeWorkspaceView === 'requirements' ? [] : (await listTasks({}, signal)).data,
+    [activeWorkspaceView, revision],
   )
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data])
   const activeProjects = projects.filter((project) => project.status === 'active')
-  const activeWorkspaceView = workspaceView(searchParams.get('view'))
-  const projectFilter = searchParams.get('project') ?? ''
+  const rawProjectFilter = searchParams.get('project') ?? ''
+  const projectFilter = projects.find((project) => project.id === rawProjectFilter || project.slug === rawProjectFilter)?.id ?? rawProjectFilter
   const tasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data])
   const filteredTasks = useMemo(
     () =>
@@ -65,7 +71,7 @@ export function HomePage() {
     ? (taskCardsById.get(selectedTaskId) ?? null)
     : null
   const selectedTaskCard =
-    selectedTaskCandidate &&
+    activeWorkspaceView !== 'requirements' && selectedTaskCandidate &&
     (!projectFilter || selectedTaskCandidate.projectId === projectFilter)
       ? selectedTaskCandidate
       : null
@@ -87,7 +93,7 @@ export function HomePage() {
         onValueChange={(value) => {
           setSearchParams((previous) => {
             const next = new URLSearchParams(previous)
-            if (value === 'board') next.delete('view')
+            if (value === 'requirements') next.delete('view')
             else next.set('view', value)
             if (value !== 'board') next.delete(BOARD_TASK_PARAM)
             return next
@@ -96,6 +102,10 @@ export function HomePage() {
       >
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-7">
           <TabsList aria-label={t('home.workspace.tabsAria')}>
+            <TabsTrigger value="requirements">
+              <ClipboardList />
+              {t('requirements.title')}
+            </TabsTrigger>
             <TabsTrigger value="gantt">
               <GanttChart />
               {t('home.workspace.tab.gantt')}
@@ -106,7 +116,7 @@ export function HomePage() {
             </TabsTrigger>
           </TabsList>
 
-          <div className="flex w-full items-center gap-2 sm:w-auto">
+          {activeWorkspaceView !== 'requirements' ? <div className="flex w-full items-center gap-2 sm:w-auto">
             <div className="min-w-0 flex-1 sm:w-52 sm:flex-none">
               <Select
                 aria-label={t('planning.projectFilter')}
@@ -132,8 +142,12 @@ export function HomePage() {
                 }}
               />
             </div>
-          </div>
+          </div> : null}
         </div>
+
+        <TabsContent value="requirements" className="min-h-0 flex-1 overflow-auto p-4 sm:px-7">
+          <RequirementListPage embedded />
+        </TabsContent>
 
         <TabsContent value="board" className="min-h-0 flex-1 overflow-auto p-4 sm:px-7">
           {tasksQuery.status === 'loading' && !tasksQuery.data ? (

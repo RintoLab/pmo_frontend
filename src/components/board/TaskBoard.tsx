@@ -17,7 +17,7 @@ import {
   type TaskBoard as TaskBoardData,
 } from '@/types/board'
 
-/** 看板 / WBS 任务详情在 URL 中的 key：?task=<id> */
+/** 看板和项目任务列表共用的任务详情 URL 参数：?task=<id> */
 export const BOARD_TASK_PARAM = 'task'
 
 /** backlog 列可见性持久化 key（真实任务中 open 且未排期也会归入此列） */

@@ -15,7 +15,7 @@ export type GanttTaskStatus =
 export interface GanttBar {
   id: string
   title: string
-  /** WBS 缩进层级，0 为顶层 */
+  /** 任务缩进层级，0 为顶层 */
   depth: number
   status: GanttTaskStatus
   /** 计划条：服务端实际装箱的首尾切片。相对 startsOn 的天数。 */

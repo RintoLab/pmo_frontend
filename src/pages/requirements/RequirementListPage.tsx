@@ -14,22 +14,24 @@ import { Spinner } from '@/components/ui/spinner'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
+import { loadRequirementSort, saveRequirementSort, requirementSortOptions } from '@/lib/requirementSort'
 import { RequirementForm } from './RequirementForm'
 import { RequirementList } from './RequirementList'
 
 const statuses = ['draft', 'active', 'completed', 'cancelled'] as const
 
-export function RequirementListPage() {
+export function RequirementListPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
   const [searchParams, setSearchParams] = useSearchParams()
   const projectSlug = searchParams.get('project') ?? ''
   const status = statuses.find((value) => value === searchParams.get('status')) ?? ''
   const titleQuery = searchParams.get('q') ?? ''
+  const [sort, setSort] = useState(loadRequirementSort)
   const query = useAsync(async (signal) => {
-    const [requirements, projects] = await Promise.all([listRequirementOverview(signal), listProjects(signal)])
+    const [requirements, projects] = await Promise.all([listRequirementOverview(signal, sort), listProjects(signal)])
     return { requirements: requirements.data, projects: projects.data }
-  }, [cards.revision])
+  }, [cards.revision, sort])
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [createProjectSlug, setCreateProjectSlug] = useState('')
@@ -43,7 +45,7 @@ export function RequirementListPage() {
     const search = titleQuery.trim().toLocaleLowerCase()
     return (query.data?.requirements ?? []).flatMap((requirement) => {
       const project = requirement.project
-      if (projectSlug && project.slug !== projectSlug) return []
+      if (projectSlug && project.slug !== projectSlug && project.id !== projectSlug) return []
       if (status && requirement.status !== status) return []
       if (search && !requirement.title.toLocaleLowerCase().includes(search)) return []
       return [{ requirement, project }]
@@ -52,7 +54,8 @@ export function RequirementListPage() {
 
 
   function updateFilters(project: string, nextStatus: string, q = titleQuery) {
-    const params = new URLSearchParams()
+    const params = new URLSearchParams(searchParams)
+    for (const key of ['project', 'status', 'q', 'task']) params.delete(key)
     if (project) params.set('project', project)
     if (nextStatus) params.set('status', nextStatus)
     if (q) params.set('q', q)
@@ -60,17 +63,20 @@ export function RequirementListPage() {
   }
 
   function openCreate() {
-    setCreateProjectSlug(activeProjects.some((project) => project.slug === projectSlug) ? projectSlug : '')
+    setCreateProjectSlug(activeProjects.find((project) => project.slug === projectSlug || project.id === projectSlug)?.slug ?? '')
     setCreating(true)
   }
 
   return <div className="flex flex-col gap-5">
-    <PageHeader title={t('requirements.title')} description={t('requirements.list.description')} actions={
+    {embedded ? <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-muted-foreground">{t('requirements.list.description')}</p>
       <Button variant="primary" disabled={activeProjects.length === 0} onClick={openCreate}><Plus aria-hidden className="size-4" />{t('requirements.new')}</Button>
-    } />
+    </div> : <PageHeader title={t('requirements.title')} description={t('requirements.list.description')} actions={
+      <Button variant="primary" disabled={activeProjects.length === 0} onClick={openCreate}><Plus aria-hidden className="size-4" />{t('requirements.new')}</Button>
+    } />}
     <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-muted/40 p-4 sm:flex-row sm:items-center">
       <span className="flex shrink-0 items-center gap-2 text-[0.82rem] font-medium text-muted-foreground"><SlidersHorizontal aria-hidden className="size-4" />{t('requirements.list.filters')}</span>
-      <Select aria-label={t('requirements.list.project')} className="sm:w-64" value={projectSlug} onValueChange={(value) => updateFilters(value, status)} options={[
+      <Select aria-label={t('requirements.list.project')} className="sm:w-64" value={projects.find((project) => project.slug === projectSlug || project.id === projectSlug)?.slug ?? projectSlug} onValueChange={(value) => updateFilters(value, status)} options={[
         { value: '', label: t('requirements.list.allProjects') },
         ...projects.map((project) => ({ value: project.slug, label: project.name })),
       ]} />
@@ -88,6 +94,12 @@ export function RequirementListPage() {
     {query.data ? <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-[0.82rem] text-muted-foreground">{t('requirements.list.count', { count: items.length })}</p>
+        <Select aria-label={t('requirements.list.sort')} className="w-56" value={sort} onValueChange={(value) => {
+          const next = requirementSortOptions.find((option) => option === value)
+          if (!next) return
+          setSort(next)
+          saveRequirementSort(next)
+        }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} />
       </div>
       {items.length > 0 ? <RequirementList items={items} showProject /> : <EmptyState
         title={t(query.data.requirements.length === 0 ? 'requirements.emptyTitle' : 'requirements.list.noMatches')}
