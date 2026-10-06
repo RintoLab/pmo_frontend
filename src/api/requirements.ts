@@ -1,7 +1,7 @@
 import { api } from '@/api/client'
 import type { Job } from '@/types/jobs'
 import type { DataResponse, ListResponse } from '@/types/api'
-import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementInput, RequirementOverview, RequirementEstimationEntry } from '@/types/requirements'
+import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementEstimationEntry } from '@/types/requirements'
 
 function collectionPath(slug: string) {
   return `/projects/${encodeURIComponent(slug)}/requirements`
@@ -28,7 +28,7 @@ export function createRequirement(slug: string, input: RequirementCreateInput) {
   return api.post<DataResponse<RequirementDetail>>(collectionPath(slug), input)
 }
 
-export function updateRequirement(slug: string, id: string, input: Partial<RequirementInput>) {
+export function updateRequirement(slug: string, id: string, input: RequirementUpdateInput) {
   return api.patch<DataResponse<RequirementDetail>>(requirementPath(slug, id), input)
 }
 

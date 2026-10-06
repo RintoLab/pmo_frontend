@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import type { RequirementUpdateInput } from '@/types/requirements'
 import type { TaskPriority } from '@/types/tasks'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
@@ -113,6 +114,19 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
     }
   }
 
+  async function setStatus(status: NonNullable<RequirementUpdateInput['status']>) {
+    setSaving(true)
+    setActionError(null)
+    try {
+      await updateRequirement(slug, id, { status })
+      await refresh()
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function archive() {
     setArchiving(true)
     setActionError(null)
@@ -179,7 +193,8 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             <Pencil aria-hidden className="size-3.5" />
           </button> : null}
         </span>}
-        <RequirementStatusBadge status={requirement.status} />
+        <RequirementStatusBadge status={requirement.status} disabled={busy || editing} saving={saving}
+          onChange={writable ? (status) => void setStatus(status) : undefined} />
         <RequirementPriorityTag id={id} priority={requirement.priority} readOnly={!canEstimate}
           disabled={busy || editing} saving={prioritizing} onChange={(priority) => void setPriority(priority)} />
         {requirement.archived_at ? <Badge variant="muted">{t('status.archived')}</Badge> : null}
