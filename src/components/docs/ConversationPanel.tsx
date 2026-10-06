@@ -1,3 +1,4 @@
+import { withRequestedPrompt } from '@/lib/conversationDraft'
 import {
   memo,
   useCallback,
@@ -496,6 +497,8 @@ export function ConversationDetail({
   showTopicRefs = true,
   isNewConversation = false,
   requestedShortcutLabel = null,
+  requestedPrompt = null,
+  onPromptApplied,
   onShortcutApplied,
   /** 从批注跳入时，返回应回到该批注 */
   backToAnnotation = false,
@@ -532,6 +535,9 @@ export function ConversationDetail({
   isNewConversation?: boolean
   /** 外部入口请求填入快捷提示词；仅填入草稿，不发送。 */
   requestedShortcutLabel?: string | null
+  /** A card action fills a draft; it never sends and preserves existing text. */
+  requestedPrompt?: { text: string } | null
+  onPromptApplied?: () => void
   onShortcutApplied?: () => void
   backToAnnotation?: boolean
   aiModelCatalog?: readonly AiProviderModels[]
@@ -817,6 +823,17 @@ export function ConversationDetail({
     fillQuickStartPrompt(shortcut.prompt)
     onShortcutApplied?.()
   }, [isNewConversation, isEmpty, requestedShortcutLabel, quickStartActions, fillQuickStartPrompt, onShortcutApplied])
+
+  const appliedPrompt = useRef<{ text: string } | null>(null)
+  useEffect(() => {
+    if (!isNewConversation || !isEmpty || !requestedPrompt || appliedPrompt.current === requestedPrompt) return
+    const previousPrompt = appliedPrompt.current?.text
+    appliedPrompt.current = requestedPrompt
+    setComposer((previous) => withRequestedPrompt(previous, requestedPrompt.text, previousPrompt))
+    setMention(null)
+    requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
+    onPromptApplied?.()
+  }, [isNewConversation, isEmpty, requestedPrompt, onPromptApplied])
 
   function addImages(files: FileList | readonly File[] | null) {
     if (!files || !attachmentActorId || submissionRef.current) return

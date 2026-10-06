@@ -1,6 +1,6 @@
 import type { ReferenceType } from '@/types/references'
 
-export type PromptShortcutResourceType = ReferenceType
+export type PromptShortcutResourceType = ReferenceType | 'requirement'
 
 export interface PromptShortcut {
   id: string

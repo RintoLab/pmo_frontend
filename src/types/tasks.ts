@@ -30,6 +30,7 @@ export type TaskEstimateInput = {
 }
 
 export type TaskUpdateInput = {
+  repo_id?: string
   title?: string
   description?: string | null
   parent_id?: string | null
@@ -68,6 +69,7 @@ export interface Task {
   id: string
   project_id: string
   requirement_id: string
+  repo_id: string
   parent_id: string | null
   /**
    * 实现依据。落库任务指向**被拆解的方案文档**，不是任务清单本身。
@@ -112,6 +114,7 @@ export interface Task {
 }
 
 export type TaskListFilter = {
+  repo_id?: string
   kind?: TaskKind
   status?: TaskStatus
   parent_id?: string | 'none'

@@ -18,6 +18,8 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { Input } from '@/components/ui/input'
+import { RequirementQuickActions } from './RequirementQuickActions'
+import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
 import { RequirementWorkload } from './RequirementWorkload'
@@ -59,6 +61,24 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const busy = saving || prioritizing || archiving || openingChat
   const refresh = async () => { cards.changed() }
   const close = () => { if (!busy) cards.close() }
+
+  async function launchConversation(prompt?: string) {
+    if (!openConversation || !query.data || busy) return
+    setOpeningChat(true)
+    setActionError(null)
+    try {
+      const { requirement, project } = query.data
+      const opened = await openConversation({
+        key: `requirement:${id}`, type: 'requirement', id, title: requirement.title,
+        subtitle: project.name,
+        href: `/projects/${encodeURIComponent(slug)}/requirements/${encodeURIComponent(id)}`,
+        ref: { type: 'requirement', id },
+      }, prompt ? `Requirement ID: ${id}\n\n${prompt}` : undefined)
+      if (opened) cards.close()
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.summary : t('common.unknownError'))
+    } finally { setOpeningChat(false) }
+  }
 
   async function saveTitle() {
     const nextTitle = titleDraft.trim()
@@ -167,26 +187,13 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       headerExtra={<div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-muted-foreground">
         {cards.canGoBack ? <Button size="sm" variant="ghost" disabled={busy || editing} onClick={cards.back}><ArrowLeft aria-hidden className="size-3.5" />{t('requirements.card.back')}</Button> : null}
         <span className="inline-flex items-center gap-1.5"><Folder aria-hidden className="size-3.5" />{project.name}</span>
+        {canEstimate && openConversation ? <div className="ml-auto"><RequirementQuickActions disabled={busy || editing} onLaunch={(prompt) => void launchConversation(prompt)} /></div> : null}
         {project.status !== 'active' ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
       </div>}
       headerActions={writable || openConversation ? <>
         {openConversation ? <Button variant="ghost" size="icon" title={t('requirements.askAi')} aria-label={t('requirements.askAi')}
           className="text-primary hover:bg-primary/10 hover:text-primary" disabled={busy || editing}
-          onClick={async () => {
-            setOpeningChat(true)
-            setActionError(null)
-            try {
-              const opened = await openConversation({
-                key: `requirement:${id}`, type: 'requirement', id, title: requirement.title,
-                subtitle: project.name,
-                href: `/projects/${encodeURIComponent(slug)}/requirements/${encodeURIComponent(id)}`,
-                ref: { type: 'requirement', id },
-              })
-              if (opened) cards.close()
-            } catch (err) {
-              setActionError(err instanceof ApiError ? err.summary : t('common.unknownError'))
-            } finally { setOpeningChat(false) }
-          }}>
+          onClick={() => void launchConversation()}>
           {openingChat ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
         </Button> : null}
         {writable ? <DropdownMenu>
@@ -209,6 +216,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       </div> : null}
       <div className="grid md:grid-cols-[minmax(0,1fr)_250px] lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-7 p-5 md:min-h-[420px] md:p-7">
+          <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close} />
           <section aria-labelledby="requirement-description" className="space-y-3">
             <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
             <p className="whitespace-pre-wrap break-words text-[0.95rem] leading-relaxed">{requirement.description || t('common.noDescription')}</p>

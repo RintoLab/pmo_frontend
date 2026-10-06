@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Clock3, ListTodo } from 'lucide-react'
+import { ChevronRight, Clock3, GitBranch, ListTodo } from 'lucide-react'
 import { getRequirement, listRequirements } from '@/api/requirements'
 import { listProjectTasks } from '@/api/tasks'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
@@ -96,6 +96,7 @@ export function RequirementTasks({ project, requirement, canEstimate, disabled }
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
                 <Badge variant={statusBadgeVariant(card.status)}>{t(STATUS_LABEL_KEY[card.status])}</Badge>
                 <span className="inline-flex items-center gap-1.5"><Clock3 aria-hidden className="size-3.5" />{task.estimate ? formatMinutes(task.estimate.expected) : t('requirements.workload.unestimated')}</span>
+                <span className="inline-flex items-center gap-1.5" title={task.repo_id}><GitBranch aria-hidden className="size-3.5" />{project.repos.find((repo) => repo.id === task.repo_id)?.name ?? task.repo_id}</span>
                 {task.requirement_id !== requirement.id ? <span className="break-words">{requirements.get(task.requirement_id)?.title}</span> : null}
               </span>
             </span>

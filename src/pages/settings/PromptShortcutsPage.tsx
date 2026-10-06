@@ -53,6 +53,7 @@ const RESOURCE_TYPES: PromptShortcutResourceType[] = [
   'document',
   'project',
   'proposal',
+  'requirement',
   'task',
 ]
 

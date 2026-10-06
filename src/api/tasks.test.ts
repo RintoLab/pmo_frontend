@@ -21,6 +21,7 @@ const work: Task = {
   id: 't-work',
   project_id: 'p1',
     requirement_id: 'req1',
+    repo_id: 'repo-1',
   parent_id: 't-sum',
   document_id: 'doc-source',
   title: '写接口',
@@ -50,6 +51,7 @@ const summary: Task = {
   id: 't-sum',
   project_id: 'p1',
     requirement_id: 'req1',
+    repo_id: 'repo-1',
   parent_id: null,
   document_id: 'doc-source',
   title: '后端',
@@ -209,6 +211,13 @@ describe('parseTask', () => {
 })
 
 describe('listProjectTasks', () => {
+  it('rejects tasks whose repository ownership is missing', () => {
+    for (const repo_id of [undefined, null, '', ['repo-1']]) {
+      expect(parseTask({ ...work, repo_id })).toBeNull()
+    }
+    expect(parseTask(work)?.repo_id).toBe('repo-1')
+  })
+
   it('lists a project and skips malformed rows', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({ data: [summary, work, { title: 'nope' }] }),
@@ -228,9 +237,9 @@ describe('listProjectTasks', () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await listProjectTasks('p', { parent_id: 'none', live: true, kind: 'work' })
+    await listProjectTasks('p', { parent_id: 'none', live: true, kind: 'work', repo_id: 'repo-1' })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/projects/p/tasks?kind=work&parent_id=none&live=true',
+      '/api/v1/projects/p/tasks?kind=work&parent_id=none&repo_id=repo-1&live=true',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -238,9 +247,9 @@ describe('listProjectTasks', () => {
   it('lists the global pool with schedule filters and packer order', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
-    await listTasks({ live: true, scheduled: false, priority: 2, sort: 'plan' })
+    await listTasks({ live: true, scheduled: false, priority: 2, sort: 'plan', repo_id: 'repo-1' })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/tasks?live=true&priority=2&scheduled=false&sort=plan',
+      '/api/v1/tasks?repo_id=repo-1&live=true&priority=2&scheduled=false&sort=plan',
       expect.objectContaining({ method: 'GET' }),
     )
   })

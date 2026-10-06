@@ -25,8 +25,8 @@ function isDocumentWorkspacePath(pathname: string): boolean {
 
 export function AppShell() {
   const chatRef = useRef<ChatWindowHandle>(null)
-  const openConversation = useCallback(async (resource: ComposerResourceRef) => {
-    return await chatRef.current?.openWithReference(resource) ?? false
+  const openConversation = useCallback(async (resource: ComposerResourceRef, prompt?: string) => {
+    return await chatRef.current?.openWithReference(resource, prompt) ?? false
   }, [])
   const { t } = useI18n()
   const { pathname } = useLocation()

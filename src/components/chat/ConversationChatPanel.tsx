@@ -95,7 +95,7 @@ function errorText(error: unknown, fallback: string): string {
  * 数据和生命周期都来自持久化 Conversation；pi session 只是后端的冷热实现细节。
  */
 export type ConversationChatPanelHandle = {
-  startConversation: (resource?: ComposerResourceRef) => Promise<boolean>
+  startConversation: (resource?: ComposerResourceRef, prompt?: string) => Promise<boolean>
   showList: () => void
 }
 
@@ -159,6 +159,7 @@ export const ConversationChatPanel = forwardRef<
   const [channelError, setChannelError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [topicResources, setTopicResources] = useState<TopicResourceRef[]>([])
+  const [requestedPrompt, setRequestedPrompt] = useState<{ text: string } | null>(null)
   const [draftResources, setDraftResources] = useState<ComposerResourceRef[]>([])
   const [listCollapsed, setListCollapsed] = useState(false)
   const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set())
@@ -758,9 +759,10 @@ export const ConversationChatPanel = forwardRef<
     }
   }
 
-  async function startConversation(resource?: ComposerResourceRef): Promise<boolean> {
+  async function startConversation(resource?: ComposerResourceRef, prompt?: string): Promise<boolean> {
     if (creating) return false
     if (deferCreationUntilFirstMessage) {
+      setRequestedPrompt(prompt ? { text: prompt } : null)
       setDraftResources((previous) => {
         const resources = view === 'draft' ? previous : []
         if (!resource || resources.some((item) => item.key === resource.key)) return resources
@@ -1075,6 +1077,8 @@ export const ConversationChatPanel = forwardRef<
       topicResources={isDraft ? draftResources : topicResources}
       showTopicRefs
       isNewConversation={isDraft}
+      requestedPrompt={isDraft ? requestedPrompt : null}
+      onPromptApplied={() => setRequestedPrompt(null)}
       showBackAction={!splitLayout}
       onBack={showList}
       onSend={isDraft ? sendDraftMessage : sendMessage}

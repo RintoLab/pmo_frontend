@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withPendingConversationRefs } from './conversationDraft'
+import { withPendingConversationRefs, withRequestedPrompt } from './conversationDraft'
 
 describe('withPendingConversationRefs', () => {
   const task = { type: 'task', id: 'task-1' }
@@ -31,5 +31,17 @@ describe('withPendingConversationRefs', () => {
       body: '[task](reference#0)',
       refs: [task],
     })
+  })
+})
+
+describe('card action drafts', () => {
+  it('replaces an untouched prior action so two stages are not accidentally submitted together', () => {
+    expect(withRequestedPrompt('specify requirement A', 'plan requirement B', 'specify requirement A')).toBe('plan requirement B')
+  })
+  it('preserves user additions and inline references while changing the suggested action', () => {
+    expect(withRequestedPrompt('My constraint [document](reference#0)\n\nspecify', 'plan', 'specify')).toBe('My constraint [document](reference#0)\n\nplan')
+  })
+  it('keeps a manually rewritten prompt instead of silently throwing it away', () => {
+    expect(withRequestedPrompt('My revised intent', 'plan', 'specify')).toBe('My revised intent\n\nplan')
   })
 })

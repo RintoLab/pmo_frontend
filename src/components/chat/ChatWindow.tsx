@@ -8,7 +8,7 @@ import { FloatingConversationWindow } from '@/components/chat/FloatingConversati
 import type { ComposerResourceRef, ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
 
 export type ChatWindowHandle = {
-  openWithReference: (resource: ComposerResourceRef) => Promise<boolean>
+  openWithReference: (resource: ComposerResourceRef, prompt?: string) => Promise<boolean>
 }
 
 function mentionContextForPath(pathname: string): ResourceMentionContext {
@@ -71,9 +71,9 @@ export function ChatWindow({ ref }: { ref?: Ref<ChatWindowHandle> }) {
   }
 
   useImperativeHandle(ref, () => ({
-    async openWithReference(resource) {
+    async openWithReference(resource, prompt) {
       if (hidden) return false
-      const started = await panelRef.current?.startConversation(resource)
+      const started = await panelRef.current?.startConversation(resource, prompt)
       if (!started) return false
       setExpanded(false)
       setPanelOpen(true)
