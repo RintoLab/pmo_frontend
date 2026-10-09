@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DOCUMENT_METADATA_PILL_CLASS_NAME } from './documentToolbarStyles'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { ChevronDown, GitBranch, Tags } from 'lucide-react'
 import { ApiError } from '@/api/errors'
@@ -28,15 +29,16 @@ export function DocumentClassification({ document, project, readOnly = false, on
   const label = t(`docs.kind.${document.kind ?? 'general'}`)
 
   return <>
-    <div className="flex min-w-0 flex-wrap items-center gap-3 text-[0.82rem] text-muted-foreground">
-      {readOnly || document.archived_at ? <span className="inline-flex items-center gap-1.5"><Tags aria-hidden className="size-3.5" />{label}</span> : <button
+    <div className={DOCUMENT_METADATA_PILL_CLASS_NAME}>
+      {readOnly || document.archived_at ? <span className="inline-flex shrink-0 items-center gap-1.5"><Tags aria-hidden className="size-3.5" />{label}</span> : <button
         type="button" aria-label={t('docs.classification.edit')} title={t('docs.classification.edit')} aria-haspopup="dialog"
-        className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 transition-colors outline-none hover:bg-muted hover:text-heading focus-visible:ring-2 focus-visible:ring-primary"
+        className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         onClick={() => setEditing(true)}
       ><Tags aria-hidden className="size-3.5" />{label}<ChevronDown aria-hidden className="size-3" /></button>}
       {project && document.requirement_id ? <button type="button" aria-haspopup="dialog"
         onClick={() => cards.open({ slug: project.slug, id: document.requirement_id!, title: requirement.data?.title })}
-        className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-primary"
+        title={requirement.data?.title}
+        className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 border-l border-border pl-3 transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       ><GitBranch aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{requirement.data?.title ?? t('docs.classification.requirement')}</span></button> : null}
     </div>
     {editing ? <ClassificationEditor document={document} project={project} onClose={() => setEditing(false)} onUpdated={onUpdated} /> : null}

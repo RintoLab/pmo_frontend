@@ -9,6 +9,7 @@ import {
 import { Link } from 'react-router-dom'
 import {
   Archive,
+  GitBranch,
   FileText,
   Folder,
   ListTodo,
@@ -24,6 +25,7 @@ import {
   resolveReferences,
 } from '@/api/references'
 import { useT } from '@/i18n/context'
+import { RequirementCardsContext } from '@/hooks/RequirementCardsContext'
 import {
   collectReferenceUris,
   referenceKey,
@@ -104,6 +106,8 @@ function ReferenceIcon({ type }: { type: string | null }) {
   switch (type) {
     case 'project':
       return <Folder className={className} aria-hidden="true" />
+    case 'requirement':
+      return <GitBranch className={className} aria-hidden="true" />
     case 'task':
       return <ListTodo className={className} aria-hidden="true" />
     case 'conversation':
@@ -174,6 +178,7 @@ export function RintoReference({
 }) {
   const t = useT()
   const references = useContext(ReferenceResolutionContext)
+  const requirementCards = useContext(RequirementCardsContext)
   if (!references) return <>{fallback}</>
   const reference = references.get(uri)
 
@@ -250,6 +255,14 @@ export function RintoReference({
     <span className="group relative inline-flex max-w-full items-baseline gap-1">
       <Link
         to={route}
+        onClick={(event) => {
+          const id = referenceKey(reference.uri)
+          if (reference.type === 'requirement' && requirementCards && reference.project_slug && id
+            && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+            event.preventDefault()
+            requirementCards.open({ slug: reference.project_slug, id, title: reference.title ?? undefined })
+          }
+        }}
         className={cn(
           'max-w-full break-all text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary',
           archived && 'opacity-65',

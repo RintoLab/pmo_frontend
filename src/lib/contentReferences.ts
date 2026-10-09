@@ -59,6 +59,10 @@ export function referenceRoute(reference: ResolvedReference): string | null {
       return key ? `/projects/${encodeURIComponent(key)}` : null
     case 'task':
       return key ? `/planning?task=${encodeURIComponent(key)}` : null
+    case 'requirement':
+      return key && reference.project_slug
+        ? `/projects/${encodeURIComponent(reference.project_slug)}/requirements/${encodeURIComponent(key)}`
+        : null
     case 'conversation':
       return '/conversations'
     case 'attachment':

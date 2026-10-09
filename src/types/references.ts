@@ -7,6 +7,7 @@ export type ReferenceType =
   | 'annotation'
   | 'proposal'
   | 'task'
+  | 'requirement'
   | 'conversation'
   | 'attachment'
 
@@ -19,6 +20,7 @@ export interface ResolvedReference {
   excerpt: string | null
   document_id: string | null
   document_title: string | null
+  project_slug?: string | null
   archived: boolean
 }
 

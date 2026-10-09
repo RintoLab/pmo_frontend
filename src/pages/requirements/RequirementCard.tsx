@@ -8,6 +8,7 @@ import { useRequirementCards, type RequirementCardTarget } from '@/hooks/Require
 import { useConversationLauncher } from '@/hooks/ConversationLauncherContext'
 import { Modal } from '@/components/ui/modal'
 import { Alert } from '@/components/ui/alert'
+import { useFlash } from '@/components/ui/flashContext'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -31,6 +32,7 @@ import { RequirementsTab } from './RequirementsTab'
 
 export function RequirementCard({ target: { slug, id, title } }: { target: RequirementCardTarget }) {
   const cards = useRequirementCards()
+  const flash = useFlash()
   const openConversation = useConversationLauncher()
   const [openingChat, setOpeningChat] = useState(false)
   const { t, locale } = useI18n()
@@ -187,7 +189,17 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           <Button variant="ghost" size="icon" title={t('common.cancel')} aria-label={t('common.cancel')}
             disabled={saving} onClick={() => { setEditing(false); setActionError(null) }}><X aria-hidden className="size-4" /></Button>
         </span> : <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-          <span className="min-w-0">{requirement.title}</span>
+          <button type="button" title={t('requirements.copyLink')} aria-description={t('requirements.copyLink')}
+            className="min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(`rinto://requirement/${encodeURIComponent(id)}`)
+                flash.success(t('requirements.linkCopied'))
+              } catch {
+                flash.error(t('requirements.copyLinkFailed'))
+              }
+            }}
+          >{requirement.title}</button>
           {editable ? <button ref={titleEditButton} type="button" title={t('requirements.editTitle')} aria-label={t('requirements.editTitle')}
             disabled={busy} onClick={() => { setTitleDraft(requirement.title); setActionError(null); setEditing(true) }}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-heading focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
