@@ -2,6 +2,7 @@ import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { ChevronRight, Folder, GitBranch } from 'lucide-react'
 import { formatPriority } from '@/components/board/format'
 import { Badge } from '@/components/ui/badge'
+import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { Requirement, RequirementProject } from '@/types/requirements'
@@ -28,7 +29,7 @@ export function RequirementList({ items, compact = false, showProject = false }:
             <RequirementStatusBadge status={requirement.status} />
             <Badge variant="muted" title={t(`task.priority.${requirement.priority}`)}>{formatPriority(requirement.priority)}</Badge>
           </div>
-          <p className="line-clamp-1 break-words text-[0.8rem] text-muted-foreground">{requirement.description || t('common.noDescription')}</p>
+          <p className="line-clamp-1 break-words text-[0.8rem] text-muted-foreground"><MarkdownSummary text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} /></p>
           <RequirementWorkload workload={requirement.workload} />
           {showProject || requirement.child_count > 0 ? <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-muted-foreground">
             {showProject ? <span className="flex min-w-0 items-center gap-1.5"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.name}</span></span> : null}

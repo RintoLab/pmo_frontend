@@ -3,6 +3,7 @@ import { ApiError } from '@/api/errors'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
+import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { TASK_PRIORITIES, type TaskPriority } from '@/types/tasks'
 import { formatPriority } from '@/components/board/format'
 import { useI18n } from '@/i18n/context'
@@ -65,6 +66,10 @@ export function RequirementForm({ initial, creating = false, submitDisabled = fa
           disabled={busy}
         />
       </Field>
+      {form.description.trim() ? <details className="rounded-lg border border-border p-3">
+        <summary className="cursor-pointer text-sm font-medium text-heading">{t('requirements.form.preview')}</summary>
+        <MarkdownContent text={form.description} className="mt-3 max-h-80 overflow-auto" />
+      </details> : null}
       <div className="flex justify-end gap-2">
         <Button type="button" onClick={onCancel} disabled={busy}>{t('common.cancel')}</Button>
         <Button type="submit" variant="primary" loading={busy} disabled={submitDisabled || !form.title.trim()}>

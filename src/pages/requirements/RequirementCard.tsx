@@ -19,6 +19,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { Input } from '@/components/ui/input'
+import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { RequirementQuickActions } from './RequirementQuickActions'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
@@ -234,7 +235,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close} />
           <section aria-labelledby="requirement-description" className="space-y-3">
             <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
-            <p className="whitespace-pre-wrap break-words text-[0.95rem] leading-relaxed">{requirement.description || t('common.noDescription')}</p>
+            <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
           </section>
           <RequirementTasks project={project} requirement={requirement} canEstimate={canEstimate} disabled={busy || editing} />
           <section className="border-t border-border pt-5">
