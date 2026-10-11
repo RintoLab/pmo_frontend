@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { Folder, Plus, Search } from 'lucide-react'
 import { listProjects } from '@/api/projects'
 import { createRequirement, listRequirementOverview } from '@/api/requirements'
 import { PageHeader } from '@/components/PageHeader'
@@ -69,32 +69,34 @@ export function RequirementListPage({ embedded = false }: { embedded?: boolean }
 
   return <div className="flex flex-col gap-5">
     {embedded ? <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-muted-foreground">{t('requirements.list.description')}</p>
-      <Button variant="primary" disabled={activeProjects.length === 0} onClick={openCreate}><Plus aria-hidden className="size-4" />{t('requirements.new')}</Button>
+      <div className="space-y-1">
+        <h2 className="text-lg font-semibold tracking-tight text-heading">{t('requirements.title')}</h2>
+        <p className="text-xs text-muted-foreground">{t('requirements.list.description')}</p>
+      </div>
+      <Button variant="primary" className="text-sm font-medium" disabled={activeProjects.length === 0} onClick={openCreate}><Plus aria-hidden className="size-4" />{t('requirements.new')}</Button>
     </div> : <PageHeader title={t('requirements.title')} description={t('requirements.list.description')} actions={
       <Button variant="primary" disabled={activeProjects.length === 0} onClick={openCreate}><Plus aria-hidden className="size-4" />{t('requirements.new')}</Button>
     } />}
-    <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-muted/40 p-4 sm:flex-row sm:items-center">
-      <span className="flex shrink-0 items-center gap-2 text-[0.82rem] font-medium text-muted-foreground"><SlidersHorizontal aria-hidden className="size-4" />{t('requirements.list.filters')}</span>
-      <Select aria-label={t('requirements.list.project')} className="sm:w-64" value={projects.find((project) => project.slug === projectSlug || project.id === projectSlug)?.slug ?? projectSlug} onValueChange={(value) => updateFilters(value, status)} options={[
-        { value: '', label: t('requirements.list.allProjects') },
+    <div role="group" aria-label={t('requirements.list.filters')} className="flex flex-wrap items-center gap-2">
+      <Select aria-label={t('requirements.list.project')} className="min-w-0 flex-1 rounded-full border-border/75 bg-card/60 px-3 py-2 text-xs text-muted-foreground sm:w-auto sm:max-w-64 sm:flex-none" value={projects.find((project) => project.slug === projectSlug || project.id === projectSlug)?.slug ?? projectSlug} onValueChange={(value) => updateFilters(value, status)} options={[
+        { value: '', label: <span className="flex items-center gap-1.5"><Folder aria-hidden className="size-3.5 shrink-0" />{t('requirements.list.allProjects')}</span> },
         ...projects.map((project) => ({ value: project.slug, label: project.name })),
       ]} />
-      <label className="relative min-w-0 flex-1">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" className="bg-card pl-9" aria-label={t('requirements.list.search')} placeholder={t('requirements.list.search')} value={titleQuery} onChange={(event) => updateFilters(projectSlug, status, event.target.value)} />
-      </label>
-      <Select aria-label={t('requirements.list.status')} className="sm:w-40" value={status} onValueChange={(value) => updateFilters(projectSlug, value)} options={[
+      <Select aria-label={t('requirements.list.status')} className="min-w-0 flex-1 rounded-full border-border/75 bg-card/60 px-3 py-2 text-xs text-muted-foreground sm:w-auto sm:max-w-48 sm:flex-none" value={status} onValueChange={(value) => updateFilters(projectSlug, value)} options={[
         { value: '', label: t('requirements.list.allStatuses') },
         ...statuses.map((value) => ({ value, label: t(`requirements.status.${value}`) })),
       ]} />
+      <label className="relative min-w-0 basis-full sm:ml-auto sm:w-60 sm:basis-auto">
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input type="search" className="rounded-full border-border/75 bg-card/60 py-2 pl-9 text-xs" aria-label={t('requirements.list.search')} placeholder={t('requirements.list.search')} value={titleQuery} onChange={(event) => updateFilters(projectSlug, status, event.target.value)} />
+      </label>
     </div>
     {query.error ? <Alert variant="error" title={t('common.loadFailed')}>{query.error.summary}<div className="mt-2"><Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></div></Alert> : null}
     {query.status === 'loading' && !query.data ? <Spinner /> : null}
     {query.data ? <>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[0.82rem] text-muted-foreground">{t('requirements.list.count', { count: items.length })}</p>
-        <Select aria-label={t('requirements.list.sort')} className="w-56" value={sort} onValueChange={(value) => {
+        <p className="text-xs text-muted-foreground">{t('requirements.list.count', { count: items.length })}</p>
+        <Select aria-label={t('requirements.list.sort')} className="w-auto max-w-[65%] rounded-full border-transparent bg-transparent px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60" value={sort} onValueChange={(value) => {
           const next = requirementSortOptions.find((option) => option === value)
           if (!next) return
           setSort(next)

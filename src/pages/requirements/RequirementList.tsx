@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { listRequirements } from '@/api/requirements'
 import { useAsync } from '@/hooks/useAsync'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
-import { ChevronDown, ChevronRight, Folder, GitBranch } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleSlash, FileText, Folder, GitBranch } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -25,7 +25,7 @@ export function RequirementList({ items, compact = false, showProject = false, p
   const { t } = useI18n()
   const cards = useRequirementCards()
 
-  if (presentation === 'rows') return <ul className="divide-y divide-border rounded-xl border border-border bg-card p-2" aria-label={t('requirements.title')}>
+  if (presentation === 'rows') return <ul className="@container/requirements space-y-1.5 rounded-[18px] border border-border/70 bg-muted/60 p-1.5" aria-label={t('requirements.title')}>
     {items.map(({ requirement, project }) => <RequirementRow key={requirement.id} requirement={requirement} project={project} showProject={showProject} sort={sort} />)}
   </ul>
 
@@ -54,35 +54,41 @@ export function RequirementList({ items, compact = false, showProject = false, p
   </ul>
 }
 
-type RowProps = { requirement: Requirement; project: RequirementProject; showProject: boolean; sort?: RequirementSort }
+type RowProps = { requirement: Requirement; project: RequirementProject; showProject: boolean; sort?: RequirementSort; nested?: boolean }
 
-function RequirementRow({ requirement, project, showProject, sort }: RowProps) {
+const rowStatusIcons = { draft: CircleDashed, active: CircleDot, completed: CircleCheck, cancelled: CircleSlash }
+
+function RequirementRow({ requirement, project, showProject, sort, nested = false }: RowProps) {
   const { t } = useI18n()
   const cards = useRequirementCards()
   const [expanded, setExpanded] = useState(false)
   const childrenId = useId()
   const hasChildren = requirement.child_count > 0
+  const StatusIcon = rowStatusIcons[requirement.status]
 
-  return <li className="min-w-0">
-    <div className="flex items-center gap-2 rounded-lg px-3 py-3 hover:bg-muted/40">
+  return <li className={cn('min-w-0', !nested && 'rounded-xl bg-card shadow-xs')}>
+    <div className={cn('group/row flex min-w-0 items-center gap-2 rounded-xl pr-3 pl-2 transition-colors hover:bg-muted/40 @xl/requirements:pr-4 @xl/requirements:pl-3', nested && 'pr-0 pl-0 @xl/requirements:pr-0 @xl/requirements:pl-0')}>
       {hasChildren ? <button type="button" aria-expanded={expanded} aria-controls={expanded ? childrenId : undefined}
         aria-label={t(expanded ? 'project.tasks.collapse' : 'project.tasks.expand', { title: requirement.title })}
-        onClick={() => setExpanded((value) => !value)} className="shrink-0 cursor-pointer rounded p-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-        {expanded ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
-      </button> : <span aria-hidden className="w-6 shrink-0" />}
+        onClick={() => setExpanded((value) => !value)} className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25', expanded && 'bg-primary/8 text-primary hover:bg-primary/12')}>
+        {expanded ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
+      </button> : <span aria-hidden className="grid size-7 shrink-0 place-items-center text-muted-foreground/60"><FileText className="size-3.5" /></span>}
       <button type="button" aria-haspopup="dialog"
         onClick={() => cards.open({ slug: project.slug, id: requirement.id, title: requirement.title })}
-        className="flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-2 rounded text-left focus-visible:ring-2 focus-visible:ring-ring">
-        <span className="min-w-0 flex-1 basis-48 break-words text-sm font-medium text-heading [overflow-wrap:anywhere]">{requirement.title}</span>
-        <span className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-          {showProject ? <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.name}</span></span> : null}
-          <RequirementStatusBadge status={requirement.status} />
-          <Badge variant="muted" title={t(`task.priority.${requirement.priority}`)}>{formatPriority(requirement.priority)}</Badge>
-          {hasChildren ? <span className="text-xs tabular-nums text-muted-foreground">{t('requirements.children.count', { count: requirement.child_count })}</span> : null}
+        className={cn('grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 rounded-lg py-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/25 @xl/requirements:grid-cols-[minmax(0,1fr)_auto_auto_14px]', nested && '@xl/requirements:py-2.5')}>
+        <span className={cn('col-span-3 col-start-1 row-start-1 min-w-0 break-words text-sm font-medium text-heading [overflow-wrap:anywhere] @xl/requirements:col-span-1', nested && 'text-[0.8125rem] font-normal')}>{requirement.title}</span>
+        {showProject ? <span className="col-start-1 row-start-2 inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.name}</span></span> : null}
+        <span className={cn('col-start-2 row-start-2 inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground @xl/requirements:row-start-1', requirement.status === 'active' && 'text-primary', requirement.status === 'completed' && 'text-success')}>
+          <StatusIcon aria-hidden className="size-3 shrink-0" />{t(`requirements.status.${requirement.status}`)}
         </span>
+        <span title={t(`task.priority.${requirement.priority}`)} className={cn('col-start-3 row-start-2 inline-flex items-center justify-center gap-1 justify-self-start rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground tabular-nums @xl/requirements:row-start-1', requirement.priority === 1 && 'bg-destructive-soft text-destructive')}>
+          <ChartNoAxesColumnIncreasing aria-hidden className="hidden size-3 @xl/requirements:block" />{formatPriority(requirement.priority)}
+        </span>
+        {hasChildren ? <span className="col-span-3 col-start-1 row-start-3 inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground tabular-nums @xl/requirements:col-span-2 @xl/requirements:col-start-2 @xl/requirements:row-start-2"><GitBranch aria-hidden className="size-3 shrink-0" />{t('requirements.children.count', { count: requirement.child_count })}</span> : null}
+        <ChevronRight aria-hidden className="col-start-4 row-span-2 row-start-1 hidden size-3.5 text-muted-foreground/60 transition-colors group-hover/row:text-heading @xl/requirements:block" />
       </button>
     </div>
-    {hasChildren && expanded ? <div id={childrenId} className="ml-5 border-l border-border pl-2 sm:ml-6 sm:pl-3">
+    {hasChildren && expanded ? <div id={childrenId} className="ml-5 pr-3 pb-1.5 @xl/requirements:ml-9 @xl/requirements:pr-4">
       <RequirementChildren requirement={requirement} project={project} showProject={showProject} sort={sort} />
     </div> : null}
   </li>
@@ -97,6 +103,6 @@ function RequirementChildren({ requirement, project, showProject, sort }: RowPro
   return <>
     {query.error ? <Alert variant="error" title={t('common.loadFailed')}>{query.error.summary}<Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert> : null}
     {!query.data && query.status === 'loading' ? <Spinner /> : null}
-    {query.data ? <ul>{query.data.map((child) => <RequirementRow key={child.id} requirement={child} project={project} showProject={showProject} sort={sort} />)}</ul> : null}
+    {query.data ? <ul className="space-y-0.5">{query.data.map((child) => <RequirementRow key={child.id} requirement={child} project={project} showProject={showProject} sort={sort} nested />)}</ul> : null}
   </>
 }
