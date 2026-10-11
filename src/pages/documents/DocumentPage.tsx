@@ -2799,7 +2799,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         fullWidthDescription
         description={
           <div className="flex max-w-full flex-wrap items-center gap-2">
-            <DocumentRequirement document={doc} project={project} />
             <div className="flex w-fit max-w-full shrink-0 items-center gap-x-3 whitespace-nowrap rounded-[10px] border border-border bg-card/70 px-3 py-1 text-[0.82rem] text-muted-foreground">
               <div className="flex items-center gap-x-3">
               {isDemo ? (
@@ -2843,7 +2842,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   {t('docs.reader.archived')}
                 </span>
               ) : null}
-              {!isDemo && project ? (
+              {!isDemo && project ? doc.requirement_id ? (
+                <div className="inline-flex items-center border-l border-border pl-3">
+                  <DocumentRequirement document={doc} project={project} />
+                </div>
+              ) : (
                 <Link
                   to={`/projects/${project.slug}`}
                   className="inline-flex items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
