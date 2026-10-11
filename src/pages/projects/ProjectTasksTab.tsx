@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Clock3, GitBranch, ListTodo } from 'lucide-react'
+import { useId, useMemo, useState } from 'react'
+import { Archive, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, CircleDot, CircleSlash, Clock3, GitBranch, ListTodo } from 'lucide-react'
 import { listProjectTasks } from '@/api/tasks'
 import { getRequirement, listRequirements } from '@/api/requirements'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
-import { formatMinutes, formatPriority, STATUS_LABEL_KEY, statusBadgeVariant } from '@/components/board/format'
+import { formatMinutes, STATUS_LABEL_KEY, statusBadgeVariant } from '@/components/board/format'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -14,12 +14,16 @@ import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { tasksToDetailCards } from '@/lib/boardFromTasks'
 import { requirementTaskGroups, type RequirementTaskGroup } from '@/lib/requirementTaskGroups'
-import { RequirementStatusBadge } from '@/pages/requirements/RequirementStatusBadge'
+import { cn } from '@/lib/utils'
+import { RequirementPriorityLabel, RequirementStatusLabel } from '@/pages/requirements/RequirementListIndicators'
 import type { Project } from '@/types/api'
+
+const taskStatusIcons = { backlog: CircleDashed, todo: Circle, in_progress: CircleDot, pending_review: Clock3, done: CircleCheck, cancelled: CircleSlash }
 
 export function ProjectTasksTab({ project }: { project: Project }) {
   const { t } = useI18n()
   const requirementCards = useRequirementCards()
+  const groupIdPrefix = useId()
   const { value: selectedId, open: openTask, close: closeTask } = useSearchParamOverlay('task')
   const query = useAsync(async (signal) => {
     const [tasks, requirements] = await Promise.all([
@@ -47,53 +51,64 @@ export function ProjectTasksTab({ project }: { project: Project }) {
   const owner = query.data?.requirements.find((requirement) => requirement.id === selectedTask?.requirement_id)
 
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set())
-  function renderGroup(group: RequirementTaskGroup) {
+  function renderGroup(group: RequirementTaskGroup, nested = false) {
     const collapsed = collapsedIds.has(group.requirement.id)
     const { requirement, children, tasks, taskCount } = group
-    return <li key={requirement.id} className="min-w-0">
-      <div className="flex items-center gap-2 rounded-lg px-3 py-3 hover:bg-muted/40">
-        <button type="button" aria-expanded={!collapsed} aria-label={t(collapsed ? 'project.tasks.expand' : 'project.tasks.collapse', { title: requirement.title })}
-          onClick={() => setCollapsedIds((previous) => { const next = new Set(previous); if (collapsed) next.delete(requirement.id); else next.add(requirement.id); return next })} className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-          {collapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
+    const childrenId = `${groupIdPrefix}-${requirement.id}`
+    return <li key={requirement.id} className={cn('min-w-0', !nested && 'rounded-xl bg-card shadow-xs')}>
+      <div className={cn('group/row flex min-w-0 items-center gap-2 rounded-xl pr-3 pl-2 transition-colors hover:bg-muted/40 @xl/requirements:pr-4 @xl/requirements:pl-3', nested && 'pr-0 pl-0 @xl/requirements:pr-0 @xl/requirements:pl-0')}>
+        <button type="button" aria-expanded={!collapsed} aria-controls={collapsed ? undefined : childrenId} aria-label={t(collapsed ? 'project.tasks.expand' : 'project.tasks.collapse', { title: requirement.title })}
+          onClick={() => setCollapsedIds((previous) => { const next = new Set(previous); if (collapsed) next.delete(requirement.id); else next.add(requirement.id); return next })} className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25', !collapsed && 'bg-primary/8 text-primary hover:bg-primary/12')}>
+          {collapsed ? <ChevronRight aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
         </button>
         <button type="button" aria-haspopup="dialog" onClick={() => requirementCards.open({ slug: project.slug, id: requirement.id, title: requirement.title })}
-          className="min-w-0 cursor-pointer break-words text-left text-sm font-medium text-heading hover:text-primary focus-visible:ring-2 focus-visible:ring-ring">{requirement.title}</button>
-        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-          <RequirementStatusBadge status={requirement.status} />
-          <Badge variant="muted">{formatPriority(requirement.priority)}</Badge>
-          {requirement.archived_at ? <Badge variant="muted">{t('status.archived')}</Badge> : null}
-          <span className="text-xs tabular-nums text-muted-foreground">{t('project.tasks.count', { count: taskCount })}</span>
-        </div>
+          className={cn('grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 rounded-lg py-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/25 @xl/requirements:grid-cols-[minmax(0,1fr)_auto_auto_14px]', nested && '@xl/requirements:py-2.5')}>
+          <span className={cn('col-span-3 col-start-1 row-start-1 min-w-0 break-words text-sm font-medium text-heading [overflow-wrap:anywhere] @xl/requirements:col-span-1', nested && 'text-[0.8125rem] font-normal')}>{requirement.title}</span>
+          <span className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[0.6875rem] text-muted-foreground">
+            <span className="inline-flex items-center gap-1 tabular-nums"><ListTodo aria-hidden className="size-3 shrink-0" />{t('project.tasks.count', { count: taskCount })}</span>
+            {requirement.archived_at ? <span className="inline-flex items-center gap-1"><Archive aria-hidden className="size-3 shrink-0" />{t('status.archived')}</span> : null}
+          </span>
+          <RequirementStatusLabel status={requirement.status} className="col-start-2 row-start-2 @xl/requirements:row-start-1" />
+          <RequirementPriorityLabel priority={requirement.priority} className="col-start-3 row-start-2 @xl/requirements:row-start-1" />
+          <ChevronRight aria-hidden className="col-start-4 row-span-2 row-start-1 hidden size-3.5 text-muted-foreground/60 transition-colors group-hover/row:text-heading @xl/requirements:block" />
+        </button>
       </div>
-      {!collapsed ? <div className="ml-5 border-l border-border pl-2 sm:ml-6 sm:pl-3">
-        {tasks.length ? <ul className="divide-y divide-border/60">{tasks.map((task) => {
+      {!collapsed ? <div id={childrenId} className="ml-5 space-y-1 pr-3 pb-1.5 @xl/requirements:ml-9 @xl/requirements:pr-4">
+        {tasks.length ? <ul className="space-y-1 rounded-xl bg-muted/30 p-1">{tasks.map((task) => {
           const card = cards.get(task.id)!
+          const StatusIcon = taskStatusIcons[card.status]
           return <li key={task.id}><button type="button" aria-haspopup="dialog" onClick={() => openTask(task.id)}
-            className="group flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring">
-            <ListTodo aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 space-y-1.5">
-              <span className="block break-words text-sm text-heading">{task.title}</span>
-              <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <Badge variant={statusBadgeVariant(card.status)}>{t(STATUS_LABEL_KEY[card.status])}</Badge>
-                <span className="inline-flex items-center gap-1"><GitBranch aria-hidden className="size-3" />{project.repos.find((repo) => repo.id === task.repo_id)?.name ?? task.repo_id}</span>
-                <span className="inline-flex items-center gap-1"><Clock3 aria-hidden className="size-3" />{task.estimate ? formatMinutes(task.estimate.expected) : t('requirements.workload.unestimated')}</span>
+            className="group flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-3 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/25">
+            <span aria-hidden className="grid size-7 shrink-0 place-items-center text-muted-foreground/60"><ListTodo className="size-3.5" /></span>
+            <span className="min-w-0 flex-1 space-y-1">
+              <span className="block break-words text-[0.8125rem] text-heading [overflow-wrap:anywhere]">{task.title}</span>
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.6875rem] text-muted-foreground">
+                <Badge variant={statusBadgeVariant(card.status)} className="gap-1.5 bg-transparent p-0 text-[0.6875rem] font-normal"><StatusIcon aria-hidden className="size-3 shrink-0" />{t(STATUS_LABEL_KEY[card.status])}</Badge>
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1"><GitBranch aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.repos.find((repo) => repo.id === task.repo_id)?.name ?? task.repo_id}</span></span>
+                <span className="inline-flex items-center gap-1"><Clock3 aria-hidden className="size-3 shrink-0" />{task.estimate ? formatMinutes(task.estimate.expected) : t('requirements.workload.unestimated')}</span>
               </span>
             </span>
-            <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-heading" />
           </button></li>
         })}</ul> : null}
-        {children.length ? <ul>{children.map(renderGroup)}</ul> : null}
-        {!tasks.length && !children.length ? <p className="px-3 py-3 text-xs text-muted-foreground">{t('project.tasks.noTasks')}</p> : null}
+        {children.length ? <ul className="space-y-0.5">{children.map((child) => renderGroup(child, true))}</ul> : null}
+        {!tasks.length && !children.length ? <p className="px-2 pt-1 pb-3 text-xs text-muted-foreground">{t('project.tasks.noTasks')}</p> : null}
       </div> : null}
     </li>
   }
 
-  return <div className="space-y-3">
-    <p className="text-sm text-muted-foreground">{t('project.tasks.subtitle')}</p>
+  return <div className="min-w-0 space-y-4">
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <h2 className="font-[family-name:var(--ui)] text-lg font-semibold tracking-tight text-heading">{t('project.tab.tasks')}</h2>
+        {query.data ? <span className="text-xs text-muted-foreground tabular-nums">{query.data.tasks.length}</span> : null}
+      </div>
+      <p className="text-xs text-muted-foreground">{t('project.tasks.subtitle')}</p>
+    </div>
     {query.error ? <Alert variant="error" title={t('common.loadFailed')}>{query.error.summary}<div className="mt-2"><Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></div></Alert> : null}
     {!query.data && query.status === 'loading' ? <Spinner /> : null}
-    {query.data && groups.length === 0 ? <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">{t('project.tasks.empty')}</div> : null}
-    {groups.length ? <ul className="divide-y divide-border rounded-xl border border-border bg-card p-2" aria-label={t('project.tab.tasks')}>{groups.map(renderGroup)}</ul> : null}
+    {query.data && groups.length === 0 ? <div className="rounded-[18px] border border-border/70 bg-muted/60 p-1.5"><p className="rounded-xl bg-card p-8 text-center text-sm text-muted-foreground shadow-xs">{t('project.tasks.empty')}</p></div> : null}
+    {groups.length ? <ul className="@container/requirements space-y-1.5 rounded-[18px] border border-border/70 bg-muted/60 p-1.5" aria-label={t('project.tab.tasks')}>{groups.map((group) => renderGroup(group))}</ul> : null}
     <TaskCardDetail card={selectedId ? cards.get(selectedId) ?? null : null} cardsById={cards}
       live={project.status === 'active' && !!owner && !owner.archived_at}
       onClose={closeTask} onOpenCard={openTask} onMutated={requirementCards.changed} />

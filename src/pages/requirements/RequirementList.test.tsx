@@ -4,6 +4,7 @@ import { I18nContext } from '@/i18n/context'
 import { translate, type LocaleId } from '@/i18n'
 import type { Requirement } from '@/types/requirements'
 import { RequirementList } from './RequirementList'
+import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
 
 vi.mock('@/hooks/RequirementCardsContext', () => ({ useRequirementCards: () => ({ open: vi.fn() }) }))
 
@@ -19,12 +20,14 @@ const items = ['Alpha', 'Beta'].map((name, index) => ({
   project: { id: `p${index}`, slug: name.toLowerCase(), name, status: 'active' as const },
 }))
 
-function render(presentation: 'rows' | 'summary' | undefined, entries = items, { locale = 'en-US', showProject }: {
+function render(presentation: 'rows' | 'summary' | undefined, entries = items, { locale = 'en-US', showProject, soft, compact }: {
   locale?: LocaleId
   showProject?: boolean
+  soft?: boolean
+  compact?: boolean
 } = {}) {
   return renderToStaticMarkup(<I18nContext.Provider value={{ locale, setLocale: () => undefined, t: (key, params) => translate(locale, key, params) }}>
-    <RequirementList items={entries} showProject={showProject} presentation={presentation} />
+    <RequirementList items={entries} showProject={showProject} presentation={presentation} soft={soft} compact={compact} />
   </I18nContext.Provider>)
 }
 
@@ -45,6 +48,10 @@ describe('RequirementList', () => {
     const entries = [{ ...items[0], requirement: { ...items[0].requirement, child_count: 3 } }]
     const html = render('summary', entries, { showProject: true })
     expect(render(undefined, entries, { showProject: true })).toBe(html)
+    expect(render('summary', entries, { showProject: true, soft: false })).toBe(html)
+    expect(html).toContain('divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card')
+    expect(html).not.toContain('shadow-xs')
+    expect(html).not.toContain('lucide-circle-dot')
     expect(html).toContain('Alpha requirement')
     expect(html).toContain('Detailed description')
     expect(html).toContain('Needs task breakdown')
@@ -54,6 +61,57 @@ describe('RequirementList', () => {
     expect(html).toContain('3 sub-requirements')
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(1)
     expect(html).not.toContain('aria-expanded')
+  })
+
+  it('preserves Markdown summaries, workload, metadata and detail buttons in soft summaries', () => {
+    const entries = [{ ...items[0], requirement: { ...items[0].requirement, child_count: 3, priority: 1 as const,
+      description: '**Detailed** [description](https://example.com) with `code`',
+      workload: { ...requirement.workload, task_count: 2,
+        estimate: { ...requirement.workload.estimate, total: { optimistic: 30, likely: 60, pessimistic: 90, expected: 60 }, unestimated_tasks: 1 } },
+    } }]
+    const html = render('summary', entries, { soft: true, showProject: true })
+    expect(html).toContain('@container/requirements space-y-1.5 rounded-[18px] border border-border/70 bg-muted/60 p-1.5')
+    expect(html).toContain('rounded-xl bg-card shadow-xs')
+    expect(html).not.toContain('divide-y')
+    expect(html).not.toContain('border-l')
+    expect(html).toContain('Alpha requirement')
+    expect(html).toMatch(/<strong\b[^>]*>Detailed<\/strong>/)
+    expect(html).toContain('description')
+    expect(html).toMatch(/<code\b[^>]*>code<\/code>/)
+    expect(html).not.toContain('<a ')
+    expect(html).toContain('Estimated 60m')
+    expect(html).toContain('2 tasks')
+    expect(html).toContain('1 tasks unestimated')
+    expect(html).toContain('1 requirements need breakdown')
+    expect(html).toContain('>Alpha</span>')
+    expect(html).toContain('lucide-circle-dot')
+    expect(html).toContain('>Active<')
+    expect(html).toContain('title="Highest"')
+    expect(html).toContain('>P0<')
+    expect(html).toContain('3 sub-requirements')
+    expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(1)
+    expect(html).not.toContain('aria-expanded')
+  })
+
+  it('keeps compact summaries identical when soft is requested', () => {
+    const html = render('summary', items, { compact: true })
+    expect(render('summary', items, { compact: true, soft: true })).toBe(html)
+    expect(html).toContain('divide-y divide-border/70 -mx-2')
+    expect(html).toContain('rounded-md px-2 py-3')
+    expect(html).toContain('Detailed description')
+    expect(html).toContain('Needs task breakdown')
+    expect(html).not.toContain('shadow-xs')
+    expect(html).not.toContain('lucide-circle-dot')
+  })
+
+  it('does not change home rows when soft or compact are requested', () => {
+    expect(render('rows', items, { soft: true, compact: true })).toBe(render('rows'))
+  })
+
+  it.each(['', '   '])('preserves the no-description fallback in soft summaries for %s', (description) => {
+    const html = render('summary', [{ ...items[0], requirement: { ...requirement, description } }], { soft: true })
+    expect(html).toContain(translate('en-US', 'common.noDescription'))
+    expect(html).toContain('Needs task breakdown')
   })
 
   describe.each(['rows', 'summary'] as const)('%s project metadata', (presentation) => {
@@ -121,5 +179,39 @@ describe('RequirementList', () => {
 
   it('renders an empty list without placeholder task rows', () => {
     expect(render('rows', [])).not.toContain('<li')
+  })
+})
+
+describe('RequirementListIndicators', () => {
+  function renderIndicators(status: Requirement['status'], priority: Requirement['priority'], className?: string) {
+    return renderToStaticMarkup(<I18nContext.Provider value={{ locale: 'en-US', setLocale: () => undefined, t: (key, params) => translate('en-US', key, params) }}>
+      <RequirementStatusLabel status={status} className={className} />
+      <RequirementPriorityLabel priority={priority} className={className} />
+    </I18nContext.Provider>)
+  }
+
+  it.each([
+    ['draft', 'circle-dashed', 'text-muted-foreground'],
+    ['active', 'circle-dot', 'text-primary'],
+    ['completed', 'circle-check', 'text-success'],
+    ['cancelled', 'circle-slash', 'text-muted-foreground'],
+  ] as const)('uses the existing circle and tone for %s', (status, icon, color) => {
+    const html = renderIndicators(status, 2)
+    expect(html).toContain(`lucide-${icon}`)
+    expect(html.match(/<span class="([^"]*)"/)?.[1]).toContain(color)
+  })
+
+  it.each([1, 2, 3, 4, 5] as const)('only highlights the highest stored priority (%i)', (priority) => {
+    const html = renderIndicators('draft', priority)
+    expect(html.includes('bg-destructive-soft')).toBe(priority === 1)
+    expect(html.includes('text-destructive')).toBe(priority === 1)
+    expect(html).toContain('hidden size-3 @xl/requirements:block')
+  })
+
+  it('merges caller positioning and conflicting classes with cn', () => {
+    const html = renderIndicators('active', 1, 'col-start-4 row-start-2 text-success')
+    expect(html.match(/col-start-4 row-start-2 text-success/g)).toHaveLength(2)
+    expect(html).not.toContain('text-primary')
+    expect(html).not.toContain('text-destructive')
   })
 })

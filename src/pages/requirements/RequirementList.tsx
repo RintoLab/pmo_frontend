@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { listRequirements } from '@/api/requirements'
 import { useAsync } from '@/hooks/useAsync'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
-import { ChartNoAxesColumnIncreasing, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, CircleSlash, FileText, Folder, GitBranch } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileText, Folder, GitBranch } from 'lucide-react'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -14,10 +14,12 @@ import { cn } from '@/lib/utils'
 import type { Requirement, RequirementProject, RequirementSort } from '@/types/requirements'
 import { RequirementWorkload } from './RequirementWorkload'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
+import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
 
-export function RequirementList({ items, compact = false, showProject = false, presentation = 'summary', sort }: {
+export function RequirementList({ items, compact = false, soft = false, showProject = false, presentation = 'summary', sort }: {
   items: { requirement: Requirement; project: RequirementProject }[]
   compact?: boolean
+  soft?: boolean
   showProject?: boolean
   presentation?: 'summary' | 'rows'
   sort?: RequirementSort
@@ -29,17 +31,24 @@ export function RequirementList({ items, compact = false, showProject = false, p
     {items.map(({ requirement, project }) => <RequirementRow key={requirement.id} requirement={requirement} project={project} showProject={showProject} sort={sort} />)}
   </ul>
 
-  return <ul className={cn('divide-y divide-border/70', compact ? '-mx-2' : 'overflow-hidden rounded-xl border border-border bg-card')}>
-    {items.map(({ requirement, project }) => <li key={requirement.id} className="flex items-center">
+  const softSummary = soft && !compact
+
+  return <ul className={softSummary ? '@container/requirements space-y-1.5 rounded-[18px] border border-border/70 bg-muted/60 p-1.5' : cn('divide-y divide-border/70', compact ? '-mx-2' : 'overflow-hidden rounded-xl border border-border bg-card')}>
+    {items.map(({ requirement, project }) => <li key={requirement.id} className={cn('flex items-center', softSummary && 'min-w-0 rounded-xl bg-card shadow-xs')}>
       <button type="button" aria-haspopup="dialog"
         onClick={() => cards.open({ slug: project.slug, id: requirement.id, title: requirement.title })}
-        className={cn('group flex flex-1 min-w-0 cursor-pointer text-left items-center gap-3 text-inherit no-underline transition-colors outline-none hover:bg-muted/60 hover:no-underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', compact ? 'rounded-md px-2 py-3' : 'px-5 py-4')}
+        className={cn('group flex flex-1 min-w-0 cursor-pointer text-left items-center gap-3 text-inherit no-underline transition-colors outline-none hover:bg-muted/60 hover:no-underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', compact ? 'rounded-md px-2 py-3' : 'px-5 py-4', softSummary && 'rounded-xl px-4 hover:bg-muted/40')}
       >
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="break-words text-[0.9rem] font-medium text-heading [overflow-wrap:anywhere]">{requirement.title}</span>
-            <RequirementStatusBadge status={requirement.status} />
-            <Badge variant="muted" title={t(`task.priority.${requirement.priority}`)}>{formatPriority(requirement.priority)}</Badge>
+            <span className={cn('break-words text-[0.9rem] font-medium text-heading [overflow-wrap:anywhere]', softSummary && 'min-w-0 flex-1 basis-48 text-sm')}>{requirement.title}</span>
+            {softSummary ? <span className="inline-flex items-center gap-3">
+              <RequirementStatusLabel status={requirement.status} />
+              <RequirementPriorityLabel priority={requirement.priority} />
+            </span> : <>
+              <RequirementStatusBadge status={requirement.status} />
+              <Badge variant="muted" title={t(`task.priority.${requirement.priority}`)}>{formatPriority(requirement.priority)}</Badge>
+            </>}
           </div>
           <p className="line-clamp-1 break-words text-[0.8rem] text-muted-foreground"><MarkdownSummary text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} /></p>
           <RequirementWorkload workload={requirement.workload} />
@@ -56,15 +65,12 @@ export function RequirementList({ items, compact = false, showProject = false, p
 
 type RowProps = { requirement: Requirement; project: RequirementProject; showProject: boolean; sort?: RequirementSort; nested?: boolean }
 
-const rowStatusIcons = { draft: CircleDashed, active: CircleDot, completed: CircleCheck, cancelled: CircleSlash }
-
 function RequirementRow({ requirement, project, showProject, sort, nested = false }: RowProps) {
   const { t } = useI18n()
   const cards = useRequirementCards()
   const [expanded, setExpanded] = useState(false)
   const childrenId = useId()
   const hasChildren = requirement.child_count > 0
-  const StatusIcon = rowStatusIcons[requirement.status]
 
   return <li className={cn('min-w-0', !nested && 'rounded-xl bg-card shadow-xs')}>
     <div className={cn('group/row flex min-w-0 items-center gap-2 rounded-xl pr-3 pl-2 transition-colors hover:bg-muted/40 @xl/requirements:pr-4 @xl/requirements:pl-3', nested && 'pr-0 pl-0 @xl/requirements:pr-0 @xl/requirements:pl-0')}>
@@ -78,12 +84,8 @@ function RequirementRow({ requirement, project, showProject, sort, nested = fals
         className={cn('grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 rounded-lg py-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/25 @xl/requirements:grid-cols-[minmax(0,1fr)_auto_auto_14px]', nested && '@xl/requirements:py-2.5')}>
         <span className={cn('col-span-3 col-start-1 row-start-1 min-w-0 break-words text-sm font-medium text-heading [overflow-wrap:anywhere] @xl/requirements:col-span-1', nested && 'text-[0.8125rem] font-normal')}>{requirement.title}</span>
         {showProject ? <span className="col-start-1 row-start-2 inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.name}</span></span> : null}
-        <span className={cn('col-start-2 row-start-2 inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground @xl/requirements:row-start-1', requirement.status === 'active' && 'text-primary', requirement.status === 'completed' && 'text-success')}>
-          <StatusIcon aria-hidden className="size-3 shrink-0" />{t(`requirements.status.${requirement.status}`)}
-        </span>
-        <span title={t(`task.priority.${requirement.priority}`)} className={cn('col-start-3 row-start-2 inline-flex items-center justify-center gap-1 justify-self-start rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] font-medium text-muted-foreground tabular-nums @xl/requirements:row-start-1', requirement.priority === 1 && 'bg-destructive-soft text-destructive')}>
-          <ChartNoAxesColumnIncreasing aria-hidden className="hidden size-3 @xl/requirements:block" />{formatPriority(requirement.priority)}
-        </span>
+        <RequirementStatusLabel status={requirement.status} className="col-start-2 row-start-2 @xl/requirements:row-start-1" />
+        <RequirementPriorityLabel priority={requirement.priority} className="col-start-3 row-start-2 @xl/requirements:row-start-1" />
         {hasChildren ? <span className="col-span-3 col-start-1 row-start-3 inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground tabular-nums @xl/requirements:col-span-2 @xl/requirements:col-start-2 @xl/requirements:row-start-2"><GitBranch aria-hidden className="size-3 shrink-0" />{t('requirements.children.count', { count: requirement.child_count })}</span> : null}
         <ChevronRight aria-hidden className="col-start-4 row-span-2 row-start-1 hidden size-3.5 text-muted-foreground/60 transition-colors group-hover/row:text-heading @xl/requirements:block" />
       </button>

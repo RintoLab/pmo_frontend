@@ -22,14 +22,14 @@ export function RequirementsTab({ project, parent }: { project: Project; parent?
   const [busy, setBusy] = useState(false)
   const canCreate = project.status === 'active' && (!parent || (!parent.archived_at && ['draft', 'active'].includes(parent.status)))
   const newLabel = t(parent ? 'requirements.children.new' : 'requirements.new')
-  const createButton = canCreate ? <Button size="sm" variant={parent ? 'ghost' : 'primary'} onClick={() => setCreating(true)}><Plus aria-hidden className="size-3.5" />{newLabel}</Button> : undefined
+  const createButton = canCreate ? <Button size={parent ? 'sm' : 'md'} variant={parent ? 'ghost' : 'primary'} className={parent ? undefined : 'text-sm font-medium'} onClick={() => setCreating(true)}><Plus aria-hidden className={parent ? 'size-3.5' : 'size-4'} />{newLabel}</Button> : undefined
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t(parent ? 'requirements.children.title' : 'requirements.title')}</h2>
-          {query.data ? <span className="rounded bg-muted px-1.5 py-0.5 text-[0.7rem] tabular-nums text-muted-foreground">{query.data.length}</span> : null}
+          <h2 className={parent ? 'font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase' : 'font-[family-name:var(--ui)] text-lg font-semibold tracking-tight text-heading'}>{t(parent ? 'requirements.children.title' : 'requirements.title')}</h2>
+          {query.data ? <span className={parent ? 'rounded bg-muted px-1.5 py-0.5 text-[0.7rem] tabular-nums text-muted-foreground' : 'text-xs tabular-nums text-muted-foreground'}>{query.data.length}</span> : null}
         </div>
         {createButton}
       </div>
@@ -38,14 +38,14 @@ export function RequirementsTab({ project, parent }: { project: Project; parent?
         <div className="mt-2"><Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></div>
       </Alert> : null}
       {query.status === 'loading' && !query.data ? <Spinner /> : null}
-      {query.data?.length === 0 ? <div className={cn('flex gap-3 py-5', !parent && 'rounded-xl border border-border bg-card px-5')}>
-        <ClipboardList aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+      {query.data?.length === 0 ? <div className={cn('flex gap-3 py-5', !parent && 'rounded-[18px] border border-border/70 bg-muted/60 px-5')}>
+        <ClipboardList aria-hidden className={cn('mt-0.5 size-5 shrink-0 text-muted-foreground', !parent && 'box-content rounded-xl bg-card p-2 shadow-xs')} />
         <div className="space-y-1">
           <p className="text-sm font-medium text-heading">{t(parent ? 'requirements.children.emptyTitle' : 'requirements.emptyTitle')}</p>
           <p className="max-w-prose text-[0.82rem] leading-relaxed text-muted-foreground">{t(parent ? 'requirements.children.emptyDescription' : 'requirements.emptyDescription')}</p>
         </div>
       </div> : null}
-      {query.data && query.data.length > 0 ? <RequirementList items={query.data.map((requirement) => ({ requirement, project }))} compact={Boolean(parent)} /> : null}
+      {query.data && query.data.length > 0 ? <RequirementList items={query.data.map((requirement) => ({ requirement, project }))} compact={Boolean(parent)} soft={!parent} /> : null}
       <Modal open={creating} title={newLabel} onClose={() => !busy && setCreating(false)}>
         {parent ? <p className="mb-4 flex items-center gap-2 text-[0.82rem] text-muted-foreground"><GitBranch aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{parent.title}</span></p> : null}
         {creating ? <RequirementForm

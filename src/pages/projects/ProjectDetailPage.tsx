@@ -1,13 +1,13 @@
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { getProject } from '@/api/projects'
 import { Alert } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ClipboardList, ListTodo, Settings } from 'lucide-react'
+import { Archive, ChevronRight, CircleDot, ClipboardList, ListTodo, Settings } from 'lucide-react'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
+import { cn } from '@/lib/utils'
 import { ProjectSettingsTab } from '@/pages/projects/ProjectSettingsTab'
 import { RequirementsTab } from '@/pages/requirements/RequirementsTab'
 
@@ -68,29 +68,25 @@ export function ProjectDetailPage() {
   const description = project.description?.trim() ?? ''
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* 紧凑顶栏：一行标题元信息 + 可选单行描述，避免大标题重复占高 */}
-      <header className="flex flex-col gap-1">
-        <div className="flex items-center gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <div className="flex min-w-0 items-center gap-1.5 text-[0.88rem] text-muted-foreground [&_a]:text-muted-foreground [&_a:hover]:text-primary">
-              <Link to="/" className="shrink-0">
-                {t('projects.title')}
-              </Link>
-              <span className="shrink-0">/</span>
-              <h1 className="truncate text-[1.15rem] leading-none">{project.name}</h1>
-            </div>
-            <code className="rounded bg-muted px-1.5 py-0.5 text-[0.75rem] uppercase text-muted-foreground">
-              {project.slug}
-            </code>
-            <Badge variant={project.status === 'active' ? 'success' : 'muted'}>
-              {project.status === 'active' ? t('status.active') : t('status.archived')}
-            </Badge>
-          </div>
+    <div className="flex min-w-0 flex-col gap-5">
+      <header className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <Link to="/" className="shrink-0 text-muted-foreground transition-colors hover:text-primary">
+            {t('projects.title')}
+          </Link>
+          <ChevronRight aria-hidden className="size-3 shrink-0" />
+          <span className="truncate" title={project.slug}>{project.slug}</span>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="min-w-0 break-words font-[family-name:var(--ui)] text-xl leading-snug font-semibold tracking-tight text-heading [overflow-wrap:anywhere]">{project.name}</h1>
+          <span className={cn('inline-flex items-center gap-1.5 text-xs text-muted-foreground', project.status === 'active' && 'text-success')}>
+            {project.status === 'active' ? <CircleDot aria-hidden className="size-3" /> : <Archive aria-hidden className="size-3" />}
+            {project.status === 'active' ? t('status.active') : t('status.archived')}
+          </span>
         </div>
         {description ? (
           <p
-            className="line-clamp-1 max-w-[72ch] text-[0.86rem] leading-snug text-muted-foreground"
+            className="line-clamp-2 max-w-prose text-xs leading-relaxed text-muted-foreground"
             title={description}
           >
             {description}
@@ -100,7 +96,7 @@ export function ProjectDetailPage() {
 
       {/* 项目空间聚焦任务拆解和项目配置；执行与排期统一在全局工作台处理。 */}
       <Tabs
-        className="gap-3"
+        className="min-w-0 gap-5"
         value={activeTab}
         onValueChange={(value) => {
           const tab = parseProjectTab(value)
@@ -114,16 +110,16 @@ export function ProjectDetailPage() {
           })
         }}
       >
-        <TabsList aria-label={t('project.tabsAria')} variant="line">
-          <TabsTrigger value="requirements" variant="line">
+        <TabsList aria-label={t('project.tabsAria')} className="max-w-full flex-wrap self-start">
+          <TabsTrigger value="requirements">
             <ClipboardList />
             {t('requirements.title')}
           </TabsTrigger>
-          <TabsTrigger value="tasks" variant="line">
+          <TabsTrigger value="tasks">
             <ListTodo />
             {t('project.tab.tasks')}
           </TabsTrigger>
-          <TabsTrigger value="settings" variant="line">
+          <TabsTrigger value="settings">
             <Settings />
             {t('project.tab.settings')}
           </TabsTrigger>
