@@ -27,7 +27,7 @@ export function RequirementWorkflow({ requirement, onOpenDocument, shortcuts = [
   onOpenDocument: () => void
   shortcuts?: PromptShortcut[]
   disabled?: boolean
-  onLaunch?: (prompt: string) => void
+  onLaunch?: (prompt: string, focusKey: string) => void
   actionsError?: boolean
   onRetry?: () => void
 }) {
@@ -64,7 +64,8 @@ export function RequirementWorkflow({ requirement, onOpenDocument, shortcuts = [
               className="relative z-10 size-8 shrink-0 p-0 text-muted-foreground hover:text-primary"
               aria-label={`${t(`requirements.workflow.${kind}`)}: ${followUp.label}`}
               title={canFollowUp ? followUp.label : blockedReason}
-              onClick={() => onLaunch(followUp.prompt)}>
+              data-chat-launch={followUp.key}
+              onClick={() => onLaunch(followUp.prompt, followUp.key)}>
               <PromptShortcutIcon name={followUp.icon} className="size-4" />
             </Button> : null}
           </span>
@@ -77,7 +78,8 @@ export function RequirementWorkflow({ requirement, onOpenDocument, shortcuts = [
         return <div key={kind} className="relative flex min-w-0 flex-col rounded-lg border border-border bg-muted/20 transition-colors hover:bg-primary/5">
           {documents.length === 0 && shortcut && onLaunch ? <button type="button" disabled={disabled}
             aria-label={`${t(`requirements.workflow.${kind}`)}: ${shortcut.label}`}
-            onClick={() => onLaunch(shortcut.prompt)}
+            data-chat-launch={shortcut.key}
+            onClick={() => onLaunch(shortcut.prompt, shortcut.key)}
             className="w-full flex-1 cursor-pointer rounded-lg p-3 text-left outline-none transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
             {heading}
           </button> : <div className="flex-1 p-3">
@@ -95,7 +97,8 @@ export function RequirementWorkflow({ requirement, onOpenDocument, shortcuts = [
       <div className="relative flex min-w-0 flex-col rounded-lg border border-border bg-muted/20 transition-colors hover:bg-primary/5">
         {analyze && onLaunch ? <button type="button" disabled={disabled}
           aria-label={`${t('requirements.workflow.analyze')}: ${analyze.label}`}
-          onClick={() => onLaunch(analyze.prompt)}
+          data-chat-launch={analyze.key}
+          onClick={() => onLaunch(analyze.prompt, analyze.key)}
           className="w-full flex-1 cursor-pointer rounded-lg p-3 text-left outline-none transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
           {analyzeHeading}
         </button> : <div className="flex-1 p-3">{analyzeHeading}</div>}

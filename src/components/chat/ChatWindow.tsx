@@ -1,4 +1,4 @@
-import { useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   ConversationChatPanel,
@@ -35,7 +35,7 @@ function isDocumentWorkspacePath(pathname: string): boolean {
 /**
  * 全局话题入口。文档工作区复用同一浮动窗口外壳，但使用文档自己的批注关联数据。
  */
-export function ChatWindow({ ref }: { ref?: Ref<ChatWindowHandle> }) {
+export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>, onOpenChange?: (open: boolean) => void }) {
   const { pathname } = useLocation()
   const panelRef = useRef<ConversationChatPanelHandle>(null)
   const mentionContext = useMemo(() => mentionContextForPath(pathname), [pathname])
@@ -49,6 +49,10 @@ export function ChatWindow({ ref }: { ref?: Ref<ChatWindowHandle> }) {
     }
   })
   const hidden = isDocumentWorkspacePath(pathname) || pathname === '/conversations'
+
+  useEffect(() => {
+    onOpenChange?.(panelOpen && !hidden)
+  }, [panelOpen, hidden, onOpenChange])
 
   function setPanelOpen(open: boolean) {
     setPanelOpenState(open)

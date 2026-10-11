@@ -14,9 +14,15 @@ export function DialogTrigger({
 }
 
 export function DialogPortal({
+  children,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
+  // Radix portals each direct child separately. Keep a single stable host so
+  // remounting the overlay (when modal mode changes) cannot append it above
+  // the content in document order and intercept the card's pointer events.
+  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props}>
+    <div data-slot="dialog-layer">{children}</div>
+  </DialogPrimitive.Portal>
 }
 
 export function DialogClose({
@@ -58,15 +64,17 @@ export function DialogContent({
   className,
   children,
   showClose = true,
+  alongsideChat = false,
   onInteractOutside,
   onPointerDownOutside,
   onFocusOutside,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { showClose?: boolean }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & { showClose?: boolean, alongsideChat?: boolean }) {
   return (
     <DialogPortal>
       <DialogOverlay />
-      <div className="fixed inset-0 z-50 flex items-start justify-center overflow-auto p-[8vh_16px_16px]">
+      {alongsideChat ? <div className="fixed inset-0 z-30 bg-black/45" aria-hidden="true" /> : null}
+      <div className={cn('fixed inset-0 flex items-start justify-center overflow-auto p-[8vh_16px_16px]', alongsideChat ? 'z-30' : 'z-50')}>
         <DialogPrimitive.Content
           data-slot="dialog-content"
           className={cn(

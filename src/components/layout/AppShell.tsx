@@ -1,10 +1,10 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
-import { ConversationLauncherContext } from '@/hooks/ConversationLauncherContext'
+import { ConversationLauncherContext, ConversationOpenContext } from '@/hooks/ConversationLauncherContext'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { ProjectsMenu } from '@/components/layout/ProjectsMenu'
 import { SettingsMenu } from '@/components/SettingsMenu'
@@ -25,6 +25,7 @@ function isDocumentWorkspacePath(pathname: string): boolean {
 
 export function AppShell() {
   const chatRef = useRef<ChatWindowHandle>(null)
+  const [chatOpen, setChatOpen] = useState(false)
   const openConversation = useCallback(async (resource: ComposerResourceRef, prompt?: string) => {
     return await chatRef.current?.openWithReference(resource, prompt) ?? false
   }, [])
@@ -40,6 +41,7 @@ export function AppShell() {
   return (
     <DocReaderSettingsProvider>
       <ConversationLauncherContext value={openConversation}>
+      <ConversationOpenContext value={chatOpen}>
       <RequirementCardsProvider>
       <div className="flex h-svh flex-col overflow-hidden">
         <header className="z-20 flex h-14 shrink-0 items-center gap-6 border-b border-border bg-card/90 px-7 backdrop-blur-[10px]">
@@ -113,9 +115,10 @@ export function AppShell() {
               </div>
             )}
         </main>
-        <ChatWindow ref={chatRef} />
+        <ChatWindow ref={chatRef} onOpenChange={setChatOpen} />
       </div>
       </RequirementCardsProvider>
+      </ConversationOpenContext>
       </ConversationLauncherContext>
     </DocReaderSettingsProvider>
   )

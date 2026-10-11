@@ -21,7 +21,9 @@ export function Modal({
   children,
   onClose,
   onCloseAutoFocus,
+  onOpenAutoFocus,
   onEscapeKeyDown,
+  alongsideChat = false,
   footer,
   wide = false,
   zoomed = false,
@@ -40,7 +42,10 @@ export function Modal({
   children: ReactNode
   onClose: () => void
   onCloseAutoFocus?: (event: Event) => void
+  onOpenAutoFocus?: (event: Event) => void
   onEscapeKeyDown?: (event: KeyboardEvent) => void
+  /** Keep this card open while the floating chat receives focus and input. */
+  alongsideChat?: boolean
   footer?: ReactNode
   wide?: boolean
   /** 放大阅读：用更宽的版心铺开整张卡片 */
@@ -54,14 +59,18 @@ export function Modal({
 }) {
   return (
     <Dialog
+      modal={!alongsideChat}
       open={open}
       onOpenChange={(next) => {
         if (!next) onClose()
       }}
     >
       <DialogContent
+        alongsideChat={alongsideChat}
+        onInteractOutside={alongsideChat ? (event) => event.preventDefault() : undefined}
         showClose={!hideClose}
         onCloseAutoFocus={onCloseAutoFocus}
+        onOpenAutoFocus={onOpenAutoFocus}
         onEscapeKeyDown={onEscapeKeyDown}
         className={cn(
           zoomed

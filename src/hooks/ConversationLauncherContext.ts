@@ -5,6 +5,12 @@ export const ConversationLauncherContext = createContext<
   ((resource: ComposerResourceRef, prompt?: string) => Promise<boolean>) | null
 >(null)
 
+export const ConversationOpenContext = createContext(false)
+
+export function useConversationOpen() {
+  return useContext(ConversationOpenContext)
+}
+
 export function useConversationLauncher() {
   return useContext(ConversationLauncherContext)
 }

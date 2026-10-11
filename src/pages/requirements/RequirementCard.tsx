@@ -6,7 +6,7 @@ import { getProject } from '@/api/projects'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
 import { archiveRequirement, getRequirement, updateRequirement } from '@/api/requirements'
 import { useRequirementCards, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
-import { useConversationLauncher } from '@/hooks/ConversationLauncherContext'
+import { useConversationLauncher, useConversationOpen } from '@/hooks/ConversationLauncherContext'
 import { Modal } from '@/components/ui/modal'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -33,6 +33,18 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const cards = useRequirementCards()
   const openConversation = useConversationLauncher()
   const [openingChat, setOpeningChat] = useState(false)
+  const [alongsideChat, setAlongsideChat] = useState(false)
+  const chatOpen = useConversationOpen()
+  const chatWasOpen = useRef(chatOpen)
+  const chatFocusKey = useRef('ask-ai')
+  const restoringChatFocus = useRef(false)
+  useEffect(() => {
+    if (chatWasOpen.current && !chatOpen && alongsideChat) {
+      restoringChatFocus.current = true
+      setAlongsideChat(false)
+    }
+    chatWasOpen.current = chatOpen
+  }, [chatOpen, alongsideChat])
   const { t, locale } = useI18n()
   const shortcutsQuery = useAsync(async (signal) => (await listPromptShortcuts(signal)).data, [])
   const query = useAsync(async (signal) => {
@@ -65,8 +77,9 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const refresh = async () => { cards.changed() }
   const close = () => { if (!busy) cards.close() }
 
-  async function launchConversation(prompt?: string) {
+  async function launchConversation(prompt?: string, focusKey = 'ask-ai') {
     if (!openConversation || !query.data || busy) return
+    chatFocusKey.current = focusKey
     setOpeningChat(true)
     setActionError(null)
     try {
@@ -77,7 +90,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         href: `/projects/${encodeURIComponent(slug)}/requirements/${encodeURIComponent(id)}`,
         ref: { type: 'requirement', id },
       }, prompt ? `Requirement ID: ${id}\n\n${prompt}` : undefined)
-      if (opened) cards.close()
+      if (opened) setAlongsideChat(true)
     } catch (err) {
       setActionError(err instanceof ApiError ? err.summary : t('common.unknownError'))
     } finally { setOpeningChat(false) }
@@ -161,9 +174,27 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   return <>
     <Modal
       open
+      alongsideChat={alongsideChat}
+      onOpenAutoFocus={(event) => {
+        // Switching Radix's modal mode remounts its content. Resolve the new
+        // button by its stable key, not a ref to the now-detached launcher.
+        if (!restoringChatFocus.current || alongsideChat) return
+        restoringChatFocus.current = false
+        const content = event.target
+        if (!(content instanceof HTMLElement)) return
+        event.preventDefault()
+        const launcher = Array.from(content.querySelectorAll<HTMLButtonElement>('button[data-chat-launch]'))
+          .find((button) => button.dataset.chatLaunch === chatFocusKey.current && !button.disabled)
+        const target = launcher ?? content
+        target.focus({ preventScroll: true })
+      }}
       onClose={close}
       onCloseAutoFocus={cards.restoreFocus}
       onEscapeKeyDown={(event) => {
+        if (alongsideChat && event.target instanceof Element && !event.target.closest('[data-slot="dialog-content"]')) {
+          event.preventDefault()
+          return
+        }
         if (editing) {
           event.preventDefault()
           if (!saving && !event.isComposing) { setEditing(false); setActionError(null) }
@@ -207,6 +238,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       </div> : undefined}
       headerActions={writable || openConversation ? <>
         {openConversation ? <Button variant="ghost" size="icon" title={t('requirements.askAi')} aria-label={t('requirements.askAi')}
+          data-chat-launch="ask-ai"
           className="text-primary hover:bg-primary/10 hover:text-primary" disabled={busy || editing}
           onClick={() => void launchConversation()}>
           {openingChat ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
@@ -235,7 +267,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             shortcuts={shortcutsQuery.status === 'success' ? shortcutsQuery.data : []}
             actionsError={!!shortcutsQuery.error} onRetry={() => void shortcutsQuery.reload()}
             disabled={busy || editing}
-            onLaunch={canEstimate && openConversation ? (prompt) => void launchConversation(prompt) : undefined} />
+            onLaunch={canEstimate && openConversation ? (prompt, focusKey) => void launchConversation(prompt, focusKey) : undefined} />
           <section aria-labelledby="requirement-description" className="space-y-3">
             <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
             <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
