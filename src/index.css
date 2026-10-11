@@ -38,6 +38,9 @@ html[data-theme='light'] {
   --success-soft: rgba(2, 122, 72, 0.1);
   --info: #175cd3;
   --info-soft: rgba(23, 92, 211, 0.1);
+  --workflow-empty: #64748b;
+  --workflow-review: #96600d;
+  --workflow-reviewed: #187566;
   --shadow: 0 1px 2px rgba(26, 24, 20, 0.06), 0 8px 24px rgba(26, 24, 20, 0.06);
   --radius: 12px;
   --sans: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
@@ -410,6 +413,19 @@ html[data-theme='flexoki-dark'] {
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.5);
 }
 
+html[data-theme='dark'],
+html[data-theme='doom-one'],
+html[data-theme='dracula'],
+html[data-theme='nord'],
+html[data-theme='catppuccin-mocha'],
+html[data-theme='tokyo-night'],
+html[data-theme='gruvbox'],
+html[data-theme='flexoki-dark'] {
+  --workflow-empty: #a8b4c4;
+  --workflow-review: #edbd68;
+  --workflow-reviewed: #71c9b4;
+}
+
 /* shadcn/Tailwind 语义 token → 主题原语变量 */
 @theme inline {
   --color-background: var(--bg);
@@ -449,6 +465,9 @@ html[data-theme='flexoki-dark'] {
   --color-warning-soft: var(--warning-soft);
   --color-info: color-mix(in srgb, var(--info) 25%, var(--text-h));
   --color-info-soft: var(--info-soft);
+  --color-workflow-empty: var(--workflow-empty);
+  --color-workflow-review: var(--workflow-review);
+  --color-workflow-reviewed: var(--workflow-reviewed);
   --color-border: var(--border);
   --color-input: var(--border-strong);
   --color-ring: var(--accent);

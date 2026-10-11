@@ -9,6 +9,7 @@ import { useRequirementCards, type RequirementCardTarget } from '@/hooks/Require
 import { useConversationLauncher, useConversationOpen } from '@/hooks/ConversationLauncherContext'
 import { Modal } from '@/components/ui/modal'
 import { Alert } from '@/components/ui/alert'
+import { useFlash } from '@/components/ui/flashContext'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -31,6 +32,7 @@ import { RequirementsTab } from './RequirementsTab'
 
 export function RequirementCard({ target: { slug, id, title } }: { target: RequirementCardTarget }) {
   const cards = useRequirementCards()
+  const flash = useFlash()
   const openConversation = useConversationLauncher()
   const [openingChat, setOpeningChat] = useState(false)
   const [alongsideChat, setAlongsideChat] = useState(false)
@@ -219,7 +221,16 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           <Button variant="ghost" size="icon" title={t('common.cancel')} aria-label={t('common.cancel')}
             disabled={saving} onClick={() => { setEditing(false); setActionError(null) }}><X aria-hidden className="size-4" /></Button>
         </span> : <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-          <span className="min-w-0">{requirement.title}</span>
+          <button type="button" title={t('requirements.copyLink')} aria-description={t('requirements.copyLink')}
+            className="min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(`rinto://requirement/${encodeURIComponent(requirement.id)}`)
+                flash.success(t('requirements.linkCopied'))
+              } catch {
+                flash.error(t('requirements.copyLinkFailed'))
+              }
+            }}>{requirement.title}</button>
           {editable ? <button ref={titleEditButton} type="button" title={t('requirements.editTitle')} aria-label={t('requirements.editTitle')}
             disabled={busy} onClick={() => { setTitleDraft(requirement.title); setActionError(null); setEditing(true) }}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-heading focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
@@ -263,11 +274,6 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       </div> : null}
       <div className="grid md:grid-cols-[minmax(0,1fr)_250px] lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-7 p-5 md:min-h-[420px] md:p-7">
-          <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close}
-            shortcuts={shortcutsQuery.status === 'success' ? shortcutsQuery.data : []}
-            actionsError={!!shortcutsQuery.error} onRetry={() => void shortcutsQuery.reload()}
-            disabled={busy || editing}
-            onLaunch={canEstimate && openConversation ? (prompt, focusKey) => void launchConversation(prompt, focusKey) : undefined} />
           <section aria-labelledby="requirement-description" className="space-y-3">
             <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
             <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
@@ -279,7 +285,12 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           <RequirementDocuments project={project} requirement={requirement} onChanged={refresh} />
         </div>
         <aside aria-label={t('requirements.meta.title')} className="flex min-w-0 flex-col gap-6 border-t border-border bg-muted/25 p-5 md:border-t-0 md:border-l">
-          <section className="space-y-3">
+          <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close}
+            shortcuts={shortcutsQuery.status === 'success' ? shortcutsQuery.data : []}
+            actionsError={!!shortcutsQuery.error} onRetry={() => void shortcutsQuery.reload()}
+            disabled={busy || editing}
+            onLaunch={canEstimate && openConversation ? (prompt, focusKey) => void launchConversation(prompt, focusKey) : undefined} />
+          <section className="space-y-3 border-t border-border pt-5">
             <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.workload.title')}</h2>
             <RequirementWorkload workload={requirement.workload} detailed />
           </section>

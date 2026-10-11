@@ -25,8 +25,38 @@ const doc = (id: string, status: Document['status'], archived_at: string | null 
 
 it('shows missing stages without claiming they are ready or complete', () => {
   const html = render([])
-  expect(html.match(/Not created/g)).toHaveLength(3)
-  expect(html).not.toContain('Adopted')
+  expect(html.match(/role="img" aria-label="Not created" title="Not created"/g)).toHaveLength(3)
+  expect(html).not.toContain('Reviewed')
+})
+
+describe('vertical workflow steps', () => {
+  it('renders exactly three ordered steps with numbered empty indicators and two connectors', () => {
+    const html = render([])
+    const list = html.match(/<ol\b[^>]*>([\s\S]*?)<\/ol>/)?.[1] ?? ''
+    expect(html.match(/<ol\b/g)).toHaveLength(1)
+    expect(list.match(/<li\b/g)).toHaveLength(3)
+    expect(list.match(/grid-cols-\[20px_minmax\(0,1fr\)\]/g)).toHaveLength(3)
+    expect(list.match(/aria-hidden="true" class="absolute top-7 bottom-0/g)).toHaveLength(2)
+    expect(list.match(/<span aria-hidden="true">[123]<\/span>/g)).toEqual([
+      '<span aria-hidden="true">1</span>', '<span aria-hidden="true">2</span>', '<span aria-hidden="true">3</span>',
+    ])
+    expect(list.indexOf('>Specification<')).toBeLessThan(list.indexOf('>Plan<'))
+    expect(list.indexOf('>Plan<')).toBeLessThan(list.indexOf('>Tasks<'))
+  })
+
+  it.each([
+    { documents: [], status: 'Not created', color: 'empty' },
+    { documents: [doc('draft', 'draft')], status: 'Needs review', color: 'review' },
+    { documents: [doc('formal', 'formal'), doc('applied', 'applied')], status: 'Reviewed', color: 'reviewed' },
+  ])('exposes $status through an accessible icon without visible status or count rows', ({ documents, status, color }) => {
+    const html = render(documents)
+    const indicator = html.match(/<span role="img"[^>]*>/)?.[0]
+    expect(indicator).toContain(`aria-label="${status}"`)
+    expect(indicator).toContain(`title="${status}"`)
+    expect(indicator).toMatch(new RegExp(`text-workflow-${color}(?: |")`))
+    const visibleText = html.replace(/<[^>]*>/g, '')
+    expect(visibleText).not.toMatch(/Not created|Needs review|Reviewed|\d+ documents?/i)
+  })
 })
 
 describe('clarification and task synchronization', () => {
@@ -65,11 +95,18 @@ describe('clarification and task synchronization', () => {
     expect(button(html, 'Tasks: Sync custom tasks')).toContain('disabled=""')
     expect(html).toContain('Adopt a task list before syncing tasks.')
     expect(html).toMatch(/<a\b[^>]*href="\/documents\/tasks"[^>]*>Tasks<\/a>/)
+    const hint = 'Adopt a task list before syncing tasks.'
+    const action = button(html, 'Tasks: Sync custom tasks')
+    const hintId = action.match(/aria-describedby="([^"]+)"/)?.[1]
+    expect(hintId).toBeDefined()
+    expect(action).toContain(`title="${hint}"`)
+    expect(html).toContain(`<span class="relative z-10 inline-flex shrink-0" title="${hint}"><button`)
+    expect(html).toContain(`<span id="${hintId}" class="sr-only">${hint}</span>`)
   })
 
-  it('keeps Design as a document entry without follow-up actions', () => {
+  it('keeps Plan as a document entry without follow-up actions', () => {
     const html = render([{ ...doc('plan', 'draft'), kind: 'plan' }], 0, actions)
-    expect(html).toMatch(/<a\b[^>]*href="\/documents\/plan"[^>]*>Design<\/a>/)
+    expect(html).toMatch(/<a\b[^>]*href="\/documents\/plan"[^>]*>Plan<\/a>/)
     expect(html).not.toContain('<button ')
   })
 
@@ -88,11 +125,27 @@ describe('clarification and task synchronization', () => {
     const html = render([taskDoc('formal'), { ...taskDoc('draft'), id: 'candidate' }], 0, actions)
     expect(button(html, 'Tasks: Sync custom tasks')).not.toContain('disabled=""')
     expect(html).toContain('Needs review')
+    expect(button(html, 'Tasks: Sync custom tasks')).toContain('title="Sync custom tasks"')
+    expect(html).not.toContain('Adopt a task list before syncing tasks.')
+    expect(html).not.toContain('after:inset-0')
+    expect(html.match(/<a\b/g)).toHaveLength(2)
   })
 
   it('disables eligible follow-up actions while busy and hides them without a launcher', () => {
     const documents = [doc('spec', 'draft'), taskDoc('formal')]
-    expect(render(documents, 0, { ...actions, disabled: true }).match(/disabled=""/g)).toHaveLength(2)
+    const html = render(documents, 0, { ...actions, disabled: true })
+    expect(html.match(/disabled=""/g)).toHaveLength(2)
+    const ids: string[] = []
+    for (const label of ['Specification: Clarify custom spec', 'Tasks: Sync custom tasks']) {
+      const action = button(html, label)
+      const hintId = action.match(/aria-describedby="([^"]+)"/)?.[1]
+      expect(hintId).toBeDefined()
+      ids.push(hintId!)
+      expect(action).toContain('title="Finish the current action or edit first."')
+      expect(html).toContain(`<span id="${hintId}" class="sr-only">Finish the current action or edit first.</span>`)
+    }
+    expect(new Set(ids).size).toBe(2)
+    expect(html.match(/<span class="relative z-10 inline-flex shrink-0" title="Finish the current action or edit first\."/g)).toHaveLength(2)
     expect(render(documents, 0, { shortcuts })).not.toContain('<button ')
   })
 
@@ -105,6 +158,7 @@ describe('clarification and task synchronization', () => {
       expect(content).not.toContain('Clarify custom spec')
       expect(content).not.toContain('Sync custom tasks')
       expect(content).toContain('<svg')
+      expect(content).not.toContain('role="img"')
     }
     for (const link of html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? []) {
       expect(link).not.toContain('<button ')
@@ -129,7 +183,7 @@ describe('clarification and task synchronization', () => {
 
 describe.each([
   { kind: 'spec', label: 'Specification' },
-  { kind: 'plan', label: 'Design' },
+  { kind: 'plan', label: 'Plan' },
   { kind: 'task', label: 'Tasks' },
 ] as const)('$label document cards', ({ kind, label }) => {
   it.each(['draft', 'formal', 'applied'] as const)('uses the stage title for a single %s document without repeating its title', (status) => {
@@ -140,7 +194,10 @@ describe.each([
     expect(html).not.toContain('<ul')
     expect(html).not.toContain('>A long document title<')
     expect(html.match(/after:inset-0/g)).toHaveLength(1)
-    expect(html).toContain(status === 'draft' ? 'Needs review' : 'Adopted')
+    expect(html).toContain(status === 'draft' ? 'Needs review' : 'Reviewed')
+    const link = html.match(/<a\b[^>]*>/)?.[0]
+    expect(link).toContain('after:absolute after:inset-0')
+    expect(html).toMatch(/<div class="relative flex[^>]*><span[^>]*><a\b/)
   })
 
   it('shows every candidate and does not let an adopted document hide a draft', () => {
@@ -149,15 +206,21 @@ describe.each([
     expect(html).toContain('/documents/candidate')
     expect(html).not.toContain('/documents/archived')
     expect(html).toContain('Needs review')
-    expect(html).not.toContain('Adopted')
-    expect(html.match(/after:inset-0/g)).toHaveLength(1)
-    expect(html).toMatch(/class="[^"]*relative z-10" href="\/documents\/candidate"/)
+    expect(html).not.toContain('Reviewed')
+    expect(html).not.toContain('after:inset-0')
+    const links = html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? []
+    expect(links).toHaveLength(2)
+    for (const [index, title] of ['original', 'candidate'].entries()) {
+      expect(links[index]).toContain(`href="/documents/${title}"`)
+      expect(links[index]).toContain(`>${title}</span>`)
+      expect(links[index]).not.toMatch(/after:|absolute/)
+    }
   })
 })
 
 it.each([0, 2])('shows adoption without footer instructions with %s child requirements', (childCount) => {
   const html = render([doc('accepted', 'formal')], childCount)
-  expect(html).toContain('Adopted')
+  expect(html).toContain('Reviewed')
   expect(html).not.toContain('detailed plans and tasks in child requirements')
   expect(html).not.toContain('Use the actions in each stage')
   expect(html).not.toMatch(/<p\b/)
@@ -168,12 +231,24 @@ describe('analyze action', () => {
   const shortcut = { id: 'analyze', key: 'a4nv7c2m9q5k8xpr', resource_type: 'requirement', label: 'Custom check', prompt: 'Current backend analysis prompt' } as PromptShortcut
   const actions = { shortcuts: [shortcut], onLaunch: () => undefined }
 
+  it.each([true, false])('keeps Analyze standalone, unnumbered, and its description in a title (action: %s)', (withAction) => {
+    const html = render([], 0, withAction ? actions : {})
+    const list = html.match(/<ol\b[^>]*>[\s\S]*?<\/ol>/)?.[0]
+    expect(list).toBeDefined()
+    expect(list).not.toContain('Analyze')
+    const standalone = html.slice(html.indexOf('</ol>') + '</ol>'.length)
+    expect(standalone).toContain('>Analyze</')
+    expect(standalone).toContain('title="Check document consistency with AI"')
+    expect(standalone).not.toMatch(/<li\b|role="img"|>[1-4]</)
+    expect(standalone.replace(/<[^>]*>/g, '')).toBe('Analyze')
+  })
+
   it.each(['draft', 'formal', 'applied'] as const)('offers a repeatable action with %s documents, without an output status', (status) => {
     const html = render([doc('spec', status)], 0, actions)
     const button = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/)?.[0]
     expect(button).toContain('aria-label="Analyze: Custom check"')
     expect(button).toContain('Check document consistency with AI')
-    expect(button).not.toMatch(/Not created|Adopted|Needs review|href=|disabled=/)
+    expect(button).not.toMatch(/Not created|Reviewed|Needs review|href=|disabled=/)
   })
 
   it('does not require all document stages or adopted documents', () => {
@@ -181,7 +256,7 @@ describe('analyze action', () => {
   })
 
   it('disables analysis while busy or editing', () => {
-    expect(render([], 0, { ...actions, disabled: true })).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Analyze: Custom check"/)
+    expect(render([], 0, { ...actions, disabled: true })).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Analyze: Custom check"[^>]*title="Finish the current action or edit first\."/)
   })
 
   it('does not guess presets or expose an action without a launcher', () => {
@@ -202,7 +277,7 @@ describe('empty stage AI actions', () => {
     const html = render([], 0, { ...actions, shortcuts: [...shortcuts].reverse() })
     expect(html.match(/<button /g)).toHaveLength(3)
     expect(html).toContain('aria-label="Specification: Custom spec"')
-    expect(html).toContain('aria-label="Design: Custom plan"')
+    expect(html).toContain('aria-label="Plan: Custom plan"')
     expect(html).toContain('aria-label="Tasks: Custom task"')
   })
 
@@ -210,9 +285,11 @@ describe('empty stage AI actions', () => {
     const html = render([], 0, actions)
     const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []
     expect(buttons).toHaveLength(3)
+    expect(html.match(/role="img" aria-label="Not created"/g)).toHaveLength(3)
     for (const button of buttons) {
       const content = button.slice(button.indexOf('>') + 1)
-      expect(content).toContain('Not created')
+      expect(content).not.toContain('Not created')
+      expect(content).not.toContain('role="img"')
       expect(content).not.toContain('Custom ')
       expect(content).not.toContain('<svg')
     }
@@ -222,7 +299,7 @@ describe('empty stage AI actions', () => {
     const html = render([doc('spec', 'draft'), { ...doc('plan', 'formal'), kind: 'plan' }], 0, actions)
     expect(html.match(/<button /g)).toHaveLength(1)
     expect(html).not.toContain('Specification: Custom spec')
-    expect(html).not.toContain('Design: Custom plan')
+    expect(html).not.toContain('Plan: Custom plan')
     expect(html).toContain('/documents/spec')
     expect(html).toContain('/documents/plan')
   })
@@ -244,6 +321,12 @@ describe('empty stage AI actions', () => {
   })
 
   it('disables all generation actions while busy or editing', () => {
-    expect(render([], 0, { ...actions, disabled: true }).match(/disabled=""/g)).toHaveLength(3)
+    const html = render([], 0, { ...actions, disabled: true })
+    const buttons = html.match(/<button\b[^>]*>/g) ?? []
+    expect(buttons).toHaveLength(3)
+    for (const button of buttons) {
+      expect(button).toContain('disabled=""')
+      expect(button).toContain('title="Finish the current action or edit first."')
+    }
   })
 })
