@@ -204,7 +204,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       }}
       className="overflow-hidden max-h-[84dvh] sm:max-w-[1040px]"
       headerClassName="shrink-0 border-b border-border px-5 pt-5 pb-4 md:px-7"
-      bodyClassName="min-h-0 p-0"
+      bodyClassName="min-h-0 p-0 md:flex md:flex-col md:overflow-hidden"
       title={<span className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xl leading-snug [overflow-wrap:anywhere] md:text-2xl">
         {editing ? <span className="flex min-w-0 flex-1 items-center gap-1">
           <Input ref={titleInput} aria-label={t('requirements.form.title')} value={titleDraft}
@@ -267,13 +267,13 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         </DropdownMenu> : null}
       </> : undefined}
     >
-      {errorPanel || actionError || priorityError || requirement.archived_at ? <div className="space-y-2 px-5 pt-4 md:px-7">
+      {errorPanel || actionError || priorityError || requirement.archived_at ? <div className="shrink-0 space-y-2 px-5 pt-4 md:px-7">
         {errorPanel}
         {actionError || priorityError ? <Alert variant="error">{actionError || priorityError}</Alert> : null}
         {requirement.archived_at ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
       </div> : null}
-      <div className="grid md:grid-cols-[minmax(0,1fr)_250px] lg:grid-cols-[minmax(0,1fr)_280px]">
-        <div className="flex min-w-0 flex-col gap-7 p-5 md:min-h-[420px] md:p-7">
+      <div className="grid md:min-h-0 md:grid-cols-[minmax(0,1fr)_250px] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="flex min-w-0 flex-col gap-7 p-5 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:p-7">
           <section aria-labelledby="requirement-description" className="space-y-3">
             <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
             <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
@@ -284,7 +284,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           </section>
           <RequirementDocuments project={project} requirement={requirement} onChanged={refresh} />
         </div>
-        <aside aria-label={t('requirements.meta.title')} className="flex min-w-0 flex-col gap-6 border-t border-border bg-muted/25 p-5 md:border-t-0 md:border-l">
+        <aside aria-label={t('requirements.meta.title')} className="flex min-w-0 flex-col gap-6 border-t border-border bg-muted/25 p-5 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:border-t-0 md:border-l">
           <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close}
             shortcuts={shortcutsQuery.status === 'success' ? shortcutsQuery.data : []}
             actionsError={!!shortcutsQuery.error} onRetry={() => void shortcutsQuery.reload()}
