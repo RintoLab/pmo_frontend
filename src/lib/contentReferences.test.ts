@@ -102,6 +102,16 @@ describe('reference routes', () => {
     )
   })
 
+  it('routes requirements using their resolved project and keeps unavailable targets inert', () => {
+    const requirement = { ...resolved('requirement', 'rinto://requirement/req-1'), project_slug: 'my project' }
+    expect(referenceRoute(requirement)).toBe('/?project=my+project&requirement=req-1&view=requirements')
+    expect(referenceRoute({ ...requirement, project_slug: null })).toBeNull()
+    expect(referenceRoute({ ...requirement, state: 'broken' })).toBeNull()
+    expect(referenceRoute({ ...requirement, archived: true })).toBe('/?project=my+project&requirement=req-1&view=requirements')
+    expect(collectReferenceUris([{ content: '[需求](rinto://requirement/req-1) and <rinto://requirement/req-1>' }]))
+      .toEqual(['rinto://requirement/req-1', 'rinto://requirement/req-1'])
+  })
+
   it('deep-links blocks within their parent document', () => {
     expect(referenceRoute(resolved('block', 'rinto://block/child/1', 'doc/1'))).toBe(
       '/documents/doc%2F1?block=child%2F1',

@@ -81,7 +81,7 @@ import { BacklinksDialog } from '@/components/docs/BacklinksDialog'
 import { DiffView } from '@/components/docs/DiffView'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { DocumentToc } from '@/components/docs/DocumentToc'
-import { DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME } from '@/components/docs/documentToolbarStyles'
+import { DOCUMENT_METADATA_PILL_CLASS_NAME, DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME } from '@/components/docs/documentToolbarStyles'
 import {
   DOCUMENT_READER_SURFACE_CLASS_NAME,
   getDocumentReaderStyle,
@@ -2799,7 +2799,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         fullWidthDescription
         description={
           <div className="flex max-w-full flex-wrap items-center gap-2">
-            <div className="flex w-fit max-w-full shrink-0 items-center gap-x-3 whitespace-nowrap rounded-[10px] border border-border bg-card/70 px-3 py-1 text-[0.82rem] text-muted-foreground">
+            <div className={cn(DOCUMENT_METADATA_PILL_CLASS_NAME, 'shrink-0 whitespace-nowrap')}>
               <div className="flex items-center gap-x-3">
               {isDemo ? (
                 <Badge variant="accent">{t('demo.ann.badge')}</Badge>
