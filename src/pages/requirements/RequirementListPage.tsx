@@ -101,7 +101,7 @@ export function RequirementListPage({ embedded = false }: { embedded?: boolean }
           saveRequirementSort(next)
         }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} />
       </div>
-      {items.length > 0 ? <RequirementList items={items} showProject /> : <EmptyState
+      {items.length > 0 ? <RequirementList items={items} showProject presentation="rows" sort={sort} /> : <EmptyState
         title={t(query.data.requirements.length === 0 ? 'requirements.emptyTitle' : 'requirements.list.noMatches')}
         description={t(query.data.requirements.length === 0 ? 'requirements.emptyDescription' : 'requirements.list.noMatchesHint')}
         action={projectSlug || status || titleQuery ? <Button onClick={() => updateFilters('', '', '')}>{t('requirements.list.clearFilters')}</Button> : undefined}

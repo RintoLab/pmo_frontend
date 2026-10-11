@@ -7,8 +7,7 @@ import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
 import { HomePage } from '@/pages/HomePage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
-import { RequirementPage } from '@/pages/requirements/RequirementPage'
-import { RequirementListPage } from '@/pages/requirements/RequirementListPage'
+import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
 import { ActorsPage } from '@/pages/settings/ActorsPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
@@ -21,6 +20,9 @@ import { PlanningPage } from '@/pages/planning/PlanningPage'
 export default function App() {
   return (
     <Routes>
+      {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
+      <Route path="requirements" element={<RequirementsRedirect />} />
+      <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
         {/* 临时：批注能力体验页（本地 mock，不持久化） */}
@@ -36,8 +38,6 @@ export default function App() {
         <Route path="documents/:docId/review" element={<DocumentPage reviewMode />} />
         <Route path="projects" element={<Navigate to="/" replace />} />
         <Route path="projects/:slug" element={<ProjectDetailPage />} />
-        <Route path="requirements" element={<RequirementListPage />} />
-        <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />
         <Route path="planning" element={<PlanningRoute />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="conversations" element={<ConversationsPage />} />
