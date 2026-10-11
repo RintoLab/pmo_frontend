@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Archive, ArrowLeft, Check, Ellipsis, Folder, GitBranch, Loader2, Pencil, Sparkles, X } from 'lucide-react'
+import { Archive, ArrowLeft, CalendarPlus, Check, Clock, Ellipsis, Folder, GitBranch, Loader2, Pencil, Sparkles, X } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { getProject } from '@/api/projects'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
@@ -246,8 +246,12 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           </section>
           <RequirementDocuments project={project} requirement={requirement} onChanged={refresh} />
         </div>
-        <aside aria-label={t('requirements.meta.title')} className="min-w-0 space-y-6 border-t border-border bg-muted/25 p-5 md:border-t-0 md:border-l">
-          <section className="space-y-4">
+        <aside aria-label={t('requirements.meta.title')} className="flex min-w-0 flex-col gap-6 border-t border-border bg-muted/25 p-5 md:border-t-0 md:border-l">
+          <section className="space-y-3">
+            <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.workload.title')}</h2>
+            <RequirementWorkload workload={requirement.workload} detailed />
+          </section>
+          <section className="mt-auto space-y-4 border-t border-border pt-5">
             <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.meta.title')}</h2>
             <dl className="space-y-4 text-[0.82rem]">
               <div className="space-y-1.5">
@@ -258,22 +262,16 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
                 <dt className="flex items-center gap-2 text-muted-foreground"><GitBranch aria-hidden className="size-3.5" />{t('requirements.meta.parent')}</dt>
                 <dd className="pl-5.5">{parent ? <button type="button" disabled={busy || editing} onClick={() => cards.open({ slug, id: parent.id, title: parent.title })} className="cursor-pointer break-words text-left text-foreground hover:text-primary disabled:cursor-default">{parent.title}</button> : <span className="text-muted-foreground">{t('requirements.meta.root')}</span>}</dd>
               </div>
+              <div className="space-y-1.5">
+                <dt className="flex items-center gap-2 text-muted-foreground"><CalendarPlus aria-hidden className="size-3.5" />{t('requirements.meta.created')}</dt>
+                <dd className="pl-5.5"><time dateTime={requirement.inserted_at}>{formatDateTime(requirement.inserted_at, locale)}</time></dd>
+              </div>
+              <div className="space-y-1.5">
+                <dt className="flex items-center gap-2 text-muted-foreground"><Clock aria-hidden className="size-3.5" />{t('requirements.meta.updated')}</dt>
+                <dd className="pl-5.5"><time dateTime={requirement.updated_at}>{formatDateTime(requirement.updated_at, locale)}</time></dd>
+              </div>
             </dl>
           </section>
-          <section className="space-y-3 border-t border-border pt-5">
-            <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.workload.title')}</h2>
-            <RequirementWorkload workload={requirement.workload} detailed />
-          </section>
-          <dl className="space-y-3 border-t border-border pt-5 text-[0.76rem] text-muted-foreground">
-            <div className="space-y-1">
-              <dt>{t('requirements.meta.created')}</dt>
-              <dd><time dateTime={requirement.inserted_at}>{formatDateTime(requirement.inserted_at, locale)}</time></dd>
-            </div>
-            <div className="space-y-1">
-              <dt>{t('requirements.meta.updated')}</dt>
-              <dd><time dateTime={requirement.updated_at}>{formatDateTime(requirement.updated_at, locale)}</time></dd>
-            </div>
-          </dl>
         </aside>
       </div>
     </Modal>
