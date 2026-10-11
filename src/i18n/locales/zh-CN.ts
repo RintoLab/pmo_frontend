@@ -103,6 +103,8 @@ export default {
   'requirements.workflow.spec': '需求规格',
   'requirements.workflow.plan': '设计方案',
   'requirements.workflow.task': '任务清单',
+  'requirements.workflow.analyze': '一致性检查',
+  'requirements.workflow.analyzeDescription': '让 AI 整体检查、校对已有文档',
   'requirements.workflow.empty': '尚未生成',
   'requirements.workflow.adopted': '已采纳',
   'requirements.workflow.review': '待审阅',

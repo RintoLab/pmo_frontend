@@ -32,8 +32,16 @@ export function RequirementWorkflow({ requirement, onOpenDocument, shortcuts = [
   onRetry?: () => void
 }) {
   const { t } = useI18n()
+  const analyze = shortcuts.find((item) => item.resource_type === 'requirement' && item.key === 'a4nv7c2m9q5k8xpr')
+  const analyzeHeading = <>
+    <span className="flex min-h-8 items-center gap-2 text-[0.82rem] font-medium text-heading">
+      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[0.65rem] text-muted-foreground">4</span>
+      {t('requirements.workflow.analyze')}
+    </span>
+    <span className="mt-2 block text-[0.72rem] text-muted-foreground">{t('requirements.workflow.analyzeDescription')}</span>
+  </>
   return <section aria-label={t('requirements.workflow.title')} className="space-y-3">
-    <div className="grid gap-2 sm:grid-cols-3">
+    <div className="grid gap-2 sm:grid-cols-4">
       {stages.map((kind, index) => {
         const documents = requirement.documents.filter((doc) => doc.kind === kind && !doc.archived_at)
         const adopted = documents.length > 0 && documents.every((doc) => doc.status === 'formal' || doc.status === 'applied')
@@ -84,6 +92,14 @@ export function RequirementWorkflow({ requirement, onOpenDocument, shortcuts = [
           {documents.length > 0 && followUp && onLaunch && !canFollowUp ? <p className="px-3 pb-3 text-[0.7rem] text-muted-foreground">{blockedReason}</p> : null}
         </div>
       })}
+      <div className="relative flex min-w-0 flex-col rounded-lg border border-border bg-muted/20 transition-colors hover:bg-primary/5">
+        {analyze && onLaunch ? <button type="button" disabled={disabled}
+          aria-label={`${t('requirements.workflow.analyze')}: ${analyze.label}`}
+          onClick={() => onLaunch(analyze.prompt)}
+          className="w-full flex-1 cursor-pointer rounded-lg p-3 text-left outline-none transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
+          {analyzeHeading}
+        </button> : <div className="flex-1 p-3">{analyzeHeading}</div>}
+      </div>
     </div>
     {actionsError && onLaunch ? <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       {t('requirements.workflow.actionsFailed')}

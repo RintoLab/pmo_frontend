@@ -105,6 +105,8 @@ const dict: Record<MessageKey, string> = {
   'requirements.workflow.spec': 'Specification',
   'requirements.workflow.plan': 'Design',
   'requirements.workflow.task': 'Tasks',
+  'requirements.workflow.analyze': 'Analyze',
+  'requirements.workflow.analyzeDescription': 'Check document consistency with AI',
   'requirements.workflow.empty': 'Not created',
   'requirements.workflow.adopted': 'Adopted',
   'requirements.workflow.review': 'Needs review',

@@ -164,6 +164,34 @@ it.each([0, 2])('shows adoption without footer instructions with %s child requir
   expect(html).not.toContain('Completed')
 })
 
+describe('analyze action', () => {
+  const shortcut = { id: 'analyze', key: 'a4nv7c2m9q5k8xpr', resource_type: 'requirement', label: 'Custom check', prompt: 'Current backend analysis prompt' } as PromptShortcut
+  const actions = { shortcuts: [shortcut], onLaunch: () => undefined }
+
+  it.each(['draft', 'formal', 'applied'] as const)('offers a repeatable action with %s documents, without an output status', (status) => {
+    const html = render([doc('spec', status)], 0, actions)
+    const button = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/)?.[0]
+    expect(button).toContain('aria-label="Analyze: Custom check"')
+    expect(button).toContain('Check document consistency with AI')
+    expect(button).not.toMatch(/Not created|Adopted|Needs review|href=|disabled=/)
+  })
+
+  it('does not require all document stages or adopted documents', () => {
+    expect(render([], 0, actions)).toContain('aria-label="Analyze: Custom check"')
+  })
+
+  it('disables analysis while busy or editing', () => {
+    expect(render([], 0, { ...actions, disabled: true })).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Analyze: Custom check"/)
+  })
+
+  it('does not guess presets or expose an action without a launcher', () => {
+    expect(render([], 0, { shortcuts: [shortcut] })).not.toContain('<button ')
+    for (const other of [{ ...shortcut, key: 'other' }, { ...shortcut, resource_type: 'document' } as PromptShortcut]) {
+      expect(render([], 0, { ...actions, shortcuts: [other] })).not.toContain('<button ')
+    }
+  })
+})
+
 describe('empty stage AI actions', () => {
   const shortcuts = Object.entries({ spec: 'q3xv5na2kh7up4zd', plan: 'd7kw3n5p2r8v6xac', task: 't8vn4c6x2m5q7pka' }).map(([kind, key]) => ({
     id: key, key, resource_type: 'requirement', label: `Custom ${kind}`, prompt: `Current ${kind} prompt`,
