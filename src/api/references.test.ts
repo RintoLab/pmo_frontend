@@ -15,13 +15,13 @@ describe('reference API', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await resolveReferences(['rinto://document/doc-1'])
+    await resolveReferences(['rinto://document/doc-1', 'rinto://requirement/req-1'])
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/references/resolve',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ uris: ['rinto://document/doc-1'] }),
+        body: JSON.stringify({ uris: ['rinto://document/doc-1', 'rinto://requirement/req-1'] }),
       }),
     )
   })

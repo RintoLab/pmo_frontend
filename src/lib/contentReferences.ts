@@ -1,4 +1,5 @@
 import { parseMarkdownSegments } from '@/lib/markdownSegments'
+import { requirementHomeLocation } from '@/lib/requirementLocation'
 import type { BlockKind } from '@/types/docs'
 import type { Backlink, ResolvedReference } from '@/types/references'
 
@@ -41,6 +42,12 @@ export function referenceRoute(reference: ResolvedReference): string | null {
   if (reference.state !== 'ok') return null
   const key = referenceKey(reference.uri)
   switch (reference.type) {
+    case 'requirement': {
+      if (!reference.project_slug?.trim() || !/^rinto:\/\/requirement\/[^/?#\s%]+$/i.test(reference.uri) || !key) return null
+      const params = new URLSearchParams({ project: reference.project_slug, requirement: key })
+      const location = requirementHomeLocation(params.toString())
+      return `${location.pathname}${location.search}`
+    }
     case 'document':
       return key ? `/documents/${encodeURIComponent(key)}` : null
     case 'block':

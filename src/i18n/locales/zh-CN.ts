@@ -778,6 +778,7 @@ export default {
   'docs.reader.archived': '已归档',
   'reference.archived': '已归档',
   'reference.deleted': '已删除',
+  'reference.requirementUnavailable': '暂时无法定位此需求。',
   'reference.preview.inDocument': '在《{title}》里',
   'backlinks.title': '反向链接',
   'backlinks.open': '打开反向链接',

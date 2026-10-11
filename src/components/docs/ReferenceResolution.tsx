@@ -9,6 +9,7 @@ import {
 import { Link } from 'react-router-dom'
 import {
   Archive,
+  ClipboardList,
   FileText,
   Folder,
   ListTodo,
@@ -24,6 +25,7 @@ import {
   resolveReferences,
 } from '@/api/references'
 import { useT } from '@/i18n/context'
+import { RequirementCardsContext } from '@/hooks/RequirementCardsContext'
 import {
   collectReferenceUris,
   referenceKey,
@@ -104,6 +106,8 @@ function ReferenceIcon({ type }: { type: string | null }) {
   switch (type) {
     case 'project':
       return <Folder className={className} aria-hidden="true" />
+    case 'requirement':
+      return <ClipboardList className={className} aria-hidden="true" />
     case 'task':
       return <ListTodo className={className} aria-hidden="true" />
     case 'conversation':
@@ -122,7 +126,7 @@ function ReferenceIcon({ type }: { type: string | null }) {
   }
 }
 
-function ReferencePreview({ reference }: { reference: ResolvedReference }) {
+function ReferencePreview({ reference, unavailable = false }: { reference: ResolvedReference; unavailable?: boolean }) {
   const t = useT()
   const location =
     reference.document_title &&
@@ -155,6 +159,9 @@ function ReferencePreview({ reference }: { reference: ResolvedReference }) {
           {reference.excerpt}
         </span>
       ) : null}
+      {unavailable ? (
+        <span className="mt-2 block text-muted-foreground">{t('reference.requirementUnavailable')}</span>
+      ) : null}
     </span>
   )
 }
@@ -174,6 +181,7 @@ export function RintoReference({
 }) {
   const t = useT()
   const references = useContext(ReferenceResolutionContext)
+  const requirementCards = useContext(RequirementCardsContext)
   if (!references) return <>{fallback}</>
   const reference = references.get(uri)
 
@@ -192,7 +200,7 @@ export function RintoReference({
     )
   }
 
-  const display = label === uri && reference.title ? reference.title : label
+  const display = (reference.type === 'requirement' || label === uri) && reference.title ? reference.title : label
   const route = referenceRoute(reference)
   const archived = reference.archived
 
@@ -231,9 +239,10 @@ export function RintoReference({
     return (
       <span
         className={cn(
-          'inline-flex max-w-full items-baseline gap-1 break-all',
+          'group relative inline-flex max-w-full items-baseline gap-1 break-all',
           archived && 'opacity-65',
         )}
+        tabIndex={reference.type === 'requirement' ? 0 : undefined}
       >
         <span>{display}</span>
         {archived ? (
@@ -242,6 +251,7 @@ export function RintoReference({
             {t('reference.archived')}
           </span>
         ) : null}
+        {reference.type === 'requirement' ? <ReferencePreview reference={reference} unavailable /> : null}
       </span>
     )
   }
@@ -250,6 +260,14 @@ export function RintoReference({
     <span className="group relative inline-flex max-w-full items-baseline gap-1">
       <Link
         to={route}
+        onClick={(event) => {
+          if (reference.type !== 'requirement' || !requirementCards || !reference.project_slug) return
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+          const id = referenceKey(reference.uri)
+          if (!id) return
+          event.preventDefault()
+          requirementCards.open({ slug: reference.project_slug, id, title: reference.title ?? undefined })
+        }}
         className={cn(
           'max-w-full break-all text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary',
           archived && 'opacity-65',

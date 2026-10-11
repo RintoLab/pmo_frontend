@@ -1,12 +1,15 @@
 import { BlockView } from '@/components/docs/BlockView'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
+import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { parseMarkdownSegments } from '@/lib/markdownSegments'
 import { cn } from '@/lib/utils'
 
 /** Shared document rendering for descriptions and their editor previews. */
 export function MarkdownContent({ text, className }: { text: string; className?: string }) {
   return <div className={cn('doc-reader min-w-0 break-words leading-relaxed [overflow-wrap:anywhere]', className)}>
-    <BlockView block={{ content: text }} />
+    <ReferenceResolutionProvider sources={[{ content: text }]}>
+      <BlockView block={{ content: text }} />
+    </ReferenceResolutionProvider>
   </div>
 }
 

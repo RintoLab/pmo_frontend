@@ -833,6 +833,7 @@ const dict: Record<MessageKey, string> = {
   'docs.reader.archived': 'Archived',
   'reference.archived': 'Archived',
   'reference.deleted': 'Deleted',
+  'reference.requirementUnavailable': 'This requirement’s location is unavailable.',
   'reference.preview.inDocument': 'In “{title}”',
   'backlinks.title': 'Backlinks',
   'backlinks.open': 'Open backlinks',

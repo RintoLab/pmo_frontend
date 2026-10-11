@@ -21,6 +21,7 @@ function resolved(
     excerpt: null,
     document_id: documentId,
     document_title: documentId ? 'Parent' : null,
+    project_slug: null,
     archived: false,
   }
 }
@@ -55,6 +56,37 @@ describe('content reference extraction', () => {
 })
 
 describe('reference routes', () => {
+  const requirement = {
+    ...resolved('requirement', 'rinto://requirement/req-1'),
+    project_slug: 'project & 中文',
+  }
+
+  it('uses the canonical requirements workspace and safely encodes the project', () => {
+    const url = new URL(referenceRoute(requirement)!, 'https://rinto.test')
+    expect(url.pathname).toBe('/')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      project: 'project & 中文', requirement: 'req-1', view: 'requirements',
+    })
+    expect(referenceRoute({ ...requirement, archived: true })).toBe(referenceRoute(requirement))
+  })
+
+  it.each([null, undefined, '', '   '])('does not navigate without a project slug (%s)', (project_slug) => {
+    // Older or incomplete responses may omit the field entirely.
+    expect(referenceRoute({ ...requirement, project_slug } as ResolvedReference)).toBeNull()
+  })
+
+  it.each(['broken', 'unknown_type', 'invalid'] as const)('does not navigate a %s requirement', (state) => {
+    expect(referenceRoute({ ...requirement, state })).toBeNull()
+  })
+
+  it.each(['rinto://requirement/', 'rinto://requirement/req/1', 'rinto://requirement/req?x=1', 'rinto://requirement/req#x', 'rinto://requirement/req%2F1', 'rinto://task/req-1', 'https://requirement/req-1'])('rejects malformed or mismatched requirement URIs: %s', (uri) => {
+    expect(referenceRoute({ ...requirement, uri })).toBeNull()
+  })
+
+  it('keeps unknown types display-only even if a server returns ok', () => {
+    expect(referenceRoute({ ...requirement, type: 'future' })).toBeNull()
+  })
+
   it('routes full resources to their existing screens', () => {
     expect(referenceRoute(resolved('document', 'rinto://document/doc-1'))).toBe(
       '/documents/doc-1',
