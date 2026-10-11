@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Check, FileText, RefreshCw, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Check, FileText, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PromptShortcutIcon } from '@/components/chat/PromptShortcutIcon'
 import { useI18n } from '@/i18n/context'
@@ -41,41 +41,47 @@ export function RequirementWorkflow({ requirement, onOpenDocument, shortcuts = [
         const followUp = kind === 'plan' ? undefined : shortcuts.find((item) => item.resource_type === 'requirement' && item.key === followUpShortcutKeys[kind])
         const canFollowUp = kind === 'spec' ? documents.length > 0 : documents.some((doc) => doc.status === 'formal' || doc.status === 'applied')
         const blockedReason = kind === 'spec' ? t('requirements.workflow.needsSpec') : t('requirements.workflow.needsAdoptedTasks')
+        const singleDocument = documents.length === 1 ? documents[0] : undefined
         const heading = <>
-          <span className="flex items-center gap-2 text-[0.82rem] font-medium text-heading">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[0.65rem] text-muted-foreground">{index + 1}</span>
-            {t(`requirements.workflow.${kind}`)}
+          <span className="flex min-h-8 items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-2 text-[0.82rem] font-medium text-heading">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[0.65rem] text-muted-foreground">{index + 1}</span>
+              {singleDocument ? <Link to={`/documents/${encodeURIComponent(singleDocument.id)}`} onClick={onOpenDocument}
+                title={documentTitle(singleDocument)}
+                className="outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring">
+                {t(`requirements.workflow.${kind}`)}
+              </Link> : t(`requirements.workflow.${kind}`)}
+            </span>
+            {documents.length > 0 && followUp && onLaunch ? <Button variant="ghost" size="sm" disabled={disabled || !canFollowUp}
+              className="relative z-10 size-8 shrink-0 p-0 text-muted-foreground hover:text-primary"
+              aria-label={`${t(`requirements.workflow.${kind}`)}: ${followUp.label}`}
+              title={canFollowUp ? followUp.label : blockedReason}
+              onClick={() => onLaunch(followUp.prompt)}>
+              <PromptShortcutIcon name={followUp.icon} className="size-4" />
+            </Button> : null}
           </span>
-          <span className="my-2 flex items-center gap-1 text-[0.72rem] text-muted-foreground">
+          <span className="mt-2 flex items-center gap-1 text-[0.72rem] text-muted-foreground">
             {adopted ? <Check aria-hidden className="size-3" /> : null}
             {t(documents.length === 0 ? 'requirements.workflow.empty' : adopted ? 'requirements.workflow.adopted' : 'requirements.workflow.review')}
+            {singleDocument ? <ArrowUpRight aria-hidden className="ml-auto size-3.5" /> : null}
           </span>
         </>
-        return <div key={kind} className="flex min-w-0 flex-col rounded-lg border border-border bg-muted/20">
+        return <div key={kind} className="relative flex min-w-0 flex-col rounded-lg border border-border bg-muted/20 transition-colors hover:bg-primary/5">
           {documents.length === 0 && shortcut && onLaunch ? <button type="button" disabled={disabled}
             aria-label={`${t(`requirements.workflow.${kind}`)}: ${shortcut.label}`}
             onClick={() => onLaunch(shortcut.prompt)}
             className="w-full flex-1 cursor-pointer rounded-lg p-3 text-left outline-none transition-colors hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
             {heading}
-            <span className="flex items-center gap-1.5 text-[0.75rem] text-primary"><Sparkles aria-hidden className="size-3 shrink-0" />{shortcut.label}</span>
           </button> : <div className="flex-1 p-3">
             {heading}
-            <ul className="space-y-1">
-              {documents.map((doc) => <li key={doc.id}><Link to={`/documents/${encodeURIComponent(doc.id)}`} onClick={onOpenDocument}
-                className="flex items-center gap-1.5 rounded text-[0.75rem] text-muted-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring">
-                <FileText aria-hidden className="size-3 shrink-0" /><span className="truncate">{documentTitle(doc)}</span>
+            {documents.length > 1 ? <ul className="mt-3 space-y-2">
+              {documents.map((doc, documentIndex) => <li key={doc.id}><Link to={`/documents/${encodeURIComponent(doc.id)}`} onClick={onOpenDocument}
+                className={`flex items-center gap-1.5 rounded text-[0.75rem] text-muted-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${documentIndex === 0 ? 'after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring' : 'relative z-10'}`}>
+                <FileText aria-hidden className="size-3 shrink-0" /><span className="min-w-0 break-words">{documentTitle(doc)}</span>
               </Link></li>)}
-            </ul>
+            </ul> : null}
           </div>}
-          {followUp && onLaunch ? <div className="border-t border-border px-3 py-2">
-            <Button variant="ghost" size="sm" disabled={disabled || !canFollowUp}
-              aria-label={`${t(`requirements.workflow.${kind}`)}: ${followUp.label}`}
-              title={canFollowUp ? followUp.label : blockedReason}
-              onClick={() => onLaunch(followUp.prompt)}>
-              <PromptShortcutIcon name={followUp.icon} className="size-3.5" />{followUp.label}
-            </Button>
-            {!canFollowUp ? <p className="mt-1 text-[0.7rem] text-muted-foreground">{blockedReason}</p> : null}
-          </div> : null}
+          {documents.length > 0 && followUp && onLaunch && !canFollowUp ? <p className="px-3 pb-3 text-[0.7rem] text-muted-foreground">{blockedReason}</p> : null}
         </div>
       })}
     </div>
@@ -83,6 +89,5 @@ export function RequirementWorkflow({ requirement, onOpenDocument, shortcuts = [
       {t('requirements.workflow.actionsFailed')}
       {onRetry ? <Button variant="ghost" size="sm" onClick={onRetry}><RefreshCw aria-hidden className="size-3.5" />{t('requirements.workflow.retry')}</Button> : null}
     </div> : null}
-    <p className="text-[0.75rem] leading-relaxed text-muted-foreground">{t(requirement.child_count > 0 ? 'requirements.workflow.parentHint' : 'requirements.workflow.hint')}</p>
   </section>
 }

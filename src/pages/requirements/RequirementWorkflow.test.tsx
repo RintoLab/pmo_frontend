@@ -42,14 +42,11 @@ describe('clarification and task synchronization', () => {
     return tag!
   }
 
-  it('places both actions in their own stages and explains disabled prerequisites when empty', () => {
+  it('hides follow-up actions and their prerequisites when empty', () => {
     const html = render([], 0, actions)
-    expect(button(html, 'Specification: Clarify custom spec')).toContain('disabled=""')
-    expect(button(html, 'Task list: Sync custom tasks')).toContain('disabled=""')
-    expect(html).toContain('Create or link a specification first.')
-    expect(html).toContain('Adopt a task list before syncing tasks.')
-    expect(html.indexOf('Specification: Clarify custom spec')).toBeLessThan(html.indexOf('Design plan'))
-    expect(html.indexOf('Task list: Sync custom tasks')).toBeGreaterThan(html.indexOf('Task list</span>'))
+    expect(html).not.toContain('<button ')
+    expect(html).not.toContain('Create or link a specification first.')
+    expect(html).not.toContain('Adopt a task list before syncing tasks.')
   })
 
   it.each(['draft', 'formal', 'applied'] as const)('allows clarification with a non-archived %s specification', (status) => {
@@ -60,27 +57,36 @@ describe('clarification and task synchronization', () => {
 
   it('does not allow clarification based on an archived specification or a plan', () => {
     const html = render([doc('archived', 'formal', '2026-10-01'), { ...doc('plan', 'formal'), kind: 'plan' }], 0, actions)
-    expect(button(html, 'Specification: Clarify custom spec')).toContain('disabled=""')
+    expect(html).not.toContain('Specification: Clarify custom spec')
   })
 
   it('does not allow task sync while the task document is still a draft', () => {
-    expect(button(render([taskDoc('draft')], 0, actions), 'Task list: Sync custom tasks')).toContain('disabled=""')
+    const html = render([taskDoc('draft')], 0, actions)
+    expect(button(html, 'Tasks: Sync custom tasks')).toContain('disabled=""')
+    expect(html).toContain('Adopt a task list before syncing tasks.')
+    expect(html).toMatch(/<a\b[^>]*href="\/documents\/tasks"[^>]*>Tasks<\/a>/)
+  })
+
+  it('keeps Design as a document entry without follow-up actions', () => {
+    const html = render([{ ...doc('plan', 'draft'), kind: 'plan' }], 0, actions)
+    expect(html).toMatch(/<a\b[^>]*href="\/documents\/plan"[^>]*>Design<\/a>/)
+    expect(html).not.toContain('<button ')
   })
 
   it.each(['formal', 'applied'] as const)('allows task sync for an adopted %s task document', (status) => {
     const html = render([taskDoc(status)], 0, actions)
-    expect(button(html, 'Task list: Sync custom tasks')).not.toContain('disabled=""')
+    expect(button(html, 'Tasks: Sync custom tasks')).not.toContain('disabled=""')
     expect(html).toContain('/documents/tasks')
   })
 
   it('does not allow task sync based on archived tasks or an adopted specification', () => {
     const html = render([taskDoc('formal', '2026-10-01'), doc('spec', 'formal')], 0, actions)
-    expect(button(html, 'Task list: Sync custom tasks')).toContain('disabled=""')
+    expect(html).not.toContain('Tasks: Sync custom tasks')
   })
 
   it('keeps adopted task sync available while showing other candidates needing review', () => {
     const html = render([taskDoc('formal'), { ...taskDoc('draft'), id: 'candidate' }], 0, actions)
-    expect(button(html, 'Task list: Sync custom tasks')).not.toContain('disabled=""')
+    expect(button(html, 'Tasks: Sync custom tasks')).not.toContain('disabled=""')
     expect(html).toContain('Needs review')
   })
 
@@ -88,6 +94,21 @@ describe('clarification and task synchronization', () => {
     const documents = [doc('spec', 'draft'), taskDoc('formal')]
     expect(render(documents, 0, { ...actions, disabled: true }).match(/disabled=""/g)).toHaveLength(2)
     expect(render(documents, 0, { shortcuts })).not.toContain('<button ')
+  })
+
+  it('keeps icon-only follow-up actions accessible and separate from document links', () => {
+    const html = render([doc('spec', 'draft'), taskDoc('formal')], 0, actions)
+    expect(button(html, 'Specification: Clarify custom spec')).toContain('title="Clarify custom spec"')
+    expect(button(html, 'Tasks: Sync custom tasks')).toContain('title="Sync custom tasks"')
+    for (const action of html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []) {
+      const content = action.slice(action.indexOf('>') + 1)
+      expect(content).not.toContain('Clarify custom spec')
+      expect(content).not.toContain('Sync custom tasks')
+      expect(content).toContain('<svg')
+    }
+    for (const link of html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g) ?? []) {
+      expect(link).not.toContain('<button ')
+    }
   })
 
   it('does not fall back to labels or unrelated resource shortcuts', () => {
@@ -106,19 +127,40 @@ describe('clarification and task synchronization', () => {
   })
 })
 
-it('shows every candidate and does not let an adopted document hide a draft', () => {
-  const html = render([doc('original', 'formal'), doc('candidate', 'draft'), doc('archived', 'formal', '2026-10-01')])
-  expect(html).toContain('/documents/original')
-  expect(html).toContain('/documents/candidate')
-  expect(html).not.toContain('/documents/archived')
-  expect(html).toContain('Needs review')
-  expect(html).not.toContain('Adopted')
+describe.each([
+  { kind: 'spec', label: 'Specification' },
+  { kind: 'plan', label: 'Design' },
+  { kind: 'task', label: 'Tasks' },
+] as const)('$label document cards', ({ kind, label }) => {
+  it.each(['draft', 'formal', 'applied'] as const)('uses the stage title for a single %s document without repeating its title', (status) => {
+    const html = render([{ ...doc('A long document title', status), kind }])
+    expect(html).toContain('href="/documents/A%20long%20document%20title"')
+    expect(html).toContain('title="A long document title"')
+    expect(html).toMatch(new RegExp(`<a\\b[^>]*>${label}</a>`))
+    expect(html).not.toContain('<ul')
+    expect(html).not.toContain('>A long document title<')
+    expect(html.match(/after:inset-0/g)).toHaveLength(1)
+    expect(html).toContain(status === 'draft' ? 'Needs review' : 'Adopted')
+  })
+
+  it('shows every candidate and does not let an adopted document hide a draft', () => {
+    const html = render([doc('original', 'formal'), doc('candidate', 'draft'), doc('archived', 'formal', '2026-10-01')].map((document) => ({ ...document, kind })))
+    expect(html).toContain('/documents/original')
+    expect(html).toContain('/documents/candidate')
+    expect(html).not.toContain('/documents/archived')
+    expect(html).toContain('Needs review')
+    expect(html).not.toContain('Adopted')
+    expect(html.match(/after:inset-0/g)).toHaveLength(1)
+    expect(html).toMatch(/class="[^"]*relative z-10" href="\/documents\/candidate"/)
+  })
 })
 
-it('distinguishes adoption from implementation and directs parent requirements to children', () => {
-  const html = render([doc('accepted', 'formal')], 2)
+it.each([0, 2])('shows adoption without footer instructions with %s child requirements', (childCount) => {
+  const html = render([doc('accepted', 'formal')], childCount)
   expect(html).toContain('Adopted')
-  expect(html).toContain('detailed plans and tasks in child requirements')
+  expect(html).not.toContain('detailed plans and tasks in child requirements')
+  expect(html).not.toContain('Use the actions in each stage')
+  expect(html).not.toMatch(/<p\b/)
   expect(html).not.toContain('Completed')
 })
 
@@ -132,15 +174,27 @@ describe('empty stage AI actions', () => {
     const html = render([], 0, { ...actions, shortcuts: [...shortcuts].reverse() })
     expect(html.match(/<button /g)).toHaveLength(3)
     expect(html).toContain('aria-label="Specification: Custom spec"')
-    expect(html).toContain('aria-label="Design plan: Custom plan"')
-    expect(html).toContain('aria-label="Task list: Custom task"')
+    expect(html).toContain('aria-label="Design: Custom plan"')
+    expect(html).toContain('aria-label="Tasks: Custom task"')
+  })
+
+  it('keeps action descriptions accessible without rendering an extra action row', () => {
+    const html = render([], 0, actions)
+    const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []
+    expect(buttons).toHaveLength(3)
+    for (const button of buttons) {
+      const content = button.slice(button.indexOf('>') + 1)
+      expect(content).toContain('Not created')
+      expect(content).not.toContain('Custom ')
+      expect(content).not.toContain('<svg')
+    }
   })
 
   it('keeps draft and adopted documents as links without generation actions for their stages', () => {
     const html = render([doc('spec', 'draft'), { ...doc('plan', 'formal'), kind: 'plan' }], 0, actions)
     expect(html.match(/<button /g)).toHaveLength(1)
     expect(html).not.toContain('Specification: Custom spec')
-    expect(html).not.toContain('Design plan: Custom plan')
+    expect(html).not.toContain('Design: Custom plan')
     expect(html).toContain('/documents/spec')
     expect(html).toContain('/documents/plan')
   })
