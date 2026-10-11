@@ -95,7 +95,7 @@ import { SelectionActionMenu, type SelectionAction } from '@/components/docs/Sel
 import { SelectionComposer } from '@/components/docs/SelectionComposer'
 import { TextHighlight } from '@/components/docs/TextHighlight'
 import { PageHeader } from '@/components/PageHeader'
-import { DocumentClassification } from '@/components/docs/DocumentClassification'
+import { DocumentClassification, DocumentRequirement } from '@/components/docs/DocumentClassification'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -2799,7 +2799,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         fullWidthDescription
         description={
           <div className="flex max-w-full flex-wrap items-center gap-2">
-            <DocumentClassification document={doc} project={project} readOnly={isDemo} onUpdated={docQuery.reload} />
+            <DocumentRequirement document={doc} project={project} />
             <div className="flex w-fit max-w-full shrink-0 items-center gap-x-3 whitespace-nowrap rounded-[10px] border border-border bg-card/70 px-3 py-1 text-[0.82rem] text-muted-foreground">
               <div className="flex items-center gap-x-3">
               {isDemo ? (
@@ -2835,6 +2835,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   {doc.status === 'applied' ? t('docs.status.applied') : null}
                 </span>
               )}
+              <div className="inline-flex items-center gap-2 border-l border-border pl-3">
+                <DocumentClassification document={doc} readOnly={isDemo} onUpdated={docQuery.reload} />
+              </div>
               {archived ? (
                 <span className="border-l border-border pl-3">
                   {t('docs.reader.archived')}
