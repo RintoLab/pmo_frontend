@@ -1,14 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
+import { describe, expect, it } from 'vitest'
 import { DocumentClassification, DocumentRequirement } from './DocumentClassification'
 import { I18nContext } from '@/i18n/context'
 import { translate } from '@/i18n'
 import type { Document } from '@/types/docs'
 import type { ProjectSummary } from '@/types/api'
-
-vi.mock('@/hooks/RequirementCardsContext', () => ({
-  useRequirementCards: () => ({ open: vi.fn() }),
-}))
 
 function render(overrides: Partial<Document> = {}, readOnly = false) {
   const document = { id: 'doc-1', kind: 'spec', ...overrides } as Document
@@ -49,18 +46,32 @@ describe('DocumentRequirement', () => {
   function renderOwner(requirementId: string | null, project: ProjectSummary | null) {
     return renderToStaticMarkup(
       <I18nContext.Provider value={{ locale: 'zh-CN', setLocale: () => undefined, t: (key, params) => translate('zh-CN', key, params) }}>
-        <DocumentRequirement document={{ id: 'doc-1', requirement_id: requirementId } as Document} project={project} />
+        <MemoryRouter initialEntries={['/documents/doc-1']}>
+          <DocumentRequirement document={{ id: 'doc-1', requirement_id: requirementId } as Document} project={project} />
+        </MemoryRouter>
       </I18nContext.Provider>,
     )
   }
 
   const project = { slug: 'trial', name: 'WBS Trial' } as ProjectSummary
 
-  it('renders a generic requirement dialog trigger instead of a project name', () => {
+  it('links to the requirements workspace with the project and card target instead of opening in place', () => {
     const html = renderOwner('req-1', project)
     expect(html).toContain('所属需求')
-    expect(html).toContain('aria-haspopup="dialog"')
+    expect(html).toContain('href="/?project=trial&amp;requirement=req-1&amp;view=requirements"')
+    expect(html).not.toContain('<button')
+    expect(html).not.toContain('aria-haspopup="dialog"')
     expect(html).not.toContain(project.name)
+  })
+
+  it('encodes project and requirement identifiers without introducing extra query parameters', () => {
+    const html = renderOwner('req/1?&view=board', { ...project, slug: '项目 & trial' })
+    const href = html.match(/href="([^"]+)"/)![1]!.replaceAll('&amp;', '&')
+    const destination = new URL(href, 'http://localhost')
+    expect(destination.pathname).toBe('/')
+    expect(Object.fromEntries(destination.searchParams)).toEqual({
+      project: '项目 & trial', requirement: 'req/1?&view=board', view: 'requirements',
+    })
   })
 
   it('renders nothing when the document has no requirement', () => {
