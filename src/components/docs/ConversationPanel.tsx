@@ -570,6 +570,7 @@ export function ConversationDetail({
     [],
   )
   const [composer, setComposer] = useState('')
+  const appliedPrompt = useRef<{ text: string } | null>(null)
   const [composerExpanded, setComposerExpanded] = useState(false)
   const [sending, setSending] = useState(false)
   const submissionRef = useRef<object | null>(null)
@@ -747,6 +748,8 @@ export function ConversationDetail({
     setSending(false)
     followLatest()
     setComposer('')
+    // Reset prompt consumption with the draft, including StrictMode effect replay.
+    appliedPrompt.current = null
     setComposerRefs([])
     const abandonedAttachments = composerAttachmentsRef.current
     composerAttachmentsRef.current = []
@@ -824,7 +827,6 @@ export function ConversationDetail({
     onShortcutApplied?.()
   }, [isNewConversation, isEmpty, requestedShortcutLabel, quickStartActions, fillQuickStartPrompt, onShortcutApplied])
 
-  const appliedPrompt = useRef<{ text: string } | null>(null)
   useEffect(() => {
     if (!isNewConversation || !isEmpty || !requestedPrompt || appliedPrompt.current === requestedPrompt) return
     const previousPrompt = appliedPrompt.current?.text

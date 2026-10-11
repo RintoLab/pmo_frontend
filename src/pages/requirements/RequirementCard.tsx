@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Archive, ArrowLeft, Check, Ellipsis, Folder, GitBranch, Loader2, Pencil, Sparkles, X } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { getProject } from '@/api/projects'
+import { listPromptShortcuts } from '@/api/promptShortcuts'
 import { archiveRequirement, getRequirement, updateRequirement } from '@/api/requirements'
 import { useRequirementCards, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
 import { useConversationLauncher } from '@/hooks/ConversationLauncherContext'
@@ -20,7 +21,6 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { Input } from '@/components/ui/input'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
-import { RequirementQuickActions } from './RequirementQuickActions'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
@@ -34,6 +34,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const openConversation = useConversationLauncher()
   const [openingChat, setOpeningChat] = useState(false)
   const { t, locale } = useI18n()
+  const shortcutsQuery = useAsync(async (signal) => (await listPromptShortcuts(signal)).data, [])
   const query = useAsync(async (signal) => {
     const [project, requirement] = await Promise.all([getProject(slug, signal), getRequirement(slug, id, signal)])
     const parent = requirement.data.parent_id
@@ -200,12 +201,10 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           disabled={busy || editing} saving={prioritizing} onChange={(priority) => void setPriority(priority)} />
         {requirement.archived_at ? <Badge variant="muted">{t('status.archived')}</Badge> : null}
       </span>}
-      headerExtra={<div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-muted-foreground">
+      headerExtra={cards.canGoBack || project.status !== 'active' ? <div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-muted-foreground">
         {cards.canGoBack ? <Button size="sm" variant="ghost" disabled={busy || editing} onClick={cards.back}><ArrowLeft aria-hidden className="size-3.5" />{t('requirements.card.back')}</Button> : null}
-        <span className="inline-flex items-center gap-1.5"><Folder aria-hidden className="size-3.5" />{project.name}</span>
-        {canEstimate && openConversation ? <div className="ml-auto"><RequirementQuickActions disabled={busy || editing} onLaunch={(prompt) => void launchConversation(prompt)} /></div> : null}
         {project.status !== 'active' ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
-      </div>}
+      </div> : undefined}
       headerActions={writable || openConversation ? <>
         {openConversation ? <Button variant="ghost" size="icon" title={t('requirements.askAi')} aria-label={t('requirements.askAi')}
           className="text-primary hover:bg-primary/10 hover:text-primary" disabled={busy || editing}
@@ -232,7 +231,11 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       </div> : null}
       <div className="grid md:grid-cols-[minmax(0,1fr)_250px] lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-7 p-5 md:min-h-[420px] md:p-7">
-          <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close} />
+          <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close}
+            shortcuts={shortcutsQuery.status === 'success' ? shortcutsQuery.data : []}
+            actionsError={!!shortcutsQuery.error} onRetry={() => void shortcutsQuery.reload()}
+            disabled={busy || editing}
+            onLaunch={canEstimate && openConversation ? (prompt) => void launchConversation(prompt) : undefined} />
           <section aria-labelledby="requirement-description" className="space-y-3">
             <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
             <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
