@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { prioritizeRequirement, estimateRequirements, archiveRequirement, createRequirement, getRequirement, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
+import { scheduleRequirement, prioritizeRequirement, estimateRequirements, archiveRequirement, createRequirement, getRequirement, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -77,4 +77,27 @@ describe('project requirement API', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/projects/alpha/requirements', expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }))
   })
 
+})
+
+describe('requirement scheduling API', () => {
+  it('requests the whole requirement tree without changing default list queries', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await listRequirementOverview(undefined, 'priority', 'all')
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/requirements?sort=priority&parent_id=all', expect.anything())
+  })
+
+  it.each([{ tasks: [] }, { tasks: [{ id: 'updated-task', planned_start_on: '2026-10-21' }] }])('accepts the actual updated task list, including an empty success', async ({ tasks }) => {
+    const data = { requirement_id: 'req/id', planned_start_on: '2026-10-21', tasks, skipped: [{ task_id: 'existing', reason: 'already_scheduled' }] }
+    const fetchMock = vi.fn(async () => jsonResponse({ data }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await scheduleRequirement('req/id', '2026-10-21')).toEqual({ data })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/requirements/req%2Fid/schedule', expect.objectContaining({ method: 'POST', body: '{"planned_start_on":"2026-10-21"}' }))
+  })
+
+  it('preserves atomic dependency errors and exact dates for the shared error display', async () => {
+    const details = { task_id: 'down', planned_start_on: '2026-10-21', depends_on_id: 'up', depends_on_planned_start_on: '2026-10-22' }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'dependency_out_of_order', message: 'Conflict', details }, 422)))
+    await expect(scheduleRequirement('root', '2026-10-21')).rejects.toMatchObject({ status: 422, code: 'dependency_out_of_order', details })
+  })
 })

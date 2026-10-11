@@ -1,6 +1,7 @@
 import { api } from '@/api/client'
 import type { Job } from '@/types/jobs'
 import type { DataResponse, ListResponse } from '@/types/api'
+import type { Task } from '@/types/tasks'
 import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementEstimationEntry, RequirementSort } from '@/types/requirements'
 
 function collectionPath(slug: string) {
@@ -11,9 +12,26 @@ function requirementPath(slug: string, id: string) {
   return `${collectionPath(slug)}/${encodeURIComponent(id)}`
 }
 
-export function listRequirementOverview(signal?: AbortSignal, sort?: RequirementSort) {
-  const query = sort ? `?${new URLSearchParams({ sort })}` : ''
+export function listRequirementOverview(signal?: AbortSignal, sort?: RequirementSort, parentId?: string) {
+  const params = new URLSearchParams()
+  if (sort) params.set('sort', sort)
+  if (parentId) params.set('parent_id', parentId)
+  const query = params.size ? `?${params}` : ''
   return api.get<ListResponse<RequirementOverview>>(`/requirements${query}`, signal)
+}
+
+export type RequirementScheduleResult = {
+  requirement_id: string
+  planned_start_on: string
+  tasks: Task[]
+  skipped: Array<{ task_id: string; reason: 'not_live' | 'already_scheduled' }>
+}
+
+export function scheduleRequirement(id: string, plannedStartOn: string) {
+  return api.post<DataResponse<RequirementScheduleResult>>(
+    `/requirements/${encodeURIComponent(id)}/schedule`,
+    { planned_start_on: plannedStartOn },
+  )
 }
 
 export function listRequirements(slug: string, signal?: AbortSignal, parentId?: string, sort?: RequirementSort) {

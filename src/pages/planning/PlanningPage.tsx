@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   BarChart3,
@@ -16,6 +16,7 @@ import {
   getSchedule,
   listCalendarDays,
 } from '@/api/schedule'
+import { listRequirementOverview, scheduleRequirement } from '@/api/requirements'
 import { listProjects } from '@/api/projects'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import { CalibrationPanel } from '@/components/planning/CalibrationPanel'
@@ -60,6 +61,8 @@ export function PlanningPage() {
   const [rangeStart, setRangeStart] = useState(() => mondayOf(todayIso()))
   const rangeEnd = addDays(rangeStart, 27)
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null)
+  const [movingRequirementId, setMovingRequirementId] = useState<string | null>(null)
+  const moveInFlight = useRef(false)
   const [moveError, setMoveError] = useState<string | null>(null)
 
   const scheduleQuery = useAsync(
@@ -89,6 +92,12 @@ export function PlanningPage() {
         unestimated: scheduled.data.filter((task) => task.estimate === null),
       }
     },
+    [tab],
+  )
+  const requirementsQuery = useAsync(
+    async (signal) => tab === 'schedule'
+      ? (await listRequirementOverview(signal, 'priority', 'all')).data
+      : [],
     [tab],
   )
   const calendarQuery = useAsync(
@@ -150,38 +159,62 @@ export function PlanningPage() {
   const selectedCard = selectedTaskId ? cardsById.get(selectedTaskId) ?? null : null
 
   async function reloadPlanning() {
-    await Promise.all([scheduleQuery.reload(), taskPoolQuery.reload()])
+    await Promise.all([scheduleQuery.reload(), taskPoolQuery.reload(), requirementsQuery.reload()])
+  }
+
+  async function reportMoveError(error: unknown) {
+    const apiError = error instanceof ApiError
+      ? error
+      : new ApiError({ status: 0, code: 'unknown', message: t('common.unknownError') })
+    const titleMap = new Map([...tasksById].map(([id, row]) => [id, row.title]))
+    const missingIds = dependencyIds(apiError).filter((id) => !titleMap.has(id))
+    await Promise.all(missingIds.map(async (id) => {
+      try {
+        const row = await getTask(id)
+        titleMap.set(id, row.data.title)
+      } catch {
+        // Keep the original scheduling error when title lookup fails.
+      }
+    }))
+    const message = schedulingErrorMessage(apiError, (id) => titleMap.get(id))
+    setMoveError(message)
+    flash.error(message)
+    await reloadPlanning()
   }
 
   async function moveTask(taskId: string, plannedStartOn: string | null) {
-    if (movingTaskId) return
+    if (moveInFlight.current) return
     const task = tasksById.get(taskId)
     if (!task || task.status === 'done' || task.status === 'cancelled') return
+    moveInFlight.current = true
     setMovingTaskId(taskId)
     setMoveError(null)
     try {
       await patchTask(taskId, { planned_start_on: plannedStartOn })
       await reloadPlanning()
     } catch (error) {
-      const apiError = error instanceof ApiError
-        ? error
-        : new ApiError({ status: 0, code: 'unknown', message: t('common.unknownError') })
-      const titleMap = new Map([...tasksById].map(([id, row]) => [id, row.title]))
-      const missingIds = dependencyIds(apiError).filter((id) => !titleMap.has(id))
-      await Promise.all(missingIds.map(async (id) => {
-        try {
-          const row = await getTask(id)
-          titleMap.set(id, row.data.title)
-        } catch {
-          // 错误文案仍可退回短 id；不让补标题掩盖原始 422。
-        }
-      }))
-      const message = schedulingErrorMessage(apiError, (id) => titleMap.get(id))
-      setMoveError(message)
-      flash.error(message)
-      await reloadPlanning()
+      await reportMoveError(error)
     } finally {
+      moveInFlight.current = false
       setMovingTaskId(null)
+    }
+  }
+
+  async function addRequirement(requirementId: string, plannedStartOn: string) {
+    if (moveInFlight.current) return
+    moveInFlight.current = true
+    setMovingRequirementId(requirementId)
+    setMoveError(null)
+    try {
+      const { data } = await scheduleRequirement(requirementId, plannedStartOn)
+      await reloadPlanning()
+      if (data.tasks.length === 0) flash.info(t('planning.requirementNoTasks'))
+      else flash.success(t('planning.requirementAdded', { n: data.tasks.length }))
+    } catch (error) {
+      await reportMoveError(error)
+    } finally {
+      moveInFlight.current = false
+      setMovingRequirementId(null)
     }
   }
 
@@ -317,6 +350,14 @@ export function PlanningPage() {
           {taskPoolQuery.error && taskPoolQuery.data ? (
             <Alert variant="warning">{taskPoolQuery.error.summary}</Alert>
           ) : null}
+          {requirementsQuery.error ? (
+            <Alert variant="warning">
+              {t('planning.requirementsLoadFailed')} {requirementsQuery.error.summary}
+              <Button size="sm" variant="ghost" onClick={() => void requirementsQuery.reload()}>
+                {t('common.retry')}
+              </Button>
+            </Alert>
+          ) : null}
           {calendarQuery.error && !scheduleFatal ? (
             <Alert variant="warning">{calendarQuery.error.summary}</Alert>
           ) : null}
@@ -341,6 +382,9 @@ export function PlanningPage() {
               projectNames={projectNames}
               backlogProjectId={projectFilter}
               movingTaskId={movingTaskId}
+              requirements={requirementsQuery.error ? [] : requirementsQuery.data ?? []}
+              movingRequirementId={movingRequirementId}
+              onScheduleRequirement={(id, day) => void addRequirement(id, day)}
               onBacklogProjectChange={(projectId) => {
                 setParams((previous) => {
                   const next = new URLSearchParams(previous)

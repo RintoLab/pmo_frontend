@@ -6,7 +6,7 @@ import type { Document } from '@/types/docs'
 export type RequirementSort = 'created' | 'updated' | 'priority'
 
 export type RequirementProject = Pick<ProjectSummary, 'id' | 'slug' | 'name' | 'status'>
-export type RequirementStatus = 'draft' | 'active' | 'completed' | 'cancelled'
+export type RequirementStatus = 'draft' | 'analyzed' | 'active' | 'completed' | 'cancelled'
 export type RequirementOverview = Requirement & { project: RequirementProject }
 export type RequirementDetail = RequirementOverview & { documents: Document[] }
 
@@ -31,7 +31,7 @@ export interface RequirementInput {
   description: string
 }
 
-export type RequirementUpdateInput = Partial<RequirementInput> & { status?: 'draft' | 'active' | 'completed' }
+export type RequirementUpdateInput = Partial<RequirementInput> & { status?: 'draft' | 'analyzed' | 'active' | 'completed' }
 
 /** Parent assignment is supported on creation only. */
 export type RequirementCreateInput = RequirementInput & { parent_id?: string | null }

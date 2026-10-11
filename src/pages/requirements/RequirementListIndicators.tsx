@@ -1,10 +1,10 @@
-import { ChartNoAxesColumnIncreasing, CircleCheck, CircleDashed, CircleDot, CircleSlash } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, CircleCheck, CircleDashed, CircleDot, CircleSlash, ClipboardCheck } from 'lucide-react'
 import { formatPriority } from '@/components/board/format'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { Requirement } from '@/types/requirements'
 
-const statusIcons = { draft: CircleDashed, active: CircleDot, completed: CircleCheck, cancelled: CircleSlash }
+const statusIcons = { draft: CircleDashed, analyzed: ClipboardCheck, active: CircleDot, completed: CircleCheck, cancelled: CircleSlash }
 
 export function RequirementStatusLabel({ status, className }: { status: Requirement['status']; className?: string }) {
   const { t } = useI18n()
