@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import tidewave from 'tidewave/vite-plugin'
 import path from 'node:path'
+import { ainotation } from '@ainotation/vite';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
@@ -14,6 +15,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      ainotation({ name: 'rinto-pmo' }),
       tailwindcss(),
       tidewave({
         allowRemoteAccess: true,
