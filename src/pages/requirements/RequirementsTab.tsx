@@ -20,7 +20,7 @@ export function RequirementsTab({ project, parent }: { project: Project; parent?
   const query = useAsync(async (signal) => (await listRequirements(project.slug, signal, parent?.id)).data, [project.slug, parent?.id, cards.revision])
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
-  const canCreate = project.status === 'active' && (!parent || (!parent.archived_at && ['draft', 'active'].includes(parent.status)))
+  const canCreate = project.status === 'active' && (!parent || (!parent.archived_at && ['draft', 'analyzed', 'active'].includes(parent.status)))
   const newLabel = t(parent ? 'requirements.children.new' : 'requirements.new')
   const createButton = canCreate ? <Button size={parent ? 'sm' : 'md'} variant={parent ? 'ghost' : 'primary'} className={parent ? undefined : 'text-sm font-medium'} onClick={() => setCreating(true)}><Plus aria-hidden className={parent ? 'size-3.5' : 'size-4'} />{newLabel}</Button> : undefined
 

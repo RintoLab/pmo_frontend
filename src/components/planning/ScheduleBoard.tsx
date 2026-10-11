@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   CalendarX2,
@@ -8,6 +8,7 @@ import {
   CircleOff,
   Clock3,
   GripVertical,
+  LoaderCircle,
   LockKeyhole,
 } from 'lucide-react'
 import { formatMinutes } from '@/components/board/format'
@@ -24,11 +25,14 @@ import {
   weekdayLabel,
 } from '@/lib/date'
 import { cn } from '@/lib/utils'
+import { planningRequirementGroups, type PlanningRequirementGroup } from '@/lib/planningRequirements'
+import type { RequirementOverview } from '@/types/requirements'
 import { completedHistoryByWeek } from '@/lib/planningHistory'
 import type { CalendarDay, HistoryRecord, ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
 
 export const TASK_DRAG_MIME = 'application/x-rinto-task-id'
+export const REQUIREMENT_DRAG_MIME = 'application/x-rinto-requirement-id'
 
 export function ScheduleBoard({
   weeks,
@@ -39,6 +43,9 @@ export function ScheduleBoard({
   projectNames,
   backlogProjectId,
   movingTaskId,
+  requirements = [],
+  movingRequirementId = null,
+  onScheduleRequirement,
   onBacklogProjectChange,
   onMoveTask,
   onOpenTask,
@@ -51,6 +58,9 @@ export function ScheduleBoard({
   projectNames: Map<string, string>
   backlogProjectId: string
   movingTaskId: string | null
+  requirements?: RequirementOverview[]
+  movingRequirementId?: string | null
+  onScheduleRequirement?: (requirementId: string, plannedStartOn: string) => void
   onBacklogProjectChange: (projectId: string) => void
   onMoveTask: (taskId: string, plannedStartOn: string | null) => void
   onOpenTask: (taskId: string) => void
@@ -66,6 +76,11 @@ export function ScheduleBoard({
       ? backlog.filter((task) => task.project_id === backlogProjectId)
       : backlog,
     [backlog, backlogProjectId],
+  )
+  const busy = Boolean(movingTaskId || movingRequirementId)
+  const { groups, ungrouped } = useMemo(
+    () => planningRequirementGroups(requirements, filteredBacklog),
+    [requirements, filteredBacklog],
   )
   const calendarByDay = useMemo(
     () => new Map(calendarDays.map((day) => [day.day, day])),
@@ -125,14 +140,30 @@ export function ScheduleBoard({
                 onValueChange={onBacklogProjectChange}
               />
             </div>
+            {groups.length > 0 ? (
+              <p className="px-3 pt-2 text-[0.68rem] leading-snug text-muted-foreground">
+                {t('planning.requirementDragHint')}
+              </p>
+            ) : null}
             <DropList
               className="max-h-[calc(100svh-270px)] min-h-32 overflow-y-auto p-2.5"
               empty={backlogProjectId
                 ? t('planning.backlogProjectEmpty')
                 : t('planning.backlogEmpty')}
+              disabled={busy}
               onDropTask={(id) => onMoveTask(id, null)}
             >
-              {filteredBacklog.map((task) => (
+              {[...groups.map((group) => (
+                <RequirementGroup
+                  key={group.requirement.id}
+                  group={group}
+                  busy={busy}
+                  movingRequirementId={movingRequirementId}
+                  movingTaskId={movingTaskId}
+                  projectNames={projectNames}
+                  onOpenTask={onOpenTask}
+                />
+              )), ...ungrouped.map((task) => (
                 <PlanningTaskCard
                   key={task.id}
                   task={task}
@@ -140,7 +171,7 @@ export function ScheduleBoard({
                   moving={movingTaskId === task.id}
                   onOpen={() => onOpenTask(task.id)}
                 />
-              ))}
+              ))]}
             </DropList>
           </>
         ) : null}
@@ -157,6 +188,8 @@ export function ScheduleBoard({
               calendarByDay={calendarByDay}
               projectNames={projectNames}
               movingTaskId={movingTaskId}
+              busy={busy}
+              onScheduleRequirement={onScheduleRequirement}
               onMoveTask={onMoveTask}
               onOpenTask={onOpenTask}
             />
@@ -174,6 +207,8 @@ function WeekColumn({
   calendarByDay,
   projectNames,
   movingTaskId,
+  busy,
+  onScheduleRequirement,
   onMoveTask,
   onOpenTask,
 }: {
@@ -183,6 +218,8 @@ function WeekColumn({
   calendarByDay: Map<string, CalendarDay>
   projectNames: Map<string, string>
   movingTaskId: string | null
+  busy: boolean
+  onScheduleRequirement?: (requirementId: string, plannedStartOn: string) => void
   onMoveTask: (taskId: string, plannedStartOn: string | null) => void
   onOpenTask: (taskId: string) => void
 }) {
@@ -205,6 +242,8 @@ function WeekColumn({
     <section className="w-[330px] shrink-0 overflow-hidden rounded-lg border border-border bg-card shadow-card">
       <DropZone
         className="border-b border-border px-3.5 py-3"
+        disabled={busy}
+        onDropRequirement={onScheduleRequirement && ((id) => onScheduleRequirement(id, week.week))}
         onDropTask={(id) => onMoveTask(id, week.week)}
       >
         <div className="flex items-start justify-between gap-2">
@@ -259,6 +298,8 @@ function WeekColumn({
               calendar={calendar}
               projectNames={projectNames}
               movingTaskId={movingTaskId}
+              busy={busy}
+              onScheduleRequirement={onScheduleRequirement}
               onMoveTask={onMoveTask}
               onOpenTask={onOpenTask}
             />
@@ -325,6 +366,8 @@ function ScheduleDayCell({
   calendar,
   projectNames,
   movingTaskId,
+  busy,
+  onScheduleRequirement,
   onMoveTask,
   onOpenTask,
 }: {
@@ -333,6 +376,8 @@ function ScheduleDayCell({
   calendar: CalendarDay | undefined
   projectNames: Map<string, string>
   movingTaskId: string | null
+  busy: boolean
+  onScheduleRequirement?: (requirementId: string, plannedStartOn: string) => void
   onMoveTask: (taskId: string, plannedStartOn: string | null) => void
   onOpenTask: (taskId: string) => void
 }) {
@@ -351,6 +396,8 @@ function ScheduleDayCell({
         'min-h-[88px] px-2.5 py-2',
         (weekend || unavailable || isPast) && 'bg-muted/25',
       )}
+      disabled={busy}
+      onDropRequirement={onScheduleRequirement && ((id) => onScheduleRequirement(id, date))}
       onDropTask={(id) => onMoveTask(id, date)}
     >
       <div className="mb-1.5 flex items-center gap-1.5 text-[0.72rem]">
@@ -478,6 +525,88 @@ function FactSection({
   )
 }
 
+function RequirementGroup({
+  group, busy, movingRequirementId, movingTaskId, projectNames, onOpenTask,
+}: {
+  group: PlanningRequirementGroup
+  busy: boolean
+  movingRequirementId: string | null
+  movingTaskId: string | null
+  projectNames: Map<string, string>
+  onOpenTask: (taskId: string) => void
+}) {
+  const { t } = useI18n()
+  const [expanded, setExpanded] = useState(false)
+  const childrenId = useId()
+  const moving = movingRequirementId === group.requirement.id
+  return (
+    <section className="mb-2 min-w-0 rounded-md border border-border" data-requirement-id={group.requirement.id}>
+      <div
+        draggable={!busy}
+        aria-busy={moving}
+        onDragStart={(event) => {
+          event.stopPropagation()
+          if (busy) {
+            event.preventDefault()
+            return
+          }
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData(REQUIREMENT_DRAG_MIME, group.requirement.id)
+        }}
+        title={t('planning.requirementDragHint')}
+        className={cn('rounded-t-md bg-primary-soft/35 p-2 text-[0.72rem]', busy ? 'opacity-60' : 'cursor-grab active:cursor-grabbing')}
+      >
+        <div className="flex items-start gap-1">
+          {moving ? (
+            <LoaderCircle className="mt-0.5 size-3.5 shrink-0 animate-spin" aria-hidden />
+          ) : (
+            <GripVertical className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          )}
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={expanded ? childrenId : undefined}
+            onClick={() => setExpanded((value) => !value)}
+            className="flex min-w-0 flex-1 items-start gap-1 text-left font-semibold text-heading outline-none focus-visible:ring-2 focus-visible:ring-ring/25"
+          >
+            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{group.requirement.title}</span>
+            {expanded ? <ChevronDown className="size-3.5 shrink-0" aria-hidden /> : <ChevronRight className="size-3.5 shrink-0" aria-hidden />}
+          </button>
+        </div>
+        <p className="mt-1 text-muted-foreground">{group.requirement.project.name}</p>
+        <p className="mt-1">{t('planning.requirementPending', { n: group.pendingCount })}</p>
+        <p className="text-muted-foreground">{t('planning.requirementEstimate', { minutes: formatMinutes(group.estimatedMinutes) })}</p>
+        {group.unestimatedCount > 0 ? <p className="text-warning">{t('planning.requirementUnestimated', { n: group.unestimatedCount })}</p> : null}
+        {moving ? <p role="status" className="mt-1 text-primary">{t('planning.requirementAdding')}</p> : null}
+      </div>
+      {expanded ? (
+        <div id={childrenId} className="border-t border-border p-1.5">
+          {group.children.map((child) => (
+            <RequirementGroup
+              key={child.requirement.id}
+              group={child}
+              busy={busy}
+              movingRequirementId={movingRequirementId}
+              movingTaskId={movingTaskId}
+              projectNames={projectNames}
+              onOpenTask={onOpenTask}
+            />
+          ))}
+          {group.tasks.map((task) => (
+            <PlanningTaskCard
+              key={task.id}
+              task={task}
+              projectName={projectNames.get(task.project_id)}
+              moving={movingTaskId === task.id}
+              onOpen={() => onOpenTask(task.id)}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
 function PlanningTaskCard({
   task,
   minutes,
@@ -569,17 +698,19 @@ function PlanningTaskCard({
 function DropList({
   children,
   empty,
+  disabled,
   className,
   onDropTask,
 }: {
   children: React.ReactNode
   empty: string
+  disabled?: boolean
   className?: string
   onDropTask: (taskId: string) => void
 }) {
   const count = Array.isArray(children) ? children.length : children ? 1 : 0
   return (
-    <DropZone className={className} onDropTask={onDropTask}>
+    <DropZone className={className} disabled={disabled} onDropTask={onDropTask}>
       {count > 0 ? children : (
         <div className="flex min-h-28 flex-col items-center justify-center gap-2 text-center text-[0.78rem] text-muted-foreground">
           <CalendarX2 className="size-5" aria-hidden />
@@ -593,25 +724,36 @@ function DropList({
 function DropZone({
   children,
   className,
+  disabled = false,
+  onDropRequirement,
   onDropTask,
 }: {
   children: React.ReactNode
   className?: string
+  disabled?: boolean
+  onDropRequirement?: (requirementId: string) => void
   onDropTask: (taskId: string) => void
 }) {
   const [over, setOver] = useState(false)
+  const accepts = (transfer: DataTransfer) => !disabled && (
+    transfer.types.includes(REQUIREMENT_DRAG_MIME)
+      ? Boolean(onDropRequirement)
+      : transfer.types.includes(TASK_DRAG_MIME)
+  )
   return (
     <div
       className={cn(
         'outline-none transition-colors',
-        over && 'bg-primary-soft/55 ring-2 ring-primary/45 ring-inset',
+        over && !disabled && 'bg-primary-soft/55 ring-2 ring-primary/45 ring-inset',
         className,
       )}
       onDragEnter={(event) => {
+        if (!accepts(event.dataTransfer)) return
         event.preventDefault()
         setOver(true)
       }}
       onDragOver={(event) => {
+        if (!accepts(event.dataTransfer)) return
         event.preventDefault()
         event.dataTransfer.dropEffect = 'move'
       }}
@@ -621,10 +763,14 @@ function DropZone({
       onDrop={(event) => {
         event.preventDefault()
         setOver(false)
-        const id =
-          event.dataTransfer.getData(TASK_DRAG_MIME) ||
-          event.dataTransfer.getData('text/plain')
-        if (id) onDropTask(id)
+        event.stopPropagation()
+        if (!accepts(event.dataTransfer)) return
+        const requirementId = event.dataTransfer.getData(REQUIREMENT_DRAG_MIME)
+        if (requirementId) onDropRequirement?.(requirementId)
+        else {
+          const taskId = event.dataTransfer.getData(TASK_DRAG_MIME)
+          if (taskId) onDropTask(taskId)
+        }
       }}
     >
       {children}

@@ -171,7 +171,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const { project, requirement, parent } = query.data
   const writable = project.status === 'active' && !requirement.archived_at
   const editable = writable && requirement.status === 'draft'
-  const canEstimate = writable && ['draft', 'active'].includes(requirement.status)
+  const canEstimate = writable && ['draft', 'analyzed', 'active'].includes(requirement.status)
 
   return <>
     <Modal

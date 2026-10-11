@@ -18,7 +18,7 @@ import { loadRequirementSort, saveRequirementSort, requirementSortOptions } from
 import { RequirementForm } from './RequirementForm'
 import { RequirementList } from './RequirementList'
 
-const statuses = ['draft', 'active', 'completed', 'cancelled'] as const
+const statuses = ['draft', 'analyzed', 'active', 'completed', 'cancelled'] as const
 
 export function RequirementListPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useI18n()

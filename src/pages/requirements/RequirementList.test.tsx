@@ -127,18 +127,18 @@ describe('RequirementList', () => {
   describe.each([
     {
       locale: 'en-US', listTitle: 'Requirements', title: 'Alpha requirement', expand: 'Expand',
-      statuses: { draft: 'Draft', active: 'Active', completed: 'Completed', cancelled: 'Cancelled' },
+      statuses: { draft: 'Draft', analyzed: 'Analyzed', active: 'Active', completed: 'Completed', cancelled: 'Cancelled' },
       priorityTitles: ['Highest', 'High', 'Normal', 'Low', 'Lowest'],
       childCount: '3 sub-requirements', noChildren: '0 sub-requirements',
     },
     {
       locale: 'zh-CN', listTitle: '需求', title: '客户需求', expand: '展开',
-      statuses: { draft: '草稿', active: '进行中', completed: '已完成', cancelled: '已取消' },
+      statuses: { draft: '草稿', analyzed: '已分析', active: '进行中', completed: '已完成', cancelled: '已取消' },
       priorityTitles: ['最高', '高', '普通', '低', '最低'],
       childCount: '3 个子需求', noChildren: '0 个子需求',
     },
   ] as const)('$locale rows', ({ locale, listTitle, title, expand, statuses, priorityTitles, childCount, noChildren }) => {
-    it.each(['draft', 'active', 'completed', 'cancelled'] as const)('renders the localized %s status', (status) => {
+    it.each(['draft', 'analyzed', 'active', 'completed', 'cancelled'] as const)('renders the localized %s status', (status) => {
       const html = render('rows', [{ ...items[0], requirement: { ...requirement, status } }], { locale })
       expect(html).toContain(`>${statuses[status]}<`)
     })

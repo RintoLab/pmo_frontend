@@ -11,6 +11,7 @@
     "lint": "oxlint src",
     "test": "vitest run",
     "test:references-browser": "node scripts/check-requirement-references.mjs",
+    "test:planning-browser": "node scripts/check-planning-drag.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

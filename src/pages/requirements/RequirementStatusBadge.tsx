@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { RequirementStatus, RequirementUpdateInput } from '@/types/requirements'
 
 type EditableStatus = NonNullable<RequirementUpdateInput['status']>
-const statuses: EditableStatus[] = ['draft', 'active', 'completed']
+const statuses: EditableStatus[] = ['draft', 'analyzed', 'active', 'completed']
 
 export function RequirementStatusBadge({ status, disabled, saving, onChange }: {
   status: RequirementStatus
