@@ -54,7 +54,7 @@ export function RequirementList({ items, compact = false, soft = false, showProj
               <RequirementStatusLabel stage={requirement.stage} status={requirement.status} />
               <RequirementPriorityLabel priority={requirement.priority} />
             </span> : <>
-              {requirement.status === 'draft' ? <Badge variant="muted">{t(`requirements.stage.${requirement.stage ?? 'none'}`)}</Badge> : <RequirementStatusBadge status={requirement.status} />}
+              {requirement.status === 'draft' ? <RequirementStatusLabel stage={requirement.stage} status={requirement.status} /> : <RequirementStatusBadge status={requirement.status} />}
               <Badge variant="muted" title={t(`task.priority.${requirement.priority}`)}>{formatPriority(requirement.priority)}</Badge>
             </>}
           </div>

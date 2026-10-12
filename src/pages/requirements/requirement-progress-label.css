@@ -1,0 +1,27 @@
+/* Follow each theme's color-scheme, including the additional light/dark palettes. */
+.requirement-progress-label {
+  --progress-ink: light-dark(#92400e, #fcd34d);
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--progress-ink);
+  background: color-mix(in srgb, var(--progress-ink) 10%, var(--bg-elevated));
+}
+
+.requirement-progress-label[data-stage='spec'] { --progress-ink: light-dark(#1d4ed8, #93c5fd); }
+.requirement-progress-label[data-stage='plan'] { --progress-ink: light-dark(#6d28d9, #c4b5fd); }
+.requirement-progress-label[data-stage='task'] { --progress-ink: light-dark(#0f766e, #5eead4); }
+
+.requirement-progress-label[data-status='analyzed'] { --progress-ink: light-dark(#4338ca, #c7d2fe); }
+.requirement-progress-label[data-status='active'] { --progress-ink: light-dark(#1d4ed8, #bfdbfe); }
+.requirement-progress-label[data-status='completed'] { --progress-ink: light-dark(#046c4e, #a7f3d0); }
+.requirement-progress-label[data-status='cancelled'] { --progress-ink: light-dark(#475569, #e2e8f0); }
+
+.requirement-progress-label > svg { flex-shrink: 0; }

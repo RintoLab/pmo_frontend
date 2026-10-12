@@ -213,14 +213,16 @@ describe('RequirementListIndicators', () => {
   }
 
   it.each([
-    ['draft', 'circle-dashed', 'text-muted-foreground'],
-    ['active', 'circle-dot', 'text-primary'],
-    ['completed', 'circle-check', 'text-success'],
-    ['cancelled', 'circle-slash', 'text-muted-foreground'],
-  ] as const)('uses the existing circle and tone for %s', (status, icon, color) => {
+    ['draft', 'circle-dashed'],
+    ['analyzed', 'clipboard-check'],
+    ['active', 'circle-dot'],
+    ['completed', 'circle-check'],
+    ['cancelled', 'circle-slash'],
+  ] as const)('uses the status icon and appearance for %s', (status, icon) => {
     const html = renderIndicators(status, 2)
     expect(html).toContain(`lucide-${icon}`)
-    expect(html.match(/<span class="([^"]*)"/)?.[1]).toContain(color)
+    expect(html.match(/<span\b[^>]*\bclass="([^"]*)"/)?.[1]).toContain('requirement-progress-label')
+    expect(html).toContain(`data-status="${status}"`)
   })
 
   it.each([1, 2, 3, 4, 5] as const)('only highlights the highest stored priority (%i)', (priority) => {
