@@ -625,6 +625,8 @@ const dict: Record<MessageKey, string> = {
   'project.tasks.empty': 'No requirements yet. Create a requirement to organize this project’s tasks.',
   'project.tasks.expand': 'Expand {title}',
   'project.tasks.collapse': 'Collapse {title}',
+  'common.expandAll': 'Expand all',
+  'common.collapseAll': 'Collapse all',
   'project.tab.settings': 'Settings',
 
   // Board (design/05 §7, read-only; sample data until task API is ready)

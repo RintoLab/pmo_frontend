@@ -587,6 +587,8 @@ export default {
   'project.tasks.empty': '还没有需求，先创建需求来组织项目任务。',
   'project.tasks.expand': '展开 {title}',
   'project.tasks.collapse': '收起 {title}',
+  'common.expandAll': '全部展开',
+  'common.collapseAll': '全部收起',
   'project.tab.settings': '设置',
 
   // 看板（design/05 §7，只读展示；任务 API 就绪前用示例数据）

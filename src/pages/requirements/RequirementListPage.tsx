@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Folder, Plus, Search } from 'lucide-react'
 import { listProjects } from '@/api/projects'
@@ -67,6 +67,21 @@ export function RequirementListPage({ embedded = false }: { embedded?: boolean }
     setCreating(true)
   }
 
+  function renderListHeader(expansionControl: ReactNode) {
+    return <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="flex items-center gap-3">
+        <p className="text-xs text-muted-foreground">{t('requirements.list.count', { count: items.length })}</p>
+        {expansionControl ? <><span aria-hidden className="h-3 w-px bg-border" />{expansionControl}</> : null}
+      </div>
+      <Select aria-label={t('requirements.list.sort')} className="ml-auto w-auto max-w-full rounded-full border-transparent bg-transparent px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60" value={sort} onValueChange={(value) => {
+        const next = requirementSortOptions.find((option) => option === value)
+        if (!next) return
+        setSort(next)
+        saveRequirementSort(next)
+      }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} />
+    </div>
+  }
+
   return <div className="flex flex-col gap-5">
     {embedded ? <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="space-y-1">
@@ -94,16 +109,8 @@ export function RequirementListPage({ embedded = false }: { embedded?: boolean }
     {query.error ? <Alert variant="error" title={t('common.loadFailed')}>{query.error.summary}<div className="mt-2"><Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></div></Alert> : null}
     {query.status === 'loading' && !query.data ? <Spinner /> : null}
     {query.data ? <>
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">{t('requirements.list.count', { count: items.length })}</p>
-        <Select aria-label={t('requirements.list.sort')} className="w-auto max-w-[65%] rounded-full border-transparent bg-transparent px-2 py-1 text-xs text-muted-foreground hover:bg-muted/60" value={sort} onValueChange={(value) => {
-          const next = requirementSortOptions.find((option) => option === value)
-          if (!next) return
-          setSort(next)
-          saveRequirementSort(next)
-        }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} />
-      </div>
-      {items.length > 0 ? <RequirementList items={items} showProject presentation="rows" sort={sort} /> : <EmptyState
+      {items.length === 0 ? renderListHeader(null) : null}
+      {items.length > 0 ? <RequirementList items={items} showProject presentation="rows" sort={sort} renderHeader={renderListHeader} /> : <EmptyState
         title={t(query.data.requirements.length === 0 ? 'requirements.emptyTitle' : 'requirements.list.noMatches')}
         description={t(query.data.requirements.length === 0 ? 'requirements.emptyDescription' : 'requirements.list.noMatchesHint')}
         action={projectSlug || status || titleQuery ? <Button onClick={() => updateFilters('', '', '')}>{t('requirements.list.clearFilters')}</Button> : undefined}

@@ -126,13 +126,13 @@ describe('RequirementList', () => {
 
   describe.each([
     {
-      locale: 'en-US', listTitle: 'Requirements', title: 'Alpha requirement', expand: 'Expand',
+      locale: 'en-US', listTitle: 'Requirements', title: 'Alpha requirement', expand: 'Collapse',
       statuses: { draft: 'Draft', analyzed: 'Analyzed', active: 'Active', completed: 'Completed', cancelled: 'Cancelled' },
       priorityTitles: ['Highest', 'High', 'Normal', 'Low', 'Lowest'],
       childCount: '3 sub-requirements', noChildren: '0 sub-requirements',
     },
     {
-      locale: 'zh-CN', listTitle: '需求', title: '客户需求', expand: '展开',
+      locale: 'zh-CN', listTitle: '需求', title: '客户需求', expand: '收起',
       statuses: { draft: '草稿', analyzed: '已分析', active: '进行中', completed: '已完成', cancelled: '已取消' },
       priorityTitles: ['最高', '高', '普通', '低', '最低'],
       childCount: '3 个子需求', noChildren: '0 个子需求',
@@ -156,11 +156,13 @@ describe('RequirementList', () => {
       expect(html).toContain(`aria-label="${listTitle}"`)
       expect(html).toContain(childCount)
       expect(html).not.toContain(noChildren)
-      expect(html.match(/aria-expanded="false"/g)).toHaveLength(1)
-      expect(html).not.toContain('aria-expanded="true"')
+      expect(html.match(/aria-expanded="true"/g)).toHaveLength(1)
+      expect(html).not.toContain('aria-expanded="false"')
+      expect(html).not.toContain(translate(locale, 'common.expandAll'))
+      expect(html).toContain(translate(locale, 'common.collapseAll'))
 
       const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []
-      expect(buttons).toHaveLength(3)
+      expect(buttons).toHaveLength(4)
       const disclosure = buttons.filter((button) => button.includes('aria-expanded='))
       expect(disclosure).toHaveLength(1)
       expect(disclosure[0]).toContain(`aria-label="${expand} ${title}"`)

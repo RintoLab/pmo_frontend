@@ -1,4 +1,6 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo } from 'react'
+import { useTreeExpansion } from '@/hooks/useTreeExpansion'
+import { TreeExpansionControls } from '@/components/ui/tree-expansion-controls'
 import { Archive, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, CircleDot, CircleSlash, Clock3, GitBranch, ListTodo } from 'lucide-react'
 import { listProjectTasks } from '@/api/tasks'
 import { getRequirement, listRequirements } from '@/api/requirements'
@@ -50,15 +52,15 @@ export function ProjectTasksTab({ project }: { project: Project }) {
   const selectedTask = query.data?.tasks.find((task) => task.id === selectedId)
   const owner = query.data?.requirements.find((requirement) => requirement.id === selectedTask?.requirement_id)
 
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set())
+  const expansion = useTreeExpansion()
   function renderGroup(group: RequirementTaskGroup, nested = false) {
-    const collapsed = collapsedIds.has(group.requirement.id)
+    const collapsed = !expansion.isExpanded(group.requirement.id)
     const { requirement, children, tasks, taskCount } = group
     const childrenId = `${groupIdPrefix}-${requirement.id}`
     return <li key={requirement.id} className={cn('min-w-0', !nested && 'rounded-xl bg-card shadow-xs')}>
       <div className={cn('group/row flex min-w-0 items-center gap-2 rounded-xl pr-3 pl-2 transition-colors hover:bg-muted/40 @xl/requirements:pr-4 @xl/requirements:pl-3', nested && 'pr-0 pl-0 @xl/requirements:pr-0 @xl/requirements:pl-0')}>
         <button type="button" aria-expanded={!collapsed} aria-controls={collapsed ? undefined : childrenId} aria-label={t(collapsed ? 'project.tasks.expand' : 'project.tasks.collapse', { title: requirement.title })}
-          onClick={() => setCollapsedIds((previous) => { const next = new Set(previous); if (collapsed) next.delete(requirement.id); else next.add(requirement.id); return next })} className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25', !collapsed && 'bg-primary/8 text-primary hover:bg-primary/12')}>
+          onClick={() => expansion.toggle(requirement.id)} className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25', !collapsed && 'bg-primary/8 text-primary hover:bg-primary/12')}>
           {collapsed ? <ChevronRight aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
         </button>
         <button type="button" aria-haspopup="dialog" onClick={() => requirementCards.open({ slug: project.slug, id: requirement.id, title: requirement.title })}
@@ -102,6 +104,7 @@ export function ProjectTasksTab({ project }: { project: Project }) {
       <div className="flex items-center gap-2">
         <h2 className="font-[family-name:var(--ui)] text-lg font-semibold tracking-tight text-heading">{t('project.tab.tasks')}</h2>
         {query.data ? <span className="text-xs text-muted-foreground tabular-nums">{query.data.tasks.length}</span> : null}
+        {groups.length ? <><span aria-hidden className="mx-1 h-3 w-px bg-border" /><TreeExpansionControls {...expansion} /></> : null}
       </div>
       <p className="text-xs text-muted-foreground">{t('project.tasks.subtitle')}</p>
     </div>

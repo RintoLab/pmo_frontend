@@ -1,4 +1,6 @@
-import { useId, useState } from 'react'
+import { useId, type ReactNode } from 'react'
+import { useTreeExpansion } from '@/hooks/useTreeExpansion'
+import { TreeExpansionControls } from '@/components/ui/tree-expansion-controls'
 import { listRequirements } from '@/api/requirements'
 import { useAsync } from '@/hooks/useAsync'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
@@ -16,20 +18,26 @@ import { RequirementWorkload } from './RequirementWorkload'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
 import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
 
-export function RequirementList({ items, compact = false, soft = false, showProject = false, presentation = 'summary', sort }: {
+export function RequirementList({ items, compact = false, soft = false, showProject = false, presentation = 'summary', sort, renderHeader }: {
   items: { requirement: Requirement; project: RequirementProject }[]
   compact?: boolean
   soft?: boolean
   showProject?: boolean
   presentation?: 'summary' | 'rows'
   sort?: RequirementSort
+  renderHeader?: (expansionControl: ReactNode) => ReactNode
 }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
+  const expansion = useTreeExpansion()
+  const expansionControl = items.some(({ requirement }) => requirement.child_count > 0) ? <TreeExpansionControls {...expansion} /> : null
 
-  if (presentation === 'rows') return <ul className="@container/requirements space-y-1.5 rounded-[18px] border border-border/70 bg-muted/60 p-1.5" aria-label={t('requirements.title')}>
-    {items.map(({ requirement, project }) => <RequirementRow key={requirement.id} requirement={requirement} project={project} showProject={showProject} sort={sort} />)}
-  </ul>
+  if (presentation === 'rows') return <div className="space-y-2">
+    {renderHeader ? renderHeader(expansionControl) : expansionControl}
+    <ul className="@container/requirements space-y-1.5 rounded-[18px] border border-border/70 bg-muted/60 p-1.5" aria-label={t('requirements.title')}>
+      {items.map(({ requirement, project }) => <RequirementRow key={requirement.id} requirement={requirement} project={project} showProject={showProject} sort={sort} expansion={expansion} />)}
+    </ul>
+  </div>
 
   const softSummary = soft && !compact
 
@@ -63,12 +71,12 @@ export function RequirementList({ items, compact = false, soft = false, showProj
   </ul>
 }
 
-type RowProps = { requirement: Requirement; project: RequirementProject; showProject: boolean; sort?: RequirementSort; nested?: boolean }
+type RowProps = { requirement: Requirement; project: RequirementProject; showProject: boolean; sort?: RequirementSort; nested?: boolean; expansion: ReturnType<typeof useTreeExpansion> }
 
-function RequirementRow({ requirement, project, showProject, sort, nested = false }: RowProps) {
+function RequirementRow({ requirement, project, showProject, sort, nested = false, expansion }: RowProps) {
   const { t } = useI18n()
   const cards = useRequirementCards()
-  const [expanded, setExpanded] = useState(false)
+  const expanded = expansion.isExpanded(requirement.id)
   const childrenId = useId()
   const hasChildren = requirement.child_count > 0
 
@@ -76,7 +84,7 @@ function RequirementRow({ requirement, project, showProject, sort, nested = fals
     <div className={cn('group/row flex min-w-0 items-center gap-2 rounded-xl pr-3 pl-2 transition-colors hover:bg-muted/40 @xl/requirements:pr-4 @xl/requirements:pl-3', nested && 'pr-0 pl-0 @xl/requirements:pr-0 @xl/requirements:pl-0')}>
       {hasChildren ? <button type="button" aria-expanded={expanded} aria-controls={expanded ? childrenId : undefined}
         aria-label={t(expanded ? 'project.tasks.collapse' : 'project.tasks.expand', { title: requirement.title })}
-        onClick={() => setExpanded((value) => !value)} className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25', expanded && 'bg-primary/8 text-primary hover:bg-primary/12')}>
+        onClick={() => expansion.toggle(requirement.id)} className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/25', expanded && 'bg-primary/8 text-primary hover:bg-primary/12')}>
         {expanded ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
       </button> : <span aria-hidden className="grid size-7 shrink-0 place-items-center text-muted-foreground/60"><FileText className="size-3.5" /></span>}
       <button type="button" aria-haspopup="dialog"
@@ -91,12 +99,12 @@ function RequirementRow({ requirement, project, showProject, sort, nested = fals
       </button>
     </div>
     {hasChildren && expanded ? <div id={childrenId} className="ml-5 pr-3 pb-1.5 @xl/requirements:ml-9 @xl/requirements:pr-4">
-      <RequirementChildren requirement={requirement} project={project} showProject={showProject} sort={sort} />
+      <RequirementChildren requirement={requirement} project={project} showProject={showProject} sort={sort} expansion={expansion} />
     </div> : null}
   </li>
 }
 
-function RequirementChildren({ requirement, project, showProject, sort }: RowProps) {
+function RequirementChildren({ requirement, project, showProject, sort, expansion }: RowProps) {
   const { t } = useI18n()
   const cards = useRequirementCards()
   const query = useAsync(async (signal) => (await listRequirements(project.slug, signal, requirement.id, sort)).data,
@@ -105,6 +113,6 @@ function RequirementChildren({ requirement, project, showProject, sort }: RowPro
   return <>
     {query.error ? <Alert variant="error" title={t('common.loadFailed')}>{query.error.summary}<Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert> : null}
     {!query.data && query.status === 'loading' ? <Spinner /> : null}
-    {query.data ? <ul className="space-y-0.5">{query.data.map((child) => <RequirementRow key={child.id} requirement={child} project={project} showProject={showProject} sort={sort} nested />)}</ul> : null}
+    {query.data ? <ul className="space-y-0.5">{query.data.map((child) => <RequirementRow key={child.id} requirement={child} project={project} showProject={showProject} sort={sort} expansion={expansion} nested />)}</ul> : null}
   </>
 }

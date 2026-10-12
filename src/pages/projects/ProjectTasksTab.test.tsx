@@ -135,7 +135,9 @@ describe.each(['en-US', 'zh-CN'] as const)('ProjectTasksTab (%s)', (locale) => {
     const details = allButtons.filter((button) => button.includes('aria-haspopup="dialog"'))
     expect(disclosures).toHaveLength(5)
     expect(details).toHaveLength(8)
-    expect(allButtons).toHaveLength(13)
+    expect(allButtons).toHaveLength(14)
+    expect(html).not.toContain(translate(locale, 'common.expandAll'))
+    expect(html).toContain(translate(locale, 'common.collapseAll'))
     for (const owner of nestedData().requirements) {
       const disclosure = disclosures.find((button) => button.includes(
         `aria-label="${translate(locale, 'project.tasks.collapse', { title: owner.title })}"`,
