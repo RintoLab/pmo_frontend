@@ -57,6 +57,7 @@ import { formatIsoDay } from '@/lib/date'
 import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import {
   estimateInputFromMinutes,
+  estimateSizeHint,
   hourInputFromHours,
   minutesToHours,
   parseActualMinutesInput,
@@ -199,6 +200,10 @@ export function TaskCardDetail({
       ? pertHours(oHours, mHours, pHours)
       : null
 
+  const sizeHint = live && hasEstimate
+    ? estimateSizeHint(current.estimateHours, current.estimatePessimistic)
+    : null
+
   async function run(key: string, action: () => Promise<unknown>) {
     setBusy(key)
     setActionError(null)
@@ -238,9 +243,7 @@ export function TaskCardDetail({
       flash.error(
         parsed.reason === 'incomplete'
           ? t('board.detail.estimateIncomplete')
-          : parsed.reason === 'too_large'
-            ? t('planning.error.estimateTooLarge')
-            : t('board.detail.estimateInvalid'),
+          : t('board.detail.estimateInvalid'),
       )
       setOptimistic(origO)
       setLikely(origM)
@@ -720,7 +723,6 @@ export function TaskCardDetail({
                                     <TextInput
                                       type="number"
                                       min="0"
-                                      max="480"
                                       step="1"
                                       inputMode="numeric"
                                       value={field.value}
@@ -806,6 +808,15 @@ export function TaskCardDetail({
                         </MetaItem>
                       )}
                     </div>
+
+                    {sizeHint ? (
+                      <p className="flex items-start gap-1.5 text-[0.75rem] text-warning">
+                        <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                        {sizeHint === 'split'
+                          ? t('planning.estimateSplitHint')
+                          : t('planning.estimateRiskHint')}
+                      </p>
+                    ) : null}
 
                     {current.firstPlannedOn ? (
                       <div className="text-[0.75rem] text-muted-foreground">

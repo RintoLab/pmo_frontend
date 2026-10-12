@@ -20,6 +20,18 @@ describe('schedulingErrorMessage', () => {
     expect(result).toContain('前置《接口》还在 Backlog')
   })
 
+  it('does not mislabel invalid estimates as exceeding a time limit', () => {
+    const invalid = new ApiError({
+      status: 422,
+      code: 'invalid_estimate',
+      message: 'Estimates must satisfy O ≤ M ≤ P',
+      details: { field: 'likely', reason: 'must be ordered' },
+    })
+    const result = schedulingErrorMessage(invalid, () => undefined)
+    expect(result).toContain('O ≤ M ≤ P')
+    expect(result).not.toContain('480')
+  })
+
   it('includes the prerequisite date when it is later', () => {
     const result = schedulingErrorMessage(
       error({

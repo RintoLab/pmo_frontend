@@ -32,10 +32,6 @@ export function schedulingErrorMessage(
     })
   }
 
-  if (error.code === 'invalid_estimate') {
-    return translate(getActiveLocale(), 'planning.error.estimateTooLarge')
-  }
-
   return error.summary
 }
 

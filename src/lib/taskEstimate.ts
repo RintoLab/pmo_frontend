@@ -37,11 +37,21 @@ export function hourInputFromHours(hours: number, hasEstimate: boolean): string 
   return String(rounded)
 }
 
-export const MAX_TASK_ESTIMATE_MINUTES = 480
+const TASK_SPLIT_THRESHOLD_MINUTES = 480
+
+/** Size guidance never prevents saving an estimate. */
+export function estimateSizeHint(
+  expected: number,
+  pessimistic: number,
+): 'split' | 'risk' | null {
+  if (expected > TASK_SPLIT_THRESHOLD_MINUTES) return 'split'
+  if (pessimistic > TASK_SPLIT_THRESHOLD_MINUTES) return 'risk'
+  return null
+}
 
 export type EstimateHoursParse =
   | { ok: true; estimate: TaskEstimateInput }
-  | { ok: false; reason: 'incomplete' | 'invalid' | 'too_large' }
+  | { ok: false; reason: 'incomplete' | 'invalid' }
 
 /** 三点估时按分钟填写，保存为整数分钟。 */
 export function estimateInputFromMinutes(
@@ -56,9 +66,6 @@ export function estimateInputFromMinutes(
     return { ok: false, reason: 'incomplete' }
   }
   if (o > m || m > p) return { ok: false, reason: 'invalid' }
-  if (p > MAX_TASK_ESTIMATE_MINUTES) {
-    return { ok: false, reason: 'too_large' }
-  }
   const estimate = {
     optimistic: Math.round(o),
     likely: Math.round(m),

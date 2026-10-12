@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   estimateInputFromMinutes,
+  estimateSizeHint,
   hoursToMinutes,
   minutesToHours,
   parseActualMinutesInput,
@@ -48,9 +49,22 @@ describe('taskEstimate', () => {
       reason: 'invalid',
     })
     expect(estimateInputFromMinutes('60', '240', '481')).toEqual({
-      ok: false,
-      reason: 'too_large',
+      ok: true,
+      estimate: { optimistic: 60, likely: 240, pessimistic: 481 },
     })
+  })
+
+  it('saves estimates longer than a day or a week', () => {
+    expect(estimateInputFromMinutes('600', '960', '3000')).toEqual({
+      ok: true,
+      estimate: { optimistic: 600, likely: 960, pessimistic: 3000 },
+    })
+  })
+
+  it('distinguishes oversized work from a pessimistic overrun risk', () => {
+    expect(estimateSizeHint(480, 480)).toBeNull()
+    expect(estimateSizeHint(280, 600)).toBe('risk')
+    expect(estimateSizeHint(1040, 1800)).toBe('split')
   })
 
   it('computes PERT in the same unit as the inputs', () => {
