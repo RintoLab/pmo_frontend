@@ -70,7 +70,7 @@ export function ProjectTasksTab({ project }: { project: Project }) {
             <span className="inline-flex items-center gap-1 tabular-nums"><ListTodo aria-hidden className="size-3 shrink-0" />{t('project.tasks.count', { count: taskCount })}</span>
             {requirement.archived_at ? <span className="inline-flex items-center gap-1"><Archive aria-hidden className="size-3 shrink-0" />{t('status.archived')}</span> : null}
           </span>
-          <RequirementStatusLabel status={requirement.status} className="col-start-2 row-start-2 @xl/requirements:row-start-1" />
+          <RequirementStatusLabel stage={requirement.stage} status={requirement.status} className="col-start-2 row-start-2 @xl/requirements:row-start-1" />
           <RequirementPriorityLabel priority={requirement.priority} className="col-start-3 row-start-2 @xl/requirements:row-start-1" />
           <ChevronRight aria-hidden className="col-start-4 row-span-2 row-start-1 hidden size-3.5 text-muted-foreground/60 transition-colors group-hover/row:text-heading @xl/requirements:block" />
         </button>

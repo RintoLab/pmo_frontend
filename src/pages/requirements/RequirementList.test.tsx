@@ -10,7 +10,7 @@ vi.mock('@/hooks/RequirementCardsContext', () => ({ useRequirementCards: () => (
 
 const requirement: Requirement = {
   id: 'r1', project_id: 'p1', parent_id: null, child_count: 0,
-  title: 'First requirement', description: 'Detailed description', priority: 2, status: 'active',
+  title: 'First requirement', description: 'Detailed description', priority: 2, status: 'active', stage: null,
   archived_at: null, inserted_at: '', updated_at: '',
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
     estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
@@ -127,13 +127,13 @@ describe('RequirementList', () => {
   describe.each([
     {
       locale: 'en-US', listTitle: 'Requirements', title: 'Alpha requirement', expand: 'Collapse',
-      statuses: { draft: 'Draft', analyzed: 'Analyzed', active: 'Active', completed: 'Completed', cancelled: 'Cancelled' },
+      statuses: { draft: 'Not started', analyzed: 'Analyzed', active: 'Active', completed: 'Completed', cancelled: 'Cancelled' },
       priorityTitles: ['Highest', 'High', 'Normal', 'Low', 'Lowest'],
       childCount: '3 sub-requirements', noChildren: '0 sub-requirements',
     },
     {
       locale: 'zh-CN', listTitle: '需求', title: '客户需求', expand: '收起',
-      statuses: { draft: '草稿', analyzed: '已分析', active: '进行中', completed: '已完成', cancelled: '已取消' },
+      statuses: { draft: '尚未开始', analyzed: '已分析', active: '进行中', completed: '已完成', cancelled: '已取消' },
       priorityTitles: ['最高', '高', '普通', '低', '最低'],
       childCount: '3 个子需求', noChildren: '0 个子需求',
     },
@@ -176,6 +176,26 @@ describe('RequirementList', () => {
         expect(button).not.toContain('aria-expanded')
         expect(button).not.toMatch(/<button\b[^>]*>[\s\S]*<button\b/)
       }
+    })
+  })
+
+  describe.each(['en-US', 'zh-CN'] as const)('%s draft progress', (locale) => {
+    it.each(['spec', 'plan', 'task', null] as const)('shows %s in every list presentation', (stage) => {
+      const entries = [{ ...items[0], requirement: { ...requirement, status: 'draft' as const, stage } }]
+      for (const [presentation, options] of [
+        ['rows', {}], ['summary', {}], ['summary', { soft: true }], ['summary', { compact: true }],
+      ] as const) {
+        const html = render(presentation, entries, { locale, ...options })
+        expect(html).toContain(`>${translate(locale, `requirements.stage.${stage ?? 'none'}`)}<`)
+        expect(html).not.toContain(`>${translate(locale, 'requirements.status.draft')}<`)
+      }
+    })
+
+    it.each(['analyzed', 'active', 'completed', 'cancelled'] as const)('preserves %s even with stage documents', (status) => {
+      const entries = [{ ...items[0], requirement: { ...requirement, status, stage: 'task' as const } }]
+      const html = render('rows', entries, { locale })
+      expect(html).toContain(`>${translate(locale, `requirements.status.${status}`)}<`)
+      expect(html).not.toContain('>Task<')
     })
   })
 

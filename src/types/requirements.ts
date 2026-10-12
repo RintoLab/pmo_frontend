@@ -20,6 +20,7 @@ export interface Requirement {
   title: string
   description: string
   status: RequirementStatus
+  stage: 'spec' | 'plan' | 'task' | null
   archived_at: string | null
   inserted_at: string
   updated_at: string

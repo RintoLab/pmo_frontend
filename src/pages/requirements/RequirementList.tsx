@@ -51,10 +51,10 @@ export function RequirementList({ items, compact = false, soft = false, showProj
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={cn('break-words text-[0.9rem] font-medium text-heading [overflow-wrap:anywhere]', softSummary && 'min-w-0 flex-1 basis-48 text-sm')}>{requirement.title}</span>
             {softSummary ? <span className="inline-flex items-center gap-3">
-              <RequirementStatusLabel status={requirement.status} />
+              <RequirementStatusLabel stage={requirement.stage} status={requirement.status} />
               <RequirementPriorityLabel priority={requirement.priority} />
             </span> : <>
-              <RequirementStatusBadge status={requirement.status} />
+              {requirement.status === 'draft' ? <Badge variant="muted">{t(`requirements.stage.${requirement.stage ?? 'none'}`)}</Badge> : <RequirementStatusBadge status={requirement.status} />}
               <Badge variant="muted" title={t(`task.priority.${requirement.priority}`)}>{formatPriority(requirement.priority)}</Badge>
             </>}
           </div>
@@ -92,7 +92,7 @@ function RequirementRow({ requirement, project, showProject, sort, nested = fals
         className={cn('grid min-w-0 flex-1 cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 rounded-lg py-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/25 @xl/requirements:grid-cols-[minmax(0,1fr)_auto_auto_14px]', nested && '@xl/requirements:py-2.5')}>
         <span className={cn('col-span-3 col-start-1 row-start-1 min-w-0 break-words text-sm font-medium text-heading [overflow-wrap:anywhere] @xl/requirements:col-span-1', nested && 'text-[0.8125rem] font-normal')}>{requirement.title}</span>
         {showProject ? <span className="col-start-1 row-start-2 inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.name}</span></span> : null}
-        <RequirementStatusLabel status={requirement.status} className="col-start-2 row-start-2 @xl/requirements:row-start-1" />
+        <RequirementStatusLabel stage={requirement.stage} status={requirement.status} className="col-start-2 row-start-2 @xl/requirements:row-start-1" />
         <RequirementPriorityLabel priority={requirement.priority} className="col-start-3 row-start-2 @xl/requirements:row-start-1" />
         {hasChildren ? <span className="col-span-3 col-start-1 row-start-3 inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground tabular-nums @xl/requirements:col-span-2 @xl/requirements:col-start-2 @xl/requirements:row-start-2"><GitBranch aria-hidden className="size-3 shrink-0" />{t('requirements.children.count', { count: requirement.child_count })}</span> : null}
         <ChevronRight aria-hidden className="col-start-4 row-span-2 row-start-1 hidden size-3.5 text-muted-foreground/60 transition-colors group-hover/row:text-heading @xl/requirements:block" />

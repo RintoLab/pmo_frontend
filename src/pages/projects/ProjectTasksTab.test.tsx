@@ -41,7 +41,7 @@ const project: Project = {
 function requirement(id: string, overrides: Partial<Requirement> = {}): Requirement {
   return {
     id, project_id: 'p1', parent_id: null, child_count: 0, priority: 3,
-    title: `Requirement ${id}`, description: '', status: 'active', archived_at: null,
+    title: `Requirement ${id}`, description: '', status: 'active', stage: null, archived_at: null,
     inserted_at: '', updated_at: '',
     workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
       estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
@@ -116,7 +116,7 @@ describe.each(['en-US', 'zh-CN'] as const)('ProjectTasksTab (%s)', (locale) => {
       expect(listDepth(html, owner.title)).toBe(depth)
       const header = buttons(html).find((button) => button.includes('aria-haspopup="dialog"') && button.includes(`>${owner.title}<`))
       expect(header).toBeDefined()
-      expect(header).toContain(translate(locale, `requirements.status.${owner.status}`))
+      expect(header).toContain(translate(locale, owner.status === 'draft' ? `requirements.stage.${owner.stage ?? 'none'}` : `requirements.status.${owner.status}`))
       expect(header).toContain(`P${owner.priority - 1}<`)
       expect(header).toContain(translate(locale, 'project.tasks.count', { count }))
       expect(header!.includes(translate(locale, 'status.archived'))).toBe(!!owner.archived_at)
