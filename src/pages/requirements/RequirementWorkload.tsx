@@ -7,6 +7,12 @@ export function RequirementWorkload({ workload, detailed = false }: { workload: 
   const { t } = useI18n()
   if (!workload) return null
   const { estimate } = workload
+  if (detailed) return <dl className="space-y-2.5 text-xs">
+    {(['optimistic', 'likely', 'pessimistic'] as const).map((dimension) => <div key={dimension} className="flex items-center justify-between gap-3">
+      <dt className="text-muted-foreground">{t(`requirements.workload.${dimension}`)}</dt>
+      <dd className="font-medium text-heading tabular-nums">{estimate.total ? formatMinutes(estimate.total[dimension]) : '—'}</dd>
+    </div>)}
+  </dl>
   return <div className="space-y-2 text-xs text-muted-foreground">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
       <span className="inline-flex items-center gap-1.5"><Clock3 aria-hidden className="size-3.5" />{estimate.total
@@ -16,10 +22,5 @@ export function RequirementWorkload({ workload, detailed = false }: { workload: 
       {estimate.unestimated_tasks > 0 ? <span className="text-amber-700 dark:text-amber-400">{t('requirements.workload.missing', { count: estimate.unestimated_tasks })}</span> : null}
       {workload.unplanned_requirement_count > 0 && workload.task_count > 0 ? <span className="text-amber-700 dark:text-amber-400">{t('requirements.workload.unplannedCount', { count: workload.unplanned_requirement_count })}</span> : null}
     </div>
-    {detailed ? <>
-      <p>{t('requirements.workload.remaining', { value: estimate.remaining ? formatMinutes(estimate.remaining.expected) : '—', count: workload.remaining_task_count })}</p>
-      {estimate.total ? <p>{t('requirements.workload.range', { optimistic: formatMinutes(estimate.total.optimistic), likely: formatMinutes(estimate.total.likely), pessimistic: formatMinutes(estimate.total.pessimistic) })}</p> : null}
-      <p className="leading-relaxed">{t('requirements.workload.hint')}</p>
-    </> : null}
   </div>
 }

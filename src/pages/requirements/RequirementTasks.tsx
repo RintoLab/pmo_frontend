@@ -14,12 +14,10 @@ import { useI18n } from '@/i18n/context'
 import { tasksToDetailCards } from '@/lib/boardFromTasks'
 import type { Project } from '@/types/api'
 import type { Requirement } from '@/types/requirements'
-import { RequirementEstimation } from './RequirementEstimation'
 
-export function RequirementTasks({ project, requirement, canEstimate, disabled }: {
+export function RequirementTasks({ project, requirement, disabled }: {
   project: Project
   requirement: Requirement
-  canEstimate: boolean
   disabled: boolean
 }) {
   const { t } = useI18n()
@@ -71,7 +69,7 @@ export function RequirementTasks({ project, requirement, canEstimate, disabled }
   </div>
 
   return <section aria-labelledby="requirement-tasks" className="space-y-3 border-t border-border pt-5">
-    {canEstimate ? <RequirementEstimation ids={[requirement.id]} heading={heading} disabled={disabled || !query.data || tasks.length === 0} /> : heading}
+    {heading}
     {requirement.child_count > 0 ? <p className="text-xs text-muted-foreground">{t('requirements.tasks.includesChildren')}</p> : null}
     {query.error ? <Alert variant="error" title={t('common.loadFailed')}>
       {query.error.summary}

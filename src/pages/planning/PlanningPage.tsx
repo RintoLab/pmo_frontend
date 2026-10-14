@@ -6,6 +6,7 @@ import {
   ChevronRight,
   GanttChart,
   LayoutDashboard,
+  LayoutGrid,
   RotateCcw,
 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
@@ -18,6 +19,8 @@ import {
 } from '@/api/schedule'
 import { listRequirementOverview, scheduleRequirement } from '@/api/requirements'
 import { listProjects } from '@/api/projects'
+import { TaskBoard } from '@/components/board/TaskBoard'
+import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import { CalibrationPanel } from '@/components/planning/CalibrationPanel'
 import { PlanningGanttPanel } from '@/components/planning/PlanningGanttPanel'
@@ -31,7 +34,7 @@ import { useFlash } from '@/components/ui/flashContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
-import { taskDetailCard } from '@/lib/boardFromTasks'
+import { taskDetailCard, tasksToBoard } from '@/lib/boardFromTasks'
 import {
   addDays,
   formatWeekRange,
@@ -42,14 +45,14 @@ import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import type { ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
 
-const TABS = ['schedule', 'gantt', 'calibration'] as const
+const TABS = ['board', 'gantt', 'schedule', 'calibration'] as const
 type PlanningTab = (typeof TABS)[number]
 const TASK_PARAM = 'task'
 
 function planningTab(value: string | null): PlanningTab {
   return value && (TABS as readonly string[]).includes(value)
     ? (value as PlanningTab)
-    : 'schedule'
+    : 'board'
 }
 
 export function PlanningPage() {
@@ -57,7 +60,8 @@ export function PlanningPage() {
   const flash = useFlash()
   const [params, setParams] = useSearchParams()
   const tab = planningTab(params.get('tab'))
-  const projectFilter = params.get('project') ?? ''
+  const rawProjectFilter = params.get('project') ?? ''
+  const { revision } = useRequirementCards()
   const [rangeStart, setRangeStart] = useState(() => mondayOf(todayIso()))
   const rangeEnd = addDays(rangeStart, 27)
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null)
@@ -112,16 +116,29 @@ export function PlanningPage() {
     [],
   )
 
+  const projects = projectsQuery.data ?? []
+  const projectFilter = projects.find((project) =>
+    project.id === rawProjectFilter || project.slug === rawProjectFilter,
+  )?.id ?? rawProjectFilter
+  const boardQuery = useAsync(
+    async (signal) => tab === 'board' ? (await listTasks({}, signal)).data : [],
+    [tab, revision],
+  )
+  const boardTasks = useMemo(() => boardQuery.data ?? [], [boardQuery.data])
+  const board = useMemo(() => tasksToBoard(
+    projectFilter ? boardTasks.filter((task) => task.project_id === projectFilter) : boardTasks,
+  ), [boardTasks, projectFilter])
+
   const weeks = useMemo(() => scheduleQuery.data?.weeks ?? [], [scheduleQuery.data])
   const history = useMemo(() => scheduleQuery.data?.history ?? [], [scheduleQuery.data])
   const allTasks = useMemo(
     () => collectTasks(
       weeks,
-      taskPoolQuery.data?.allBacklogRows ?? [],
+      [...(taskPoolQuery.data?.allBacklogRows ?? []), ...boardTasks],
       taskPoolQuery.data?.scheduled ?? [],
       history.map((record) => record.task),
     ),
-    [weeks, taskPoolQuery.data, history],
+    [weeks, taskPoolQuery.data, history, boardTasks],
   )
   const tasksById = useMemo(
     () => new Map(allTasks.map((task) => [task.id, task])),
@@ -159,7 +176,7 @@ export function PlanningPage() {
   const selectedCard = selectedTaskId ? cardsById.get(selectedTaskId) ?? null : null
 
   async function reloadPlanning() {
-    await Promise.all([scheduleQuery.reload(), taskPoolQuery.reload(), requirementsQuery.reload()])
+    await Promise.all([scheduleQuery.reload(), taskPoolQuery.reload(), requirementsQuery.reload(), boardQuery.reload()])
   }
 
   async function reportMoveError(error: unknown) {
@@ -289,22 +306,26 @@ export function PlanningPage() {
         onValueChange={(value) => {
           setParams((previous) => {
             const next = new URLSearchParams(previous)
-            if (value === 'schedule') next.delete('tab')
+            if (value === 'board') next.delete('tab')
             else next.set('tab', value)
-            if (value !== 'schedule') next.delete(TASK_PARAM)
+            next.delete(TASK_PARAM)
             return next
           })
         }}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList variant="line" aria-label={t('planning.tabsAria')}>
-            <TabsTrigger value="schedule" variant="line">
-              <LayoutDashboard />
-              {t('planning.tab.schedule')}
+            <TabsTrigger value="board" variant="line">
+              <LayoutGrid />
+              {t('planning.tab.board')}
             </TabsTrigger>
             <TabsTrigger value="gantt" variant="line">
               <GanttChart />
               {t('planning.tab.gantt')}
+            </TabsTrigger>
+            <TabsTrigger value="schedule" variant="line">
+              <LayoutDashboard />
+              {t('planning.tab.schedule')}
             </TabsTrigger>
             <TabsTrigger value="calibration" variant="line">
               <BarChart3 />
@@ -312,7 +333,7 @@ export function PlanningPage() {
             </TabsTrigger>
           </TabsList>
 
-          {(tab === 'gantt' || tab === 'calibration') ? (
+          {tab !== 'schedule' ? (
             <div className="w-56">
               <Select
                 aria-label={t('planning.projectFilter')}
@@ -330,6 +351,7 @@ export function PlanningPage() {
                     const next = new URLSearchParams(previous)
                     if (value) next.set('project', value)
                     else next.delete('project')
+                    next.delete(TASK_PARAM)
                     return next
                   })
                 }}
@@ -337,6 +359,25 @@ export function PlanningPage() {
             </div>
           ) : null}
         </div>
+
+        <TabsContent value="board">
+          {boardQuery.error ? (
+            <Alert variant="error" title={t('planning.tasksLoadFailed')}>
+              {boardQuery.error.summary}
+              <Button size="sm" className="mt-2" onClick={() => void boardQuery.reload()}>
+                {t('common.retry')}
+              </Button>
+            </Alert>
+          ) : null}
+          {boardQuery.status === 'loading' && !boardQuery.data ? <Spinner /> : (
+            <TaskBoard
+              board={board}
+              embedded
+              projectNames={projectFilter ? undefined : projectNames}
+              onOpenCard={openTask}
+            />
+          )}
+        </TabsContent>
 
         <TabsContent value="schedule" className="flex flex-col gap-3">
           {moveError ? (
@@ -402,6 +443,7 @@ export function PlanningPage() {
 
         <TabsContent value="gantt">
           <PlanningGanttPanel
+            weekNavigation
             projectId={projectFilter || undefined}
             onOpenTask={openTask}
           />

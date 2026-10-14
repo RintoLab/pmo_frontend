@@ -25,6 +25,7 @@ import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
+import { RequirementEstimation } from './RequirementEstimation'
 import { RequirementWorkload } from './RequirementWorkload'
 import { RequirementTasks } from './RequirementTasks'
 import { RequirementPriorityTag } from './RequirementPriorityTag'
@@ -172,6 +173,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const writable = project.status === 'active' && !requirement.archived_at
   const editable = writable && requirement.status === 'draft'
   const canEstimate = writable && ['draft', 'analyzed', 'active'].includes(requirement.status)
+  const estimateHeading = <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.workload.title')}</h2>
 
   return <>
     <Modal
@@ -278,7 +280,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
             <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
           </section>
-          <RequirementTasks project={project} requirement={requirement} canEstimate={canEstimate} disabled={busy || editing} />
+          <RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />
           <section className="border-t border-border pt-5">
             <RequirementsTab project={project} parent={requirement} />
           </section>
@@ -291,7 +293,8 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             disabled={busy || editing}
             onLaunch={canEstimate && openConversation ? (prompt, focusKey) => void launchConversation(prompt, focusKey) : undefined} />
           <section className="space-y-3 border-t border-border pt-5">
-            <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.workload.title')}</h2>
+            {canEstimate ? <RequirementEstimation ids={[requirement.id]} heading={estimateHeading}
+              disabled={busy || editing || !requirement.workload?.task_count} /> : estimateHeading}
             <RequirementWorkload workload={requirement.workload} detailed />
           </section>
           <section className="mt-auto space-y-4 border-t border-border pt-5">
