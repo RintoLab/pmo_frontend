@@ -35,6 +35,7 @@ export function AppShell() {
   const isHome = pathname === '/'
   const isDocWorkspace = isDocumentWorkspacePath(pathname)
   const isGlobalTopics = pathname === '/conversations'
+  const isPlanning = pathname === '/planning'
   const isFullBleed = isHome || isDocWorkspace || isGlobalTopics
 
   // Provider 挂在壳层：全局主题切换时能立刻取消文档副主题覆盖（不必在文档页）
@@ -110,7 +111,10 @@ export function AppShell() {
             {isFullBleed ? (
               <Outlet />
             ) : (
-              <div className="mx-auto w-[min(1360px,calc(100%-40px))] pt-7 pb-16">
+              <div className={cn(
+                'mx-auto w-[min(1360px,calc(100%-40px))] pt-7',
+                isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-16',
+              )}>
                 <Outlet />
               </div>
             )}

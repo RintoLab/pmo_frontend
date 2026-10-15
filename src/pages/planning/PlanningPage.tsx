@@ -35,6 +35,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
 import { taskDetailCard, tasksToBoard } from '@/lib/boardFromTasks'
+import { cn } from '@/lib/utils'
 import {
   addDays,
   formatWeekRange,
@@ -250,8 +251,8 @@ export function PlanningPage() {
       : null
 
   return (
-    <div className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+    <div className={cn('flex flex-col gap-4', tab === 'board' ? 'min-h-0 flex-1' : 'shrink-0 pb-12')}>
+      <header className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-primary">
             <LayoutDashboard className="size-4" aria-hidden />
@@ -303,6 +304,7 @@ export function PlanningPage() {
 
       <Tabs
         value={tab}
+        className={tab === 'board' ? 'min-h-0 flex-1' : undefined}
         onValueChange={(value) => {
           setParams((previous) => {
             const next = new URLSearchParams(previous)
@@ -313,7 +315,7 @@ export function PlanningPage() {
           })
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <TabsList variant="line" aria-label={t('planning.tabsAria')}>
             <TabsTrigger value="board" variant="line">
               <LayoutGrid />
@@ -360,7 +362,7 @@ export function PlanningPage() {
           ) : null}
         </div>
 
-        <TabsContent value="board">
+        <TabsContent value="board" className="min-h-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col">
           {boardQuery.error ? (
             <Alert variant="error" title={t('planning.tasksLoadFailed')}>
               {boardQuery.error.summary}
@@ -373,6 +375,8 @@ export function PlanningPage() {
             <TaskBoard
               board={board}
               embedded
+              fillHeight
+              className="flex-1"
               projectNames={projectFilter ? undefined : projectNames}
               onOpenCard={openTask}
             />
