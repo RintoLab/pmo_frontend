@@ -60,6 +60,15 @@ export function AppShell() {
             <nav className="flex items-center gap-1" aria-label={t('nav.main')}>
               <ProjectsMenu />
               <NavLink
+                to="/reviews"
+                className={({ isActive }) => cn(
+                  'rounded-md px-2.5 py-1.5 text-[0.82rem] font-semibold text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-heading hover:no-underline',
+                  isActive && 'bg-primary-soft text-primary',
+                )}
+              >
+                {t('reviews.title')}
+              </NavLink>
+              <NavLink
                 to="/documents"
                 className={({ isActive }) => cn(
                   'rounded-md px-2.5 py-1.5 text-[0.82rem] font-semibold text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-heading hover:no-underline',

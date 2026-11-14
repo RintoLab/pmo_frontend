@@ -5,6 +5,8 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   validation_error: 'error.code.validation_error',
   not_found: 'error.code.not_found',
   stale_document: 'error.code.stale_document',
+  stale_review_document: 'error.code.stale_review_document',
+  review_archived: 'error.code.review_archived',
   no_change_proposed: 'error.code.no_change_proposed',
   invalid_input_kind: 'error.code.invalid_input_kind',
   base_revision_required: 'error.code.base_revision_required',
