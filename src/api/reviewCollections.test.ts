@@ -1,18 +1,31 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createReviewDocument, getReviewDocument, getReviewRevision, listReviewDocuments, listReviews, updateReviewDocument } from './reviewCollections'
+import { createReview, createReviewDocument, getReviewDocument, getReviewRevision, listReviewDocuments, listReviews, updateReview, updateReviewDocument } from './reviewCollections'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 afterEach(() => vi.unstubAllGlobals())
 
 describe('review collections', () => {
-  it('scopes discovery and literal search without mixing in ordinary documents', async () => {
+  it('filters by completion and archive state and encodes literal search', async () => {
     const fetcher = vi.fn(async () => json({ data: [] }))
     vi.stubGlobal('fetch', fetcher)
     const signal = new AbortController().signal
-    await listReviews({ project_slug: 'alpha beta', q: '50%_', archived: true }, signal)
+    await listReviews({ status: 'completed', q: '50%_', archived: true }, signal)
     await listReviewDocuments('review/id', '50%_', signal)
-    expect(fetcher).toHaveBeenNthCalledWith(1, '/api/v1/reviews?project_slug=alpha+beta&q=50%25_&archived=true', expect.objectContaining({ signal }))
+    expect(fetcher).toHaveBeenNthCalledWith(1, '/api/v1/reviews?status=completed&q=50%25_&archived=true', expect.objectContaining({ signal }))
     expect(fetcher).toHaveBeenNthCalledWith(2, '/api/v1/reviews/review%2Fid/documents?q=50%25_', expect.objectContaining({ signal }))
+  })
+
+  it('creates reviews without a project and updates completion without overwriting metadata', async () => {
+    const fetcher = vi.fn(async () => json({ data: {} }))
+    vi.stubGlobal('fetch', fetcher)
+    await createReview({ title: 'Manual review', description: 'Notes' })
+    await updateReview('r/id', { status: 'completed' })
+    await updateReview('r/id', { status: 'open' })
+    await listReviews()
+    expect(fetcher).toHaveBeenNthCalledWith(1, '/api/v1/reviews', expect.objectContaining({ method: 'POST', body: JSON.stringify({ title: 'Manual review', description: 'Notes' }) }))
+    expect(fetcher).toHaveBeenNthCalledWith(2, '/api/v1/reviews/r%2Fid', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ status: 'completed' }) }))
+    expect(fetcher).toHaveBeenNthCalledWith(3, '/api/v1/reviews/r%2Fid', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ status: 'open' }) }))
+    expect(fetcher).toHaveBeenNthCalledWith(4, '/api/v1/reviews', expect.anything())
   })
 
   it('directly saves Markdown, including empty bodies, with the version read', async () => {

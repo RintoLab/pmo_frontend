@@ -1,13 +1,13 @@
 import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
-import type { Review, ReviewDetail, ReviewDocument, ReviewDocumentInput, ReviewDocumentSummary, ReviewInput, ReviewRevision, ReviewRevisionSummary } from '@/types/reviews'
+import type { Review, ReviewDetail, ReviewDocument, ReviewDocumentInput, ReviewDocumentSummary, ReviewInput, ReviewRevision, ReviewRevisionSummary, ReviewStatus } from '@/types/reviews'
 
 const reviewPath = (id: string) => `/reviews/${encodeURIComponent(id)}`
 const documentPath = (id: string, documentId: string) => `${reviewPath(id)}/documents/${encodeURIComponent(documentId)}`
 
-export function listReviews(filter: { project_slug?: string; q?: string; archived?: boolean } = {}, signal?: AbortSignal) {
+export function listReviews(filter: { status?: ReviewStatus; q?: string; archived?: boolean } = {}, signal?: AbortSignal) {
   const params = new URLSearchParams()
-  if (filter.project_slug) params.set('project_slug', filter.project_slug)
+  if (filter.status) params.set('status', filter.status)
   if (filter.q) params.set('q', filter.q)
   if (filter.archived) params.set('archived', 'true')
   return api.get<ListResponse<Review>>(`/reviews${params.size ? `?${params}` : ''}`, signal)
@@ -15,10 +15,10 @@ export function listReviews(filter: { project_slug?: string; q?: string; archive
 export function getReview(id: string, signal?: AbortSignal) {
   return api.get<DataResponse<ReviewDetail>>(reviewPath(id), signal)
 }
-export function createReview(input: ReviewInput & { project_slug: string }) {
+export function createReview(input: ReviewInput & { status?: ReviewStatus }) {
   return api.post<DataResponse<ReviewDetail>>('/reviews', input)
 }
-export function updateReview(id: string, input: ReviewInput) {
+export function updateReview(id: string, input: Partial<ReviewInput> & { status?: ReviewStatus }) {
   return api.patch<DataResponse<ReviewDetail>>(reviewPath(id), input)
 }
 export function archiveReview(id: string) { return api.delete(reviewPath(id)) }

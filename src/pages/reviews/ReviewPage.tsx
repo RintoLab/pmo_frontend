@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom'
-import { Archive, FileText, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { Archive, Check, Copy, FileText, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveReview, createReviewDocument, getReview, restoreReview, updateReview } from '@/api/reviewCollections'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Field, TextInput } from '@/components/ui/field'
+import { useFlash } from '@/components/ui/flashContext'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
@@ -23,6 +25,7 @@ export function ReviewPage() {
 
 function ReviewWorkspace({ reviewId, documentId }: { reviewId: string; documentId?: string }) {
   const { t } = useI18n()
+  const flash = useFlash()
   const navigate = useNavigate()
   const query = useAsync(async (signal) => (await getReview(reviewId, signal)).data, [reviewId])
   const [editing, setEditing] = useState(false)
@@ -32,6 +35,16 @@ function ReviewWorkspace({ reviewId, documentId }: { reviewId: string; documentI
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
   const review = query.data
+
+  async function toggleStatus() {
+    if (!review || busy || review.archived_at) return
+    setBusy(true); setError('')
+    try {
+      await updateReview(reviewId, { status: review.status === 'completed' ? 'open' : 'completed' })
+      await query.reload()
+    } catch (err) { setError(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
+    finally { setBusy(false) }
+  }
 
   async function archive() {
     setBusy(true); setError('')
@@ -51,12 +64,21 @@ function ReviewWorkspace({ reviewId, documentId }: { reviewId: string; documentI
   return <div className="flex flex-col gap-5">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
-        <div className="mb-2 flex gap-2 text-sm text-muted-foreground"><Link to="/reviews">{t('reviews.title')}</Link><span>/</span><Link to={`/reviews?project=${encodeURIComponent(review.project.slug)}`}>{review.project.name}</Link></div>
-        <h1 className="break-words text-2xl font-semibold">{review.title}</h1>
-        <code className="text-xs text-muted-foreground">{review.id}</code>
+        <div className="mb-2 text-sm text-muted-foreground"><Link to="/reviews">{t('reviews.title')}</Link></div>
+        <div className="flex flex-wrap items-center gap-3"><h1 className="break-words text-2xl font-semibold">{review.title}</h1><Badge variant={review.status === 'completed' ? 'success' : 'accent'}>{t(`reviews.status.${review.status}`)}</Badge></div>
+        <button type="button" title={t('reviews.copyLink')} aria-description={t('reviews.copyLink')}
+          className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(new URL(`/reviews/${encodeURIComponent(review.id)}`, window.location.origin).href)
+              flash.success(t('reviews.linkCopied'))
+            } catch {
+              flash.error(t('reviews.copyLinkFailed'))
+            }
+          }}><code className="break-all text-left">{review.id}</code><Copy aria-hidden className="size-3 shrink-0" /></button>
       </div>
-      <div className="flex gap-2">
-        {!review.archived_at ? <Button onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button> : null}
+      <div className="flex flex-wrap gap-2">
+        {!review.archived_at ? <><Button variant={review.status === 'open' ? 'primary' : 'secondary'} disabled={busy} onClick={() => void toggleStatus()}>{review.status === 'completed' ? <RotateCcw className="size-4" /> : <Check className="size-4" />}{t(review.status === 'completed' ? 'reviews.reopen' : 'reviews.complete')}</Button><Button disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button></> : null}
         <Button disabled={busy} onClick={() => review.archived_at ? void archive() : setArchiving(true)}>{review.archived_at ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(review.archived_at ? 'reviews.restore' : 'reviews.archive')}</Button>
       </div>
     </header>

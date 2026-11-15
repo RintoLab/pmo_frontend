@@ -1,11 +1,10 @@
-import type { ProjectSummary } from '@/types/api'
+export type ReviewStatus = 'open' | 'completed'
 
 export interface Review {
   id: string
-  project_id: string
-  project: Pick<ProjectSummary, 'id' | 'slug' | 'name' | 'status'>
   title: string
   description: string
+  status: ReviewStatus
   archived_at: string | null
   document_count: number
   inserted_at: string
