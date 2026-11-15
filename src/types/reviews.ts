@@ -1,10 +1,12 @@
 export type ReviewStatus = 'open' | 'completed'
+export type ReviewMeta = null | boolean | number | string | ReviewMeta[] | { [key: string]: ReviewMeta }
 
 export interface Review {
   id: string
   title: string
   description: string
   status: ReviewStatus
+  meta: ReviewMeta
   archived_at: string | null
   document_count: number
   inserted_at: string

@@ -28,6 +28,19 @@ describe('review collections', () => {
     expect(fetcher).toHaveBeenNthCalledWith(4, '/api/v1/reviews', expect.anything())
   })
 
+  it('round-trips selection metadata and distinguishes omitted meta from null', async () => {
+    const meta = { repository: 'rinto/pmo', branch: 'main', refs: ['task-1', null] }
+    const fetcher = vi.fn(async () => json({ data: [{ id: 'review-1', meta }] }))
+    vi.stubGlobal('fetch', fetcher)
+    await createReview({ title: 'Manual review', description: 'Notes', meta })
+    expect(fetcher).toHaveBeenNthCalledWith(1, '/api/v1/reviews', expect.objectContaining({ body: JSON.stringify({ title: 'Manual review', description: 'Notes', meta }) }))
+    expect((await listReviews()).data[0].meta).toEqual(meta)
+    await updateReview('review-1', { meta: null })
+    expect(fetcher).toHaveBeenLastCalledWith('/api/v1/reviews/review-1', expect.objectContaining({ body: '{"meta":null}' }))
+    await updateReview('review-1', { description: 'Keep selection context' })
+    expect(fetcher).toHaveBeenLastCalledWith('/api/v1/reviews/review-1', expect.objectContaining({ body: '{"description":"Keep selection context"}' }))
+  })
+
   it('directly saves Markdown, including empty bodies, with the version read', async () => {
     const fetcher = vi.fn(async () => json({ data: { version: 4 } }))
     vi.stubGlobal('fetch', fetcher)

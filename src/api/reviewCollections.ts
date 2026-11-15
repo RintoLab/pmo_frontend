@@ -1,6 +1,6 @@
 import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
-import type { Review, ReviewDetail, ReviewDocument, ReviewDocumentInput, ReviewDocumentSummary, ReviewInput, ReviewRevision, ReviewRevisionSummary, ReviewStatus } from '@/types/reviews'
+import type { Review, ReviewDetail, ReviewDocument, ReviewDocumentInput, ReviewDocumentSummary, ReviewInput, ReviewMeta, ReviewRevision, ReviewRevisionSummary, ReviewStatus } from '@/types/reviews'
 
 const reviewPath = (id: string) => `/reviews/${encodeURIComponent(id)}`
 const documentPath = (id: string, documentId: string) => `${reviewPath(id)}/documents/${encodeURIComponent(documentId)}`
@@ -15,10 +15,10 @@ export function listReviews(filter: { status?: ReviewStatus; q?: string; archive
 export function getReview(id: string, signal?: AbortSignal) {
   return api.get<DataResponse<ReviewDetail>>(reviewPath(id), signal)
 }
-export function createReview(input: ReviewInput & { status?: ReviewStatus }) {
+export function createReview(input: ReviewInput & { status?: ReviewStatus; meta?: ReviewMeta }) {
   return api.post<DataResponse<ReviewDetail>>('/reviews', input)
 }
-export function updateReview(id: string, input: Partial<ReviewInput> & { status?: ReviewStatus }) {
+export function updateReview(id: string, input: Partial<ReviewInput> & { status?: ReviewStatus; meta?: ReviewMeta }) {
   return api.patch<DataResponse<ReviewDetail>>(reviewPath(id), input)
 }
 export function archiveReview(id: string) { return api.delete(reviewPath(id)) }
