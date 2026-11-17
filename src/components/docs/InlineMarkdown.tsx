@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { RintoReference } from '@/components/docs/ReferenceResolution'
 import { cn } from '@/lib/utils'
+import { BARE_WORKSET_URI_SOURCE, worksetIdFromUri } from '@/lib/worksetLinks'
 
 export type InlineHighlight = { start: number; end: number }
 
@@ -8,8 +9,8 @@ export type InlineHighlight = { start: number; end: number }
  * 行内 Markdown 渲染：加粗、斜体、删除线、行内代码、链接。
  * 不支持嵌套，刻意保持小子集——block 内容由 AI 产出，复杂排版走块级。
  */
-const INLINE_RE =
-  /(\*\*[^*]+\*\*|\*[^*\n]+\*|__[^_]+__|~~[^~]+~~|`[^`]+`|!\[[^\]\n]+\]\(rinto:\/\/[^)\s]+\)|\[[^\]\n]+\]\([^)\s]+\)|<rinto:\/\/[^>\s]+>)/gi
+const INLINE_MARKDOWN_RE = /\*\*[^*]+\*\*|\*[^*\n]+\*|__[^_]+__|~~[^~]+~~|`[^`]+`|!\[[^\]\n]+\]\(rinto:\/\/[^)\s]+\)|\[[^\]\n]+\]\([^)\s]+\)|<rinto:\/\/[^>\s]+>/
+const INLINE_RE = new RegExp(`(${INLINE_MARKDOWN_RE.source}|${BARE_WORKSET_URI_SOURCE})`, 'gi')
 
 function isAsciiPunctuation(char: string): boolean {
   const code = char.charCodeAt(0)
@@ -109,6 +110,11 @@ function renderToken(
   // Diffs must expose destinations, including changes that leave a label identical.
   if (renderLinks === 'source') {
     return <Fragment key={key}>{renderContent(0, token.length)}</Fragment>
+  }
+  if (worksetIdFromUri(token)) {
+    return renderRintoReferences
+      ? <RintoReference key={key} label={token} uri={token} />
+      : <Fragment key={key}>{token}</Fragment>
   }
   const image = token.match(/^!\[([^\]]+)\]\((rinto:\/\/[^)\s]+)\)$/i)
   if (image) {

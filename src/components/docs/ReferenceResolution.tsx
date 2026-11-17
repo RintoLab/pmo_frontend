@@ -13,6 +13,7 @@ import {
   FileText,
   Folder,
   ListTodo,
+  Layers,
   MessageSquare,
   MessagesSquare,
   Paperclip,
@@ -108,6 +109,8 @@ function ReferenceIcon({ type }: { type: string | null }) {
       return <Folder className={className} aria-hidden="true" />
     case 'requirement':
       return <ClipboardList className={className} aria-hidden="true" />
+    case 'workset':
+      return <Layers className={className} aria-hidden="true" />
     case 'task':
       return <ListTodo className={className} aria-hidden="true" />
     case 'conversation':
@@ -134,7 +137,9 @@ function ReferencePreview({ reference, unavailable = false }: { reference: Resol
       reference.type === 'annotation' ||
       reference.type === 'proposal')
       ? t('reference.preview.inDocument', { title: reference.document_title })
-      : reference.subtitle
+      : reference.type === 'workset' && (reference.subtitle === 'open' || reference.subtitle === 'completed')
+        ? t(`worksets.status.${reference.subtitle}`)
+        : reference.subtitle
 
   return (
     <span

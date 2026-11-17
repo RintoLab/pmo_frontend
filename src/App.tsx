@@ -16,8 +16,9 @@ import { SettingsLayout } from '@/pages/settings/SettingsLayout'
 import { CalendarPage } from '@/pages/calendar/CalendarPage'
 import { ConversationsPage } from '@/pages/conversations/ConversationsPage'
 import { PlanningPage } from '@/pages/planning/PlanningPage'
-import { ReviewListPage } from '@/pages/reviews/ReviewListPage'
-import { ReviewPage } from '@/pages/reviews/ReviewPage'
+import { WorksetListPage } from '@/pages/worksets/WorksetListPage'
+import { WorksetPage } from '@/pages/worksets/WorksetPage'
+import { LegacyWorksetRedirect } from '@/pages/worksets/LegacyWorksetRedirect'
 
 export default function App() {
   return (
@@ -32,9 +33,10 @@ export default function App() {
         {/* 临时：看板 backlog 列体验页（本地 mock，后端状态机就绪前） */}
         <Route path="demo/board" element={<BoardDemoPage />} />
         <Route path="documents" element={<DocumentListPage />} />
-        <Route path="reviews" element={<ReviewListPage />} />
-        <Route path="reviews/:reviewId" element={<ReviewPage />} />
-        <Route path="reviews/:reviewId/documents/:documentId" element={<ReviewPage />} />
+        <Route path="worksets" element={<WorksetListPage />} />
+        <Route path="worksets/:worksetId" element={<WorksetPage />} />
+        <Route path="worksets/:worksetId/documents/:documentId" element={<WorksetPage />} />
+        <Route path="reviews/*" element={<LegacyWorksetRedirect />} />
         <Route path="documents/:docId" element={<DocumentPage />} />
         <Route
           path="documents/:docId/proposals/:proposalId"

@@ -3,6 +3,7 @@ export type ReferenceState = 'ok' | 'broken' | 'unknown_type' | 'invalid'
 export type ReferenceType =
   | 'project'
   | 'requirement'
+  | 'workset'
   | 'document'
   | 'block'
   | 'annotation'

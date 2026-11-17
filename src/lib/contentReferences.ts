@@ -1,5 +1,6 @@
 import { parseMarkdownSegments } from '@/lib/markdownSegments'
 import { requirementHomeLocation } from '@/lib/requirementLocation'
+import { BARE_WORKSET_URI_SOURCE, worksetIdFromUri } from '@/lib/worksetLinks'
 import type { BlockKind } from '@/types/docs'
 import type { Backlink, ResolvedReference } from '@/types/references'
 
@@ -8,14 +9,14 @@ export type ReferenceMarkdownSource = {
   kind?: BlockKind | null
 }
 
-const RINTO_LINK_RE = /\[[^\]\n]+\]\((rinto:\/\/[^)\s]+)\)|<(rinto:\/\/[^>\s]+)>/gi
+const RINTO_LINK_RE = new RegExp(String.raw`\[[^\]\n]+\]\((rinto:\/\/[^)\s]+)\)|<(rinto:\/\/[^>\s]+)>|(${BARE_WORKSET_URI_SOURCE})`, 'gi')
 const INLINE_CODE_RE = /`[^`\n]*`/g
 
 function inlineReferenceUris(text: string): string[] {
   const visibleMarkdown = text.replace(INLINE_CODE_RE, '')
   const uris: string[] = []
   for (const match of visibleMarkdown.matchAll(RINTO_LINK_RE)) {
-    const uri = match[1] ?? match[2]
+    const uri = match[1] ?? match[2] ?? match[3]
     if (uri) uris.push(uri)
   }
   return uris
@@ -42,6 +43,10 @@ export function referenceRoute(reference: ResolvedReference): string | null {
   if (reference.state !== 'ok') return null
   const key = referenceKey(reference.uri)
   switch (reference.type) {
+    case 'workset': {
+      const id = worksetIdFromUri(reference.uri)
+      return id ? `/worksets/${encodeURIComponent(id)}` : null
+    }
     case 'requirement': {
       if (!reference.project_slug?.trim() || !/^rinto:\/\/requirement\/[^/?#\s%]+$/i.test(reference.uri) || !key) return null
       const params = new URLSearchParams({ project: reference.project_slug, requirement: key })

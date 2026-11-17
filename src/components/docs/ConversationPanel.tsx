@@ -54,7 +54,9 @@ import {
   type ResourceMentionMenuHandle,
 } from '@/components/chat/ResourceMentionMenu'
 import { UiRequestPanel } from '@/components/chat/UiRequestPanel'
+import { WorksetReferenceText } from '@/components/chat/WorksetReferenceText'
 import { BlockView } from '@/components/docs/BlockView'
+import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import type {
   TopicAnnotationRef,
   TopicResourceRef,
@@ -1707,7 +1709,7 @@ function MessageBodyWithReferences({
   return (
     <p className="whitespace-pre-wrap">
       {segments.map((segment, index) => {
-        if (segment.type === 'text') return segment.content
+        if (segment.type === 'text') return <WorksetReferenceText key={index} text={segment.content} />
         const ref =
           refs.find((item) => item.position === segment.index) ?? refs[segment.index]
         if (!ref) return segment.token
@@ -1781,7 +1783,9 @@ const MessageBubble = memo(function MessageBubble({
           <MessageAttachments refs={msg.refs} />
           {msg.body ? (
             <div className="min-w-0 overflow-hidden [&_h1]:text-[1.25rem] [&_h2]:text-[1.12rem] [&_h3]:text-base [&_h4]:text-[0.95rem] [&_h5]:text-[0.9rem] [&_h6]:text-[0.85rem] [&_p]:my-1.5">
-              <BlockView block={{ content: msg.body }} />
+              <ReferenceResolutionProvider sources={[{ content: msg.body }]}>
+                <BlockView block={{ content: msg.body }} />
+              </ReferenceResolutionProvider>
             </div>
           ) : null}
           {msg.streaming ? (

@@ -4,11 +4,11 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, TextArea, TextInput } from '@/components/ui/field'
 import { useI18n } from '@/i18n/context'
-import type { ReviewInput } from '@/types/reviews'
+import type { WorksetInput } from '@/types/worksets'
 
-export function ReviewForm({ initial, onSubmit, onCancel, onBusyChange }: {
-  initial: ReviewInput
-  onSubmit: (input: ReviewInput) => Promise<void>
+export function WorksetForm({ initial, onSubmit, onCancel, onBusyChange }: {
+  initial: WorksetInput
+  onSubmit: (input: WorksetInput) => Promise<void>
   onCancel: () => void
   onBusyChange: (busy: boolean) => void
 }) {
@@ -29,8 +29,8 @@ export function ReviewForm({ initial, onSubmit, onCancel, onBusyChange }: {
   }}>
     {error ? <Alert variant="error">{error}</Alert> : null}
     <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
-      <Field label={t('reviews.name')}><TextInput value={form.title} maxLength={255} required autoFocus onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>
-      <Field label={t('reviews.description')}><TextArea aria-label={t('reviews.description')} value={form.description} rows={5} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+      <Field label={t('worksets.name')}><TextInput value={form.title} maxLength={255} required autoFocus onChange={(e) => setForm({ ...form, title: e.target.value })} /></Field>
+      <Field label={t('worksets.description')}><TextArea aria-label={t('worksets.description')} value={form.description} rows={5} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
     </fieldset>
     <div className="flex justify-end gap-2">
       <Button disabled={busy} onClick={onCancel}>{t('common.cancel')}</Button>
