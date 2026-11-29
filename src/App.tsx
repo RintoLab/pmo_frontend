@@ -13,6 +13,7 @@ import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
+import { PublishWebhooksPage } from '@/pages/settings/PublishWebhooksPage'
 import { CalendarPage } from '@/pages/calendar/CalendarPage'
 import { ConversationsPage } from '@/pages/conversations/ConversationsPage'
 import { PlanningPage } from '@/pages/planning/PlanningPage'
@@ -57,6 +58,7 @@ export default function App() {
           <Route path="actors" element={<ActorsPage />} />
           <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
           <Route path="credentials" element={<CredentialsPage />} />
+          <Route path="publish-webhooks" element={<PublishWebhooksPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

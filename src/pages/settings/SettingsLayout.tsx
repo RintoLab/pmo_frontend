@@ -1,4 +1,4 @@
-import { Bot, KeyRound, MessageSquareText, UserRound } from 'lucide-react'
+import { Bot, KeyRound, MessageSquareText, UserRound, Webhook } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { cn } from '@/lib/utils'
@@ -14,6 +14,7 @@ const items: { to: string; labelKey: MessageKey; icon: ReactNode }[] = [
     icon: <MessageSquareText />,
   },
   { to: '/settings/credentials', labelKey: 'nav.credentials', icon: <KeyRound /> },
+  { to: '/settings/publish-webhooks', labelKey: 'nav.publishWebhooks', icon: <Webhook /> },
 ]
 
 export function SettingsLayout() {
