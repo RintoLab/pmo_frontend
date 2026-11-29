@@ -139,7 +139,7 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
                     <span className="text-muted-foreground">{t('knowledge.fact.hitRevision')}</span>
                     <RevisionId id={match.revision_id} />
                     <Link
-                      to={openFact(match.fact_id, match.revision_id)}
+                      to={openFact(match.evidence.fact_id, match.evidence.revision_id)}
                       className="ml-auto inline-flex items-center gap-0.5 no-underline hover:no-underline"
                     >
                       {t('knowledge.fact.viewEvidence')}<ChevronRight aria-hidden className="size-4" />
@@ -162,7 +162,7 @@ function RevisionAudit({ revision }: { revision: FactRevision }) {
         <AuditEvent label={t('knowledge.fact.proposed')} timestamp={revision.proposed_at} />
         {revision.confirmed_at && <AuditEvent label={t('knowledge.confirmed')} actor={revision.confirmed_by} timestamp={revision.confirmed_at} />}
       </div>
-      <SourceDetails source={revision.source} />
+      <SourceDetails source={revision.proposed_via} />
     </div>
   )
 }
@@ -344,7 +344,7 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
               : (
                 <div className="space-y-2">
                   {fact.history.map((revision) => {
-                    const stale = !revision.confirmed_at && revision.base_revision_id !== fact.current_revision_id
+                    const stale = revision.state === 'stale'
                     return (
                       <Disclosure
                         key={revision.id}
@@ -371,7 +371,7 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
               )}
           </RecordSection>
           <RecordSection title={t('knowledge.source.title')} icon={<Stamp aria-hidden />}>
-            <SourceDetails source={fact.source} />
+            <SourceDetails source={fact.registered_via} />
           </RecordSection>
           {!fact.archived_at && (
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:p-5">

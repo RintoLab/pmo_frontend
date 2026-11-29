@@ -13,23 +13,24 @@ execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days
   '-keyout', resolve(tls, 'key.pem'), '-out', resolve(tls, 'cert.pem')], { stdio: 'ignore' })
 const root = resolve('dist')
 const timestamp = '2026-11-29T06:40:00.000Z'
-const source = { channel: 'mcp', topic_id: 'actual-topic', issue_ref: 'caller-issue' }
-const habit = { id: 'h1', body: 'Preserve verification evidence', reference: 'SCENE-42', registered_at: timestamp, source,
+const source = { channel: 'mcp', topic_id: 'actual-topic', source: 'caller-issue' }
+const habit = { id: 'h1', body: 'Preserve verification evidence', reference: 'SCENE-42', registered_at: timestamp, registered_via: source,
   archived_at: timestamp, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null,
   skills: [{ id: 's1', name: 'Recorded skill', artifact_ref: 'https://example.test/skill' }] }
 const project = { id: 'p1', slug: 'sandbox', name: 'Test project', status: 'active', description: '' }
 const revision = (id, base, confirmed = false) => ({
   id, base_revision_id: base, statement: `Statement ${id}`, evidence: `https://example.test/${id}`,
-  proposed_at: timestamp, source, confirmed_at: confirmed ? timestamp : null, confirmed_by: confirmed ? 'human-1' : null,
+  proposed_at: timestamp, proposed_via: source, state: confirmed ? 'current' : 'pending', confirmed_at: confirmed ? timestamp : null, confirmed_by: confirmed ? 'human-1' : null,
 })
 const fact = (id, subject, current, pending) => ({
-  id, subject, project_id: project.id, applies_to: '0.8.5', source,
+  id, subject, project_id: project.id, applies_to: '0.8.5', registered_via: source,
   current_revision_id: current?.id ?? null, current, pending, history: [], archived_at: null, archived_by: null,
 })
 const first = fact('first', 'First registration example', null, [revision('F', null)])
 const concurrent = fact('parallel', 'Parallel correction example', revision('A', null, true), [revision('B', 'A'), revision('C', 'A')])
 const facts = [first, concurrent]
 const actions = []
+let sessionNumber = 0
 const htmlTypes = { js: 'text/javascript', css: 'text/css', html: 'text/html', svg: 'image/svg+xml' }
 let origin
 const server = createServer({ key: readFileSync(resolve(tls, 'key.pem')), cert: readFileSync(resolve(tls, 'cert.pem')) }, async (req, res) => {
@@ -53,34 +54,36 @@ const server = createServer({ key: readFileSync(resolve(tls, 'key.pem')), cert: 
       res.end(JSON.stringify(body))
     }
     const data = (body, headers) => send(200, { data: body }, headers)
-    const fail = (status, code) => send(status, { code })
+    const fail = (status, code) => send(status, { error: code })
     if (req.method === 'POST') {
       const buffers = []
       for await (const buffer of req) buffers.push(buffer)
       const input = JSON.parse(Buffer.concat(buffers))
       assert.equal(req.headers.origin, origin)
       if (path === '/confirmation-session') {
-        assert.deepEqual(input, { credential: 'fixture-credential' })
+        assert.deepEqual(input, { confirmation_token: 'fixture-credential' })
         actions.push(['session'])
-        return data({ csrf_token: 'fixture-csrf', expires_at: new Date(Date.now() + 900_000).toISOString() },
-          { 'Set-Cookie': 'pmo_test_confirmation=valid; Path=/api/v1; HttpOnly; Secure; SameSite=Strict' })
+        const session = ++sessionNumber
+        return send(200, { csrf_token: `fixture-csrf-${session}`, expires_in: 900 },
+          { 'Set-Cookie': `__Secure-rinto_confirmation=${session}; Path=/api/v1; HttpOnly; Secure; SameSite=Strict` })
       }
-      if (!req.headers.cookie?.includes('pmo_test_confirmation=valid') || req.headers['x-csrf-token'] !== 'fixture-csrf') {
+      const session = /(?:^|; )__Secure-rinto_confirmation=(\d+)/.exec(req.headers.cookie ?? '')?.[1]
+      if (!session || req.headers['x-csrf-token'] !== `fixture-csrf-${session}`) {
         actions.push(['denied', path])
-        return fail(403, 'confirmation_session_required')
+        return fail(403, 'confirmation_required')
       }
       if (path === '/habits/h1/confirm') {
         actions.push(['habit'])
         habit.confirmed_at = timestamp
         habit.confirmed_by = 'human-1'
-        return data(habit)
+        return send(200, habit)
       }
       if (path === '/projects/p1/facts/archive') {
         assert.deepEqual(input, { ids: ['parallel'] })
         actions.push(['archive'])
         concurrent.archived_by = 'human-1'
         concurrent.archived_at = timestamp
-        return data([concurrent])
+        return send(200, [concurrent])
       }
       const target = /^\/projects\/p1\/facts\/([^/]+)\/revisions\/([^/]+)\/confirm$/.exec(path)
       if (target) {
@@ -88,14 +91,15 @@ const server = createServer({ key: readFileSync(resolve(tls, 'key.pem')), cert: 
         const record = facts.find((item) => item.id === id)
         const expected = input.expected_current_revision_id
         actions.push(['fact', revisionId, expected])
-        if (expected !== record.current_revision_id) return fail(409, 'fact_conflict')
+        if (expected !== record.current_revision_id) return fail(409, 'fact_revision_conflict')
         const candidate = record.pending.find((item) => item.id === revisionId)
         assert(candidate)
-        record.history.push(...[record.current, ...record.pending.filter((item) => item !== candidate)].filter(Boolean))
-        record.current = { ...candidate, confirmed_at: timestamp, confirmed_by: 'human-1' }
+        if (record.current) record.history.push({ ...record.current, state: 'historical' })
+        record.history.push(...record.pending.filter((item) => item !== candidate).map((item) => ({ ...item, state: 'stale' })))
+        record.current = { ...candidate, state: 'current', confirmed_at: timestamp, confirmed_by: 'human-1' }
         record.current_revision_id = record.current.id
         record.pending = []
-        return data(record)
+        return send(200, record)
       }
     }
     if (path === '/projects/sandbox') return data(project)
@@ -103,23 +107,27 @@ const server = createServer({ key: readFileSync(resolve(tls, 'key.pem')), cert: 
     if (path === '/habits') {
       const confirmed = url.searchParams.get('confirmed')
       const archived = url.searchParams.get('archived')
-      return data([habit].filter((item) => (confirmed === null || confirmed === Boolean(item.confirmed_at).toString()) &&
+      return send(200, [habit].filter((item) => (confirmed === null || confirmed === Boolean(item.confirmed_at).toString()) &&
         (archived === null || archived === Boolean(item.archived_at).toString())))
     }
-    if (path === '/habits/h1') return data(habit)
-    if (path === '/skills') return data(habit.skills)
-    if (path === '/skills/s1') return data({ ...habit.skills[0], habits: [habit] })
+    if (path === '/habits/h1') return send(200, habit)
+    if (path === '/skills') return send(200, habit.skills)
+    if (path === '/skills/s1') return send(200, { ...habit.skills[0], habits: [habit] })
     if (path === '/projects/p1/facts/search') {
       const q = url.searchParams.get('q')
       if (q === 'index') return fail(503, 'fact_index_updating')
       if (q === 'offline') return fail(503, 'ai_unavailable')
-      return data(facts.filter((item) => item.current && !item.archived_at && item.subject.includes(q))
-        .map((item) => ({ ...item.current, revision_id: item.current.id, fact_id: item.id, subject: item.subject, applies_to: item.applies_to })))
+      return send(200, facts.filter((item) => item.current && !item.archived_at && item.subject.includes(q))
+        .map((item) => ({
+          fact_id: item.id, revision_id: item.current.id, subject: item.subject,
+          statement: item.current.statement, applies_to: item.applies_to,
+          evidence: { fact_id: item.id, revision_id: item.current.id },
+        })))
     }
-    if (path === '/projects/p1/facts') return data(url.searchParams.has('state') ? facts.filter((item) => item.pending.length) : facts)
+    if (path === '/projects/p1/facts') return send(200, url.searchParams.has('state') ? facts.filter((item) => item.pending.length) : facts)
     if (path.startsWith('/projects/p1/facts/')) {
       const record = facts.find((item) => path.endsWith('/' + item.id))
-      return record ? data(record) : fail(404, 'not_found')
+      return record ? send(200, record) : fail(404, 'not_found')
     }
     return data([])
   } catch (err) {
@@ -142,7 +150,7 @@ try {
   const checkText = (tab, value) => tab.getByText(value, { exact: true }).first().waitFor()
   const confirm = (tab) => tab.locator('[data-action-id="fact.confirm"]')
   async function verify(tab, button) {
-    await button.click()
+    if (button) await button.click()
     await tab.getByRole('dialog', { name: 'Verify human confirmation session' }).waitFor()
     if (tab === page && actions.length === 0) {
       await tab.keyboard.press('Escape')
@@ -183,7 +191,8 @@ try {
   assert.deepEqual(actions.at(-1), ['fact', 'F', null])
   console.log('PASS first revision confirmation sends explicit null')
 
-  const other = await context.newPage()
+  const otherContext = await browser.newContext({ locale: 'en-US', ignoreHTTPSErrors: true })
+  const other = await otherContext.newPage()
   other.setDefaultTimeout(5000)
   await other.goto(factUrl('parallel'))
   await other.getByLabel('Candidate revision to compare').press('Enter')
@@ -195,6 +204,14 @@ try {
   await verify(other, confirm(other))
   await page.getByRole('link', { name: 'Back to list' }).click()
   await page.getByRole('link', { name: concurrent.subject }).click()
+  // Replacing the cookie in the same browser invalidates the older tab's CSRF value.
+  const renewal = await context.request.post(origin + '/api/v1/confirmation-session', {
+    headers: { Origin: origin }, data: { confirmation_token: 'fixture-credential' },
+  })
+  assert.equal(renewal.status(), 200)
+  await confirm(page).click()
+  await verify(page)
+  assert.equal(concurrent.current_revision_id, 'A')
   await confirm(page).click()
   await checkText(page, 'Action saved.')
   await confirm(other).click()
@@ -216,6 +233,13 @@ try {
   assert.equal(denied.status(), 403)
   assert.equal(concurrent.archived_at, null)
   await sharedOnly.close()
+  await page.getByRole('link', { name: 'Back to list' }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByLabel('Question to look up').fill('Parallel')
+  await page.locator('form button[type="submit"]').click()
+  await page.getByRole('link', { name: 'View matched evidence' }).click()
+  assert.equal(new URL(page.url()).searchParams.get('evidence'), 'B')
+  await checkText(page, 'Statement B')
   await page.getByRole('button', { name: 'Archive this fact', exact: true }).click()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   assert.equal(concurrent.archived_at, null)
@@ -224,7 +248,6 @@ try {
   await checkText(page, 'Action saved.')
   await page.getByText(/Archived · human-1/).waitFor()
   await page.getByRole('link', { name: 'Back to list' }).click()
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
   for (const [q, result] of [
     ['Parallel', 'No facts matched your search'],
     ['index', 'Search index is updating'],

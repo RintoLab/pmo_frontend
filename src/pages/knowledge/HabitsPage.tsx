@@ -155,7 +155,7 @@ function HabitRecord({ id }: { id: string }) {
               {habit.archived_at && <AuditEvent label={t('knowledge.archived')} actor={habit.archived_by} timestamp={habit.archived_at} />}
             </div>
             <div className="rounded-lg bg-muted/40 p-3">
-              <SourceDetails source={habit.source} />
+              <SourceDetails source={habit.registered_via} />
             </div>
           </RecordSection>
           <RecordSection title={t('knowledge.habit.relatedSkills')} icon={<Layers aria-hidden />}>

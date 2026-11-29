@@ -13,7 +13,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('knowledge API', () => {
   it('keeps the habit confirmation and archive filters independent', async () => {
-    const fetchMock = stubFetch({ data: [] })
+    const fetchMock = stubFetch([])
     await listHabits({ confirmed: false })
     await listHabits({ confirmed: false, archived: true })
 
@@ -54,6 +54,26 @@ describe('knowledge API', () => {
     )
   })
 
+  it('exchanges the credential using the Phoenix session request and expiry in seconds', async () => {
+    vi.stubGlobal('location', secureLocation)
+    const startedAt = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    try {
+      const fetchMock = stubFetch({ csrf_token: 'csrf', expires_in: 900 })
+      await expect(startConfirmationSession('test credential')).resolves.toEqual({
+        csrf_token: 'csrf', expiresAt: 901_000,
+      })
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        '/api/v1/confirmation-session',
+        expect.objectContaining({
+          method: 'POST', credentials: 'same-origin', redirect: 'error',
+          body: JSON.stringify({ confirmation_token: 'test credential' }),
+        }),
+      )
+    } finally {
+      startedAt.mockRestore()
+    }
+  })
+
   it('does not send the independent credential over HTTP', async () => {
     vi.stubGlobal('location', new URL('http://pmo.example.test/habits'))
     const fetchMock = stubFetch({})
@@ -65,10 +85,8 @@ describe('knowledge API', () => {
 
   it('refuses to enable confirmation for an inconsistent fact snapshot', async () => {
     stubFetch({
-      data: {
-        id: 'fact', project_id: 'project', current_revision_id: 'current', archived_at: null,
-        current: { id: 'old' }, pending: [], history: [],
-      },
+      id: 'fact', project_id: 'project', current_revision_id: 'current', archived_at: null,
+      current: { id: 'old' }, pending: [], history: [],
     })
     await expect(getFact('project', 'fact')).rejects.toMatchObject({ code: 'invalid_response' })
   })

@@ -2,13 +2,11 @@ import { api, apiRequest } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import { config } from '@/config'
 import { getActiveLocale, translate } from '@/i18n'
-import type { DataResponse, ListResponse } from '@/types/api'
 
 export type SourceAudit = {
   channel: string
   topic_id?: string | null
-  issue_ref?: string | null
-  comment_ref?: string | null
+  source?: string | null
 }
 
 type ConfirmationAudit = {
@@ -26,7 +24,7 @@ export type Habit = ConfirmationAudit & ArchiveAudit & {
   body: string
   reference: string | null
   registered_at: string
-  source: SourceAudit
+  registered_via: SourceAudit
 }
 
 export type Skill = {
@@ -45,7 +43,8 @@ export type FactRevision = ConfirmationAudit & {
   statement: string
   evidence: string | null
   proposed_at: string
-  source: SourceAudit
+  proposed_via: SourceAudit
+  state: 'current' | 'pending' | 'historical' | 'stale'
 }
 
 export type Fact = ArchiveAudit & {
@@ -54,7 +53,7 @@ export type Fact = ArchiveAudit & {
   subject: string
   applies_to: string | null
   current_revision_id: string | null
-  source: SourceAudit
+  registered_via: SourceAudit
 }
 
 export type FactDetail = Fact & {
@@ -69,9 +68,10 @@ export type FactMatch = {
   subject: string
   statement: string
   applies_to: string | null
+  evidence: { fact_id: string; revision_id: string }
 }
 
-export type ConfirmationSession = { csrf_token: string; expires_at: string }
+export type ConfirmationSession = { csrf_token: string; expiresAt: number }
 
 type HabitFilters = { confirmed?: boolean; archived?: boolean }
 
@@ -92,7 +92,7 @@ function invalidResponse(): never {
 }
 
 async function readList<T>(path: string, signal?: AbortSignal) {
-  const { data } = await api.get<ListResponse<T>>(path, signal)
+  const data = await api.get<T[]>(path, signal)
   if (!Array.isArray(data)) invalidResponse()
   return data
 }
@@ -109,7 +109,7 @@ export function listHabits(filters: HabitFilters, signal?: AbortSignal) {
 }
 
 export async function getHabit(id: string, signal?: AbortSignal) {
-  const { data } = await api.get<DataResponse<HabitDetail>>(`/habits/${encodeURIComponent(id)}`, signal)
+  const data = await api.get<HabitDetail>(`/habits/${encodeURIComponent(id)}`, signal)
   if (
     data?.id !== id || typeof data.body !== 'string' ||
     !isTimestampOrNull(data.confirmed_at) || !isTimestampOrNull(data.archived_at) ||
@@ -123,7 +123,7 @@ export function listSkills(signal?: AbortSignal) {
 }
 
 export async function getSkill(id: string, signal?: AbortSignal) {
-  const { data } = await api.get<DataResponse<SkillDetail>>(`/skills/${encodeURIComponent(id)}`, signal)
+  const data = await api.get<SkillDetail>(`/skills/${encodeURIComponent(id)}`, signal)
   if (data?.id !== id || !Array.isArray(data.habits)) invalidResponse()
   return data
 }
@@ -134,7 +134,7 @@ export function listFacts(projectId: string, pending: boolean, signal?: AbortSig
 }
 
 export async function getFact(projectId: string, id: string, signal?: AbortSignal) {
-  const { data } = await api.get<DataResponse<FactDetail>>(factPath(projectId, id), signal)
+  const data = await api.get<FactDetail>(factPath(projectId, id), signal)
   if (
     data?.id !== id || data.project_id !== projectId || !isTimestampOrNull(data.archived_at) ||
     (data.current_revision_id !== null && typeof data.current_revision_id !== 'string') ||
@@ -142,7 +142,7 @@ export async function getFact(projectId: string, id: string, signal?: AbortSigna
     !Array.isArray(data.pending) || !Array.isArray(data.history) ||
     data.pending.some((revision) =>
       typeof revision?.id !== 'string' || typeof revision.statement !== 'string' ||
-      revision.confirmed_at !== null || revision.base_revision_id !== data.current_revision_id
+      revision.state !== 'pending' || revision.confirmed_at !== null || revision.base_revision_id !== data.current_revision_id
     )
   ) invalidResponse()
   return data
@@ -183,13 +183,13 @@ function confirmationRequest<T>(path: string, body: unknown, csrfToken?: string,
 }
 
 export async function startConfirmationSession(credential: string, signal?: AbortSignal) {
-  const { data } = await confirmationRequest<DataResponse<ConfirmationSession>>(
-    '/confirmation-session', { credential }, undefined, signal,
+  const startedAt = Date.now()
+  const data = await confirmationRequest<{ csrf_token: string; expires_in: number }>(
+    '/confirmation-session', { confirmation_token: credential }, undefined, signal,
   )
-  if (typeof data?.csrf_token !== 'string' || !data.csrf_token || !Number.isFinite(Date.parse(data.expires_at))) {
-    invalidResponse()
-  }
-  return data
+  if (typeof data?.csrf_token !== 'string' || !data.csrf_token ||
+    !Number.isSafeInteger(data.expires_in) || data.expires_in <= 0) invalidResponse()
+  return { csrf_token: data.csrf_token, expiresAt: startedAt + data.expires_in * 1000 }
 }
 
 export function confirmHabit(id: string, csrfToken: string) {

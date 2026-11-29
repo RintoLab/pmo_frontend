@@ -87,8 +87,7 @@ export function SourceDetails({ source }: { source: SourceAudit | null | undefin
     <dl className="m-0 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
       <dt className="text-muted-foreground">{t('knowledge.source.channel')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.channel ?? null} /></dd>
       <dt className="text-muted-foreground">{t('knowledge.source.topic')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.topic_id ?? null} /></dd>
-      <dt className="text-muted-foreground">{t('knowledge.source.issue')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.issue_ref ?? null} /></dd>
-      <dt className="text-muted-foreground">{t('knowledge.source.comment')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.comment_ref ?? null} /></dd>
+      <dt className="text-muted-foreground">{t('knowledge.source.reference')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.source ?? null} /></dd>
     </dl>
   )
 }
@@ -232,11 +231,6 @@ function VerificationDialog({
       }
     } catch (failure) {
       if (controller.signal.aborted) return
-      if (failure instanceof ApiError && failure.code === 'confirmation_not_configured') {
-        session.markUnavailable()
-        dismiss()
-        return
-      }
       setError(failure instanceof ApiError ? failure : new ApiError({
         status: 0, code: 'invalid_response', message: t('knowledge.invalidResponse'),
       }))

@@ -23,11 +23,9 @@ export function useConfirmationAction(reload: () => Promise<void>) {
   const [verification, setVerification] = useState<ConfirmationAction | null>(null)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const trigger = useRef<HTMLElement | null>(null)
-  const disabledReason: MessageKey | null = session.unavailable
-    ? 'knowledge.session.unavailable'
-    : !canUseConfirmationSession()
-      ? 'knowledge.session.https'
-      : null
+  const disabledReason: MessageKey | null = canUseConfirmationSession()
+    ? null
+    : 'knowledge.session.https'
 
   const rejected = feedback?.kind === 'error' && (
     feedback.error.status === 404 ||
@@ -52,7 +50,6 @@ export function useConfirmationAction(reload: () => Promise<void>) {
       setFeedback({ kind: 'success' })
     } catch (error) {
       if (error instanceof ApiError) {
-        if (error.code === 'confirmation_not_configured') session.markUnavailable()
         if (isMissingSession(error)) {
           session.setSession(null)
           setVerification(action)
@@ -90,6 +87,5 @@ export function useConfirmationAction(reload: () => Promise<void>) {
 export type ConfirmationActionState = ReturnType<typeof useConfirmationAction>
 
 function isMissingSession(error: ApiError) {
-  return error.status === 403 &&
-    ['confirmation_session_required', 'confirmation_session_expired'].includes(error.code)
+  return error.status === 403 && error.code === 'confirmation_required'
 }
