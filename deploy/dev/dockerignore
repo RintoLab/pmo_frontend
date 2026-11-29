@@ -1,0 +1,16 @@
+# The pilot builds from a Git commit, never the caller's working directory.
+# Do not copy tool configuration, deployment files, or dotenv into the image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!index.html
+!tsconfig*.json
+!src/
+!src/**
+!public/
+!public/**
+!scripts/
+!scripts/generate-runtime-config.mjs
+!pilot.vite.config.mts
+**/.env*

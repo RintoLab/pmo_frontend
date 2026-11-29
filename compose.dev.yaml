@@ -1,0 +1,22 @@
+services:
+  web:
+    image: ${PMO_DEV_FRONTEND_IMAGE:?use scripts/dev-pair.mjs up}
+    labels:
+      io.rinto.pmo.dev-frontend: "true"
+    environment:
+      API_PROXY_TARGET: ${API_PROXY_TARGET:?select a verified backend binding}
+    ports:
+      - target: 5173
+        host_ip: 127.0.0.1
+        protocol: tcp
+    networks: [pairing]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5173/"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+networks:
+  pairing:
+    external: true
+    name: ${PMO_DEV_PAIRING_NETWORK:?select a verified backend binding}
