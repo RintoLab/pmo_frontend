@@ -5,7 +5,7 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Archive, CircleDot, ClipboardList, ListTodo, Settings } from 'lucide-react'
+import { Archive, CircleDot, ClipboardList, ListTodo, Search, Settings } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { useAsync } from '@/hooks/useAsync'
@@ -14,12 +14,14 @@ import { cn } from '@/lib/utils'
 import { ProjectSettingsTab } from '@/pages/projects/ProjectSettingsTab'
 import { RequirementsTab } from '@/pages/requirements/RequirementsTab'
 
+import { ProjectFactsTab } from '@/pages/knowledge/ProjectFactsTab'
 import { ProjectTasksTab } from './ProjectTasksTab'
 
 const PROJECT_TASK_PARAM = 'task'
 const PROJECT_MENU = [
   { value: 'requirements', label: 'requirements.title', icon: ClipboardList },
   { value: 'tasks', label: 'project.tab.tasks', icon: ListTodo },
+  { value: 'facts', label: 'knowledge.facts', icon: Search },
   { value: 'settings', label: 'project.tab.settings', icon: Settings },
 ] as const
 type ProjectTab = (typeof PROJECT_MENU)[number]['value']
@@ -118,6 +120,9 @@ export function ProjectDetailPage() {
             if (tab === 'tasks') next.delete('tab')
             else next.set('tab', tab)
             if (tab !== 'tasks') next.delete(PROJECT_TASK_PARAM)
+            if (tab !== 'facts') {
+              for (const key of ['fact', 'evidence', 'facts', 'factQuery']) next.delete(key)
+            }
             return next
           })
         }}
@@ -138,6 +143,10 @@ export function ProjectDetailPage() {
 
         <TabsContent value="requirements">
           <RequirementsTab key={project.id} project={project} />
+        </TabsContent>
+
+        <TabsContent value="facts">
+          <ProjectFactsTab key={project.id} project={project} />
         </TabsContent>
 
         <TabsContent value="settings">

@@ -1,0 +1,75 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { archiveFact, confirmFact, getFact, listHabits, startConfirmationSession } from '@/api/knowledge'
+
+const secureLocation = new URL('https://pmo.example.test/habits')
+
+function stubFetch(body: unknown) {
+  const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(body))
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('knowledge API', () => {
+  it('keeps the habit confirmation and archive filters independent', async () => {
+    const fetchMock = stubFetch({ data: [] })
+    await listHabits({ confirmed: false })
+    await listHabits({ confirmed: false, archived: true })
+
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/api/v1/habits?confirmed=false',
+      '/api/v1/habits?confirmed=false&archived=true',
+    ])
+  })
+
+  it.each([null, 'seen-current'])('submits only the seen revision and the expected current %j', async (expected) => {
+    vi.stubGlobal('location', secureLocation)
+    const fetchMock = stubFetch({})
+    await confirmFact('project', 'fact', 'seen-candidate', expected, 'csrf')
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/projects/project/facts/fact/revisions/seen-candidate/confirm',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'same-origin',
+        redirect: 'error',
+        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf' }),
+        body: JSON.stringify({ expected_current_revision_id: expected }),
+      }),
+    )
+  })
+
+  it('uses the human session and sends just the selected fact for archive', async () => {
+    vi.stubGlobal('location', secureLocation)
+    const fetchMock = stubFetch({})
+    await archiveFact('project', 'fact', 'csrf')
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/projects/project/facts/archive',
+      expect.objectContaining({
+        method: 'POST', body: '{"ids":["fact"]}',
+        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf' }),
+      }),
+    )
+  })
+
+  it('does not send the independent credential over HTTP', async () => {
+    vi.stubGlobal('location', new URL('http://pmo.example.test/habits'))
+    const fetchMock = stubFetch({})
+    await expect(startConfirmationSession('test credential')).rejects.toMatchObject({
+      code: 'confirmation_https_required',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses to enable confirmation for an inconsistent fact snapshot', async () => {
+    stubFetch({
+      data: {
+        id: 'fact', project_id: 'project', current_revision_id: 'current', archived_at: null,
+        current: { id: 'old' }, pending: [], history: [],
+      },
+    })
+    await expect(getFact('project', 'fact')).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+})
