@@ -1,18 +1,25 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { Archive, ChevronLeft, ChevronRight, FileText, GitCompareArrows, History, Inbox, Search, Stamp } from 'lucide-react'
 import { archiveFact, confirmFact, getFact, listFacts, searchFacts, type FactRevision } from '@/api/knowledge'
+import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
+import { Field, Select } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
+import { cn } from '@/lib/utils'
 import type { Project } from '@/types/api'
 import {
-  AuditEvent, ConfirmationFeedback, KnowledgeError, KnowledgeLoading, RecordSection, RecordText, SourceDetails,
+  AuditEvent, ConfirmationFeedback, Disclosure, KnowledgeError, KnowledgeLoading, RecordSection, RecordText,
+  RevisionId, SourceDetails, TimeStamp,
 } from './KnowledgeUI'
 import { useConfirmationAction } from './useConfirmationAction'
+
+type FactsView = 'pending' | 'all' | 'search'
 
 function FactsList({ project, params }: { project: Project; params: URLSearchParams }) {
   const t = useT()
@@ -20,6 +27,7 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
   const view = params.get('facts')
   const search = view === 'search'
   const pending = view !== 'all' && !search
+  const active: FactsView = search ? 'search' : pending ? 'pending' : 'all'
   const q = params.get('factQuery') ?? ''
   const [queryText, setQueryText] = useState(q)
   const entries = useAsync(async (signal) => {
@@ -34,7 +42,7 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
     return `?${next}`
   }
 
-  function show(view: 'pending' | 'search' | 'all', submittedQuery?: string) {
+  function show(view: FactsView, submittedQuery?: string) {
     const next = new URLSearchParams(params)
     if (view === 'pending') next.delete('facts')
     else next.set('facts', view)
@@ -50,21 +58,44 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
     else show('search', nextQuery)
   }
 
+  const views: Array<{ id: FactsView; label: string; icon: typeof Inbox }> = [
+    { id: 'pending', label: t('knowledge.pending'), icon: Inbox },
+    { id: 'all', label: t('knowledge.fact.all'), icon: FileText },
+    { id: 'search', label: t('knowledge.fact.search'), icon: Search },
+  ]
+
   return (
     <div className="space-y-4">
       <h2>{t('knowledge.facts')}</h2>
-      <div className="flex flex-wrap gap-2">
-        <Button aria-pressed={pending} onClick={() => show('pending')}>{t('knowledge.pending')}</Button>
-        <Button aria-pressed={view === 'all'} onClick={() => show('all')}>{t('knowledge.fact.all')}</Button>
-        <Button aria-pressed={search} onClick={() => show('search')}>{t('knowledge.fact.search')}</Button>
+      <div
+        role="group"
+        aria-label={t('knowledge.facts')}
+        className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-full border border-border bg-muted/60 p-1"
+      >
+        {views.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={active === id}
+            onClick={() => show(id)}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[0.9rem] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/25 [&_svg]:size-3.5 [&_svg]:shrink-0',
+              active === id
+                ? 'bg-card text-heading shadow-sm [&_svg]:text-primary'
+                : 'text-muted-foreground hover:text-card-foreground',
+            )}
+          >
+            <Icon aria-hidden />{label}
+          </button>
+        ))}
       </div>
       {search && (
         <form className="flex max-w-xl flex-wrap items-end gap-2" onSubmit={submitSearch}>
-          <label className="min-w-48 flex-1">
-            {t('knowledge.fact.query')}
+          <label className="min-w-48 flex-1 space-y-1.5">
+            <span className="block text-[0.86rem] font-semibold text-heading">{t('knowledge.fact.query')}</span>
             <Input value={queryText} onChange={(event) => setQueryText(event.target.value)} required />
           </label>
-          <Button type="submit" variant="primary">{t('knowledge.fact.search')}</Button>
+          <Button type="submit" variant="primary"><Search aria-hidden />{t('knowledge.fact.search')}</Button>
         </form>
       )}
       {entries.status === 'loading' && <KnowledgeLoading />}
@@ -73,25 +104,47 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
         entries.data.facts.length === 0 && entries.data.matches.length === 0
           ? <EmptyState title={t(search ? 'knowledge.fact.noMatches' : 'knowledge.fact.empty')} />
           : (
-            <ul className="divide-y divide-border rounded-lg border border-border">
+            <ul className="m-0 grid list-none gap-3 p-0">
               {entries.data.facts.map((fact) => (
-                <li key={fact.id} className="flex flex-wrap items-baseline justify-between gap-2 p-3">
-                  <div>
-                    <Link to={openFact(fact.id)}>{fact.subject}</Link>
+                <li key={fact.id}>
+                  <Link
+                    to={openFact(fact.id)}
+                    className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 text-inherit no-underline transition-colors hover:border-primary/50 hover:no-underline sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 font-semibold text-heading [overflow-wrap:anywhere]">{fact.subject}</span>
+                      <span className="ml-auto flex flex-wrap items-center gap-1.5">
+                        {pending && (
+                          <Badge variant={fact.current_revision_id ? 'warning' : 'accent'}>
+                            {t(fact.current_revision_id ? 'knowledge.fact.correction' : 'knowledge.fact.first')}
+                          </Badge>
+                        )}
+                        {fact.archived_at && (
+                          <Badge variant="muted" className="gap-1"><Archive aria-hidden className="size-3" />{t('knowledge.archived')}</Badge>
+                        )}
+                      </span>
+                    </div>
                     <p className="m-0 text-sm text-muted-foreground">{fact.applies_to || t('knowledge.unspecified')}</p>
-                  </div>
-                  {pending && <Badge>{t(fact.current_revision_id ? 'knowledge.fact.correction' : 'knowledge.fact.first')}</Badge>}
-                  {fact.archived_at && <Badge>{t('knowledge.archived')}</Badge>}
+                  </Link>
                 </li>
               ))}
               {entries.data.matches.map((match) => (
-                <li key={match.fact_id} className="space-y-1 p-3">
-                  <Link to={openFact(match.fact_id)}>{match.subject}</Link>
-                  <p className="m-0 break-words">{match.statement}</p>
+                <li key={match.fact_id} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 sm:p-5">
+                  <Link to={openFact(match.fact_id)} className="w-fit font-semibold [overflow-wrap:anywhere]">{match.subject}</Link>
+                  <p className="m-0 line-clamp-3 whitespace-pre-wrap text-[0.95rem] leading-relaxed text-card-foreground [overflow-wrap:anywhere]">
+                    {match.statement}
+                  </p>
                   <p className="m-0 text-sm text-muted-foreground">{match.applies_to || t('knowledge.unspecified')}</p>
-                  <Link to={openFact(match.fact_id, match.revision_id)}>
-                    {t('knowledge.fact.matchedEvidence', { revision: match.revision_id })}
-                  </Link>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-2.5 text-sm">
+                    <span className="text-muted-foreground">{t('knowledge.fact.hitRevision')}</span>
+                    <RevisionId id={match.revision_id} />
+                    <Link
+                      to={openFact(match.fact_id, match.revision_id)}
+                      className="ml-auto inline-flex items-center gap-0.5 no-underline hover:no-underline"
+                    >
+                      {t('knowledge.fact.viewEvidence')}<ChevronRight aria-hidden className="size-4" />
+                    </Link>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -104,9 +157,11 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
 function RevisionAudit({ revision }: { revision: FactRevision }) {
   const t = useT()
   return (
-    <div className="space-y-1 text-sm text-muted-foreground">
-      <AuditEvent label={t('knowledge.fact.proposed')} timestamp={revision.proposed_at} />
-      {revision.confirmed_at && <AuditEvent label={t('knowledge.confirmed')} actor={revision.confirmed_by} timestamp={revision.confirmed_at} />}
+    <div className="space-y-2 rounded-lg bg-muted/40 p-3">
+      <div className="space-y-1">
+        <AuditEvent label={t('knowledge.fact.proposed')} timestamp={revision.proposed_at} />
+        {revision.confirmed_at && <AuditEvent label={t('knowledge.confirmed')} actor={revision.confirmed_by} timestamp={revision.confirmed_at} />}
+      </div>
       <SourceDetails source={revision.source} />
     </div>
   )
@@ -116,9 +171,42 @@ function RevisionDetails({ revision }: { revision: FactRevision }) {
   const t = useT()
   return (
     <div className="space-y-3">
-      <div><h4 className="m-0">{t('knowledge.fact.statement')}</h4><RecordText text={revision.statement} /></div>
-      <div><h4 className="m-0">{t('knowledge.fact.evidence')}</h4><RecordText text={revision.evidence} /></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="min-w-0 space-y-1">
+          <h4 className="m-0 text-sm font-semibold text-muted-foreground">{t('knowledge.fact.statement')}</h4>
+          <RecordText text={revision.statement} />
+        </div>
+        <div className="min-w-0 space-y-1">
+          <h4 className="m-0 text-sm font-semibold text-muted-foreground">{t('knowledge.fact.evidence')}</h4>
+          <RecordText text={revision.evidence} />
+        </div>
+      </div>
       <RevisionAudit revision={revision} />
+    </div>
+  )
+}
+
+/** 对比面板：A=当前结论（中性），B=待确认候选（主色高亮）。窄屏上下排列时各自保留 A/B 标签。 */
+function ComparisonPane({ side, revision, field }: { side: 'A' | 'B'; revision: FactRevision | null; field: 'statement' | 'evidence' }) {
+  const t = useT()
+  const isA = side === 'A'
+  return (
+    <div className={cn(
+      'flex min-w-0 flex-col gap-2 rounded-lg border p-3 sm:p-4',
+      isA ? 'border-border bg-muted/40' : 'border-primary/40 bg-primary-soft/40',
+    )}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Badge variant={isA ? 'muted' : 'accent'}>{t(isA ? 'knowledge.fact.current' : 'knowledge.fact.candidate')}</Badge>
+        {revision && <RevisionId id={revision.id} />}
+        {revision && <TimeStamp value={revision.proposed_at} />}
+      </div>
+      {revision
+        ? <RecordText text={revision[field]} />
+        : (
+          <p className="m-0 rounded-md border border-dashed border-input px-3 py-4 text-center text-sm text-muted-foreground">
+            {t('knowledge.fact.noCurrent')}
+          </p>
+        )}
     </div>
   )
 }
@@ -126,35 +214,31 @@ function RevisionDetails({ revision }: { revision: FactRevision }) {
 function Comparison({ current, candidate }: { current: FactRevision | null; candidate: FactRevision }) {
   const t = useT()
   return (
-    <div className="space-y-3">
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="m-0 flex items-center gap-2">
+          <GitCompareArrows aria-hidden className="size-4 text-muted-foreground" />{t('knowledge.fact.comparison')}
+        </h3>
+        <Badge variant="muted">{t('knowledge.fact.readonly')}</Badge>
+      </div>
       {(['statement', 'evidence'] as const).map((field) => (
-        <RecordSection key={field} title={t(field === 'statement' ? 'knowledge.fact.statement' : 'knowledge.fact.evidence')}>
+        <div key={field} className="rounded-xl border border-border bg-card p-4 sm:p-5">
+          <h4 className="m-0 mb-3 text-[0.95rem]">{t(field === 'statement' ? 'knowledge.fact.statement' : 'knowledge.fact.evidence')}</h4>
           <div className="grid gap-3 sm:grid-cols-2">
-            <div className="min-w-0 space-y-1">
-              <h4 className="m-0">{t('knowledge.fact.current')}</h4>
-              {current
-                ? <><p className="m-0 break-all font-mono text-xs">{current.id}</p><RecordText text={current[field]} /></>
-                : <p className="m-0 text-muted-foreground">{t('knowledge.fact.noCurrent')}</p>}
-            </div>
-            <div className="min-w-0 space-y-1">
-              <h4 className="m-0">{t('knowledge.fact.candidate')}</h4>
-              <p className="m-0 break-all font-mono text-xs">{candidate.id}</p>
-              <RecordText text={candidate[field]} />
-            </div>
+            <ComparisonPane side="A" revision={current} field={field} />
+            <ComparisonPane side="B" revision={candidate} field={field} />
           </div>
-        </RecordSection>
+        </div>
       ))}
       {current && (
-        <details>
-          <summary>{t('knowledge.fact.currentAudit')}</summary>
+        <Disclosure summary={t('knowledge.fact.currentAudit')}>
           <RevisionAudit revision={current} />
-        </details>
+        </Disclosure>
       )}
-      <details>
-        <summary>{t('knowledge.fact.candidateAudit')}</summary>
+      <Disclosure summary={t('knowledge.fact.candidateAudit')}>
         <RevisionAudit revision={candidate} />
-      </details>
-    </div>
+      </Disclosure>
+    </section>
   )
 }
 
@@ -171,76 +255,139 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
   const disabled = query.status !== 'success' || action.busy || Boolean(action.disabledReason) || conflict || action.rejected
 
   return (
-    <div className="max-w-5xl space-y-4">
-      <Link to={back}>{t('common.backToList')}</Link>
+    <div className="max-w-5xl space-y-5">
+      <Link
+        to={back}
+        className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground no-underline transition-colors hover:text-primary hover:no-underline"
+      >
+        <ChevronLeft aria-hidden className="size-4" />{t('common.backToList')}
+      </Link>
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} back={back} />}
       {fact && (
         <>
-          <h2 className="break-words">{fact.subject}</h2>
-          <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[max-content_minmax(0,1fr)]">
-            <dt>{t('knowledge.fact.project')}</dt><dd>{project.name}</dd>
-            <dt>{t('knowledge.fact.appliesTo')}</dt><dd>{fact.applies_to || t('knowledge.unspecified')}</dd>
-          </dl>
-          {fact.archived_at && (
-            <AuditEvent label={t('knowledge.archived')} actor={fact.archived_by} timestamp={fact.archived_at} />
-          )}
-          {fact.pending.length > 1 && (
-            <label className="flex flex-wrap items-center gap-2">
-              {t('knowledge.fact.selectCandidate')}
-              <select className="max-w-full rounded border border-input bg-background p-1" value={candidate?.id} onChange={(event) => setCandidateId(event.target.value)}>
-                {fact.pending.map((revision) => <option key={revision.id} value={revision.id}>{revision.id}</option>)}
-              </select>
-            </label>
+          <header className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="m-0 break-words">{fact.subject}</h2>
+              {fact.archived_at && (
+                <Badge variant="muted" className="gap-1"><Archive aria-hidden className="size-3" />{t('knowledge.archived')}</Badge>
+              )}
+            </div>
+            <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+              <div className="flex flex-wrap items-baseline gap-x-1.5">
+                <dt className="text-muted-foreground">{t('knowledge.fact.project')}</dt>
+                <dd className="m-0 font-medium text-card-foreground">{project.name}</dd>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-x-1.5">
+                <dt className="text-muted-foreground">{t('knowledge.fact.appliesTo')}</dt>
+                <dd className="m-0 font-medium text-card-foreground">{fact.applies_to || t('knowledge.unspecified')}</dd>
+              </div>
+            </dl>
+            {fact.archived_at && (
+              <AuditEvent label={t('knowledge.archived')} actor={fact.archived_by} timestamp={fact.archived_at} />
+            )}
+          </header>
+          {fact.pending.length > 1 && candidate && (
+            <Field label={t('knowledge.fact.selectCandidate')}>
+              <Select
+                className="sm:max-w-lg"
+                aria-label={t('knowledge.fact.selectCandidate')}
+                value={candidate.id}
+                onValueChange={setCandidateId}
+                options={fact.pending.map((revision) => ({
+                  value: revision.id,
+                  label: (
+                    <span className="flex flex-wrap items-center gap-2">
+                      <RevisionId id={revision.id} />
+                      <TimeStamp value={revision.proposed_at} />
+                    </span>
+                  ),
+                }))}
+              />
+            </Field>
           )}
           {candidate ? <Comparison current={fact.current} candidate={candidate} /> : (
             <RecordSection title={t('knowledge.fact.current')}>
               {fact.current
                 ? <RevisionDetails revision={fact.current} />
-                : <p className="m-0">{t('knowledge.fact.noCurrent')}</p>}
+                : <p className="m-0 text-sm text-muted-foreground">{t('knowledge.fact.noCurrent')}</p>}
             </RecordSection>
           )}
           {candidate && !fact.archived_at && (
-            <Button
-              data-action-id="fact.confirm"
-              variant="primary"
-              disabled={disabled}
-              loading={action.busy}
-              onClick={(event) => void action.submit({
-                id: 'fact.confirm', label: 'knowledge.fact.confirm',
-                target: `${fact.subject} (${candidate.id})`,
-                run: (csrf) => confirmFact(project.id, fact.id, candidate.id, fact.current_revision_id, csrf),
-              }, event.currentTarget)}
-            >
-              {t('knowledge.fact.confirm')}
-            </Button>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary-soft/30 p-4">
+              <p className="m-0 flex min-w-0 flex-wrap items-center gap-2 text-sm text-card-foreground">
+                {t('knowledge.fact.confirmLead')}<RevisionId id={candidate.id} />
+              </p>
+              <Button
+                data-action-id="fact.confirm"
+                variant="primary"
+                disabled={disabled}
+                loading={action.busy}
+                onClick={(event) => void action.submit({
+                  id: 'fact.confirm', label: 'knowledge.fact.confirm',
+                  target: `${fact.subject} (${candidate.id})`,
+                  run: (csrf) => confirmFact(project.id, fact.id, candidate.id, fact.current_revision_id, csrf),
+                }, event.currentTarget)}
+              >
+                {t('knowledge.fact.confirm')}
+              </Button>
+            </div>
           )}
           {evidence === fact.current?.id && candidate && fact.current && (
-            <RecordSection title={t('knowledge.fact.matchedEvidence', { revision: fact.current.id })}>
+            <Alert variant="info" title={t('knowledge.fact.matchedEvidence', { revision: fact.current.id })}>
               <RecordText text={fact.current.evidence} />
-            </RecordSection>
+            </Alert>
           )}
-          <RecordSection title={t('knowledge.fact.history')}>
-            {fact.history.length === 0 ? <p className="m-0">{t('knowledge.fact.noHistory')}</p> : fact.history.map((revision) => {
-              const stale = !revision.confirmed_at && revision.base_revision_id !== fact.current_revision_id
-              return (
-                <details className="border-b border-border py-2" key={revision.id} open={revision.id === evidence || undefined}>
-                  <summary className="cursor-pointer break-all">
-                    {revision.id} {stale && <Badge>{t('knowledge.fact.stale')}</Badge>}
-                  </summary>
-                  <RevisionDetails revision={revision} />
-                </details>
-              )
-            })}
+          <RecordSection title={t('knowledge.fact.history')} icon={<History aria-hidden />}>
+            {fact.history.length === 0
+              ? <p className="m-0 text-sm text-muted-foreground">{t('knowledge.fact.noHistory')}</p>
+              : (
+                <div className="space-y-2">
+                  {fact.history.map((revision) => {
+                    const stale = !revision.confirmed_at && revision.base_revision_id !== fact.current_revision_id
+                    return (
+                      <Disclosure
+                        key={revision.id}
+                        open={revision.id === evidence || undefined}
+                        summary={
+                          <>
+                            <RevisionId id={revision.id} />
+                            <TimeStamp value={revision.proposed_at} />
+                            <span className="hidden min-w-0 flex-1 truncate font-normal text-muted-foreground sm:inline">
+                              {revision.statement}
+                            </span>
+                            <span className="ml-auto flex items-center gap-1.5">
+                              {stale && <Badge variant="warning">{t('knowledge.fact.stale')}</Badge>}
+                              {revision.confirmed_at && <Badge variant="success">{t('knowledge.confirmed')}</Badge>}
+                            </span>
+                          </>
+                        }
+                      >
+                        <RevisionDetails revision={revision} />
+                      </Disclosure>
+                    )
+                  })}
+                </div>
+              )}
           </RecordSection>
-          <RecordSection title={t('knowledge.source.title')}><SourceDetails source={fact.source} /></RecordSection>
+          <RecordSection title={t('knowledge.source.title')} icon={<Stamp aria-hidden />}>
+            <SourceDetails source={fact.source} />
+          </RecordSection>
           {!fact.archived_at && (
-            <Button variant="ghost" disabled={disabled} onClick={(event) => {
-              archiveButton.current = event.currentTarget
-              setArchiveOpen(true)
-            }}>
-              {t('knowledge.fact.archive')}
-            </Button>
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:p-5">
+              <div className="min-w-0 space-y-1">
+                <h3 className="m-0 flex items-center gap-2 text-[0.95rem]">
+                  <Archive aria-hidden className="size-4 text-muted-foreground" />{t('knowledge.fact.archive')}
+                </h3>
+                <p className="m-0 text-sm text-muted-foreground">{t('knowledge.fact.archiveDescription')}</p>
+              </div>
+              <Button variant="secondary" disabled={disabled} onClick={(event) => {
+                archiveButton.current = event.currentTarget
+                setArchiveOpen(true)
+              }}>
+                {t('knowledge.fact.archiveThis')}
+              </Button>
+            </section>
           )}
           <ConfirmDialog
             open={archiveOpen}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { ChevronRight, CircleCheck, Clock3, KeyRound, ShieldCheck } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { startConfirmationSession, type SourceAudit } from '@/api/knowledge'
 import { Alert } from '@/components/ui/alert'
@@ -8,6 +9,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useI18n, useT } from '@/i18n/context'
+import { cn } from '@/lib/utils'
 import { useConfirmationSession } from './ConfirmationSessionContext'
 import type { ConfirmationAction, ConfirmationActionState } from './useConfirmationAction'
 
@@ -33,13 +35,30 @@ export function KnowledgeError({ error, retry, back }: { error: ApiError; retry?
 
 export function KnowledgeLoading() {
   const t = useT()
-  return <div role="status" className="flex items-center gap-2"><Spinner />{t('knowledge.loading')}</div>
+  return (
+    <div role="status" className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-6 text-muted-foreground">
+      <Spinner />{t('knowledge.loading')}
+    </div>
+  )
 }
 
-export function RecordSection({ title, children }: { title: string; children: ReactNode }) {
+/** 卡片式内容区块：详情页正文、来源审计、历史等统一容器。 */
+export function RecordSection({
+  title, icon, children, className,
+}: {
+  title: ReactNode
+  icon?: ReactNode
+  children: ReactNode
+  className?: string
+}) {
   return (
-    <section className="min-w-0 space-y-2 rounded-lg border border-border p-4 [overflow-wrap:anywhere]">
-      <h3 className="m-0 text-base">{title}</h3>
+    <section className={cn(
+      'min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 [overflow-wrap:anywhere] sm:p-5',
+      className,
+    )}>
+      <h3 className="m-0 flex items-center gap-2 text-base [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
+        {icon}{title}
+      </h3>
       {children}
     </section>
   )
@@ -51,7 +70,7 @@ export function RecordText({ text }: { text: string | null }) {
   const t = useT()
   if (!text) return <p className="m-0 text-muted-foreground">{t('knowledge.notProvided')}</p>
   return (
-    <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+    <div className="whitespace-pre-wrap text-[0.95rem] leading-relaxed [overflow-wrap:anywhere]">
       {text.split(referencePattern).map((part, index) => {
         if (index % 2 === 0) return part
         const markdown = /^\[([^\]]+)\]\((.*)\)$/.exec(part)
@@ -65,11 +84,11 @@ export function RecordText({ text }: { text: string | null }) {
 export function SourceDetails({ source }: { source: SourceAudit | null | undefined }) {
   const t = useT()
   return (
-    <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[max-content_minmax(0,1fr)]">
-      <dt>{t('knowledge.source.channel')}</dt><dd><RecordText text={source?.channel ?? null} /></dd>
-      <dt>{t('knowledge.source.topic')}</dt><dd><RecordText text={source?.topic_id ?? null} /></dd>
-      <dt>{t('knowledge.source.issue')}</dt><dd><RecordText text={source?.issue_ref ?? null} /></dd>
-      <dt>{t('knowledge.source.comment')}</dt><dd><RecordText text={source?.comment_ref ?? null} /></dd>
+    <dl className="m-0 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+      <dt className="text-muted-foreground">{t('knowledge.source.channel')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.channel ?? null} /></dd>
+      <dt className="text-muted-foreground">{t('knowledge.source.topic')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.topic_id ?? null} /></dd>
+      <dt className="text-muted-foreground">{t('knowledge.source.issue')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.issue_ref ?? null} /></dd>
+      <dt className="text-muted-foreground">{t('knowledge.source.comment')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.comment_ref ?? null} /></dd>
     </dl>
   )
 }
@@ -79,11 +98,52 @@ export function AuditEvent({ label, actor, timestamp }: { label: string; actor?:
   const date = new Date(timestamp)
   const time = Number.isNaN(date.valueOf()) ? timestamp : date.toLocaleString(locale)
   return (
-    <p className="m-0 text-sm">
-      {actor === undefined
-        ? t('knowledge.auditTime', { label, time })
-        : t('knowledge.auditEvent', { label, actor: actor ?? t('knowledge.notProvided'), time })}
+    <p className="m-0 flex items-center gap-1.5 text-sm text-muted-foreground">
+      <Clock3 aria-hidden className="size-3.5 shrink-0" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {actor === undefined
+          ? t('knowledge.auditTime', { label, time })
+          : t('knowledge.auditEvent', { label, actor: actor ?? t('knowledge.notProvided'), time })}
+      </span>
     </p>
+  )
+}
+
+/** 本地化时间戳：修订面板、列表行内的紧凑时间展示。 */
+export function TimeStamp({ value, className }: { value: string; className?: string }) {
+  const { locale } = useI18n()
+  const date = new Date(value)
+  const label = Number.isNaN(date.valueOf()) ? value : date.toLocaleString(locale)
+  return <time className={cn('text-xs whitespace-nowrap text-muted-foreground', className)} dateTime={value}>{label}</time>
+}
+
+/** 修订 ID 徽章：等宽字体、可折断，宽屏窄屏都不溢出。 */
+export function RevisionId({ id, className }: { id: string; className?: string }) {
+  return (
+    <code className={cn(
+      'inline-block max-w-full rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.72rem] text-muted-foreground [overflow-wrap:anywhere]',
+      className,
+    )}>{id}</code>
+  )
+}
+
+/** 可展开区块：原生 details/summary，键盘 Enter/Space 可开合。 */
+export function Disclosure({
+  summary, children, open, className,
+}: {
+  summary: ReactNode
+  children: ReactNode
+  open?: boolean
+  className?: string
+}) {
+  return (
+    <details className={cn('group rounded-lg border border-border bg-muted/20', className)} open={open}>
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-3 py-2.5 text-sm font-medium text-heading outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/25 [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+        {summary}
+      </summary>
+      <div className="border-t border-border px-3 py-3 sm:px-4">{children}</div>
+    </details>
   )
 }
 
@@ -102,14 +162,24 @@ export function ConfirmationFeedback({ state, back }: { state: ConfirmationActio
           )}
         </>
       )}
-      {state.feedback?.kind === 'success' && <p role="status">{t('knowledge.action.saved')}</p>}
+      {state.feedback?.kind === 'success' && (
+        <p role="status" className="m-0 flex items-center gap-2 rounded-md border border-success/25 bg-success-soft px-3.5 py-3 text-success">
+          <CircleCheck aria-hidden className="size-4 shrink-0" />{t('knowledge.action.saved')}
+        </p>
+      )}
       {state.feedback?.kind === 'unknown' && (
         <>
           {state.feedback.error && <KnowledgeError error={state.feedback.error} />}
-          <p role="status">{t('knowledge.action.unknown')}</p>
+          <p role="status" className="m-0 rounded-md border border-warning/25 bg-warning-soft px-3.5 py-3 text-warning">
+            {t('knowledge.action.unknown')}
+          </p>
         </>
       )}
-      {state.feedback?.kind === 'verified' && <p role="status">{t('knowledge.session.verified')}</p>}
+      {state.feedback?.kind === 'verified' && (
+        <p role="status" className="m-0 flex items-center gap-2 rounded-md border border-info/25 bg-info-soft px-3.5 py-3 text-info">
+          <ShieldCheck aria-hidden className="size-4 shrink-0" />{t('knowledge.session.verified')}
+        </p>
+      )}
       <VerificationDialog
         action={state.verification}
         close={state.closeVerification}
@@ -185,14 +255,17 @@ function VerificationDialog({
         restoreFocus()
       }}>
         <DialogHeader>
-          <DialogTitle>{t('knowledge.session.title')}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            <KeyRound aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+            {t('knowledge.session.title')}
+          </DialogTitle>
           <DialogDescription>
             {action && t('knowledge.session.description', { action: t(action.label), target: action.target })}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>
           <form id={formId} className="space-y-2" onSubmit={(event) => void verify(event)}>
-            <label className="block" htmlFor="confirmation-credential">{t('knowledge.session.credential')}</label>
+            <label className="block text-[0.86rem] font-semibold text-heading" htmlFor="confirmation-credential">{t('knowledge.session.credential')}</label>
             <Input id="confirmation-credential" name="credential" type="password" autoComplete="off" required disabled={busy} />
             {error && <KnowledgeError error={error} />}
           </form>

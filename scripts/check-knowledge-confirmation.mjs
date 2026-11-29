@@ -1,0 +1,250 @@
+// Run after pnpm build: node scripts/check-knowledge-confirmation.mjs
+// Uses only a loopback HTTPS fixture; no PMO credentials or services required.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:https'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { resolve } from 'node:path'
+import { chromium } from 'playwright-core'
+
+const tls = mkdtempSync(resolve(tmpdir(), 'rinto28-'))
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost',
+  '-keyout', resolve(tls, 'key.pem'), '-out', resolve(tls, 'cert.pem')], { stdio: 'ignore' })
+const root = resolve('dist')
+const timestamp = '2026-11-29T06:40:00.000Z'
+const source = { channel: 'mcp', topic_id: 'actual-topic', issue_ref: 'caller-issue' }
+const habit = { id: 'h1', body: 'Preserve verification evidence', reference: 'SCENE-42', registered_at: timestamp, source,
+  archived_at: timestamp, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null,
+  skills: [{ id: 's1', name: 'Recorded skill', artifact_ref: 'https://example.test/skill' }] }
+const project = { id: 'p1', slug: 'sandbox', name: 'Test project', status: 'active', description: '' }
+const revision = (id, base, confirmed = false) => ({
+  id, base_revision_id: base, statement: `Statement ${id}`, evidence: `https://example.test/${id}`,
+  proposed_at: timestamp, source, confirmed_at: confirmed ? timestamp : null, confirmed_by: confirmed ? 'human-1' : null,
+})
+const fact = (id, subject, current, pending) => ({
+  id, subject, project_id: project.id, applies_to: '0.8.5', source,
+  current_revision_id: current?.id ?? null, current, pending, history: [], archived_at: null, archived_by: null,
+})
+const first = fact('first', 'First registration example', null, [revision('F', null)])
+const concurrent = fact('parallel', 'Parallel correction example', revision('A', null, true), [revision('B', 'A'), revision('C', 'A')])
+const facts = [first, concurrent]
+const actions = []
+const htmlTypes = { js: 'text/javascript', css: 'text/css', html: 'text/html', svg: 'image/svg+xml' }
+let origin
+const server = createServer({ key: readFileSync(resolve(tls, 'key.pem')), cert: readFileSync(resolve(tls, 'cert.pem')) }, async (req, res) => {
+  try {
+    const url = new URL(req.url, origin)
+    const path = url.pathname.slice('/api/v1'.length)
+    if (!url.pathname.startsWith('/api/v1/')) {
+      if (url.pathname === '/runtime-config.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript' })
+        return res.end('globalThis.__RINTO_CONFIG__ = {apiBaseUrl:"/api/v1", apiToken:"", socketUrl:"/socket", resourceLinkAllowedHosts:[]}')
+      }
+      const filename = url.pathname.includes('.') ? resolve(root, '.' + url.pathname) : resolve(root, 'index.html')
+      assert(filename.startsWith(root + '/'))
+      const content = readFileSync(filename)
+      res.writeHead(200, { 'content-type': htmlTypes[filename.split('.').at(-1)] ?? 'application/octet-stream' })
+      return res.end(content)
+    }
+
+    const send = (status, body, headers = {}) => {
+      res.writeHead(status, { 'content-type': 'application/json', ...headers })
+      res.end(JSON.stringify(body))
+    }
+    const data = (body, headers) => send(200, { data: body }, headers)
+    const fail = (status, code) => send(status, { code })
+    if (req.method === 'POST') {
+      const buffers = []
+      for await (const buffer of req) buffers.push(buffer)
+      const input = JSON.parse(Buffer.concat(buffers))
+      assert.equal(req.headers.origin, origin)
+      if (path === '/confirmation-session') {
+        assert.deepEqual(input, { credential: 'fixture-credential' })
+        actions.push(['session'])
+        return data({ csrf_token: 'fixture-csrf', expires_at: new Date(Date.now() + 900_000).toISOString() },
+          { 'Set-Cookie': 'pmo_test_confirmation=valid; Path=/api/v1; HttpOnly; Secure; SameSite=Strict' })
+      }
+      if (!req.headers.cookie?.includes('pmo_test_confirmation=valid') || req.headers['x-csrf-token'] !== 'fixture-csrf') {
+        actions.push(['denied', path])
+        return fail(403, 'confirmation_session_required')
+      }
+      if (path === '/habits/h1/confirm') {
+        actions.push(['habit'])
+        habit.confirmed_at = timestamp
+        habit.confirmed_by = 'human-1'
+        return data(habit)
+      }
+      if (path === '/projects/p1/facts/archive') {
+        assert.deepEqual(input, { ids: ['parallel'] })
+        actions.push(['archive'])
+        concurrent.archived_by = 'human-1'
+        concurrent.archived_at = timestamp
+        return data([concurrent])
+      }
+      const target = /^\/projects\/p1\/facts\/([^/]+)\/revisions\/([^/]+)\/confirm$/.exec(path)
+      if (target) {
+        const [, id, revisionId] = target
+        const record = facts.find((item) => item.id === id)
+        const expected = input.expected_current_revision_id
+        actions.push(['fact', revisionId, expected])
+        if (expected !== record.current_revision_id) return fail(409, 'fact_conflict')
+        const candidate = record.pending.find((item) => item.id === revisionId)
+        assert(candidate)
+        record.history.push(...[record.current, ...record.pending.filter((item) => item !== candidate)].filter(Boolean))
+        record.current = { ...candidate, confirmed_at: timestamp, confirmed_by: 'human-1' }
+        record.current_revision_id = record.current.id
+        record.pending = []
+        return data(record)
+      }
+    }
+    if (path === '/projects/sandbox') return data(project)
+    if (path === '/projects') return data([project])
+    if (path === '/habits') {
+      const confirmed = url.searchParams.get('confirmed')
+      const archived = url.searchParams.get('archived')
+      return data([habit].filter((item) => (confirmed === null || confirmed === Boolean(item.confirmed_at).toString()) &&
+        (archived === null || archived === Boolean(item.archived_at).toString())))
+    }
+    if (path === '/habits/h1') return data(habit)
+    if (path === '/skills') return data(habit.skills)
+    if (path === '/skills/s1') return data({ ...habit.skills[0], habits: [habit] })
+    if (path === '/projects/p1/facts/search') {
+      const q = url.searchParams.get('q')
+      if (q === 'index') return fail(503, 'fact_index_updating')
+      if (q === 'offline') return fail(503, 'ai_unavailable')
+      return data(facts.filter((item) => item.current && !item.archived_at && item.subject.includes(q))
+        .map((item) => ({ ...item.current, revision_id: item.current.id, fact_id: item.id, subject: item.subject, applies_to: item.applies_to })))
+    }
+    if (path === '/projects/p1/facts') return data(url.searchParams.has('state') ? facts.filter((item) => item.pending.length) : facts)
+    if (path.startsWith('/projects/p1/facts/')) {
+      const record = facts.find((item) => path.endsWith('/' + item.id))
+      return record ? data(record) : fail(404, 'not_found')
+    }
+    return data([])
+  } catch (err) {
+    console.error(err)
+    res.writeHead(500).end()
+  }
+})
+await new Promise((done) => server.listen(0, '127.0.0.1', done))
+origin = 'https://127.0.0.1:' + server.address().port
+let browser
+try {
+  browser = await chromium.launch({
+    executablePath: process.env.CHROME_PATH ?? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync),
+    headless: true,
+  })
+  const context = await browser.newContext({ locale: 'en-US', ignoreHTTPSErrors: true })
+  const page = await context.newPage()
+  page.setDefaultTimeout(5000)
+  const factUrl = (id) => origin + '/projects/sandbox?tab=facts' + (id ? '&fact=' + id : '')
+  const checkText = (tab, value) => tab.getByText(value, { exact: true }).first().waitFor()
+  const confirm = (tab) => tab.locator('[data-action-id="fact.confirm"]')
+  async function verify(tab, button) {
+    await button.click()
+    await tab.getByRole('dialog', { name: 'Verify human confirmation session' }).waitFor()
+    if (tab === page && actions.length === 0) {
+      await tab.keyboard.press('Escape')
+      await tab.getByRole('dialog').waitFor({ state: 'hidden' })
+      assert.equal(await button.evaluate((node) => node === document.activeElement), true)
+      await button.click()
+    }
+    await tab.getByLabel('Personal credential').fill('fixture-credential')
+    await tab.getByRole('button', { name: 'Verify', exact: true }).click()
+    await checkText(tab, 'Session verified. Submit the original action when ready.')
+  }
+
+  await page.goto(origin + '/habits')
+  await page.getByRole('link', { name: habit.body }).click()
+  await checkText(page, 'SCENE-42')
+  await checkText(page, 'Archived')
+  await checkText(page, 'mcp')
+  const habitConfirm = page.locator('[data-action-id="habit.confirm"]')
+  await verify(page, habitConfirm)
+  assert.deepEqual(actions, [['session']])
+  await habitConfirm.click()
+  await checkText(page, 'Confirmed')
+  await checkText(page, 'Archived')
+  await checkText(page, 'SCENE-42')
+  await page.getByRole('link', { name: 'Recorded skill' }).click()
+  await page.getByRole('link', { name: habit.body }).click()
+  await checkText(page, 'SCENE-42')
+  console.log('PASS habit dual states, credential focus and explicit action, skill source round trip')
+
+  await page.goto(factUrl())
+  await checkText(page, 'First registration')
+  await checkText(page, 'Correction pending')
+  await page.getByRole('link', { name: first.subject }).click()
+  await checkText(page, 'No current statement')
+  await verify(page, confirm(page))
+  await confirm(page).click()
+  await checkText(page, 'Action saved.')
+  assert.deepEqual(actions.at(-1), ['fact', 'F', null])
+  console.log('PASS first revision confirmation sends explicit null')
+
+  const other = await context.newPage()
+  other.setDefaultTimeout(5000)
+  await other.goto(factUrl('parallel'))
+  await other.getByLabel('Candidate revision to compare').press('Enter')
+  await other.getByRole('menuitemradio', { name: /^C/ }).press('Enter')
+  await other.setViewportSize({ width: 390, height: 844 })
+  const currentBox = await other.getByText('Statement A', { exact: true }).boundingBox()
+  const candidateBox = await other.getByText('Statement C', { exact: true }).boundingBox()
+  assert(currentBox && candidateBox && candidateBox.y >= currentBox.y + currentBox.height)
+  await verify(other, confirm(other))
+  await page.getByRole('link', { name: 'Back to list' }).click()
+  await page.getByRole('link', { name: concurrent.subject }).click()
+  await confirm(page).click()
+  await checkText(page, 'Action saved.')
+  await confirm(other).click()
+  await checkText(other, 'The current statement changed. Compare the revisions again.')
+  assert.equal(await confirm(other).isDisabled(), true)
+  await checkText(other, 'Statement A')
+  await checkText(other, 'Statement C')
+  await other.getByRole('button', { name: 'Reload and compare' }).click()
+  await checkText(other, 'Statement B')
+  await checkText(other, 'Base revision changed')
+  assert.equal(await confirm(other).count(), 0)
+  assert.deepEqual(actions.slice(-2), [['fact', 'B', 'A'], ['fact', 'C', 'A']])
+  console.log('PASS two tabs keep reviewed A/C on 409 and reload B without retrying the mutation')
+
+  const sharedOnly = await browser.newContext({ ignoreHTTPSErrors: true })
+  const denied = await sharedOnly.request.post(origin + '/api/v1/projects/p1/facts/archive', {
+    headers: { Origin: origin, Authorization: 'Bearer fixture-shared-token' }, data: { ids: ['parallel'] },
+  })
+  assert.equal(denied.status(), 403)
+  assert.equal(concurrent.archived_at, null)
+  await sharedOnly.close()
+  await page.getByRole('button', { name: 'Archive this fact', exact: true }).click()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  assert.equal(concurrent.archived_at, null)
+  await page.getByRole('button', { name: 'Archive this fact', exact: true }).click()
+  await page.locator('[data-action-id="fact.archive"]').click()
+  await checkText(page, 'Action saved.')
+  await page.getByText(/Archived · human-1/).waitFor()
+  await page.getByRole('link', { name: 'Back to list' }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  for (const [q, result] of [
+    ['Parallel', 'No facts matched your search'],
+    ['index', 'Search index is updating'],
+    ['offline', 'Search service is temporarily unavailable'],
+  ]) {
+    await page.getByLabel('Question to look up').fill(q)
+    await page.locator('form button[type="submit"]').click()
+    await checkText(page, result)
+  }
+  await page.goto(factUrl('parallel'))
+  await page.getByText(/Archived · human-1/).waitFor()
+  await checkText(page, 'Statement B')
+  const previous = page.locator('details').filter({ has: page.getByText('Statement A', { exact: true }) })
+  await previous.locator('summary').first().focus()
+  await page.keyboard.press('Enter')
+  await checkText(page, 'Statement A')
+  assert.equal(await previous.getByRole('link', { name: 'https://example.test/A' }).getAttribute('href'), 'https://example.test/A')
+  console.log('PASS fact archive authority, cancel, audit, search exclusion, and both 503 states')
+} finally {
+  await browser?.close()
+  await new Promise((done) => server.close(done))
+  rmSync(tls, { recursive: true, force: true })
+}
