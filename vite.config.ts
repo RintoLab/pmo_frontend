@@ -3,19 +3,29 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import tidewave from 'tidewave/vite-plugin'
 import path from 'node:path'
-import { ainotation } from '@ainotation/vite';
+import type { ViteUserConfig } from 'vitest/config'
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '')
-  const apiProxyTarget = env.API_PROXY_TARGET ?? 'http://localhost:4000'
+export default defineConfig(async ({ command, mode, isPreview }): Promise<ViteUserConfig> => {
+  const pairing = process.env.PMO_DEV_PAIRING === '1'
+  const env = pairing ? process.env : loadEnv(mode, process.cwd(), '')
+  const selectedTarget = env.API_PROXY_TARGET
+  if (pairing && (!selectedTarget || !/^http:\/\/api-[a-z0-9](?:[a-z0-9-]{0,57}[a-z0-9])?:4000$/.test(selectedTarget))) {
+    throw new Error('Compose pairing requires API_PROXY_TARGET=http://api-<backend-instance>:4000')
+  }
+  const apiProxyTarget = selectedTarget ?? 'http://localhost:4000'
+  // AINotation is a local development integration, not a pairing dependency.
+  const annotationPlugin = !pairing && command === 'serve' && !isPreview && mode !== 'test'
+    ? (await import('@ainotation/vite')).ainotation({ name: 'rinto-pmo' })
+    : undefined
   const tidewaveAllowedOrigins = env.TIDEWAVE_ALLOWED_ORIGINS?.split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)
 
   return {
+    envDir: pairing ? false : undefined,
     plugins: [
       react(),
-      ainotation({ name: 'rinto-pmo' }),
+      annotationPlugin,
       tailwindcss(),
       tidewave({
         allowRemoteAccess: true,
@@ -39,15 +49,15 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: '0.0.0.0',
-      allowedHosts: true,
-      cors: true,
+      allowedHosts: pairing ? undefined : true,
+      cors: pairing ? undefined : true,
       proxy: {
-        '/api': {
+        [pairing ? '^/api(?:/|\\?|$)' : '/api']: {
           target: apiProxyTarget,
           changeOrigin: true,
         },
         // Pi Session Channel（Phoenix websocket）
-        '/socket': {
+        [pairing ? '^/socket(?:/|\\?|$)' : '/socket']: {
           target: apiProxyTarget,
           changeOrigin: true,
           ws: true,
