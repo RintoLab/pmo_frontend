@@ -1,10 +1,13 @@
 services:
   web:
-    image: ${PMO_DEV_FRONTEND_IMAGE:?use scripts/dev-pair.mjs up}
-    labels:
-      io.rinto.pmo.dev-frontend: "true"
+    build:
+      context: ${PMO_DEV_FRONTEND_CONTEXT:-.}
+      dockerfile: ${PMO_DEV_FRONTEND_DOCKERFILE:-deploy/dev/Dockerfile}
     environment:
-      API_PROXY_TARGET: ${API_PROXY_TARGET:?select a verified backend binding}
+      API_PROXY_TARGET: http://api-${PMO_DEV_BACKEND_INSTANCE:?select a backend instance}:4000
+    configs:
+      - source: pilot_vite
+        target: /app/pilot.vite.config.mts
     ports:
       - target: 5173
         host_ip: 127.0.0.1
@@ -16,7 +19,11 @@ services:
       timeout: 3s
       retries: 20
 
+configs:
+  pilot_vite:
+    file: ./deploy/dev/pilot.vite.config.mts
+
 networks:
   pairing:
     external: true
-    name: ${PMO_DEV_PAIRING_NETWORK:?select a verified backend binding}
+    name: ${PMO_DEV_BACKEND_PROJECT:?select a backend Compose project}_pairing

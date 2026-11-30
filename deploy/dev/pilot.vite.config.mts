@@ -7,7 +7,7 @@ import { defineConfig } from 'vite'
 // Do not load that ref's local dev-tool plugins or dotenv settings.
 const target = process.env.API_PROXY_TARGET
 if (!target || !/^http:\/\/api-[a-z0-9](?:[a-z0-9-]{0,57}[a-z0-9])?:4000$/.test(target)) {
-  throw new Error('Pilot requires an explicit container API_PROXY_TARGET from a backend binding')
+  throw new Error('Pilot requires API_PROXY_TARGET=http://api-<backend-instance>:4000')
 }
 
 export default defineConfig({

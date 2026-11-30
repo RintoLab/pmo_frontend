@@ -1,11 +1,10 @@
-# The pilot builds from a Git commit, never the caller's working directory.
-# Do not copy tool configuration, deployment files, or dotenv into the image.
+# Only send the app inputs listed below. No Git, dotenv or local tool config.
 *
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !index.html
-!tsconfig*.json
+!tsconfig.json
 !src/
 !src/**
 !public/
@@ -14,5 +13,6 @@
 # `*` only matches top-level entries; without this every file under scripts/ is re-included.
 scripts/*
 !scripts/generate-runtime-config.mjs
-!pilot.vite.config.mts
 **/.env*
+**/.git
+**/.git/**
