@@ -153,6 +153,15 @@ export function searchFacts(projectId: string, q: string, signal?: AbortSignal) 
   return readList<FactMatch>(`${factsPath(projectId)}/search?${query}`, signal)
 }
 
+export async function getConfirmationConfigured(signal?: AbortSignal) {
+  const data = await apiRequest<{ configured?: unknown } | null>('/confirmation-session', {
+    signal,
+    credentials: 'omit',
+  })
+  if (typeof data?.configured !== 'boolean') invalidResponse()
+  return data.configured
+}
+
 export function canUseConfirmationSession() {
   const { location } = globalThis
   if (location?.protocol !== 'https:') return false

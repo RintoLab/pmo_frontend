@@ -13,16 +13,16 @@ import { cn } from '@/lib/utils'
 import { useConfirmationSession } from './ConfirmationSessionContext'
 import type { ConfirmationAction, ConfirmationActionState } from './useConfirmationAction'
 
-export function KnowledgeError({ error, retry, back }: { error: ApiError; retry?: () => void; back?: string }) {
+export function KnowledgeError({ error, retry, back, title }: { error: ApiError; retry?: () => void; back?: string; title?: string }) {
   const t = useT()
-  const title = error.code === 'fact_index_updating'
+  const searchTitle = error.code === 'fact_index_updating'
     ? t('knowledge.fact.indexUpdating')
     : error.code === 'ai_unavailable'
       ? t('knowledge.fact.aiUnavailable')
       : undefined
 
   return (
-    <Alert variant="error" title={title}>
+    <Alert variant="error" title={title ?? searchTitle}>
       <p className="m-0">{error.summary}</p>
       <p className="m-0 font-mono text-xs">{error.status > 0 ? `HTTP ${error.status} · ` : ''}{error.code}</p>
       {error.status === 401 && <p className="m-0">{t('knowledge.authenticate')}</p>}
@@ -150,15 +150,22 @@ export function ConfirmationFeedback({ state, back }: { state: ConfirmationActio
   const t = useT()
   return (
     <div className="space-y-2" aria-live="polite">
-      {state.disabledReason && <Alert>{t(state.disabledReason)}</Alert>}
-      {state.feedback?.kind === 'error' && (
+      {state.configurationError
+        ? <KnowledgeError
+            error={state.configurationError}
+            title={t('knowledge.session.statusError')}
+            retry={() => void state.rereadConfiguration()}
+          />
+        : state.disabledReason && <Alert>{t(state.disabledReason)}</Alert>}
+      {state.feedback?.kind === 'error' && <KnowledgeError error={state.feedback.error} back={back} />}
+      {state.feedback?.kind === 'conflict' && (
         <>
-          <KnowledgeError error={state.feedback.error} back={back} />
-          {state.feedback.conflict && (
-            <Alert variant="warning" title={t('knowledge.fact.conflict')}>
-              <Button size="sm" onClick={() => void state.reread()}>{t('knowledge.fact.compareAgain')}</Button>
-            </Alert>
-          )}
+          <KnowledgeError error={state.feedback.error} />
+          <Alert variant="warning" title={t(state.feedback.actionId === 'fact.confirm' ? 'knowledge.fact.conflict' : 'knowledge.action.conflict')}>
+            <Button size="sm" loading={state.busy} onClick={() => void state.reread()}>
+              {t(state.feedback.actionId === 'fact.confirm' ? 'knowledge.fact.compareAgain' : 'knowledge.action.reload')}
+            </Button>
+          </Alert>
         </>
       )}
       {state.feedback?.kind === 'success' && (

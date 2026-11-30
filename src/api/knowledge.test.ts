@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { archiveFact, confirmFact, getFact, listHabits, startConfirmationSession } from '@/api/knowledge'
+import { archiveFact, confirmFact, getConfirmationConfigured, getFact, listHabits, startConfirmationSession } from '@/api/knowledge'
 
 const secureLocation = new URL('https://pmo.example.test/habits')
 
@@ -52,6 +52,31 @@ describe('knowledge API', () => {
         headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf' }),
       }),
     )
+  })
+
+  it.each([true, false])('reads configured=%s without exchanging a credential', async (configured) => {
+    vi.stubGlobal('__RINTO_CONFIG__', { apiToken: 'shared-test-token' })
+    const fetchMock = stubFetch({ configured })
+    const { signal } = new AbortController()
+    await expect(getConfirmationConfigured(signal)).resolves.toBe(configured)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/confirmation-session',
+      expect.objectContaining({
+        method: 'GET', credentials: 'omit', signal, body: undefined,
+        headers: { Accept: 'application/json', Authorization: 'Bearer shared-test-token' },
+      }),
+    )
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).not.toHaveProperty('X-CSRF-Token')
+  })
+
+  it.each([null, {}, { configured: 'false' }])('rejects invalid status data %j instead of inferring unconfigured', async (body) => {
+    stubFetch(body)
+    await expect(getConfirmationConfigured()).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('keeps a status request error distinct from configured=false', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'unauthorized' }, { status: 401 })))
+    await expect(getConfirmationConfigured()).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
   })
 
   it('exchanges the credential using the Phoenix session request and expiry in seconds', async () => {

@@ -251,8 +251,7 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
   const archiveButton = useRef<HTMLButtonElement>(null)
   const fact = query.data
   const candidate = fact?.pending.find((revision) => revision.id === candidateId) ?? fact?.pending[0]
-  const conflict = action.feedback?.kind === 'error' && action.feedback.conflict
-  const disabled = query.status !== 'success' || action.busy || Boolean(action.disabledReason) || conflict || action.rejected
+  const disabled = query.status !== 'success' || action.disabled
 
   return (
     <div className="max-w-5xl space-y-5">

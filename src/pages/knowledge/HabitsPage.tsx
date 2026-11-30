@@ -183,7 +183,7 @@ function HabitRecord({ id }: { id: string }) {
                   data-action-id="habit.confirm"
                   variant="primary"
                   loading={action.busy}
-                  disabled={Boolean(action.disabledReason) || action.rejected}
+                  disabled={action.disabled}
                   onClick={(event) => void action.submit({
                     id: 'habit.confirm', label: 'knowledge.habit.confirm',
                     target: habit.body.slice(0, 80), run: (csrf) => confirmHabit(habit.id, csrf),

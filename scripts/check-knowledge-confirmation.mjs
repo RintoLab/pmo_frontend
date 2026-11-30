@@ -28,8 +28,10 @@ const fact = (id, subject, current, pending) => ({
 })
 const first = fact('first', 'First registration example', null, [revision('F', null)])
 const concurrent = fact('parallel', 'Parallel correction example', revision('A', null, true), [revision('B', 'A'), revision('C', 'A')])
+concurrent.history.push({ ...revision('H', null, true), state: 'historical' })
 const facts = [first, concurrent]
 const actions = []
+let configuration = 'unconfigured'
 let sessionNumber = 0
 const htmlTypes = { js: 'text/javascript', css: 'text/css', html: 'text/html', svg: 'image/svg+xml' }
 let origin
@@ -40,7 +42,7 @@ const server = createServer({ key: readFileSync(resolve(tls, 'key.pem')), cert: 
     if (!url.pathname.startsWith('/api/v1/')) {
       if (url.pathname === '/runtime-config.js') {
         res.writeHead(200, { 'content-type': 'text/javascript' })
-        return res.end('globalThis.__RINTO_CONFIG__ = {apiBaseUrl:"/api/v1", apiToken:"", socketUrl:"/socket", resourceLinkAllowedHosts:[]}')
+        return res.end('globalThis.__RINTO_CONFIG__ = {apiBaseUrl:"/api/v1", apiToken:"fixture-shared-token", socketUrl:"/socket", resourceLinkAllowedHosts:[]}')
       }
       const filename = url.pathname.includes('.') ? resolve(root, '.' + url.pathname) : resolve(root, 'index.html')
       assert(filename.startsWith(root + '/'))
@@ -55,6 +57,13 @@ const server = createServer({ key: readFileSync(resolve(tls, 'key.pem')), cert: 
     }
     const data = (body, headers) => send(200, { data: body }, headers)
     const fail = (status, code) => send(status, { error: code })
+    if (req.method === 'GET' && path === '/confirmation-session') {
+      assert.equal(req.headers.authorization, 'Bearer fixture-shared-token')
+      assert.equal(req.headers.cookie, undefined)
+      assert.equal(req.headers['x-csrf-token'], undefined)
+      if (configuration === 'error') return fail(503, 'service_unavailable')
+      return send(200, { configured: configuration === 'configured' }, { 'Cache-Control': 'no-store' })
+    }
     if (req.method === 'POST') {
       const buffers = []
       for await (const buffer of req) buffers.push(buffer)
@@ -79,6 +88,14 @@ const server = createServer({ key: readFileSync(resolve(tls, 'key.pem')), cert: 
         return send(200, habit)
       }
       if (path === '/projects/p1/facts/archive') {
+        if (input.ids?.[0] === 'first') {
+          assert.deepEqual(input, { ids: ['first'] })
+          // Synthetic HTTP conflict to exercise recovery regardless of when Phoenix emits 409.
+          first.archived_by = 'other-human'
+          first.archived_at = timestamp
+          actions.push(['archive-conflict'])
+          return fail(409, 'fact_archived')
+        }
         assert.deepEqual(input, { ids: ['parallel'] })
         actions.push(['archive'])
         concurrent.archived_by = 'human-1'
@@ -149,6 +166,8 @@ try {
   const factUrl = (id) => origin + '/projects/sandbox?tab=facts' + (id ? '&fact=' + id : '')
   const checkText = (tab, value) => tab.getByText(value, { exact: true }).first().waitFor()
   const confirm = (tab) => tab.locator('[data-action-id="fact.confirm"]')
+  const archive = (tab) => tab.getByRole('button', { name: 'Archive this fact', exact: true })
+  const unconfigured = 'Human confirmation credentials have not been configured.'
   async function verify(tab, button) {
     if (button) await button.click()
     await tab.getByRole('dialog', { name: 'Verify human confirmation session' }).waitFor()
@@ -163,13 +182,52 @@ try {
     await checkText(tab, 'Session verified. Submit the original action when ready.')
   }
 
-  await page.goto(origin + '/habits')
-  await page.getByRole('link', { name: habit.body }).click()
-  await checkText(page, 'SCENE-42')
-  await checkText(page, 'Archived')
-  await checkText(page, 'mcp')
+  let releaseConfiguration
+  const configurationGate = new Promise((resolve) => { releaseConfiguration = resolve })
+  await page.route('**/api/v1/confirmation-session', async (route) => {
+    await configurationGate
+    await route.continue()
+  }, { times: 1 })
   const habitConfirm = page.locator('[data-action-id="habit.confirm"]')
+  try {
+    await page.goto(origin + '/habits')
+    await page.getByRole('link', { name: habit.body }).click()
+    await checkText(page, 'SCENE-42')
+    await checkText(page, 'Archived')
+    await checkText(page, 'mcp')
+    await checkText(page, 'Checking human confirmation configuration…')
+    assert.equal(await habitConfirm.isDisabled(), true)
+    assert.equal(await page.getByText(unconfigured, { exact: true }).count(), 0)
+  } finally {
+    releaseConfiguration()
+  }
+  const habitUrl = page.url()
+  await checkText(page, unconfigured)
+  assert.equal(await habitConfirm.isDisabled(), true)
+
+  await page.goto(factUrl('parallel'))
+  await checkText(page, unconfigured)
+  assert.equal(await confirm(page).isDisabled(), true)
+  assert.equal(await archive(page).isDisabled(), true)
+  await checkText(page, 'Statement A')
+  const history = page.locator('details').filter({ has: page.getByText('Statement H', { exact: true }) })
+  await history.locator('summary').click()
+  await history.getByRole('link', { name: 'https://example.test/H' }).waitFor()
+  await page.goto(factUrl() + '&facts=search&factQuery=Parallel')
+  await page.getByRole('link', { name: 'View matched evidence' }).waitFor()
+  assert.deepEqual(actions, [])
+  console.log('PASS unconfigured disables all three actions; habit, fact, history and search remain readable')
+
+  configuration = 'error'
+  await page.goto(habitUrl)
+  await checkText(page, 'Could not check human confirmation configuration.')
+  assert.equal(await habitConfirm.isDisabled(), true)
+  assert.equal(await page.getByText(unconfigured, { exact: true }).count(), 0)
+  await checkText(page, 'SCENE-42')
+  configuration = 'configured'
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await verify(page, habitConfirm)
+  console.log('PASS failed status leaves reads available; retry unlocks verification without writing')
   assert.deepEqual(actions, [['session']])
   await habitConfirm.click()
   await checkText(page, 'Confirmed')
@@ -266,6 +324,24 @@ try {
   await checkText(page, 'Statement A')
   assert.equal(await previous.getByRole('link', { name: 'https://example.test/A' }).getAttribute('href'), 'https://example.test/A')
   console.log('PASS fact archive authority, cancel, audit, search exclusion, and both 503 states')
+
+  await other.goto(factUrl('first'))
+  const acceptArchive = other.locator('[data-action-id="fact.archive"]')
+  const openArchive = archive(other)
+  await openArchive.click()
+  await verify(other, acceptArchive)
+  await openArchive.click()
+  await acceptArchive.click()
+  await checkText(other, 'The action conflicted with the current record. Reload before deciding what to do next.')
+  assert.equal(await openArchive.isDisabled(), true)
+  assert.equal(await other.getByText('Archived', { exact: true }).count(), 0)
+  const attempted = actions.length
+  await other.getByRole('button', { name: 'Reload record', exact: true }).click()
+  await other.getByText(/Archived · other-human/).waitFor()
+  assert.equal(await openArchive.count(), 0)
+  assert.equal(actions.length, attempted)
+  assert.equal(actions.at(-1)?.[0], 'archive-conflict')
+  console.log('PASS synthetic archive HTTP 409 blocks writes until reread; reread never replays POST')
 } finally {
   await browser?.close()
   await new Promise((done) => server.close(done))
