@@ -4,7 +4,7 @@
 
 ## 选择组合并启动
 
-前置：Docker Compose、Git、Node 24+、可拉取 Dockerfile 的基础镜像。使用 RINTO-32 首轮附件中的后端 Compose 与独立 Mix 项目；由后端启动端按首轮 README 发现端口、校验身份并原子发布任务绑定。前端不创建后端、数据库或绑定。记录格式：
+前置：Docker Compose、Git、Node 24+、可拉取 Dockerfile 的基础镜像。按 [后端开发环境指南（pmo_backend PR #11）](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/11) 启动所选后端。后端用同一 Compose 项目的 `docker compose port api 4000` 发现实际回环端口、校验实例身份并原子发布任务绑定。前端不创建后端、数据库或绑定。记录格式：
 
 ```text
 { roles: { <角色>: { instance_id, sha, container_id, host, port,
@@ -26,15 +26,29 @@ node scripts/dev-pair.mjs up pmo-feature pmo-fe-both          my-frontend-featur
 
 ## 在任务 Pi 中查后端
 
-在 Docker **宿主**、受信的任务工作区注册一次（不改全局配置）。独立 proxy 项目安装 Tidewave **0.9.2** 并已完成 `mix deps.get --check-locked && mix deps.compile`；后端仍用 **0.8.0**。若使用了私有 `MIX_HOME` / `HEX_HOME`，从同一 shell 导出后再启动 Pi。不要用指向前端 Vite 的旧 Tidewave MCP 配置去查 Phoenix。
+在 Docker **宿主**使用已升级到 Tidewave **0.9.2** 的后端 checkout 运行官方 Mix 任务。命令的工作目录是后端仓根，不是前端目录，也不随选择的实例变化。按后端指南从该 checkout 安装 Hex/Rebar、获取锁定依赖并编译；不需要单独的 Mix 项目。不要使用生产 dotenv 或 Vite 的旧 Tidewave MCP 配置。
 
 ```sh
-pi mcp add -l tw_phoenix --cwd "$PROXY_DIR" -- mix tidewave.proxy --no-browser-tools
+# 从受信任的 Pi 任务工作区执行。DB_* 只供 Mix 加载开发配置；proxy 不连接数据库。
+export PMO_BACKEND_CHECKOUT=/absolute/path/to/upgraded/pmo_backend
+pi mcp add -l tw_phoenix --cwd "$PMO_BACKEND_CHECKOUT" --env MIX_ENV=dev \
+  --env DB_HOST=127.0.0.1 --env DB_USER=pilot --env DB_PASSWORD=build-only \
+  -- mix tidewave.proxy --no-browser-tools
+# 首次启动时审查并信任任务配置；已开的 Pi 执行 /reload。
 pi mcp list --json
-# 首次启动时按 Pi 提示审查并信任任务配置；已开的 Pi 执行 /reload。
 ```
 
-启动任务 Pi 前保留 `RINTO_DEV_BINDINGS`。给 agent 提供含模板的 checkout 路径和目标角色，按以下规则调用（不需要让 agent 使用 Docker）：
+单实例且会话内不重建时，可以从已验证的绑定导出 `PMO_BACKEND_PORT`（示例使用 `jq`）：
+
+```sh
+binding=$(node scripts/dev-pair.mjs binding pmo-main) &&
+  PMO_BACKEND_PORT=$(printf '%s\n' "$binding" | jq -er '.port') &&
+  export PMO_BACKEND_PORT
+```
+
+`PMO_BACKEND_PORT` 不是 Tidewave 的内置变量。调用方读取该值，校验为 1–65535 的整数，显式作为 `port` 参数传给工具，并照常核实实例身份。它不是容器内的 `4000`，也不会更新已启动 Pi 的环境；需要在同一会话切换实例或重建时，不使用该快照。
+
+对于多角色或可能重建的会话，启动任务 Pi 前保留 `RINTO_DEV_BINDINGS`。给 agent 提供含模板的 checkout 路径和目标角色，按以下规则调用（不需要让 agent 使用 Docker）：
 
 1. 每次操作前运行 `node <checkout>/scripts/dev-pair.mjs binding <角色>`。失败则立即停止。不扫描端口、不使用上次端口、不回退到 main。
 2. 调用 `tw_phoenix.project_eval`，显式传本次读取的整数 `port`，比较目标的 `System.fetch_env!("RINTO_INSTANCE_ID")`、`System.fetch_env!("RINTO_WORKTREE_SHA")`、`System.fetch_env!("HOSTNAME")` 是否分别等于记录的实例、SHA、容器 ID 前 12 位。任何不符或调用失败则停止。
