@@ -4,6 +4,8 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+pnpmfileChecksum: sha256-XpdABBhWV7F195yS83R12hcB85eHVRW9It8EobRFiVw=
+
 importers:
 
   .:
@@ -89,7 +91,7 @@ importers:
         version: 1.62.1
       tidewave:
         specifier: ^0.8.1
-        version: 0.8.1(typescript@7.0.2)
+        version: 0.8.1
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -2200,8 +2202,6 @@ packages:
     resolution: {integrity: sha512-G2fqi8EGOzewlmw3GknOcZ1BLWxma3Zn/CbC/0goZ8XE2zVziRatNAtgudEfSsr3GTVr63+lU8ukj0z9UW1CBA==}
     engines: {bun: '>=1.0.0', node: '>=18.0.0'}
     hasBin: true
-    peerDependencies:
-      typescript: ^5
 
   tinybench@2.9.0:
     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
@@ -2238,6 +2238,11 @@ packages:
   type-is@2.1.0:
     resolution: {integrity: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==}
     engines: {node: '>= 18'}
+
+  typescript@5.9.3:
+    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
 
   typescript@7.0.2:
     resolution: {integrity: sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA==}
@@ -4407,11 +4412,11 @@ snapshots:
 
   tapable@2.3.3: {}
 
-  tidewave@0.8.1(typescript@7.0.2):
+  tidewave@0.8.1:
     dependencies:
       '@modelcontextprotocol/sdk': 1.29.0(zod@3.25.76)
       body-parser: 2.3.0
-      typescript: 7.0.2
+      typescript: 5.9.3
       zod: 3.25.76
     transitivePeerDependencies:
       - '@cfworker/json-schema'
@@ -4443,6 +4448,8 @@ snapshots:
       content-type: 2.0.0
       media-typer: 1.1.1
       mime-types: 3.0.2
+
+  typescript@5.9.3: {}
 
   typescript@7.0.2:
     optionalDependencies:

@@ -1,3 +1,7 @@
+## PMO cross-worktree development
+
+See [Compose pairing and private Tidewave handoff](deploy/dev/README.md) before starting or changing a paired instance.
+
 ## Skill routing
 
 When the user's request matches an available skill, ALWAYS invoke it using the Skill

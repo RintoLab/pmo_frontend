@@ -3,8 +3,10 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
+!.pnpmfile.cjs
 !index.html
 !tsconfig.json
+!vite.config.ts
 !src/
 !src/**
 !public/
