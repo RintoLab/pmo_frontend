@@ -12,7 +12,9 @@ const path = '/settings/feishu-notify'
 const stamp = () => new Date(Date.now() + 300_000).toISOString()
 const fixtureCode = 'binding-fixture-not-a-real-code'
 const fixtureToken = 'fixture-actor-only'
-const qrUrl = 'https://accounts.feishu.cn/register?user_code=fixture&createOnly=true'
+// Matches the verified upstream launcher path, with synthetic parameters only.
+const qrUrl = 'https://open.feishu.cn/page/launcher?user_code=fixture&createOnly=true'
+const rejectedUrl = 'https://open.feishu.cn/page/unapproved?user_code=fixture'
 const screenshotDir = process.env.SCREENSHOT_DIR
 const sessionKey = 'pmo.feishu-notify.registration-id'
 const errors = []
@@ -22,6 +24,7 @@ const bots = new Map()
 let requestFailed = false
 let helperUnavailable = true
 let relayDisabled = false
+let registrationUrl = qrUrl
 let testWrites = 0
 let defaultWrites = 0
 let browser
@@ -76,7 +79,7 @@ try {
         const name = request.postDataJSON().name
         assert.deepEqual(request.postDataJSON(), { name })
         const key = `session-${sessions.size + 1}`
-        const session = { id: key, name, state: 'pending', verification_url: qrUrl,
+        const session = { id: key, name, state: 'pending', verification_url: registrationUrl,
           bot_id: null, error_code: null, expires_at: stamp(), poll_after: new Date().toISOString() }
         sessions.set(key, session)
         return send(session, 201)
@@ -227,13 +230,21 @@ try {
   await button('撤销收件人绑定', dialog).click()
   await text('待绑定收件人', second).waitFor()
   await second.getByText(/不会受理新的业务通知/).waitFor()
+  registrationUrl = rejectedUrl
+  await page.getByRole('textbox', { name: 'Bot 名称' }).fill('无效验证地址夹具')
+  await button('新建飞书 bot').click()
+  await page.getByRole('alert').filter({ hasText: '飞书未返回有效的扫码地址' }).waitFor()
+  assert.equal(await qr.count(), 0)
+  assert.equal(await page.getByRole('link', { name: '在飞书打开注册链接' }).count(), 0)
+  assert(!(await page.locator('main').innerText()).includes(rejectedUrl))
+
   relayDisabled = true
   await button('刷新 bot 状态').click()
   await text('relay_disabled').waitFor()
   assert.equal(await button('获取绑定口令', second).isDisabled(), true)
 
   assert.deepEqual(errors, [])
-  assert.equal(sessions.size, 5)
+  assert.equal(sessions.size, 6)
   assert.equal(testWrites, 2)
   assert.equal(defaultWrites, 2)
   assert(!responseBodies.some(body => /app_secret|client_secret|tenant_access_token|device_code|open_id/.test(body)))

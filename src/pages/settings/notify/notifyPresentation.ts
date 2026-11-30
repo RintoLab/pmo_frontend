@@ -28,16 +28,14 @@ export function notifyErrorKey(code: string): MessageKey {
   return Object.hasOwn(errorKeys, code) ? errorKeys[code] : 'feishuNotify.error.general'
 }
 
+// The real Feishu and Lark begin responses use these exact launcher URLs.
+const verificationEndpoint = /^https:\/\/open\.(?:feishu\.cn|larksuite\.com)(?::443)?\/page\/launcher(?:\?|$)/
+
 export function safeVerificationUrl(raw: string | null) {
-  try {
-    const url = new URL(raw ?? '')
-    const host = url.hostname
-    if (url.protocol !== 'https:' || url.username || url.password || url.port) return null
-    if (host === 'accounts.feishu.cn' || host === 'accounts.larksuite.com') {
-      return url.href
-    }
-  } catch { /* Not a usable verification URL. */ }
-  return null
+  // Match before browser URL normalization, which can rewrite paths or userinfo.
+  if (!raw || /[\s#]/.test(raw) || !verificationEndpoint.test(raw)) return null
+  const url = new URL(raw)
+  return url.searchParams.has('device_code') ? null : url.href
 }
 
 export function useExpired(deadline: string | null) {
