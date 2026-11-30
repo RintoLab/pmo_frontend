@@ -1,0 +1,18 @@
+# Only send the app inputs listed below. No Git, dotenv or local tool config.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!index.html
+!tsconfig.json
+!src/
+!src/**
+!public/
+!public/**
+!scripts/
+# `*` only matches top-level entries; without this every file under scripts/ is re-included.
+scripts/*
+!scripts/generate-runtime-config.mjs
+**/.env*
+**/.git
+**/.git/**

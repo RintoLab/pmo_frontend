@@ -15,6 +15,8 @@ pnpm dev
 开发时 Vite 把 `/api` 与 `/socket` 代理到 Phoenix（默认 `http://localhost:4000`，
 改 `API_PROXY_TARGET` 可换目标）。
 
+与独立 Phoenix Compose 配对、核对实际后端并用 Pi 查询源码，见 [RINTO-32 联调试点](deploy/dev/README.md)。
+
 | 命令 | 说明 |
 |---|---|
 | `pnpm dev` | 开发服务器 |
