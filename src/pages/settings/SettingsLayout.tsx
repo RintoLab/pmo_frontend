@@ -1,4 +1,4 @@
-import { Bot, KeyRound, MessageSquareText, UserRound, Webhook } from 'lucide-react'
+import { Bell, Bot, KeyRound, MessageSquareText, UserRound, Webhook } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { cn } from '@/lib/utils'
@@ -15,6 +15,7 @@ const items: { to: string; labelKey: MessageKey; icon: ReactNode }[] = [
   },
   { to: '/settings/credentials', labelKey: 'nav.credentials', icon: <KeyRound /> },
   { to: '/settings/publish-webhooks', labelKey: 'nav.publishWebhooks', icon: <Webhook /> },
+  { to: '/settings/feishu-notify', labelKey: 'nav.feishuNotify', icon: <Bell /> },
 ]
 
 export function SettingsLayout() {
