@@ -61,6 +61,7 @@ pnpm dev
   计划 vs 实际甘特和难度校准；**计划落点完全读取 `/schedule`，不在前端推算**
 - **日历**：`/calendar` 按月查看产能，支持全天与部分请假
 - **看板 / WBS**：首页跨项目状态看板，项目详情页 WBS 树
+- **飞书通知**：在「设置 → 飞书通知」（`/settings/feishu-notify`）扫码开通、绑定收件人、验证并设置默认 bot。需配置飞书通知中继，见下文。
 - **多语言与主题**：zh-CN / en-US，14 套主题 + 文档字体字号与代码 / 图表副主题
 
 尚未接入的能力见 [docs/10-gaps.md](docs/10-gaps.md)。
@@ -88,6 +89,15 @@ pnpm dev
 将其生成为 `runtime-config.js` 中的 `resourceLinkAllowedHosts` 数组；发布并刷新页面后生效，
 浏览器不会实时订阅 Nacos。也可单独更新该运行时文件并刷新页面，无需重新打包应用代码。
 站内相对链接和 `rinto://` 链接继续支持；白名单外的网址保留原文，不触发资源查询。
+
+## 飞书通知联调
+
+RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a4f9a89`），接入后端 [PR #8](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/8) 的 `bd6ecf6e161fc8e980ecfde987f1f5d00ebf6127`。
+
+- 使用隔离数据库并执行迁移。在后端设置 `RINTO_NOTIFY_ENABLED=true`、`RINTO_NOTIFY_KEY_FILE`（服务端可读的受限密钥文件）、`RINTO_NOTIFY_LINK_ORIGINS`（此次验收链接的 HTTPS origin）。仅可信内网可访问通知接口。备用单聊绑定按后端 `deploy/notify-relay.md` 安装监听器并配置飞书权限；缺少监听能力时页面提示但不发口令。
+- 本机联调可用 `API_BASE_URL=/api/v1 API_TOKEN=<隔离实例的 PMO actor token> API_PROXY_TARGET=<后端地址> pnpm dev --host 127.0.0.1`。共享联调使用静态构建与受控 API 代理，不开放开发服务器或 Tidewave。不要把飞书应用密钥或中继密钥放入任何前端配置。
+- 页面使用 `/api/v1/notify` 管理接口，按 bot 状态显示测试进度、诊断码和测试回执 ID。内网复验可凭 ID 查 `GET /notify/{id}`，前端不代理中继报送或回执路由。扫码会话 ID 存在当前标签的会话存储；绑定口令只在签发它的页面临时显示，刷新不会恢复该口令。
+- 离线浏览器复验：`pnpm build && node scripts/check-feishu-notify.mjs`（可设 `CHROME_PATH`、`SCREENSHOT_DIR`）。实机需由本人扫码，确认手机收到「PMO 飞书通知测试」后再设为默认。测试私信用于核对收件人，不含原文链接；应另通过内网调用提交带许可链接的业务通知，并在手机验证跳转。
 
 ## 发布
 

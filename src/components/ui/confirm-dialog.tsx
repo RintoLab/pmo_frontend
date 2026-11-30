@@ -16,6 +16,7 @@ export function ConfirmDialog({
   loading = false,
   onConfirm,
   onCancel,
+  onCloseAutoFocus,
 }: {
   open: boolean
   title: string
@@ -27,12 +28,14 @@ export function ConfirmDialog({
   loading?: boolean
   onConfirm: () => void
   onCancel: () => void
+  onCloseAutoFocus?: (event: Event) => void
 }) {
   const t = useT()
   return (
     <Modal
       open={open}
       title={title}
+      onCloseAutoFocus={onCloseAutoFocus}
       onClose={() => {
         if (!loading) onCancel()
       }}
