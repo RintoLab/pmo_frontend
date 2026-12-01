@@ -8,7 +8,6 @@ import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
 import { HomePage } from '@/pages/HomePage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
 import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
-import { ActorsPage } from '@/pages/settings/ActorsPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { FeishuNotifyPage } from '@/pages/settings/notify/FeishuNotifyPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
@@ -56,7 +55,7 @@ export default function App() {
         <Route path="settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="/settings/profile" replace />} />
           <Route path="profile" element={<ProfilePage />} />
-          <Route path="actors" element={<ActorsPage />} />
+          <Route path="actors" element={<Navigate to="/settings/profile" replace />} />
           <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
           <Route path="credentials" element={<CredentialsPage />} />
           <Route path="publish-webhooks" element={<PublishWebhooksPage />} />

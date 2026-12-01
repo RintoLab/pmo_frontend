@@ -25,7 +25,6 @@ import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
-import { RequirementEstimation } from './RequirementEstimation'
 import { RequirementWorkload } from './RequirementWorkload'
 import { RequirementTasks } from './RequirementTasks'
 import { RequirementPriorityTag } from './RequirementPriorityTag'
@@ -75,7 +74,6 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const [archiving, setArchiving] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const priorityError = cards.prioritization.entries.find((entry) => entry.requirementId === id)?.error
   const busy = saving || prioritizing || archiving || openingChat
   const refresh = async () => { cards.changed() }
   const close = () => { if (!busy) cards.close() }
@@ -172,7 +170,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const { project, requirement, parent } = query.data
   const writable = project.status === 'active' && !requirement.archived_at
   const editable = writable && requirement.status === 'draft'
-  const canEstimate = writable && ['draft', 'analyzed', 'active'].includes(requirement.status)
+  const canUseActiveActions = writable && ['draft', 'analyzed', 'active'].includes(requirement.status)
   const estimateHeading = <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.workload.title')}</h2>
 
   return <>
@@ -241,7 +239,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         </span>}
         <RequirementStatusBadge status={requirement.status} disabled={busy || editing} saving={saving}
           onChange={writable ? (status) => void setStatus(status) : undefined} />
-        <RequirementPriorityTag id={id} priority={requirement.priority} readOnly={!canEstimate}
+        <RequirementPriorityTag priority={requirement.priority} readOnly={!canUseActiveActions}
           disabled={busy || editing} saving={prioritizing} onChange={(priority) => void setPriority(priority)} />
         {requirement.archived_at ? <Badge variant="muted">{t('status.archived')}</Badge> : null}
       </span>}
@@ -269,9 +267,9 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         </DropdownMenu> : null}
       </> : undefined}
     >
-      {errorPanel || actionError || priorityError || requirement.archived_at ? <div className="shrink-0 space-y-2 px-5 pt-4 md:px-7">
+      {errorPanel || actionError || requirement.archived_at ? <div className="shrink-0 space-y-2 px-5 pt-4 md:px-7">
         {errorPanel}
-        {actionError || priorityError ? <Alert variant="error">{actionError || priorityError}</Alert> : null}
+        {actionError ? <Alert variant="error">{actionError}</Alert> : null}
         {requirement.archived_at ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
       </div> : null}
       <div className="grid md:min-h-0 md:grid-cols-[minmax(0,1fr)_250px] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -291,10 +289,9 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             shortcuts={shortcutsQuery.status === 'success' ? shortcutsQuery.data : []}
             actionsError={!!shortcutsQuery.error} onRetry={() => void shortcutsQuery.reload()}
             disabled={busy || editing}
-            onLaunch={canEstimate && openConversation ? (prompt, focusKey) => void launchConversation(prompt, focusKey) : undefined} />
+            onLaunch={canUseActiveActions && openConversation ? (prompt, focusKey) => void launchConversation(prompt, focusKey) : undefined} />
           <section className="space-y-3 border-t border-border pt-5">
-            {canEstimate ? <RequirementEstimation ids={[requirement.id]} heading={estimateHeading}
-              disabled={busy || editing || !requirement.workload?.task_count} /> : estimateHeading}
+            {estimateHeading}
             <RequirementWorkload workload={requirement.workload} detailed />
           </section>
           <section className="mt-auto space-y-4 border-t border-border pt-5">

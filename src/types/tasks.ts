@@ -43,16 +43,6 @@ export interface TaskDependencies {
   dependents: Task[]
 }
 
-export type EstimationKind = 'difficulty' | 'time'
-
-/** 频道 `estimation` 终态。数字不在消息里，succeeded 之后要重新拉任务。 */
-export interface EstimationEvent {
-  job_id: number
-  kind: EstimationKind
-  status: 'succeeded' | 'failed'
-  error: string | null
-}
-
 export interface Task {
   id: string
   project_id: string

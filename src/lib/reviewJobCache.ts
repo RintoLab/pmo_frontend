@@ -6,7 +6,7 @@
  * 不补、「本次评审的 N 条」分组也拼不出来。所以这两样都得落到 localStorage，
  * 进页时拿 job id 去 GET /jobs/{id} 补查，拿快照去和最新批注列表做差集。
  *
- * 与 [estimationJobCache] 同一套路数；终态到达即清。
+ * 终态到达即清。
  */
 
 const STORAGE_KEY = 'pmo-review-jobs'

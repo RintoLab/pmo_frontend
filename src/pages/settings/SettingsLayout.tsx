@@ -1,4 +1,4 @@
-import { Bell, Bot, KeyRound, MessageSquareText, UserRound, Webhook } from 'lucide-react'
+import { Bell, KeyRound, MessageSquareText, UserRound, Webhook } from 'lucide-react'
 import { useContext, type ReactNode } from 'react'
 import { matchPath, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -8,7 +8,6 @@ import type { MessageKey } from '@/i18n'
 
 const items: { to: string; labelKey: MessageKey; icon: ReactNode }[] = [
   { to: '/settings/profile', labelKey: 'nav.profile', icon: <UserRound /> },
-  { to: '/settings/actors', labelKey: 'nav.actors', icon: <Bot /> },
   {
     to: '/settings/prompt-shortcuts',
     labelKey: 'nav.promptShortcuts',

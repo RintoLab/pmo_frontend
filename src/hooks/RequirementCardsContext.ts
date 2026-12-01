@@ -1,6 +1,4 @@
 import { createContext, useContext } from 'react'
-import type { useRequirementEstimation } from './useRequirementEstimation'
-import type { useRequirementPrioritization } from './useRequirementPrioritization'
 
 export interface RequirementCardTarget {
   slug: string
@@ -16,8 +14,6 @@ export interface RequirementCards {
   canGoBack: boolean
   revision: number
   changed: () => void
-  estimation: ReturnType<typeof useRequirementEstimation>
-  prioritization: ReturnType<typeof useRequirementPrioritization>
 }
 
 export const RequirementCardsContext = createContext<RequirementCards | null>(null)

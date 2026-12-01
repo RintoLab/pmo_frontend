@@ -2999,11 +2999,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             </Alert>
           ) : null}
           {missingDecompositionActor ? (
-            <Alert variant="warning" title={t('docs.decompose.noActor')}>
-              <Link to="/settings/actors" className="underline">
-                {t('docs.decompose.noActorLink')}
-              </Link>
-            </Alert>
+            <Alert variant="warning">{t('docs.decompose.noActor')}</Alert>
           ) : null}
           {fileError === 'not_formal' ? (
             <Alert variant="warning" title={t('docs.file.notFormal')}>

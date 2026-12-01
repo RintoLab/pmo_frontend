@@ -81,6 +81,7 @@ import {
 } from '@/lib/annotationDrag'
 import type { AnnCollabVisual } from '@/lib/annCollab'
 import { resolveAiModelSelection, type AiModelSelection } from '@/lib/aiModelSelection'
+import { ChatAgentControl, chatAgentCanSend, type ChatAgentControlState } from '@/components/chat/ChatAgentControl'
 import {
   attachmentIdsFromRefs,
   coalesceAdjacentAiTurns,
@@ -505,6 +506,7 @@ export function ConversationDetail({
   onShortcutApplied,
   /** 从批注跳入时，返回应回到该批注 */
   backToAnnotation = false,
+  agentControl,
   aiModelCatalog = [],
   aiSelection,
   attachmentActorId,
@@ -543,11 +545,13 @@ export function ConversationDetail({
   onPromptApplied?: () => void
   onShortcutApplied?: () => void
   backToAnnotation?: boolean
+  /** Selection is local to drafts; established chats supply a read-only identity. */
+  agentControl?: ChatAgentControlState
   aiModelCatalog?: readonly AiProviderModels[]
-  aiSelection: AiModelSelection | null
+  aiSelection?: AiModelSelection | null
   /** Human actor credited for image uploads. */
   attachmentActorId?: string | null
-  onAiSelectionChange: (selection: AiModelSelection) => void
+  onAiSelectionChange?: (selection: AiModelSelection) => void
   /** 手动标题会覆盖自动标题，后端负责标记 title_source=manual。 */
   onRename?: (title: string) => void | Promise<void>
   /** @ 引用菜单按当前页面优先展示的资源范围。 */
@@ -602,8 +606,12 @@ export function ConversationDetail({
     dismissedMentionStartRef.current = null
   })
   const [dragOverPanel, setDragOverPanel] = useState(false)
-  // 防御：即使上游偶发拆出多个 AI 碎片，展示层也合成一个回复块
-  const displayTurns = useMemo(() => coalesceAdjacentAiTurns(turns), [turns])
+  const composerReadOnly = agentControl?.kind === 'session' && Boolean(agentControl.readOnly)
+  // Multica turns are already canonical; preserve distinct persisted messages.
+  const displayTurns = useMemo(
+    () => agentControl ? turns : coalesceAdjacentAiTurns(turns),
+    [agentControl, turns],
+  )
   const {
     scrollRef,
     contentRef,
@@ -680,11 +688,12 @@ export function ConversationDetail({
   const thinkingLevels = selectedModel?.thinking_levels ?? []
   const declaredConversationMode = conversation.mode ?? 'actor'
   // 旧前端创建的无 Actor 草稿无法发送；在当前普通聊天 UI 中把它作为 chat 待迁移。
-  const usesChatModel = declaredConversationMode === 'chat' || !conversation.assistant_actor_id
-  const modelSelectionReady = Boolean(aiSelection && selectedModel)
-  const assistantSelectionReady = usesChatModel
-    ? modelSelectionReady
-    : Boolean(conversation.assistant_actor_id)
+  const usesChatModel = !agentControl && (declaredConversationMode === 'chat' || !conversation.assistant_actor_id)
+  const assistantSelectionReady = agentControl
+    ? chatAgentCanSend(agentControl)
+    : usesChatModel
+      ? Boolean(aiSelection && selectedModel)
+      : Boolean(conversation.assistant_actor_id)
   const backLabel = backToAnnotation ? t('conv.backToAnn') : t('conv.back')
   const activityStatus =
     pendingUi.length > 0 ? 'waiting' : streaming ? 'running' : 'ready'
@@ -955,7 +964,7 @@ export function ConversationDetail({
       await onSend(
         compacted.content,
         [...compacted.refs.map((item) => item.ref), ...attachmentRefs],
-        usesChatModel ? aiSelection : null,
+        usesChatModel ? aiSelection ?? null : null,
       )
       for (const item of sentAttachments) URL.revokeObjectURL(item.previewUrl)
     } catch {
@@ -983,12 +992,12 @@ export function ConversationDetail({
         dragOverPanel && 'bg-primary-soft/20 ring-2 ring-inset ring-primary/45',
       )}
       onDragEnter={(event) => {
-        if (!hasAnnotationDrag(event.dataTransfer)) return
+        if (composerReadOnly || !hasAnnotationDrag(event.dataTransfer)) return
         event.preventDefault()
         setDragOverPanel(true)
       }}
       onDragOver={(event) => {
-        if (!hasAnnotationDrag(event.dataTransfer)) return
+        if (composerReadOnly || !hasAnnotationDrag(event.dataTransfer)) return
         event.preventDefault()
         event.dataTransfer.dropEffect = 'copy'
         setDragOverPanel(true)
@@ -999,8 +1008,9 @@ export function ConversationDetail({
         setDragOverPanel(false)
       }}
       onDrop={(event) => {
-        if (submissionRef.current) {
+        if (composerReadOnly || submissionRef.current) {
           event.preventDefault()
+          setDragOverPanel(false)
           return
         }
         const items = readAnnotationDrag(event.dataTransfer)
@@ -1263,7 +1273,9 @@ export function ConversationDetail({
               ))}
             </div>
           ) : null}
-          {usesChatModel && aiModelOptions.length > 0 ? (
+          {agentControl ? (
+            <ChatAgentControl state={agentControl} disabled={Boolean(connecting || streaming || sending)} />
+          ) : usesChatModel && aiModelOptions.length > 0 ? (
             <div className="flex h-9 min-w-0 items-center gap-1 border-b border-border px-1.5">
               <Select
                 aria-label={`${t('actors.provider')} / ${t('actors.model')}`}
@@ -1283,7 +1295,7 @@ export function ConversationDetail({
                     provider: choice.provider,
                     model: choice.model.model,
                   })
-                  if (next) onAiSelectionChange(next)
+                  if (next) onAiSelectionChange?.(next)
                 }}
               />
               <Select
@@ -1295,7 +1307,7 @@ export function ConversationDetail({
                 options={thinkingLevels.map((level) => ({ value: level, label: level }))}
                 onValueChange={(thinking_level) => {
                   if (!aiSelection || !thinking_level) return
-                  onAiSelectionChange({ ...aiSelection, thinking_level })
+                  onAiSelectionChange?.({ ...aiSelection, thinking_level })
                 }}
               />
             </div>
@@ -1311,6 +1323,7 @@ export function ConversationDetail({
               type="file"
               accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"
               multiple
+              disabled={composerReadOnly}
               aria-label={t('conv.image.upload')}
               className="sr-only"
               onChange={(event) => addImages(event.target.files)}
@@ -1394,7 +1407,7 @@ export function ConversationDetail({
                     ? t('conv.composer.emptyPlaceholder')
                     : t('conv.composer.placeholder')
               }
-              disabled={Boolean(connecting) || sending}
+              disabled={composerReadOnly || Boolean(connecting) || sending}
               onKeyDown={(e) => {
                 // Escape 直接在输入框这一层消费。菜单卸载/重渲染不能参与焦点处理，
                 // 否则 selection 事件会用仍在文本里的 @ 把菜单再次打开。
@@ -1433,7 +1446,7 @@ export function ConversationDetail({
                 variant="ghost"
                 size="icon"
                 className="size-7 shrink-0"
-                disabled={Boolean(connecting) || sending || !attachmentActorId}
+                disabled={composerReadOnly || Boolean(connecting) || sending || !attachmentActorId}
                 aria-label={t('conv.image.upload')}
                 title={attachmentActorId ? t('conv.image.upload') : t('conv.needActors')}
                 onClick={() => attachmentInputRef.current?.click()}
@@ -1451,6 +1464,7 @@ export function ConversationDetail({
                     : t('conv.composer.expand')
                 }
                 aria-pressed={composerExpanded}
+                disabled={composerReadOnly}
                 title={
                   composerExpanded
                     ? t('conv.composer.collapse')

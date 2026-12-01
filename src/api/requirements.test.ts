@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { scheduleRequirement, prioritizeRequirement, estimateRequirements, archiveRequirement, createRequirement, getRequirement, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
+import { scheduleRequirement, archiveRequirement, createRequirement, getRequirement, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -19,20 +19,12 @@ describe('project requirement API', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/projects/alpha/requirements?parent_id=all&sort=updated', expect.objectContaining({ signal }))
   })
 
-  it('starts a direct priority update for only the named requirement', async () => {
-    const job = { id: 15, status: 'running' }
-    const fetchMock = vi.fn(async () => jsonResponse({ data: job }, 202))
+  it('sets priority manually without changing other requirement fields', async () => {
+    const data = { id: 'req/id', priority: 2 }
+    const fetchMock = vi.fn(async () => jsonResponse({ data }))
     vi.stubGlobal('fetch', fetchMock)
-    expect(await prioritizeRequirement('req/id')).toEqual({ data: job })
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/requirements/req%2Fid/prioritize', expect.objectContaining({ method: 'POST', body: '{}' }))
-  })
-
-  it('estimates multiple requirements without a project scope', async () => {
-    const entries = [{ requirement_id: 'a', title: 'A', job: { id: 12, status: 'running' }, reason: null }, { requirement_id: 'b', title: 'B', job: null, reason: 'no_tasks' }]
-    const fetchMock = vi.fn(async () => jsonResponse({ data: entries }, 202))
-    vi.stubGlobal('fetch', fetchMock)
-    expect(await estimateRequirements(['a', 'b'])).toEqual({ data: entries })
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/requirements/estimate', expect.objectContaining({ method: 'POST', body: JSON.stringify({ requirement_ids: ['a', 'b'] }) }))
+    expect(await updateRequirement('alpha', 'req/id', { priority: 2 })).toEqual({ data })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/projects/alpha/requirements/req%2Fid', expect.objectContaining({ method: 'PATCH', body: '{"priority":2}' }))
   })
 
   it('creates under the selected project without any repository association', async () => {
