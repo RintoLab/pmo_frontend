@@ -12,7 +12,7 @@ import { ProjectDetailPage } from './ProjectDetailPage'
 
 const mocks = vi.hoisted(() => ({
   useAsync: vi.fn(), reload: vi.fn(), tabs: vi.fn(), setSearchParams: vi.fn(),
-  tasks: vi.fn(), requirements: vi.fn(), settings: vi.fn(),
+  tasks: vi.fn(), requirements: vi.fn(), facts: vi.fn(), settings: vi.fn(),
 }))
 
 vi.mock('@/hooks/useAsync', () => ({ useAsync: mocks.useAsync }))
@@ -48,6 +48,12 @@ vi.mock('@/pages/requirements/RequirementsTab', () => ({
     return <div data-testid="requirements-body">Requirements content</div>
   },
 }))
+vi.mock('@/pages/knowledge/ProjectFactsTab', () => ({
+  ProjectFactsTab: (props: { project: Project }) => {
+    mocks.facts(props)
+    return <div data-testid="facts-body">Facts content</div>
+  },
+}))
 vi.mock('@/pages/projects/ProjectSettingsTab', () => ({
   ProjectSettingsTab: (props: { project: Project; onProjectReload: () => Promise<void> }) => {
     mocks.settings(props)
@@ -59,8 +65,8 @@ const project: Project = {
   id: 'p1', name: 'Project Atlas', slug: 'atlas', description: '  A shared project description  ',
   status: 'active', inserted_at: null, updated_at: null, repos: [],
 }
-const tabNames = ['tasks', 'requirements', 'settings'] as const
-const tabLabels = { tasks: 'project.tab.tasks', requirements: 'requirements.title', settings: 'project.tab.settings' } as const
+const tabNames = ['tasks', 'requirements', 'facts', 'settings'] as const
+const tabLabels = { tasks: 'project.tab.tasks', requirements: 'requirements.title', facts: 'knowledge.facts', settings: 'project.tab.settings' } as const
 
 function preload(state: AsyncState<Project>) {
   mocks.useAsync.mockReturnValue({ ...state, reload: mocks.reload })
@@ -84,13 +90,13 @@ beforeEach(() => {
 describe.each(['en-US', 'zh-CN'] as const)('ProjectDetailPage (%s)', (locale) => {
   it.each([
     ['', 'tasks'], ['?tab=unknown', 'tasks'], ['?tab=', 'tasks'], ['?tab=tasks', 'tasks'],
-    ['?tab=requirements', 'requirements'], ['?tab=settings', 'settings'],
+    ['?tab=requirements', 'requirements'], ['?tab=facts', 'facts'], ['?tab=settings', 'settings'],
   ] as const)('selects and renders only %s -> %s', (query, activeTab) => {
     const html = render(locale, query)
     expect(html).toContain(`aria-label="${translate(locale, 'project.tabsAria')}"`)
     const triggers = (html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [])
       .filter((button) => button.includes('role="tab"'))
-    expect(triggers).toHaveLength(3)
+    expect(triggers).toHaveLength(tabNames.length)
     for (const tab of tabNames) {
       const trigger = triggers.find((button) => button.includes(translate(locale, tabLabels[tab])))
       expect(trigger).toContain(`aria-selected="${tab === activeTab}"`)
@@ -140,11 +146,13 @@ describe('ProjectDetailPage tab changes', () => {
   it.each([
     ['tasks', 'requirements', 'requirements', null],
     ['tasks', 'settings', 'settings', null],
+    ['tasks', 'facts', 'facts', null],
+    ['facts', 'settings', 'settings', null],
     ['requirements', 'tasks', null, 'task-1'],
     ['settings', 'tasks', null, 'task-1'],
     ['settings', 'invalid', null, 'task-1'],
   ] as const)('changes %s to %s while retaining unrelated URL parameters', (from, to, expectedTab, expectedTask) => {
-    const query = `?tab=${from}&task=task-1&filter=mine&tag=one&tag=two&search=a%2Bb`
+    const query = `?tab=${from}&task=task-1&filter=mine&tag=one&tag=two&search=a%2Bb&fact=f1&evidence=r1`
     render('en-US', query)
     const props = mocks.tabs.mock.lastCall![0] as ComponentProps<typeof Tabs>
     expect(props.onValueChange).toEqual(expect.any(Function))
@@ -159,6 +167,8 @@ describe('ProjectDetailPage tab changes', () => {
     expect(previous.toString()).toBe(new URLSearchParams(query).toString())
     expect(next.get('tab')).toBe(expectedTab)
     expect(next.get('task')).toBe(expectedTask)
+    expect(next.get('fact')).toBe(expectedTab === 'facts' ? 'f1' : null)
+    expect(next.get('evidence')).toBe(expectedTab === 'facts' ? 'r1' : null)
     expect(next.get('filter')).toBe('mine')
     expect(next.getAll('tag')).toEqual(['one', 'two'])
     expect(next.get('search')).toBe('a+b')

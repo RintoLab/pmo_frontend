@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { CalendarDays, Files, Filter, FolderKanban, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
+import { BookOpen, CalendarDays, Files, Filter, FolderKanban, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
@@ -21,6 +21,7 @@ import { listProjects } from '@/api/projects'
 const destinations = [
   { to: '/worksets', label: 'worksets.title', icon: Layers },
   { to: '/documents', label: 'nav.documents', icon: Files },
+  { to: '/habits', label: 'knowledge.habits', icon: BookOpen },
   { to: '/planning', label: 'nav.planning', icon: PanelsTopLeft },
   { to: '/calendar', label: 'nav.calendar', icon: CalendarDays },
   { to: '/conversations', label: 'nav.sessions', icon: MessagesSquare },
@@ -41,7 +42,8 @@ export function AppShell() {
   }, [])
   const { t } = useI18n()
   const { pathname, key: locationKey } = useLocation()
-  const destination = destinations.find(({ to }) => pathname === to || pathname.startsWith(to + '/'))
+  const skillsRoute = pathname === '/skills' || pathname.startsWith('/skills/')
+  const destination = skillsRoute ? destinations.find(({ to }) => to === '/habits') : destinations.find(({ to }) => pathname === to || pathname.startsWith(to + '/'))
   const isProject = pathname.startsWith('/projects/')
   const isSettings = pathname.startsWith('/settings')
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
@@ -53,7 +55,7 @@ export function AppShell() {
   const label = t(projectPicker || isProject ? 'nav.projects' : isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const [desktopPanel, setDesktopPanel] = useState<boolean | null>(null)
-  const hasRouteMenu = isProject || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
+  const hasRouteMenu = destination?.to === '/habits' || isProject || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
   const showPanelToggle = hasRouteMenu || projectPicker
   const desktopOpen = projectPicker || (hasRouteMenu && desktopPanel !== false)
   const [mobilePanelPath, setMobilePanelPath] = useState<string | null>(null)
@@ -143,7 +145,7 @@ export function AppShell() {
                         className={cn('workbench-activity-item', (projectPicker || isProject) && 'is-current')}
                         onClick={openProjectPicker}><FolderKanban aria-hidden /></button>
                       {destinations.map(({ to, label, icon: Icon }) => (
-                        <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className="workbench-activity-item">
+                        <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className={cn('workbench-activity-item', skillsRoute && to === '/habits' && 'is-current')}>
                           <Icon aria-hidden />
                         </NavLink>
                       ))}

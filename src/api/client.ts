@@ -9,6 +9,9 @@ export type RequestOptions = {
   method?: HttpMethod
   body?: unknown
   signal?: AbortSignal
+  headers?: Record<string, string>
+  credentials?: RequestCredentials
+  redirect?: RequestRedirect
   /** Skip JSON parse for 204 etc. */
   expectEmpty?: boolean
 }
@@ -18,7 +21,7 @@ function buildUrl(path: string): string {
   return `${config.apiBaseUrl}${normalized}`
 }
 
-function buildHeaders(hasJsonBody: boolean, accept = 'application/json'): HeadersInit {
+function buildHeaders(hasJsonBody: boolean, accept = 'application/json'): Record<string, string> {
   const headers: Record<string, string> = { Accept: accept }
   if (hasJsonBody) {
     headers['Content-Type'] = 'application/json'
@@ -39,13 +42,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     response = await fetch(buildUrl(path), {
       method,
-      headers: buildHeaders(hasBody && !isFormData),
+      headers: { ...buildHeaders(hasBody && !isFormData), ...options.headers },
       body: hasBody
         ? isFormData
           ? (options.body as FormData)
           : JSON.stringify(options.body)
         : undefined,
       signal: options.signal,
+      credentials: options.credentials,
+      redirect: options.redirect,
     })
   } catch (err) {
     const message =

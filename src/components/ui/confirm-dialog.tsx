@@ -12,6 +12,7 @@ export function ConfirmDialog({
   title,
   children,
   confirmLabel,
+  actionId,
   danger = true,
   loading = false,
   onConfirm,
@@ -23,6 +24,7 @@ export function ConfirmDialog({
   children: ReactNode
   /** 确认按钮文案，缺省为 common.confirm */
   confirmLabel?: string
+  actionId?: string
   /** 危险操作用红色按钮；普通确认传 false 使用主色按钮 */
   danger?: boolean
   loading?: boolean
@@ -45,6 +47,7 @@ export function ConfirmDialog({
             {t('common.cancel')}
           </Button>
           <Button
+            data-action-id={actionId}
             variant={danger ? 'danger' : 'primary'}
             loading={loading}
             onClick={onConfirm}
