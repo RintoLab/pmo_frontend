@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Bot, ChevronLeft, MessageSquarePlus, MessagesSquare, X } from 'lucide-react'
+import { Bot, MessageSquarePlus, MessagesSquare, X } from 'lucide-react'
 import { AnnotationCard } from '@/components/docs/AnnotationCard'
-import { AnnTopicButton } from '@/components/docs/ConversationPanel'
-import { annCollabVisual } from '@/lib/annCollab'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Spinner } from '@/components/ui/spinner'
@@ -10,7 +8,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n/context'
 import { partitionAnnotations } from '@/lib/annotations'
 import { cn } from '@/lib/utils'
-import type { ConversationListItem } from '@/types/conversations'
 import type { Annotation } from '@/types/docs'
 
 /** @deprecated 话题已独立成栏；保留类型以免旧引用炸掉 */
@@ -21,7 +18,6 @@ export type SidebarView = 'annotations' | 'conversations' | 'detail'
  */
 export function AnnotationSidebar({
   annotations,
-  conversations = [],
   loading,
   activeId,
   highlightedIds,
@@ -35,10 +31,6 @@ export function AnnotationSidebar({
   onDeleteReply,
   onDelete,
   busyId,
-  onOpenConversation,
-  /** 从话题点进批注后，可跳回该话题 */
-  returnToTopic = null,
-  onReturnToTopic,
   /** 「本次评审的 N 条」临时分组：只显示这批 id；null = 不启用 */
   reviewFilter = null,
   onClearReviewFilter,
@@ -48,7 +40,6 @@ export function AnnotationSidebar({
   className,
 }: {
   annotations: Annotation[]
-  conversations?: ConversationListItem[]
   loading?: boolean
   activeId?: string | null
   /** 话题详情打开时高亮的批注 id 集合 */
@@ -63,10 +54,6 @@ export function AnnotationSidebar({
   onDeleteReply?: (ann: Annotation, replyId: string) => Promise<void> | void
   onDelete?: (ann: Annotation) => void
   busyId?: string | null
-  /** conversationId, fromAnnotationId */
-  onOpenConversation?: (id: string, fromAnnotationId?: string) => void
-  returnToTopic?: { id: string; title: string } | null
-  onReturnToTopic?: () => void
   reviewFilter?: ReadonlySet<string> | null
   onClearReviewFilter?: () => void
   onRequestReview?: () => void
@@ -96,17 +83,6 @@ export function AnnotationSidebar({
     ? confirmed.filter((ann) => reviewFilter?.has(ann.id))
     : confirmed
 
-  const convsByAnnId = useMemo(() => {
-    const map = new Map<string, ConversationListItem[]>()
-    for (const c of conversations) {
-      for (const aid of c.annotation_ids) {
-        const list = map.get(aid) ?? []
-        list.push(c)
-        map.set(aid, list)
-      }
-    }
-    return map
-  }, [conversations])
 
   async function submitDocLevel() {
     if (!onCreateDocLevel || !body.trim()) return
@@ -158,19 +134,6 @@ export function AnnotationSidebar({
           </div>
         </header>
 
-        {returnToTopic && onReturnToTopic ? (
-          <button
-            type="button"
-            onClick={onReturnToTopic}
-            className="flex shrink-0 cursor-pointer items-center gap-2 border-b border-primary/20 bg-primary-soft/40 px-3 py-2 text-left transition-colors hover:bg-primary-soft/70"
-            title={t('conv.returnToTopicTitle', { title: returnToTopic.title })}
-          >
-            <ChevronLeft className="size-3.5 shrink-0 text-primary" />
-            <span className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-primary">
-              {t('conv.returnToTopicTitle', { title: returnToTopic.title })}
-            </span>
-          </button>
-        ) : null}
 
         {filtering && reviewFilter ? (
           <div className="flex shrink-0 items-center gap-1.5 border-b border-primary/20 bg-primary-soft/40 px-3 py-2">
@@ -258,13 +221,6 @@ export function AnnotationSidebar({
                   key={ann.id}
                   annotation={ann}
                   active={activeId === ann.id || highlight.has(ann.id)}
-                  collabGlyph={
-                    <AnnTopicButton
-                      visual={annCollabVisual(ann, conversations)}
-                      conversations={convsByAnnId.get(ann.id) ?? []}
-                      onOpen={(id) => onOpenConversation?.(id, ann.id)}
-                    />
-                  }
                   onFocus={onSelectAnnotation}
                   onHover={onHoverAnnotation}
                   onConfirm={onConfirm}

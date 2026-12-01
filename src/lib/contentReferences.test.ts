@@ -97,9 +97,7 @@ describe('reference routes', () => {
     expect(referenceRoute(resolved('task', 'rinto://task/task-1'))).toBe(
       '/planning?task=task-1',
     )
-    expect(referenceRoute(resolved('conversation', 'rinto://conversation/topic-1'))).toBe(
-      '/conversations',
-    )
+    expect(referenceRoute({ ...resolved('document', 'rinto://conversation/topic-1'), type: 'conversation', state: 'unknown_type' })).toBeNull()
   })
 
   it('routes requirements using their resolved project and keeps unavailable targets inert', () => {
@@ -164,14 +162,4 @@ describe('backlink routes', () => {
     ).toBe('/planning?task=task%2F1')
   })
 
-  it('keeps message sources display-only without a conversation id', () => {
-    expect(
-      backlinkRoute({
-        ...base,
-        source_type: 'message',
-        source_id: 'message-1',
-        document_id: null,
-      }),
-    ).toBeNull()
-  })
 })

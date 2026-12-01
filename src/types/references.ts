@@ -9,7 +9,6 @@ export type ReferenceType =
   | 'annotation'
   | 'proposal'
   | 'task'
-  | 'conversation'
   | 'attachment'
 
 export interface ResolvedReference {
@@ -34,7 +33,6 @@ export type BacklinkSourceType =
   | 'annotation'
   | 'annotation_reply'
   | 'task'
-  | 'message'
 
 export interface Backlink {
   source_type: BacklinkSourceType

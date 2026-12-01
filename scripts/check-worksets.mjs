@@ -235,7 +235,7 @@ try {
   assert.ok(writes.every(({ path }) => path.startsWith('/worksets')))
   assert.equal(revisions.length, 5)
   assert.deepEqual(errors, [])
-  console.log('Workset UI passed: independent creation, direct save, preview, draft recovery, stale conflict, reconciliation, history restore, completion, default-open/completed/all filters, workset link copy and failure feedback, reopening, metadata edits, archive and restore; no project, ordinary-document or Pi calls.')
+  console.log('Workset UI passed: independent creation, direct save, preview, draft recovery, stale conflict, reconciliation, history restore, completion, default-open/completed/all filters, workset link copy and failure feedback, reopening, metadata edits, archive and restore; no project or ordinary-document calls.')
 } catch (error) {
   if (page) console.error(await page.locator('body').innerText())
   throw error

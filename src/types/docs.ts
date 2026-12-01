@@ -166,7 +166,6 @@ export interface BlockProposal {
   /** 同一次提案写进同一个空隙的若干插入共用一个 run，按 run_ordinal 排written 顺序。 */
   run_id: string | null
   run_ordinal: number | null
-  conversation_id: string | null
   actor_id: string
   /** update / insert 有内容；delete / move 没有。 */
   content: string | null
@@ -200,7 +199,6 @@ export type ProposalInput =
   | { kind: 'title'; content: string; base_revision_id: string }
 
 export type BlockProposalCreateInput = {
-  conversation_id: string
   change_summary?: string | null
   input: ProposalInput
 }
@@ -255,7 +253,6 @@ export type ProposalCommitInput = {
   /** 本次明确选择的提案。必填，且是发布内容的全部 —— 服务端不推断任何东西。 */
   proposal_ids: string[]
   confirm_annotation_ids?: string[]
-  source_conversation_id?: string | null
   change_summary?: string | null
 }
 
@@ -274,47 +271,10 @@ export type ProposalCommitResponse = {
   meta: ProposalCommitMeta
 }
 
-/** GET /documents/{id}/conversations/{cid}/blocks 的话题视角块。 */
-export type ConversationDocumentBlock = {
-  block_id: string
-  position: number
-  content: string
-  proposal_id: string | null
-  proposed: boolean
-  other_proposals: number
-}
-
-export type ConversationDocumentBlocksResponse = {
-  data: ConversationDocumentBlock[]
-  revision_id: string
-  title: string | null
-  /** 这个话题挂着但叠不上去的改动，以及为什么。 */
-  unapplicable: { proposal_id: string; reason: string }[]
-}
-
-// ---- 整体评审 / 跨文档工作集（2026-08-31 批次） ------------------------------
 
 /** 一次整体评审最多收的文档数；超了服务端整批拒，前端在选择器里就该挡住 */
 export const REVIEW_MAX_DOCUMENTS = 8
 
-/**
- * GET /conversations/{id}/proposals 的一个分组：一篇文档 + 挂在它上面的 live 提案。
- * 文档顺序 = 话题最先碰到它的顺序（服务端排好）。
- */
-export interface WorkingSetEntry {
-  document: Document
-  proposals: (BlockProposal & {
-    /** 同一个槽上还有别人的 live 提案；没裁决前这条提交不了 */
-    contended: boolean
-  })[]
-}
-
-/** 跨文档审核界面的一次读：整个话题现在挂着什么 */
-export interface ConversationWorkingSet {
-  document_count: number
-  proposal_count: number
-  documents: WorkingSetEntry[]
-}
 
 /** POST /commits 的单条 = 单篇发布入参 + document_id */
 export type BatchCommitEntry = ProposalCommitInput & {

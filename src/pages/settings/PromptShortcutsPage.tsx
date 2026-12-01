@@ -49,7 +49,6 @@ const RESOURCE_TYPES: PromptShortcutResourceType[] = [
   'annotation',
   'attachment',
   'block',
-  'conversation',
   'document',
   'project',
   'proposal',

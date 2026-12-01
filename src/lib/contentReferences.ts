@@ -71,15 +71,12 @@ export function referenceRoute(reference: ResolvedReference): string | null {
       return key ? `/projects/${encodeURIComponent(key)}` : null
     case 'task':
       return key ? `/planning?task=${encodeURIComponent(key)}` : null
-    case 'conversation':
-      return '/conversations'
     case 'attachment':
     default:
       return null
   }
 }
 
-/** Backlink responses do not expose a conversation id for message sources. */
 export function backlinkRoute(backlink: Backlink): string | null {
   switch (backlink.source_type) {
     case 'document_block':
@@ -90,7 +87,6 @@ export function backlinkRoute(backlink: Backlink): string | null {
         : null
     case 'task':
       return `/planning?task=${encodeURIComponent(backlink.source_id)}`
-    case 'message':
     default:
       return null
   }

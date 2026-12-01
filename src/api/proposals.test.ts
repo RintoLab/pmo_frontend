@@ -3,11 +3,9 @@ import {
   adoptProposal,
   commitMany,
   commitProposalSelection,
-  getConversationWorkingSet,
-  getConversationDocumentBlocks,
   listContentions,
   listProposals,
-  parseWorkingSet,
+  proposeBlock,
   rejectProposal,
   unadoptProposal,
   updateProposalStaged,
@@ -32,11 +30,10 @@ describe('proposal API', () => {
     await listProposals('doc/1', {
       status: 'live',
       block_id: 'block 1',
-      conversation_id: 'topic/1',
     })
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/documents/doc%2F1/proposals?status=live&block_id=block+1&conversation_id=topic%2F1',
+      '/api/v1/documents/doc%2F1/proposals?status=live&block_id=block+1',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -60,23 +57,13 @@ describe('proposal API', () => {
     expect(result[0].reason).toBe('competing_text')
   })
 
-  it('reads a topic\'s derived view, and what could not be laid over it', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({
-      data: [],
-      revision_id: 'revision-2',
-      title: 'Doc',
-      unapplicable: [{ proposal_id: 'p-9', reason: 'target_deleted' }],
-    }))
+  it('submits a proposal against a document revision without a topic', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
-
-    const result = await getConversationDocumentBlocks('doc/1', 'topic/1')
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/documents/doc%2F1/conversations/topic%2F1/blocks',
-      expect.objectContaining({ method: 'GET' }),
-    )
-    expect(result.revision_id).toBe('revision-2')
-    expect(result.unapplicable[0].reason).toBe('target_deleted')
+    const input = { input: { kind: 'title' as const, content: 'New title', base_revision_id: 'r1' } }
+    await proposeBlock('doc/1', input)
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/documents/doc%2F1/proposals',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }))
   })
 
   it('sets staged with an explicit boolean', async () => {
@@ -154,93 +141,6 @@ describe('proposal API', () => {
   })
 })
 
-describe('conversation working set', () => {
-  const workingSetBody = {
-    document_count: 2,
-    proposal_count: 3,
-    documents: [
-      {
-        document: {
-          id: 'doc-1',
-          latest_revision: { id: 'rev-1', title: '需求文档' },
-        },
-        proposals: [
-          { id: 'p-1', scope: 'block', block_id: 'b-1', contended: false },
-          { id: 'p-2', scope: 'block', block_id: 'b-2', contended: true },
-        ],
-      },
-      {
-        document: {
-          id: 'doc-2',
-          latest_revision: { id: 'rev-2', title: '接口文档' },
-        },
-        proposals: [{ id: 'p-3', scope: 'block', block_id: 'b-9', contended: false }],
-      },
-    ],
-  }
-
-  it('fetches the working set of one conversation', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: workingSetBody }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    const res = await getConversationWorkingSet('topic/1')
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/conversations/topic%2F1/proposals',
-      expect.objectContaining({ method: 'GET' }),
-    )
-    expect(res.data.document_count).toBe(2)
-    expect(res.data.proposal_count).toBe(3)
-    expect(res.data.documents[0].proposals[1].contended).toBe(true)
-    // contended 缺席时按 false 归一
-    expect(res.data.documents[1].proposals[0].contended).toBe(false)
-  })
-
-  it('accepts a title proposal with a null block id', () => {
-    const parsed = parseWorkingSet({
-      document_count: 1,
-      proposal_count: 2,
-      documents: [{
-        document: workingSetBody.documents[0].document,
-        proposals: [
-          { id: 'p-title', scope: 'title', block_id: null, contended: true },
-          { id: 'p-block', scope: 'block', block_id: 'b-1', contended: false },
-        ],
-      }],
-    })
-
-    expect(parsed?.documents[0].proposals.map((proposal) => proposal.scope)).toEqual([
-      'title',
-      'block',
-    ])
-  })
-
-  it('rejects malformed working sets instead of passing them through', () => {
-    expect(parseWorkingSet(null)).toBeNull()
-    expect(parseWorkingSet({})).toBeNull()
-    expect(parseWorkingSet({ documents: [], document_count: 0 })).toBeNull()
-    expect(
-      parseWorkingSet({ ...workingSetBody, documents: [{ document: null }] }),
-    ).toBeNull()
-    expect(
-      parseWorkingSet({
-        ...workingSetBody,
-        documents: [{ document: workingSetBody.documents[0].document }],
-      }),
-    ).toBeNull()
-    expect(
-      parseWorkingSet({
-        document_count: 1,
-        proposal_count: 1,
-        documents: [{
-          document: workingSetBody.documents[0].document,
-          proposals: [{ id: 'legacy', scope: 'document', block_id: null }],
-        }],
-      }),
-    ).toBeNull()
-  })
-})
-
 describe('batch commit', () => {
   it('posts one /commits call with every entry, order preserved', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [{ id: 'r-1' }, { id: 'r-2' }] }, 201))
@@ -251,7 +151,6 @@ describe('batch commit', () => {
         document_id: 'doc-1',
         base_revision_id: 'rev-1',
         proposal_ids: ['p-1'],
-        source_conversation_id: 'topic-1',
         change_summary: null,
       },
       {

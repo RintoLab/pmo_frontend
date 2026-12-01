@@ -25,7 +25,6 @@ function proposal(id: string, decidedAt: string | null): BlockProposal {
     after_block_id: null,
     run_id: null,
     run_ordinal: null,
-    conversation_id: 'conversation',
     actor_id: 'actor',
     content: id,
     change_summary: null,

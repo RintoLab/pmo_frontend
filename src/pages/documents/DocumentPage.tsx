@@ -26,7 +26,6 @@ import {
   unconfirmAnnotation,
 } from '@/api/annotations'
 import { listActors } from '@/api/actors'
-import { listAnnotationConversations, listConversations } from '@/api/conversations'
 import {
   fileBreakdownDocument,
   formalizeDocument,
@@ -48,7 +47,6 @@ import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { listProjects } from '@/api/projects'
 import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
 import { DocumentActionsMenu } from '@/components/docs/DocumentActionsMenu'
-import { WorkingSetReviewDialog } from '@/components/docs/WorkingSetReviewDialog'
 import { ConversationDock } from '@/components/chat/ConversationDock'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { ConversationChatPanel, type ConversationChatPanelHandle } from '@/components/chat/ConversationChatPanel'
@@ -97,7 +95,7 @@ import {
   type TextMarkSpec,
 } from '@/lib/annotations'
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
-import { buildConvAnnotationMap, resolveActors, toListItem, uniqueIds } from '@/lib/conversations'
+import { resolveActors, uniqueIds } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
 import { formatDateTime } from '@/lib/format'
 import {
@@ -178,11 +176,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       (await listAnnotations(docId, { confirmed: false }, signal)).data,
     [docId],
   )
-  const conversationsQuery = useAsync(
-    async (signal) =>
-      (await listConversations({ document_id: docId }, signal)).data,
-    [docId],
-  )
   const actorsQuery = useAsync(
     async (signal) => (await listActors(signal)).data,
     [],
@@ -228,36 +221,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }, [isDemo, reloadProposals, reloadContentions])
 
-  /** 本篇批注 → 话题反查（派生 annotation_ids / 文档级过滤） */
-  const annotationIdKey = useMemo(
-    () =>
-      (annotationsQuery.data ?? [])
-        .map((a) => a.id)
-        .slice()
-        .sort()
-        .join(','),
-    [annotationsQuery.data],
-  )
-  const convLinksQuery = useAsync(async (signal) => {
-    const anns = annotationsQuery.data ?? []
-    if (!docId || anns.length === 0) {
-      return buildConvAnnotationMap([])
-    }
-    const pairs = await Promise.all(
-      anns.map(async (a) => {
-        try {
-          const res = await listAnnotationConversations(docId, a.id, signal)
-          return {
-            annotationId: a.id,
-            conversationIds: res.data.map((c) => c.id),
-          }
-        } catch {
-          return { annotationId: a.id, conversationIds: [] as string[] }
-        }
-      }),
-    )
-    return buildConvAnnotationMap(pairs)
-  }, [docId, annotationIdKey, annotationsQuery.data])
 
   const { settings, updateSettings } = useDocReaderSettings()
   const [mode, setMode] = useState<Mode>('read')
@@ -271,7 +234,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const [topicPanelOpen, setTopicPanelOpen] = useState(false)
   const [topicPanelExpanded, setTopicPanelExpanded] = useState(false)
   const [reviewTopicProposalIds, setReviewTopicProposalIds] = useState<string[]>([])
-  const [provenanceConversationId, setProvenanceConversationId] = useState<string | null>(null)
   const chatPanel = useRef<ConversationChatPanelHandle>(null)
   const [selectionRect, setSelectionRect] = useState<DOMRect | null>(null)
   const [actionMenuOpen, setActionMenuOpen] = useState(false)
@@ -299,7 +261,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   useEffect(() => {
     setDeleteAnnotationTarget(null)
     setUnconfirmAnnotationTarget(null)
-    setProvenanceConversationId(null)
   }, [docId, isDemo])
 
   const doc = docQuery.data
@@ -543,10 +504,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     () => resolveActors((actorsQuery.data ?? []).filter((a) => a.enabled)),
     [actorsQuery.data],
   )
-  // Local topics remain provenance for annotations and proposals, never chat history.
-  const conversations = useMemo(() => (conversationsQuery.data ?? []).map((conversation) =>
-    toListItem(conversation, { annotation_ids: convLinksQuery.data?.get(conversation.id) ?? [] }),
-  ), [conversationsQuery.data, convLinksQuery.data])
   const contextAnnIdSet = useMemo(() => new Set(contextAnnotationIds), [contextAnnotationIds])
   const project = useMemo(() => {
     if (!doc?.project_id) return null
@@ -1397,7 +1354,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           proposals={liveProposals}
           blocks={blocks}
           actors={actorsQuery.data ?? []}
-          conversations={conversationsQuery.data ?? []}
           annotations={annotations}
           baseRevisionId={proposalReviewRevisionId}
           documentTitle={title}
@@ -2021,7 +1977,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               <AnnotationSidebar
                 presentation="rail"
                 annotations={annotations}
-                conversations={conversations}
                 loading={
                   annotationsQuery.status === 'loading' && !annotationsQuery.data
                 }
@@ -2047,7 +2002,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 onDeleteReply={handleDeleteReply}
                 onDelete={setDeleteAnnotationTarget}
                 busyId={busyId}
-                onOpenConversation={(id) => setProvenanceConversationId(id)}
                 onRequestReview={() => { void handleNewConversation([], { shortcutLabel: '通读文档' }) }}
                 className="min-h-0 flex-1"
               />
@@ -2084,23 +2038,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           }}
         />
       </ConversationDock>
-      {provenanceConversationId && !isDemo ? (
-        <WorkingSetReviewDialog
-          key={provenanceConversationId}
-          open
-          conversationId={provenanceConversationId}
-          conversationTitle={conversations.find((item) => item.id === provenanceConversationId)?.title || t('conv.untitled')}
-          onOpenChange={(open) => { if (!open) setProvenanceConversationId(null) }}
-          onCommitted={(result) => {
-            flash.success(t('proposal.workingSet.success', { n: result.proposals, docs: result.documents }))
-            void Promise.all([docQuery.reload(), revisionsQuery.reload(), reloadAnnotations(), reloadProposals(), reloadContentions()])
-          }}
-          onResolveContention={(targetDocId, proposal) => {
-            if (targetDocId === docId) openProposalReview(proposal.id)
-            else navigate(`/documents/${encodeURIComponent(targetDocId)}/review?proposal=${encodeURIComponent(proposal.id)}`)
-          }}
-        />
-      ) : null}
 
       <SelectionActionMenu
         visible={

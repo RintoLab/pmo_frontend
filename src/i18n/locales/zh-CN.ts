@@ -1650,7 +1650,7 @@ export default {
     'HTTPS 认证时的 username 占位，GitHub 常用 token 本身作密码、用户名任意',
   'credentials.tokenHintEdit': '留空表示不修改现有 token',
   'credentials.tokenHintNew': '创建后不可再读出',
-  'credentials.note': '这里不是 LLM API key。AI 模型凭据由服务器上的 pi 自管，PMO 不读不写。',
+  'credentials.note': '这里管理代码仓库凭据，不是模型 API 密钥。',
 
   // 快捷提示语
   'promptShortcuts.title': '快捷提示语',
@@ -1716,7 +1716,6 @@ export default {
   'chat.status.busy': '处理中',
   'chat.status.error': '连接失败（{reason}）',
   'chat.status.expired': '会话已过期',
-  'chat.status.piNotFound': '服务端找不到 pi',
   'chat.status.timeout': '连接超时',
   'chat.status.exited': '会话已结束',
   'chat.status.closed': '已断开',
@@ -1742,24 +1741,6 @@ export default {
     '删除「{name}」？会关闭服务端进程，对话无法恢复。',
 
   // 会话管理页
-  'sessions.title': 'AI 会话',
-  'sessions.desc': '管理本机记录的 AI 对话。右下角气泡是当前会话的快速入口。',
-  'sessions.new': '新建会话',
-  'sessions.open': '打开',
-  'sessions.rename': '重命名',
-  'sessions.renameTitle': '重命名会话',
-  'sessions.nameLabel': '标题',
-  'sessions.namePlaceholder': '给这段对话起个名字',
-  'sessions.openQuick': '打开快速会话',
-  'sessions.emptyTitle': '还没有会话',
-  'sessions.emptyDesc': '新建一个开始聊。会话列表保存在本机；服务端进程在 BEAM 重启后会丢失。',
-  'sessions.noteTitle': '关于持久化',
-  'sessions.note':
-    '会话进程只活在服务端内存里，列表与标题存在浏览器本地。BEAM 或 pi 重启后，旧会话会失效，需要新建。删除会话会向服务端发送 close。',
-  'sessions.noPreview': '暂无消息',
-  'sessions.updatedAt': '更新于 {time}',
-  'sessions.badge.active': '当前',
-  'sessions.badge.dead': '已失效',
 
   'knowledge.habits': '习惯',
   'knowledge.skills': '正式 skill',

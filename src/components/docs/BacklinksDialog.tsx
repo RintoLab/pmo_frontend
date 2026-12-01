@@ -6,7 +6,6 @@ import {
   Link2,
   ListTodo,
   MessageSquare,
-  MessagesSquare,
   Reply,
 } from 'lucide-react'
 import { listBacklinks } from '@/api/references'
@@ -42,8 +41,6 @@ function sourceIcon(type: BacklinkSourceType): ReactNode {
       return <Reply className={className} aria-hidden="true" />
     case 'task':
       return <ListTodo className={className} aria-hidden="true" />
-    case 'message':
-      return <MessagesSquare className={className} aria-hidden="true" />
   }
 }
 

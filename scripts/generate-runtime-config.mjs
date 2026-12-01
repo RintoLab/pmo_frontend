@@ -15,7 +15,7 @@ for (const path of envFiles) {
   try {
     Object.assign(env, parseEnv(await readFile(path, 'utf8')))
   } catch (error) {
-    // pi 会阻止子进程直接读取受保护的 .env；其中的值已由 mise 注入环境。
+    // 受保护的 .env 可能不可读；部署方也可直接注入环境变量。
     if (!['ENOENT', 'EACCES', 'EPERM'].includes(error?.code)) throw error
   }
 }

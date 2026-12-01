@@ -17,7 +17,7 @@ container=$("${fe[@]}" ps -q web)
 docker inspect --format '{{.Config.Hostname}}' "$container"
 ```
 
-记录用于构建的实际 checkout SHA（需可复验时从干净 worktree 构建）并保留 Compose 项目和容器标识。容器不复制 Git、dotenv、Pi 配置或发布脚本。当前根配置在联调模式下拒绝缺失或不合法的后端目标，不回落到本地 4000。业务测试所需的一次性 sandbox token 仅用于测试请求，不交给源码工具。
+记录用于构建的实际 checkout SHA（需可复验时从干净 worktree 构建）并保留 Compose 项目和容器标识。容器不复制 Git、dotenv、任务配置或发布脚本。当前根配置在联调模式下拒绝缺失或不合法的后端目标，不回落到本地 4000。业务测试所需的一次性 sandbox token 仅用于测试请求，不交给源码工具。
 
 配对可独立选择前后端 worktree。若前端旧 checkout 没有本模板，从**包含新模板**的 checkout 执行上面的命令，在实例 env 中另设：
 
@@ -28,15 +28,11 @@ PMO_DEV_FRONTEND_DOCKERFILE=/absolute/path/to/template-checkout/deploy/dev/Docke
 
 镜像加载旧 checkout **自己的** `vite.config.ts` 和锁文件；该 checkout 必须有根 Vite 配置。旧版本可能仍启用 AINotation、使用旧 Tidewave/TypeScript 组合，或放宽 Vite Host/CORS 限制；只能用于受信回环联调，不能把新版本的源码工具验收结论套用到旧版本。不为旧版本挂载另一份配置或悄悄换 ref。
 
-## 在任务 Pi 中注册与验收
+## 在任务的 MCP 客户端中注册与验收
 
-仓库 `.pi/mcp.json` 的 `localhost:5173`（前端）和后端仓的 `localhost:4000` 是**各自单仓默认值**，不是跨 worktree 的地址。只在受信的任务目录注册 `tw_frontend` / `tw_backend`，不改全局配置，不覆盖现有 API 文档 MCP，不提交实际端口或凭据。以下变量只取两位提供方明确交付的 URL；同宿主时前端 URL 使用 `compose port` 确认的回环地址及路径 `/tidewave/mcp?include_browser_tools=false`，后端使用交接的完整 URL。若无法访问该私有地址，向提供方报告，不猜端口、不回退 `main`。
+只在受信的任务目录注册 `tw_frontend` / `tw_backend`，不改全局配置，不覆盖现有 API 文档 MCP，不提交实际端口或凭据。注册地址只取两位提供方明确交付的 URL；同宿主时前端 URL 使用 `compose port` 确认的回环地址及路径 `/tidewave/mcp?include_browser_tools=false`，后端使用交接的完整 URL。若无法访问该私有地址，向提供方报告，不猜端口、不回退 `main`。
 
-```sh
-pi mcp add -l tw_frontend --url "$FRONTEND_MCP_URL"
-pi mcp add -l tw_backend --url "$BACKEND_MCP_URL"
-# 已开的 Pi 执行 /reload；首次使用需审查并信任任务配置。
-```
+在客户端的任务级配置中，将 `tw_frontend` 和 `tw_backend` 分别指向已核对的前、后端 HTTP MCP URL。重新加载配置后再验收。
 
 - 先用各自的 `project_eval` 核对身份。前端核对交接中的容器 hostname（例如执行 `return process.env.HOSTNAME`），与提供方记录的 worktree/SHA 对照；后端按其交接核对 `RINTO_INSTANCE_ID`、`RINTO_WORKTREE_SHA`，如有容器标识也应核对。身份不符立刻停止。
 - 前端分别调用 `tw_frontend.get_source_location`、`tw_frontend.get_docs`，参数均为 `{"reference":"src/lib/annotations.ts:normalizeSelectionText"}`。应定位到该函数并读回「折叠选区空白，保留词间单空格」。后端查交接中目标独有的函数或实现。仅看到工具列表不算通过。
@@ -45,6 +41,6 @@ pi mcp add -l tw_backend --url "$BACKEND_MCP_URL"
 
 ## 重建与清理
 
-只操作已核实归属的实例。后端仅重映射宿主端口时，Vite 的内网代理目标不变；更换后端项目或实例时，更新实例 env 后重建前端。在任一实例重建前暂停工具调用，提供方重新交付地址及身份；用同名 `pi mcp add -l` 更新（作废则用 `pi mcp remove -l tw_frontend` / `tw_backend`），已开的 Pi 执行 `/reload`，重新核对身份及目标特有实现后再继续。
+只操作已核实归属的实例。后端仅重映射宿主端口时，Vite 的内网代理目标不变；更换后端项目或实例时，更新实例 env 后重建前端。在任一实例重建前暂停工具调用，提供方重新交付地址及身份；更新或撤销对应的客户端注册并重新加载，重新核对身份及目标特有实现后再继续。
 
 消费方验收并确认用毕后，撤销任务注册，通知提供方清理。前端提供方确认 `ps` 所示容器归属后，用原参数执行 `"${fe[@]}" down`，让后端提供方随后清理自己的实例和私有卷。前端 `down` 不删除后端网络或数据库；不要停其他工作区实例或清理共用预览入口。
