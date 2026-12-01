@@ -333,6 +333,8 @@ const dict: Record<MessageKey, string> = {
   'nav.context.show': 'Show context panel',
   'nav.context.hide': 'Hide context panel',
   'nav.filters': 'Workset filters',
+  'nav.workspace': 'Workspace',
+  'nav.location': 'Workbench path',
   'nav.main': 'Main navigation',
   'nav.home': 'Home',
   'nav.projects': 'Projects',

@@ -120,7 +120,7 @@ try {
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('heading', { name: 'Cross-session audit' }).waitFor()
   await page.getByText('In progress', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'New workset document', exact: true }).click()
   await page.getByLabel('Document title', { exact: true }).fill('Roadmap')
   await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click()
   await page.getByLabel('Markdown content', { exact: true }).fill('# First findings\n\nDo not fix yet.')

@@ -3,6 +3,8 @@
     --wb-activity-width: 48px;
     --wb-context-width: 220px;
     --wb-status-height: 24px;
+    --wb-trail-height: var(--wb-status-height);
+    --wb-tools-height: var(--wb-status-height);
   }
 
   .workbench-activity { width: var(--wb-activity-width); }
@@ -16,7 +18,7 @@
     box-sizing: content-box;
   }
 
-  .workbench-activity-item, .workbench-project, .workbench-icon,
+  .workbench-activity-item, .workbench-icon,
   .workbench-status-action, .workbench-filter {
     cursor: pointer;
     display: flex;
@@ -45,25 +47,56 @@
     background: currentColor;
     content: '';
   }
-  .workbench-activity-item:focus-visible, .workbench-project:focus-visible, .workbench-icon:focus-visible,
+  .workbench-activity-item:focus-visible, .workbench-icon:focus-visible,
   .workbench-filter:focus-visible, .workset-row a:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
   .workbench-icon { width: 28px; height: 28px; border-radius: 3px; }
   .workbench-icon svg { width: 15px; height: 15px; }
-  .workbench-project {
-    width: 100%;
-    min-height: 32px;
-    gap: 8px;
-    padding: 0 8px;
-    color: var(--text-h);
-    background: var(--bg-muted);
+  .workbench-location-slot:empty,
+  .workbench-location-slot:not(:empty):not(.hidden) + .workbench-location-fallback { display: none; }
+  .workbench-short-path {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     border: 1px solid var(--border);
     border-radius: 3px;
+    background: var(--bg-elevated);
+    color: var(--text-h);
+    font: 12px/20px var(--mono);
+    padding: 0 7px;
   }
-  .workbench-project:hover, .workbench-project[data-state='open'] { background: var(--bg-hover); }
-  .workbench-project > svg:first-child { color: var(--accent); }
+  .workbench-status-tools { height: var(--wb-tools-height); }
+  .workbench-trail ol {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 100%;
+    height: var(--wb-trail-height);
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .workbench-trail li { flex: none; }
+  .workbench-trail a, .workbench-trail button, .workbench-trail-current {
+    display: block;
+    padding: 0 5px;
+    color: inherit;
+    line-height: var(--wb-trail-height);
+  }
+  .workbench-trail a, .workbench-trail button { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .workbench-trail a:hover, .workbench-trail button:hover, .workbench-trail-current {
+    background: rgb(0 0 0 / 22%);
+  }
+  .workbench-trail a:focus-visible, .workbench-trail button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: -2px;
+  }
+  .workbench-trail-current { font-weight: 600; }
+  .workbench-trail-separator { opacity: 0.8; }
   .workbench-status-action {
     height: 100%;
     min-width: 28px;
@@ -89,7 +122,7 @@
   }
   .workbench-filter svg { width: 13px; height: 13px; flex: none; }
   .workbench-filter:hover { background: var(--bg-hover); }
-  .workbench-filter[aria-pressed='true'] {
+  .workbench-filter:is([aria-pressed='true'], [aria-current='page'], [data-state='active']) {
     background: var(--accent-soft);
     color: color-mix(in srgb, var(--accent) 60%, var(--text-h));
     font-weight: 600;
@@ -116,13 +149,22 @@
 
   @media (width <= 640px) {
     .workbench { --wb-activity-width: 44px; --wb-status-height: 44px; }
+    .workbench:has(.workbench-status .workbench-location-slot:not(.hidden) .workbench-trail-current:nth-child(n+5)) {
+      --wb-status-height: 72px;
+      --wb-trail-height: 28px;
+      --wb-tools-height: 44px;
+    }
+    .workbench-status:has(.workbench-location-slot:not(.hidden) .workbench-trail-current:nth-child(n+5)) {
+      flex-direction: column;
+      row-gap: 0;
+    }
+    .workbench-status .workbench-location-slot { align-self: stretch; }
     .workbench-context {
       position: absolute;
-      inset: 0 auto 0 var(--wb-activity-width);
+      inset: 0 auto 0 0;
       z-index: 20;
-      width: min(240px, calc(100% - var(--wb-activity-width)));
+      width: min(240px, 100%);
     }
-    .workbench-tabs { height: 44px; }
     .workbench-activity-item, .workbench-filter { min-height: 44px; }
     .workbench-icon, .workbench-status-action { min-width: 44px; min-height: 44px; }
     .workbench-chat { inset-inline-start: calc(var(--wb-activity-width) + var(--wb-dock-gap)); width: auto; }

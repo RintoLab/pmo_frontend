@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useContext, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   BarChart3,
@@ -20,6 +20,8 @@ import {
 import { listRequirementOverview, scheduleRequirement } from '@/api/requirements'
 import { listProjects } from '@/api/projects'
 import { TaskBoard } from '@/components/board/TaskBoard'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import { CalibrationPanel } from '@/components/planning/CalibrationPanel'
@@ -46,18 +48,24 @@ import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import type { ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
 
-const TABS = ['board', 'gantt', 'schedule', 'calibration'] as const
-type PlanningTab = (typeof TABS)[number]
+const PLANNING_MENU = [
+  { value: 'board', icon: LayoutGrid },
+  { value: 'gantt', icon: GanttChart },
+  { value: 'schedule', icon: LayoutDashboard },
+  { value: 'calibration', icon: BarChart3 },
+] as const
+type PlanningTab = (typeof PLANNING_MENU)[number]['value']
 const TASK_PARAM = 'task'
 
 function planningTab(value: string | null): PlanningTab {
-  return value && (TABS as readonly string[]).includes(value)
+  return value && PLANNING_MENU.some((item) => item.value === value)
     ? (value as PlanningTab)
     : 'board'
 }
 
 export function PlanningPage() {
   const { t, locale } = useI18n()
+  const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const [params, setParams] = useSearchParams()
   const tab = planningTab(params.get('tab'))
@@ -252,6 +260,7 @@ export function PlanningPage() {
 
   return (
     <div className={cn('flex flex-col gap-4', tab === 'board' ? 'min-h-0 flex-1' : 'shrink-0 pb-12')}>
+      <WorkbenchLocation title={t('nav.planning')} ancestors={[{ label: t('nav.planning'), to: '/planning' }]} current={t(`planning.tab.${tab}`)} />
       <header className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div>
           <div className="flex items-center gap-2 text-primary">
@@ -304,8 +313,11 @@ export function PlanningPage() {
 
       <Tabs
         value={tab}
+        orientation="vertical"
+        activationMode="manual"
         className={tab === 'board' ? 'min-h-0 flex-1' : undefined}
         onValueChange={(value) => {
+          workbench?.dismissMobilePanel()
           setParams((previous) => {
             const next = new URLSearchParams(previous)
             if (value === 'board') next.delete('tab')
@@ -315,27 +327,14 @@ export function PlanningPage() {
           })
         }}
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
-          <TabsList variant="line" aria-label={t('planning.tabsAria')}>
-            <TabsTrigger value="board" variant="line">
-              <LayoutGrid />
-              {t('planning.tab.board')}
-            </TabsTrigger>
-            <TabsTrigger value="gantt" variant="line">
-              <GanttChart />
-              {t('planning.tab.gantt')}
-            </TabsTrigger>
-            <TabsTrigger value="schedule" variant="line">
-              <LayoutDashboard />
-              {t('planning.tab.schedule')}
-            </TabsTrigger>
-            <TabsTrigger value="calibration" variant="line">
-              <BarChart3 />
-              {t('planning.tab.calibration')}
-            </TabsTrigger>
+        <WorkbenchPanel>
+          <TabsList variant="menu" aria-label={t('planning.tabsAria')}>
+            {PLANNING_MENU.map(({ value, icon: Icon }) => <TabsTrigger key={value} value={value} variant="menu">
+              <Icon aria-hidden />{t(`planning.tab.${value}`)}
+            </TabsTrigger>)}
           </TabsList>
-
-          {tab !== 'schedule' ? (
+        </WorkbenchPanel>
+        {tab !== 'schedule' && (
             <div className="w-56">
               <Select
                 aria-label={t('planning.projectFilter')}
@@ -359,8 +358,7 @@ export function PlanningPage() {
                 }}
               />
             </div>
-          ) : null}
-        </div>
+        )}
 
         <TabsContent value="board" className="min-h-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col">
           {boardQuery.error ? (

@@ -310,6 +310,8 @@ export default {
   'nav.context.show': '显示上下文面板',
   'nav.context.hide': '隐藏上下文面板',
   'nav.filters': '工作集筛选',
+  'nav.workspace': '工作区',
+  'nav.location': '工作台路径',
   'nav.main': '主导航',
   'nav.home': '首页',
   'nav.projects': '项目',

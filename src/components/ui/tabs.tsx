@@ -26,6 +26,7 @@ const tabsListVariants = cva('', {
     variant: {
       pill: 'inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-full border border-border bg-muted/60 p-1',
       line: 'inline-flex w-full max-w-full flex-wrap items-center gap-0 border-b border-border',
+      menu: 'flex flex-col gap-0.5 p-2',
     },
   },
   defaultVariants: {
@@ -43,6 +44,7 @@ const tabsTriggerVariants = cva(
   {
     variants: {
       variant: {
+        menu: 'workbench-filter justify-start whitespace-normal',
         pill: [
           'rounded-full px-3.5 py-1.5 text-[0.9rem] text-muted-foreground',
           'hover:text-card-foreground',

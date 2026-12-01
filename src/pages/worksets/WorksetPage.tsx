@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom'
 import { Archive, Check, Copy, FileText, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, createWorksetDocument, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -14,7 +16,6 @@ import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
-import { cn } from '@/lib/utils'
 import { worksetUri } from '@/lib/worksetLinks'
 import { WorksetDocumentPanel } from './WorksetDocumentPanel'
 import { WorksetForm } from './WorksetForm'
@@ -26,6 +27,7 @@ export function WorksetPage() {
 
 function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; documentId?: string }) {
   const { t } = useI18n()
+  const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const navigate = useNavigate()
   const query = useAsync(async (signal) => (await getWorkset(worksetId, signal)).data, [worksetId])
@@ -62,10 +64,20 @@ function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; docume
     ? <Alert variant="error">{query.error.summary}<Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
     : <Spinner />
 
+  const worksetPath = `/worksets/${worksetId}`
+  const currentDocument = workset.documents.find((document) => document.id === documentId)
+  const documentMenuClick = (event: React.MouseEvent) => {
+    if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) workbench?.dismissMobilePanel()
+  }
+
   return <div className="flex flex-col gap-5">
+    <WorkbenchLocation title={workset.title} depth={1} ancestors={[
+      { label: t('worksets.title'), to: '/worksets' },
+      { label: workset.title, to: worksetPath },
+    ]} current={documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')} />
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
-        <div className="mb-2 text-sm text-muted-foreground"><Link to="/worksets">{t('worksets.title')}</Link></div>
+        {!workbench && <div className="mb-2 text-sm text-muted-foreground"><Link to="/worksets">{t('worksets.title')}</Link></div>}
         <div className="flex flex-wrap items-center gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold">
           <button type="button" title={t('worksets.copyReference')} aria-description={t('worksets.copyReference')}
             className="max-w-full cursor-pointer rounded-sm text-left hover:text-primary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
@@ -96,18 +108,24 @@ function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; docume
     </header>
     {error || query.error ? <Alert variant="error">{error || query.error?.summary}</Alert> : null}
     {workset.archived_at ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
-    <div className="grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3">
-        <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{t('worksets.documents')}</h2><Button size="sm" disabled={!!workset.archived_at} onClick={() => { setTitle(''); setError(''); setCreating(true) }}><Plus className="size-4" />{t('common.create')}</Button></div>
-        <NavLink end to={`/worksets/${worksetId}`} className={({ isActive }) => cn('rounded-lg px-3 py-2 text-sm no-underline', isActive ? 'bg-primary-soft text-primary' : 'text-muted-foreground hover:bg-muted')}>{t('worksets.overview')}</NavLink>
-        <nav aria-label={t('worksets.documents')} className="flex max-h-[55vh] flex-col gap-1 overflow-y-auto">
-          {workset.documents.map((doc) => <NavLink key={doc.id} to={`/worksets/${worksetId}/documents/${doc.id}`} className={({ isActive }) => cn('flex gap-2 rounded-lg px-3 py-2 text-sm no-underline', isActive ? 'bg-primary-soft text-primary' : 'text-muted-foreground hover:bg-muted')}><FileText className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{doc.title}</span></NavLink>)}
+    <WorkbenchPanel>
+      <div className="flex flex-col gap-1 p-2">
+        <NavLink end to={worksetPath} className="workbench-filter" onClick={documentMenuClick}>{t('worksets.overview')}</NavLink>
+        <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2 pt-2">
+          <h2 className="min-w-0 font-sans text-xs">{t('worksets.documents')}</h2>
+          <Button size="icon" variant="ghost" aria-label={t('worksets.newDocument')} title={t('worksets.newDocument')} disabled={!!workset.archived_at}
+            onClick={() => { setTitle(''); setError(''); setCreating(true) }}><Plus aria-hidden className="size-4" /></Button>
+        </div>
+        <nav aria-label={t('worksets.documents')} className="flex flex-col gap-0.5">
+          {workset.documents.map((doc) => <NavLink key={doc.id} to={`${worksetPath}/documents/${doc.id}`} className="workbench-filter" onClick={documentMenuClick}>
+            <FileText aria-hidden /><span className="min-w-0 break-words">{doc.title}</span>
+          </NavLink>)}
         </nav>
-        {workset.documents.length === 0 ? <p className="px-3 py-2 text-sm text-muted-foreground">{t('worksets.noDocuments')}</p> : null}
-      </aside>
-      {documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
-        : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
-    </div>
+        {workset.documents.length === 0 && <p className="px-2 py-2 text-muted-foreground">{t('worksets.noDocuments')}</p>}
+      </div>
+    </WorkbenchPanel>
+    {documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
+      : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }} /> : null}
     </Modal>

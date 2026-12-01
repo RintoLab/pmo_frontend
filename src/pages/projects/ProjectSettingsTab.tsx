@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Archive,
@@ -20,6 +20,8 @@ import {
   updateProjectRepo,
 } from '@/api/repos'
 import { RepoSyncStatus } from '@/components/projects/RepoSyncStatus'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -49,7 +51,6 @@ import {
   repoSyncSnapshotChanged,
   suggestedRepoNameFromGitUrl,
 } from '@/lib/repoSync'
-import { cn } from '@/lib/utils'
 import type {
   Project,
   ProjectRepo,
@@ -110,6 +111,7 @@ export function ProjectSettingsTab({
   const { t } = useI18n()
   const flash = useFlash()
   const [activeSection, setActiveSection] = useState<SettingsSection>('general')
+  const workbench = useContext(WorkbenchContext)
 
   const credentialsQuery = useAsync(
     async (signal) => (await listRepoCredentials(signal)).data,
@@ -504,28 +506,34 @@ export function ProjectSettingsTab({
     }
   }
 
+  function selectSection(section: SettingsSection) {
+    setActiveSection(section)
+    workbench?.dismissMobilePanel()
+  }
+
   return (
-    <div className="grid grid-cols-1 items-start gap-5 py-1 md:grid-cols-[220px_minmax(0,1fr)] md:gap-9">
-      <aside>
-        <h2 className="px-2.5 pb-3 text-[1.1rem]">{t('project.settings.title')}</h2>
-        <nav
-          className="flex flex-row flex-wrap gap-1.5 md:flex-col md:gap-0.5"
-          aria-label={t('project.settings.navAria')}
-        >
+    <div className="min-w-0 py-1">
+      {workbench && <WorkbenchLocation title={t('project.settings.title')} depth={2} ancestors={[
+        { label: t('nav.projects'), onSelect: workbench.openProjectPicker },
+        { label: project.name, to: `/projects/${project.slug}` },
+        { label: t('project.settings.title'), onSelect: () => selectSection('general') },
+      ]} current={t(activeSection === 'general' ? 'project.settings.general' : 'project.repos')} />}
+      <WorkbenchPanel>
+        <nav className="flex flex-col gap-0.5 p-2" aria-label={t('project.settings.navAria')}>
           <SettingsNavItem
             active={activeSection === 'general'}
-            icon={<Settings />}
+            icon={<Settings aria-hidden />}
             label={t('project.settings.general')}
-            onClick={() => setActiveSection('general')}
+            onClick={() => selectSection('general')}
           />
           <SettingsNavItem
             active={activeSection === 'repositories'}
-            icon={<FolderGit2 />}
+            icon={<FolderGit2 aria-hidden />}
             label={t('project.repos')}
-            onClick={() => setActiveSection('repositories')}
+            onClick={() => selectSection('repositories')}
           />
         </nav>
-      </aside>
+      </WorkbenchPanel>
 
       <div className="min-w-0">
         {activeSection === 'general' ? (
@@ -862,11 +870,7 @@ function SettingsNavItem({
     <button
       type="button"
       aria-current={active ? 'page' : undefined}
-      className={cn(
-        'relative flex cursor-pointer items-center gap-2.5 rounded-md py-[7px] pr-2.5 pl-3 text-left text-[0.92rem] text-foreground transition-colors hover:bg-accent max-md:w-auto md:w-full [&_svg]:size-4 [&_svg]:text-muted-foreground',
-        active &&
-          'bg-muted font-semibold text-heading [&_svg]:text-primary max-md:before:hidden before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary',
-      )}
+      className="workbench-filter"
       onClick={onClick}
     >
       {icon}

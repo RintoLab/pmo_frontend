@@ -69,6 +69,7 @@ import {
 import { DocumentActionsMenu } from '@/components/docs/DecompositionPanel'
 import { WorkingSetReviewButton } from '@/components/docs/WorkingSetReviewDialog'
 import { ConversationDock } from '@/components/chat/ConversationDock'
+import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import {
   ConversationDetail,
   ConversationList,
@@ -2763,6 +2764,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
+      {!isDemo && <WorkbenchLocation title={title} depth={1} ancestors={[
+        { label: t('nav.documents'), to: '/documents' },
+        ...(reviewMode ? [{ label: title, to: `/documents/${docId}` }] : []),
+      ]} current={reviewMode ? t('proposal.review.title') : title} />}
       <div
         className={cn(
           'mx-auto flex min-h-0 w-full flex-1 flex-col',

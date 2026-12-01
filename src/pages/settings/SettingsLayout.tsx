@@ -1,7 +1,8 @@
 import { Bell, Bot, KeyRound, MessageSquareText, UserRound, Webhook } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
-import { cn } from '@/lib/utils'
+import { useContext, type ReactNode } from 'react'
+import { matchPath, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
@@ -20,32 +21,23 @@ const items: { to: string; labelKey: MessageKey; icon: ReactNode }[] = [
 
 export function SettingsLayout() {
   const { t } = useI18n()
-  return (
-    <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[230px_minmax(0,1fr)] md:gap-9">
-      <aside className="md:sticky md:top-[84px]">
-        <h1 className="px-2.5 pb-3 text-[1.15rem]">{t('nav.settings')}</h1>
-        <nav className="flex flex-row flex-wrap gap-1.5 md:flex-col md:gap-0.5" aria-label={t('nav.settings')}>
-          {items.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) =>
-                cn(
-                  'relative flex items-center gap-2.5 rounded-md py-[7px] pr-2.5 pl-3 text-[0.92rem] text-foreground no-underline transition-colors hover:bg-accent hover:no-underline [&_svg]:size-4 [&_svg]:text-muted-foreground',
-                  isActive &&
-                    'bg-muted font-semibold text-heading [&_svg]:text-primary max-md:before:hidden before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary',
-                )
-              }
-            >
-              {item.icon}
-              <span>{t(item.labelKey)}</span>
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
-      <div className="min-w-0">
-        <Outlet />
-      </div>
-    </div>
-  )
+  const { pathname } = useLocation()
+  const workbench = useContext(WorkbenchContext)
+  const current = items.find((item) => matchPath(item.to, pathname))
+  const section = t('nav.settings')
+
+  return <>
+    {current && <WorkbenchLocation title={section} ancestors={[{ label: section, to: '/settings' }]}
+      current={t(current.labelKey)} />}
+    <WorkbenchPanel>
+      <nav className="flex flex-col gap-0.5 p-2" aria-label={section}>
+        {items.map((item) => <NavLink key={item.to} to={item.to} className="workbench-filter" onClick={(event) => {
+          if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) workbench?.dismissMobilePanel()
+        }}>
+          {item.icon}<span>{t(item.labelKey)}</span>
+        </NavLink>)}
+      </nav>
+    </WorkbenchPanel>
+    <Outlet />
+  </>
 }

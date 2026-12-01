@@ -1,35 +1,33 @@
-import { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ChevronDown, FolderKanban, Plus } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
+import { NavLink, useNavigate } from 'react-router-dom'
+import { ChevronRight, FolderKanban, Plus } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { createProject } from '@/api/projects'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, TextArea, TextInput } from '@/components/ui/field'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import type { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { slugify } from '@/lib/format'
-import { cn } from '@/lib/utils'
 import type { ProjectSummary, ProjectCreateInput } from '@/types/api'
 
 const emptyProjectForm: ProjectCreateInput = { name: '', slug: '', description: '' }
 
-export function ProjectsMenu({ variant = 'activity', projectsQuery }: {
-  variant?: 'activity' | 'context'
+export function ProjectsMenu({ projectsQuery, onChoose }: {
   projectsQuery: ReturnType<typeof useAsync<ProjectSummary[]>>
+  onChoose: () => void
 }) {
   const { t } = useI18n()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
-  const [open, setOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [projectForm, setProjectForm] = useState<ProjectCreateInput>(emptyProjectForm)
   const [slugTouched, setSlugTouched] = useState(false)
   const [createBusy, setCreateBusy] = useState(false)
   const [createError, setCreateError] = useState<ApiError | null>(null)
+  const newButton = useRef<HTMLButtonElement>(null)
 
   function openCreateProject() {
     setProjectForm(emptyProjectForm)
@@ -46,7 +44,7 @@ export function ProjectsMenu({ variant = 'activity', projectsQuery }: {
     }))
   }
 
-  async function submitProject(event: React.FormEvent) {
+  async function submitProject(event: FormEvent) {
     event.preventDefault()
     if (createBusy) return
     setCreateBusy(true)
@@ -58,182 +56,71 @@ export function ProjectsMenu({ variant = 'activity', projectsQuery }: {
         description: projectForm.description.trim(),
       })
       setCreateOpen(false)
-      setOpen(false)
       void projectsQuery.reload()
+      onChoose()
       navigate(`/projects/${project.slug}`)
     } catch (error) {
-      setCreateError(
-        error instanceof ApiError
-          ? error
-          : new ApiError({
-              status: 0,
-              code: 'unknown',
-              message: t('projects.createFailed'),
-            }),
-      )
+      setCreateError(error instanceof ApiError ? error : new ApiError({
+        status: 0,
+        code: 'unknown',
+        message: t('projects.createFailed'),
+      }))
     } finally {
       setCreateBusy(false)
     }
   }
 
-  return (
-    <Popover open={open} onOpenChange={(next) => {
-      if (createBusy) return
-      setOpen(next)
-      if (next) {
-        setCreateOpen(false)
-        void projectsQuery.reload()
-      }
-    }}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={variant === 'context' ? `Rinto PMO · ${t('nav.projects')}` : t('nav.projects')}
-          title={t('nav.projects')}
-          className={cn(
-            variant === 'activity' ? 'workbench-activity-item' : 'workbench-project',
-            /^\/projects\/[^/]+$/.test(pathname) && 'is-current',
-          )}
-        >
-          <FolderKanban aria-hidden className="size-4 shrink-0" />
-          {variant === 'context' && <>
-            <span className="min-w-0 flex-1 truncate text-left">Rinto PMO</span>
-            <ChevronDown aria-hidden className="size-3.5 shrink-0" />
-          </>}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        side={variant === 'activity' ? 'right' : 'bottom'}
-        align="start"
-        aria-label={t('nav.projects')}
-        className="w-80 max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-2"
-      >
-        {createOpen ? (
-          <form
-            id="nav-create-project-form"
-            className="flex flex-col gap-3.5"
-            onSubmit={submitProject}
-          >
-            <h2 className="px-0.5 font-semibold text-heading">{t('projects.new')}</h2>
-            {createError ? <Alert variant="error">{createError.summary}</Alert> : null}
-            <Field
-              label={t('projects.form.name')}
-              error={createError?.fieldErrors.name}
-            >
-              <TextInput
-                value={projectForm.name}
-                onChange={(event) => changeProjectName(event.target.value)}
-                placeholder={t('projects.form.namePlaceholder')}
-                required
-                autoFocus
-              />
-            </Field>
-            <Field
-              label={t('projects.form.slug')}
-              hint={t('projects.form.slugHint')}
-              error={createError?.fieldErrors.slug}
-            >
-              <TextInput
-                value={projectForm.slug.toUpperCase()}
-                onChange={(event) => {
-                  setSlugTouched(true)
-                  setProjectForm((previous) => ({
-                    ...previous,
-                    slug: event.target.value.toLowerCase(),
-                  }))
-                }}
-                pattern="^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$"
-                placeholder="pmo"
-                required
-              />
-            </Field>
-            <Field
-              label={t('projects.form.description')}
-              hint={t('projects.form.descriptionHint')}
-              error={createError?.fieldErrors.description}
-            >
-              <TextArea
-                value={projectForm.description}
-                onChange={(event) =>
-                  setProjectForm((previous) => ({
-                    ...previous,
-                    description: event.target.value,
-                  }))
-                }
-                rows={4}
-                placeholder={t('projects.form.descriptionPlaceholder')}
-                required
-              />
-            </Field>
-            <div className="flex justify-end gap-2 border-t border-border pt-3">
-              <Button disabled={createBusy} onClick={() => setCreateOpen(false)}>
-                {t('common.cancel')}
-              </Button>
-              <Button type="submit" variant="primary" loading={createBusy}>
-                {t('common.create')}
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <>
-            <div className="flex items-center justify-between px-2.5 py-2 text-xs font-semibold text-muted-foreground">
-              <span>{t('projects.title')}</span>
-              {projectsQuery.data ? <span>{projectsQuery.data.length}</span> : null}
-            </div>
-            {projectsQuery.error ? (
-              <Alert variant="error" title={t('common.loadFailed')}>
-                {projectsQuery.error.summary}
-                <Button size="sm" className="mt-2" onClick={() => void projectsQuery.reload()}>
-                  {t('common.retry')}
-                </Button>
-              </Alert>
-            ) : null}
-            {projectsQuery.status === 'loading' && !projectsQuery.data ? <Spinner /> : null}
-            {projectsQuery.data?.length === 0 ? (
-              <p className="px-2.5 py-4 text-sm text-muted-foreground">{t('projects.emptyTitle')}</p>
-            ) : null}
-            <div className="flex flex-col gap-0.5">
-              {projectsQuery.data?.map((project) => {
-                const current = pathname === `/projects/${project.slug}`
-                return (
-                  <Link
-                    key={project.id}
-                    to={`/projects/${project.slug}`}
-                    onClick={() => setOpen(false)}
-                    aria-current={current ? 'page' : undefined}
-                    className={cn(
-                      'flex items-start gap-2.5 rounded-md px-2.5 py-2.5 text-inherit no-underline transition-colors hover:bg-muted hover:no-underline focus-visible:outline-2 focus-visible:outline-ring',
-                      current && 'bg-primary-soft text-primary',
-                    )}
-                  >
-                    <FolderKanban aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-semibold">{project.name}</span>
-                      <code className="block text-xs uppercase text-muted-foreground">{project.slug}</code>
-                      <span className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                        {project.description || t('common.noDescription')}
-                      </span>
-                    </span>
-                    <Badge variant={project.status === 'active' ? 'success' : 'muted'}>
-                      {project.status === 'active' ? t('status.active') : t('status.archived')}
-                    </Badge>
-                  </Link>
-                )
-              })}
-            </div>
-            <div className="mt-1 border-t border-border pt-1">
-              <button
-                type="button"
-                onClick={openCreateProject}
-                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2.5 text-sm font-semibold text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <Plus aria-hidden className="size-4" />
-                {t('projects.new')}
-              </button>
-            </div>
-          </>
-        )}
-      </PopoverContent>
-    </Popover>
-  )
+  return <div className="px-2 pb-3">
+    {projectsQuery.error && <Alert variant="error" title={t('common.loadFailed')}>
+      {projectsQuery.error.summary}
+      <Button size="sm" className="mt-2" onClick={() => void projectsQuery.reload()}>{t('common.retry')}</Button>
+    </Alert>}
+    {projectsQuery.status === 'loading' && !projectsQuery.data && <Spinner />}
+    {projectsQuery.data?.length === 0 && <p className="px-2 py-4 text-muted-foreground">{t('projects.emptyTitle')}</p>}
+    <nav aria-label={t('nav.projects')} className="my-1 flex flex-col gap-0.5">
+      {projectsQuery.data?.map((project) => <NavLink key={project.id} to={`/projects/${project.slug}`} end onClick={(event) => {
+        if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) onChoose()
+      }} className="workbench-filter items-start py-2">
+        <FolderKanban aria-hidden className="mt-0.5 text-primary" />
+        <span className="min-w-0 flex-1">
+          <span className="block break-words font-semibold">{project.name}</span>
+          <code className="block truncate text-xs uppercase text-muted-foreground">{project.slug}</code>
+          <span className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground">{project.description || t('common.noDescription')}</span>
+          <Badge className="mt-1" variant={project.status === 'active' ? 'success' : 'muted'}>
+            {project.status === 'active' ? t('status.active') : t('status.archived')}
+          </Badge>
+        </span>
+        <ChevronRight aria-hidden className="mt-0.5" />
+      </NavLink>)}
+    </nav>
+    <div className="mt-1 border-t border-border pt-1">
+      <Button ref={newButton} variant="ghost" className="w-full justify-start" onClick={openCreateProject}>
+        <Plus aria-hidden className="size-4" />{t('projects.new')}
+      </Button>
+    </div>
+    <Modal open={createOpen} title={t('projects.new')} onClose={() => { if (!createBusy) setCreateOpen(false) }}
+      onCloseAutoFocus={(event) => { if (newButton.current) { event.preventDefault(); newButton.current.focus() } }}>
+      <form className="flex flex-col gap-3.5" onSubmit={(event) => void submitProject(event)}>
+        {createError && <Alert variant="error">{createError.summary}</Alert>}
+        <Field label={t('projects.form.name')} error={createError?.fieldErrors.name}>
+          <TextInput value={projectForm.name} onChange={(event) => changeProjectName(event.target.value)} placeholder={t('projects.form.namePlaceholder')} required />
+        </Field>
+        <Field label={t('projects.form.slug')} hint={t('projects.form.slugHint')} error={createError?.fieldErrors.slug}>
+          <TextInput value={projectForm.slug.toUpperCase()} onChange={(event) => {
+            setSlugTouched(true)
+            setProjectForm((previous) => ({ ...previous, slug: event.target.value.toLowerCase() }))
+          }} pattern="^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$" placeholder="pmo" required />
+        </Field>
+        <Field label={t('projects.form.description')} hint={t('projects.form.descriptionHint')} error={createError?.fieldErrors.description}>
+          <TextArea value={projectForm.description} onChange={(event) => {
+            setProjectForm((previous) => ({ ...previous, description: event.target.value }))
+          }} rows={4} placeholder={t('projects.form.descriptionPlaceholder')} required />
+        </Field>
+        <div className="flex justify-end gap-2 border-t border-border pt-3">
+          <Button disabled={createBusy} onClick={() => setCreateOpen(false)}>{t('common.cancel')}</Button>
+          <Button type="submit" variant="primary" loading={createBusy}>{t('common.create')}</Button>
+        </div>
+      </form>
+    </Modal>
+  </div>
 }

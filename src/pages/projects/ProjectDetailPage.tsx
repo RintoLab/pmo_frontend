@@ -1,10 +1,13 @@
+import { useContext } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { getProject } from '@/api/projects'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Archive, ChevronRight, CircleDot, ClipboardList, ListTodo, Settings } from 'lucide-react'
+import { Archive, CircleDot, ClipboardList, ListTodo, Settings } from 'lucide-react'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
@@ -13,12 +16,16 @@ import { RequirementsTab } from '@/pages/requirements/RequirementsTab'
 
 import { ProjectTasksTab } from './ProjectTasksTab'
 
-const PROJECT_TABS = ['tasks', 'requirements', 'settings'] as const
 const PROJECT_TASK_PARAM = 'task'
-type ProjectTab = (typeof PROJECT_TABS)[number]
+const PROJECT_MENU = [
+  { value: 'requirements', label: 'requirements.title', icon: ClipboardList },
+  { value: 'tasks', label: 'project.tab.tasks', icon: ListTodo },
+  { value: 'settings', label: 'project.tab.settings', icon: Settings },
+] as const
+type ProjectTab = (typeof PROJECT_MENU)[number]['value']
 
 function parseProjectTab(value: string | null): ProjectTab {
-  if (value && (PROJECT_TABS as readonly string[]).includes(value)) {
+  if (value && PROJECT_MENU.some((item) => item.value === value)) {
     return value as ProjectTab
   }
   return 'tasks'
@@ -29,7 +36,10 @@ export function ProjectDetailPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const { t } = useI18n()
+  const workbench = useContext(WorkbenchContext)
   const activeTab = parseProjectTab(searchParams.get('tab'))
+  const nestedSettings = workbench !== null && activeTab === 'settings'
+  const currentLabel = PROJECT_MENU.find(({ value }) => value === activeTab)?.label ?? 'project.tab.tasks'
 
   const projectQuery = useAsync(
     async (signal) => (await getProject(slug, signal)).data,
@@ -53,7 +63,7 @@ export function ProjectDetailPage() {
             <Button size="sm" onClick={() => void projectQuery.reload()}>
               {t('common.retry')}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => navigate('/')}>
+            <Button size="sm" variant="ghost" onClick={() => workbench ? workbench.openProjectPicker() : navigate('/')}>
               {t('common.backToList')}
             </Button>
           </div>
@@ -69,16 +79,15 @@ export function ProjectDetailPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      {workbench && !nestedSettings && <WorkbenchLocation title={project.name} depth={1} ancestors={[
+        { label: t('nav.projects'), onSelect: workbench.openProjectPicker },
+        { label: project.name, to: `/projects/${project.slug}` },
+      ]} current={t(currentLabel)} />}
       <header className="flex min-w-0 flex-col gap-2">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <Link to="/" className="shrink-0 text-muted-foreground transition-colors hover:text-primary">
-            {t('projects.title')}
-          </Link>
-          <ChevronRight aria-hidden className="size-3 shrink-0" />
-          <span className="truncate" title={project.slug}>{project.slug}</span>
-        </div>
+        {!workbench && <Link to="/" className="text-xs text-muted-foreground">{t('projects.title')}</Link>}
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <h1 className="min-w-0 break-words font-[family-name:var(--ui)] text-xl leading-snug font-semibold tracking-tight text-heading [overflow-wrap:anywhere]">{project.name}</h1>
+          <code className="max-w-full truncate text-xs text-muted-foreground" title={project.slug}>{project.slug}</code>
           <span className={cn('inline-flex items-center gap-1.5 text-xs text-muted-foreground', project.status === 'active' && 'text-success')}>
             {project.status === 'active' ? <CircleDot aria-hidden className="size-3" /> : <Archive aria-hidden className="size-3" />}
             {project.status === 'active' ? t('status.active') : t('status.archived')}
@@ -98,7 +107,10 @@ export function ProjectDetailPage() {
       <Tabs
         className="min-w-0 gap-5"
         value={activeTab}
+        orientation="vertical"
+        activationMode="manual"
         onValueChange={(value) => {
+          workbench?.dismissMobilePanel()
           const tab = parseProjectTab(value)
           // push 历史，便于鼠标前进后退切视图；离开任务列表时清掉任务详情
           setSearchParams((prev) => {
@@ -110,20 +122,15 @@ export function ProjectDetailPage() {
           })
         }}
       >
-        <TabsList aria-label={t('project.tabsAria')} className="max-w-full flex-wrap self-start">
-          <TabsTrigger value="requirements">
-            <ClipboardList />
-            {t('requirements.title')}
-          </TabsTrigger>
-          <TabsTrigger value="tasks">
-            <ListTodo />
-            {t('project.tab.tasks')}
-          </TabsTrigger>
-          <TabsTrigger value="settings">
-            <Settings />
-            {t('project.tab.settings')}
-          </TabsTrigger>
-        </TabsList>
+        <WorkbenchPanel>
+          <div hidden={nestedSettings}>
+            <TabsList variant="menu" aria-label={t('project.tabsAria')}>
+              {PROJECT_MENU.map(({ value, label, icon: Icon }) => <TabsTrigger key={value} value={value} variant="menu">
+                <Icon aria-hidden />{t(label)}
+              </TabsTrigger>)}
+            </TabsList>
+          </div>
+        </WorkbenchPanel>
 
         <TabsContent value="tasks">
           <ProjectTasksTab key={project.id} project={project} />
