@@ -40,7 +40,7 @@ export function ProjectDetailPage() {
   const { t } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const activeTab = parseProjectTab(searchParams.get('tab'))
-  const nestedSettings = workbench !== null && activeTab === 'settings'
+  const nestedMenu = workbench !== null && (activeTab === 'settings' || activeTab === 'facts')
   const currentLabel = PROJECT_MENU.find(({ value }) => value === activeTab)?.label ?? 'project.tab.tasks'
 
   const projectQuery = useAsync(
@@ -81,7 +81,7 @@ export function ProjectDetailPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {workbench && !nestedSettings && <WorkbenchLocation title={project.name} depth={1} ancestors={[
+      {workbench && !nestedMenu && <WorkbenchLocation title={project.name} depth={1} ancestors={[
         { label: t('nav.projects'), onSelect: workbench.openProjectPicker },
         { label: project.name, to: `/projects/${project.slug}` },
       ]} current={t(currentLabel)} />}
@@ -128,7 +128,7 @@ export function ProjectDetailPage() {
         }}
       >
         <WorkbenchPanel>
-          <div hidden={nestedSettings}>
+          <div hidden={nestedMenu}>
             <TabsList variant="menu" aria-label={t('project.tabsAria')}>
               {PROJECT_MENU.map(({ value, label, icon: Icon }) => <TabsTrigger key={value} value={value} variant="menu">
                 <Icon aria-hidden />{t(label)}

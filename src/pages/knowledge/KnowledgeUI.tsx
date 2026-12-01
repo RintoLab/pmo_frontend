@@ -53,10 +53,10 @@ export function RecordSection({
 }) {
   return (
     <section className={cn(
-      'min-w-0 space-y-3 rounded-xl border border-border bg-card p-4 [overflow-wrap:anywhere] sm:p-5',
+      'min-w-0 space-y-2 border-t border-border py-3 [overflow-wrap:anywhere]',
       className,
     )}>
-      <h3 className="m-0 flex items-center gap-2 text-base [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
+      <h3 className="m-0 flex items-center gap-2 font-sans text-sm [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
         {icon}{title}
       </h3>
       {children}

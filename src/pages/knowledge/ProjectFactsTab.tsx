@@ -1,7 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useContext, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Archive, ChevronLeft, ChevronRight, FileText, GitCompareArrows, History, Inbox, Search, Stamp } from 'lucide-react'
 import { archiveFact, confirmFact, getFact, listFacts, searchFacts, type FactRevision } from '@/api/knowledge'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,13 +23,56 @@ import { useConfirmationAction } from './useConfirmationAction'
 
 type FactsView = 'pending' | 'all' | 'search'
 
+const factViews = [
+  { id: 'pending', key: 'knowledge.pending', icon: Inbox },
+  { id: 'all', key: 'knowledge.fact.all', icon: FileText },
+  { id: 'search', key: 'knowledge.fact.search', icon: Search },
+] as const
+
+function factView(params: URLSearchParams): FactsView {
+  const view = params.get('facts')
+  return view === 'search' || view === 'all' ? view : 'pending'
+}
+
+function FactNavigation({ project, params, record }: { project: Project; params: URLSearchParams; record?: string }) {
+  const t = useT()
+  const workbench = useContext(WorkbenchContext)
+  const projectPath = `/projects/${encodeURIComponent(project.slug)}`
+  const view = factView(params)
+  const selected = factViews.find(({ id }) => id === view) ?? factViews[0]
+  function listUrl(target: FactsView) {
+    const next = new URLSearchParams(params)
+    next.delete('fact')
+    next.delete('evidence')
+    if (target === 'pending') next.delete('facts')
+    else next.set('facts', target)
+    return `?${next}`
+  }
+  return <>
+    {workbench && <WorkbenchLocation title={record ?? t('knowledge.facts')} depth={record ? 3 : 2} ancestors={[
+      { label: t('nav.projects'), onSelect: workbench.openProjectPicker },
+      { label: project.name, to: projectPath },
+      { label: t('knowledge.facts'), to: listUrl('pending') },
+      ...(record ? [{ label: t(selected.key), to: listUrl(view) }] : []),
+    ]} current={record ?? t(selected.key)} />}
+    <WorkbenchPanel>
+      <nav aria-label={t('knowledge.facts')} className="flex flex-col gap-0.5 p-2">
+        <Link to={projectPath} className="workbench-filter" onClick={workbench?.dismissMobilePanel}><ChevronLeft aria-hidden />{project.name}</Link>
+        {factViews.map(({ id, key, icon: Icon }) => <Link key={id} to={listUrl(id)}
+          aria-current={id === view ? 'page' : undefined} className="workbench-filter" onClick={workbench?.dismissMobilePanel}>
+          <Icon aria-hidden />{t(key)}
+        </Link>)}
+      </nav>
+    </WorkbenchPanel>
+  </>
+}
+
 function FactsList({ project, params }: { project: Project; params: URLSearchParams }) {
   const t = useT()
   const [, setParams] = useSearchParams()
-  const view = params.get('facts')
+  const view = factView(params)
   const search = view === 'search'
-  const pending = view !== 'all' && !search
-  const active: FactsView = search ? 'search' : pending ? 'pending' : 'all'
+  const pending = view === 'pending'
   const q = params.get('factQuery') ?? ''
   const [queryText, setQueryText] = useState(q)
   const entries = useAsync(async (signal) => {
@@ -42,53 +87,22 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
     return `?${next}`
   }
 
-  function show(view: FactsView, submittedQuery?: string) {
-    const next = new URLSearchParams(params)
-    if (view === 'pending') next.delete('facts')
-    else next.set('facts', view)
-    if (submittedQuery !== undefined) next.set('factQuery', submittedQuery)
-    setParams(next)
-  }
-
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const nextQuery = queryText.trim()
     if (!nextQuery) return
     if (nextQuery === q) void entries.reload()
-    else show('search', nextQuery)
+    else {
+      const next = new URLSearchParams(params)
+      next.set('factQuery', nextQuery)
+      setParams(next)
+    }
   }
 
-  const views: Array<{ id: FactsView; label: string; icon: typeof Inbox }> = [
-    { id: 'pending', label: t('knowledge.pending'), icon: Inbox },
-    { id: 'all', label: t('knowledge.fact.all'), icon: FileText },
-    { id: 'search', label: t('knowledge.fact.search'), icon: Search },
-  ]
-
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      <FactNavigation project={project} params={params} />
       <h2>{t('knowledge.facts')}</h2>
-      <div
-        role="group"
-        aria-label={t('knowledge.facts')}
-        className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-full border border-border bg-muted/60 p-1"
-      >
-        {views.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={active === id}
-            onClick={() => show(id)}
-            className={cn(
-              'inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[0.9rem] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/25 [&_svg]:size-3.5 [&_svg]:shrink-0',
-              active === id
-                ? 'bg-card text-heading shadow-sm [&_svg]:text-primary'
-                : 'text-muted-foreground hover:text-card-foreground',
-            )}
-          >
-            <Icon aria-hidden />{label}
-          </button>
-        ))}
-      </div>
       {search && (
         <form className="flex max-w-xl flex-wrap items-end gap-2" onSubmit={submitSearch}>
           <label className="min-w-48 flex-1 space-y-1.5">
@@ -104,12 +118,12 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
         entries.data.facts.length === 0 && entries.data.matches.length === 0
           ? <EmptyState title={t(search ? 'knowledge.fact.noMatches' : 'knowledge.fact.empty')} />
           : (
-            <ul className="m-0 grid list-none gap-3 p-0">
+            <ul className="m-0 divide-y divide-border rounded border border-border bg-card p-0">
               {entries.data.facts.map((fact) => (
                 <li key={fact.id}>
                   <Link
                     to={openFact(fact.id)}
-                    className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 text-inherit no-underline transition-colors hover:border-primary/50 hover:no-underline sm:p-5"
+                    className="flex flex-col gap-1 px-3 py-2 text-inherit no-underline hover:bg-muted/60 hover:no-underline"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="min-w-0 font-semibold text-heading [overflow-wrap:anywhere]">{fact.subject}</span>
@@ -129,7 +143,7 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
                 </li>
               ))}
               {entries.data.matches.map((match) => (
-                <li key={match.fact_id} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 sm:p-5">
+                <li key={match.fact_id} className="flex flex-col gap-1.5 px-3 py-2">
                   <Link to={openFact(match.fact_id)} className="w-fit font-semibold [overflow-wrap:anywhere]">{match.subject}</Link>
                   <p className="m-0 line-clamp-3 whitespace-pre-wrap text-[0.95rem] leading-relaxed text-card-foreground [overflow-wrap:anywhere]">
                     {match.statement}
@@ -192,7 +206,7 @@ function ComparisonPane({ side, revision, field }: { side: 'A' | 'B'; revision: 
   const isA = side === 'A'
   return (
     <div className={cn(
-      'flex min-w-0 flex-col gap-2 rounded-lg border p-3 sm:p-4',
+      'flex min-w-0 flex-col gap-2 border-l-2 px-3 py-2',
       isA ? 'border-border bg-muted/40' : 'border-primary/40 bg-primary-soft/40',
     )}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -222,7 +236,7 @@ function Comparison({ current, candidate }: { current: FactRevision | null; cand
         <Badge variant="muted">{t('knowledge.fact.readonly')}</Badge>
       </div>
       {(['statement', 'evidence'] as const).map((field) => (
-        <div key={field} className="rounded-xl border border-border bg-card p-4 sm:p-5">
+        <div key={field} className="border-t border-border pt-2">
           <h4 className="m-0 mb-3 text-[0.95rem]">{t(field === 'statement' ? 'knowledge.fact.statement' : 'knowledge.fact.evidence')}</h4>
           <div className="grid gap-3 sm:grid-cols-2">
             <ComparisonPane side="A" revision={current} field={field} />
@@ -246,6 +260,7 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
   const t = useT()
   const query = useAsync((signal) => getFact(project.id, id, signal), [project.id, id])
   const action = useConfirmationAction(query.reload)
+  const [params] = useSearchParams()
   const [candidateId, setCandidateId] = useState<string | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const archiveButton = useRef<HTMLButtonElement>(null)
@@ -254,7 +269,8 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
   const disabled = query.status !== 'success' || action.disabled
 
   return (
-    <div className="max-w-5xl space-y-5">
+    <div className="min-w-0 max-w-5xl space-y-4">
+      <FactNavigation project={project} params={params} record={fact?.subject ?? id} />
       <Link
         to={back}
         className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground no-underline transition-colors hover:text-primary hover:no-underline"
@@ -332,6 +348,7 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
               </Button>
             </div>
           )}
+          <ConfirmationFeedback state={action} back={back} />
           {evidence === fact.current?.id && candidate && fact.current && (
             <Alert variant="info" title={t('knowledge.fact.matchedEvidence', { revision: fact.current.id })}>
               <RecordText text={fact.current.evidence} />
@@ -404,7 +421,6 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
           >
             {t('knowledge.fact.archiveDescription')}
           </ConfirmDialog>
-          <ConfirmationFeedback state={action} back={back} />
         </>
       )}
     </div>

@@ -1,6 +1,9 @@
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useContext, type ReactNode } from 'react'
+import { Link, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, BookOpen, ChevronLeft, Layers, ScrollText, Stamp } from 'lucide-react'
 import { confirmHabit, getHabit, getSkill, listHabits, listSkills, type Habit } from '@/api/knowledge'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -29,9 +32,20 @@ function HabitStatuses({ habit }: { habit: Habit }) {
   )
 }
 
+function LibraryPanel({ children }: { children?: ReactNode }) {
+  const t = useT()
+  const workbench = useContext(WorkbenchContext)
+  return <WorkbenchPanel>
+    <nav aria-label={t('knowledge.habits')} className="flex flex-col gap-0.5 p-2">
+      <NavLink className="workbench-filter" to="/habits" onClick={workbench?.dismissMobilePanel}><ScrollText aria-hidden />{t('knowledge.habits')}</NavLink>
+      <NavLink className="workbench-filter" to="/skills" onClick={workbench?.dismissMobilePanel}><Layers aria-hidden />{t('knowledge.skills')}</NavLink>
+    </nav>
+    {children}
+  </WorkbenchPanel>
+}
+
 function HabitList() {
   const t = useT()
-  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const confirmation = params.get('confirmed') ?? 'false'
   const archive = params.get('archived') ?? 'all'
@@ -47,53 +61,49 @@ function HabitList() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title={t('knowledge.habits')}
-        actions={
-          <Button variant="secondary" onClick={() => void navigate('/skills')}>
-            <Layers aria-hidden />{t('knowledge.skills')}
-          </Button>
-        }
-      />
-      <div className="flex flex-wrap gap-3 rounded-xl border border-border bg-muted/30 p-3">
-        <Field label={t('knowledge.confirmationFilter')}>
-          <Select
-            className="sm:w-44"
-            aria-label={t('knowledge.confirmationFilter')}
-            value={confirmation}
-            onValueChange={(value) => filter('confirmed', value)}
-            options={[
-              { value: 'all', label: t('knowledge.all') },
-              { value: 'false', label: t('knowledge.pending') },
-              { value: 'true', label: t('knowledge.confirmed') },
-            ]}
-          />
-        </Field>
-        <Field label={t('knowledge.archiveFilter')}>
-          <Select
-            className="sm:w-44"
-            aria-label={t('knowledge.archiveFilter')}
-            value={archive}
-            onValueChange={(value) => filter('archived', value)}
-            options={[
-              { value: 'all', label: t('knowledge.all') },
-              { value: 'false', label: t('knowledge.active') },
-              { value: 'true', label: t('knowledge.archived') },
-            ]}
-          />
-        </Field>
-      </div>
+      <WorkbenchLocation title={t('knowledge.habits')} ancestors={[]} current={t('knowledge.habits')} />
+      <LibraryPanel>
+        <div className="grid gap-3 border-t border-border px-3 py-4">
+          <Field label={t('knowledge.confirmationFilter')}>
+            <Select
+              className="w-full"
+              aria-label={t('knowledge.confirmationFilter')}
+              value={confirmation}
+              onValueChange={(value) => filter('confirmed', value)}
+              options={[
+                { value: 'all', label: t('knowledge.all') },
+                { value: 'false', label: t('knowledge.pending') },
+                { value: 'true', label: t('knowledge.confirmed') },
+              ]}
+            />
+          </Field>
+          <Field label={t('knowledge.archiveFilter')}>
+            <Select
+              className="w-full"
+              aria-label={t('knowledge.archiveFilter')}
+              value={archive}
+              onValueChange={(value) => filter('archived', value)}
+              options={[
+                { value: 'all', label: t('knowledge.all') },
+                { value: 'false', label: t('knowledge.active') },
+                { value: 'true', label: t('knowledge.archived') },
+              ]}
+            />
+          </Field>
+        </div>
+      </LibraryPanel>
+      <PageHeader title={t('knowledge.habits')} />
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} />}
       {query.status === 'success' && (query.data.length === 0
         ? <EmptyState title={t('knowledge.habit.empty')} />
         : (
-          <ul className="m-0 grid list-none gap-3 p-0">
+          <ul className="m-0 divide-y divide-border rounded border border-border bg-card p-0">
             {query.data.map((habit) => (
               <li key={habit.id}>
                 <Link
                   to={`/habits/${encodeURIComponent(habit.id)}?${params}`}
-                  className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4 text-inherit no-underline transition-colors hover:border-primary/50 hover:no-underline sm:p-5"
+                  className="flex flex-col gap-1.5 px-3 py-2 text-inherit no-underline hover:bg-muted/60 hover:no-underline"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <HabitStatuses habit={habit} />
@@ -133,6 +143,8 @@ function HabitRecord({ id }: { id: string }) {
 
   return (
     <div className="max-w-4xl space-y-5">
+      <LibraryPanel />
+      <WorkbenchLocation title={t('knowledge.habit.detail')} depth={1} ancestors={[{ label: t('knowledge.habits'), to: back }]} current={habit?.body.split('\n')[0].slice(0, 60) || t('knowledge.habit.detail')} />
       <BackLink to={back} />
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} back={back} />}
@@ -208,29 +220,23 @@ export function HabitsPage() {
 
 function SkillList() {
   const t = useT()
-  const navigate = useNavigate()
   const query = useAsync(listSkills)
   return (
     <div className="space-y-5">
-      <PageHeader
-        title={t('knowledge.skills')}
-        actions={
-          <Button variant="secondary" onClick={() => void navigate('/habits')}>
-            <ScrollText aria-hidden />{t('knowledge.habits')}
-          </Button>
-        }
-      />
+      <LibraryPanel />
+      <WorkbenchLocation title={t('knowledge.skills')} depth={1} ancestors={[{ label: t('knowledge.habits'), to: '/habits' }]} current={t('knowledge.skills')} />
+      <PageHeader title={t('knowledge.skills')} />
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} />}
       {query.status === 'success' && (query.data.length === 0
         ? <EmptyState title={t('knowledge.skill.empty')} />
         : (
-          <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">
+          <ul className="m-0 divide-y divide-border rounded border border-border bg-card p-0">
             {query.data.map((skill) => (
               <li key={skill.id}>
                 <Link
                   to={`/skills/${encodeURIComponent(skill.id)}`}
-                  className="flex h-full flex-col gap-2 rounded-xl border border-border bg-card p-4 text-inherit no-underline transition-colors hover:border-primary/50 hover:no-underline sm:p-5"
+                  className="flex min-w-0 flex-col gap-1.5 px-3 py-2 text-inherit no-underline hover:bg-muted/60 hover:no-underline"
                 >
                   <span className="flex items-center gap-2 font-semibold text-heading">
                     <Layers aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -254,6 +260,11 @@ function SkillRecord({ id }: { id: string }) {
   const query = useAsync((signal) => getSkill(id, signal), [id])
   return (
     <div className="max-w-4xl space-y-5">
+      <LibraryPanel />
+      <WorkbenchLocation title={query.data?.name ?? t('knowledge.skills')} depth={2} ancestors={[
+        { label: t('knowledge.habits'), to: '/habits' },
+        { label: t('knowledge.skills'), to: '/skills' },
+      ]} current={query.data?.name ?? id} />
       <BackLink to="/skills" />
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} back="/skills" />}
