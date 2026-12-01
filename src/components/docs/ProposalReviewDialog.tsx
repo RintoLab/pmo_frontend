@@ -43,7 +43,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
-import { conversationTitle } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
 import { previewProposalSelection, proposalDiff } from '@/lib/documentProposal'
 import { LatestValueQueue } from '@/lib/latestValueQueue'
@@ -58,7 +57,6 @@ import {
 } from '@/lib/proposals'
 import { cn } from '@/lib/utils'
 import type { Actor } from '@/types/api'
-import type { Conversation } from '@/types/conversations'
 import type {
   Annotation,
   BlockProposal,
@@ -78,7 +76,6 @@ type Props = {
   proposals: BlockProposal[]
   blocks: DocBlock[]
   actors: Actor[]
-  conversations: Conversation[]
   annotations: Annotation[]
   baseRevisionId: string
   documentTitle: string
@@ -202,7 +199,6 @@ export function ProposalReviewDialog({
   initialProposalId,
   proposals,
   blocks,
-  conversations,
   annotations,
   baseRevisionId,
   documentTitle,
@@ -324,19 +320,6 @@ export function ProposalReviewDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKey])
 
-  const conversationById = useMemo(
-    () => new Map(conversations.map((conversation) => [conversation.id, conversation])),
-    [conversations],
-  )
-
-  function sourceLabel(proposal: BlockProposal) {
-    const conversation = proposal.conversation_id
-      ? conversationById.get(proposal.conversation_id)
-      : null
-    return conversation
-      ? conversationTitle(conversation, t('conv.untitled'))
-      : t('proposal.source.missing')
-  }
 
   const titleProposals = useMemo(
     () => liveProposals.filter((proposal) => proposal.scope === 'title'),
@@ -456,11 +439,6 @@ export function ProposalReviewDialog({
     () => proposalsForAdoptAll(liveProposals, selectedProposalIds),
     [liveProposals, selectedProposalIds],
   )
-  const sourceConversationIds = new Set(
-    selectedProposalList.map((proposal) => proposal.conversation_id).filter(Boolean),
-  )
-  const sourceConversationId =
-    sourceConversationIds.size === 1 ? ([...sourceConversationIds][0] as string) : null
 
   function stage(proposal: BlockProposal, selected: boolean) {
     setSelectedProposalIds((previous) => updateProposalSelection(previous, proposal.id, selected))
@@ -587,7 +565,6 @@ export function ProposalReviewDialog({
         // 本次明确选择的那些，不是服务器上存着的勾选。
         proposal_ids: selectedProposalList.map((proposal) => proposal.id),
         confirm_annotation_ids: [...selectedAnnotations],
-        source_conversation_id: sourceConversationId,
         change_summary: changeSummary.trim() || null,
       })
       onOpenChange(false)
@@ -789,9 +766,6 @@ export function ProposalReviewDialog({
                   <span className="block truncate font-medium text-heading">
                     {proposal.content}
                   </span>
-                  <span className="mt-0.5 block truncate text-[0.66rem] font-normal text-muted-foreground">
-                    {sourceLabel(proposal)}
-                  </span>
                 </span>
               </DropdownMenuRadioItem>
             ))}
@@ -967,7 +941,6 @@ export function ProposalReviewDialog({
           unstagedCount={unstagedCandidates.length}
           unstagedOnly={unstagedOnly}
           busy={Boolean(busy)}
-          sourceLabel={sourceLabel}
           focusedCandidateKey={focusedCandidate?.key ?? focusedCandidateKey}
           activeConflict={activeConflictCandidate}
           conflictGroup={conflictGroup}
@@ -1165,7 +1138,6 @@ function CandidateRail({
   unstagedCount,
   unstagedOnly,
   busy,
-  sourceLabel,
   focusedCandidateKey,
   activeConflict,
   conflictGroup,
@@ -1182,7 +1154,6 @@ function CandidateRail({
   unstagedCount: number
   unstagedOnly: boolean
   busy: boolean
-  sourceLabel: (proposal: BlockProposal) => string
   focusedCandidateKey: string | null
   activeConflict: Candidate | null
   conflictGroup: BlockProposal[]
@@ -1308,9 +1279,6 @@ function CandidateRail({
                   <span className="mt-1.5 line-clamp-3 pl-5 text-[0.68rem] leading-relaxed text-muted-foreground">
                     {proposal.change_summary || proposal.content || ''}
                   </span>
-                  <span className="mt-1 block truncate pl-5 text-[0.62rem] text-primary">
-                    {sourceLabel(proposal)}
-                  </span>
                 </button>
               )
             })}
@@ -1397,9 +1365,6 @@ function CandidateRail({
                       </span>
                       <span className="mt-1 line-clamp-2 text-[0.7rem] leading-relaxed text-muted-foreground">
                         {summary}
-                      </span>
-                      <span className="mt-1 block truncate text-[0.64rem] text-primary">
-                        {sourceLabel(proposal)}
                       </span>
                     </button>
                   </div>
