@@ -10,41 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n/context'
 
-// Presentation subset of the PMO GET /chat/agents response.
-export type ChatAgentLabel = {
-  id: string
-  name: string
-  description?: string | null
-  archived_at?: string | null
-}
-
-export type ChatAgentControlState =
-  | {
-      kind: 'draft'
-      agents: readonly ChatAgentLabel[]
-      selectedId: string | null
-      onSelect: (agentId: string) => void
-      loading?: boolean
-      error?: boolean | string | null
-      onRetry?: () => void
-    }
-  | {
-      kind: 'session'
-      agent: ChatAgentLabel | null
-      readOnly?: boolean
-    }
-
-function activeAgents(agents: readonly ChatAgentLabel[]) {
-  return agents.filter((agent) => !agent.archived_at)
-}
-
-export function chatAgentCanSend(state: ChatAgentControlState): boolean {
-  return state.kind === 'session'
-    ? !state.readOnly
-    : !state.loading && !state.error && state.agents.some(
-        (agent) => agent.id === state.selectedId && !agent.archived_at,
-      )
-}
+import type { ChatAgentControlState } from './chatAgentChoice'
 
 export function ChatAgentControl({ state, disabled }: {
   state: ChatAgentControlState
@@ -73,7 +39,7 @@ export function ChatAgentControl({ state, disabled }: {
     )
   }
 
-  const choices = activeAgents(state.agents)
+  const choices = state.agents.filter((agent) => !agent.archived_at)
   const selected = choices.find((agent) => agent.id === state.selectedId)
   const loading = Boolean(state.loading)
   if (loading || state.error || choices.length === 0) {
@@ -104,7 +70,7 @@ export function ChatAgentControl({ state, disabled }: {
             <Button
               size="sm"
               variant="ghost"
-              disabled={disabled}
+              disabled={disabled || state.locked}
               aria-label={selected ? `${t('chat.agent.label')}: ${selected.name}` : t('chat.agent.choose')}
               aria-describedby={selected?.description?.trim() ? descriptionId : undefined}
               className="-ml-1.5 h-7 max-w-[calc(100%+0.375rem)] justify-start px-1.5 text-xs"
@@ -117,7 +83,7 @@ export function ChatAgentControl({ state, disabled }: {
           <DropdownMenuContent side="top" align="start" className="w-80 max-w-[calc(100vw-1.5rem)]">
             <DropdownMenuRadioGroup
               value={selected?.id ?? ''}
-              onValueChange={(value) => { if (!disabled) state.onSelect(value) }}
+              onValueChange={(value) => { if (!disabled && !state.locked) state.onSelect(value) }}
             >
               {choices.map((agent) => (
                 <DropdownMenuRadioItem key={agent.id} value={agent.id} textValue={agent.name} className="items-start py-2">

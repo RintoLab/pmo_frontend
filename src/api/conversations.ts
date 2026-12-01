@@ -1,6 +1,5 @@
 /**
- * 话题域 REST API。
- * 实时对话走 WebSocket `conversation:{id}`，见 conversationChannel.ts。
+ * PMO 文档、批注及提案的话题来源 API。实时聊天使用独立的 /chat API。
  */
 import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
@@ -51,15 +50,6 @@ export function deleteConversation(id: string, signal?: AbortSignal) {
   return api.delete(`/conversations/${encodeURIComponent(id)}`, signal)
 }
 
-/** 转冷：关 pi 进程，消息保留。 */
-export function closeConversation(id: string, signal?: AbortSignal) {
-  return api.post<DataResponse<Conversation>>(
-    `/conversations/${encodeURIComponent(id)}/close`,
-    undefined,
-    signal,
-  )
-}
-
 export function listMessages(
   conversationId: string,
   params?: ListMessagesParams,
@@ -75,34 +65,6 @@ export function listMessages(
   )
 }
 
-/**
- * turn_end 可能略早于 Recorder 的 assistant 提交可见；只轮询当前游标之后的增量，
- * 不重新下载整段历史。complete=false 时调用方应保留本地流式结果。
- */
-export async function listCompletedTurnMessages(
-  conversationId: string,
-  afterPosition: number,
-): Promise<{ data: ConversationMessage[]; complete: boolean }> {
-  const retryDelays = [0, 40, 80, 160, 320]
-  let messages: ConversationMessage[] = []
-
-  for (const delay of retryDelays) {
-    if (delay > 0) {
-      await new Promise((resolve) => globalThis.setTimeout(resolve, delay))
-    }
-    const result = await listMessages(conversationId, {
-      after_position: afterPosition >= 0 ? afterPosition : undefined,
-      limit: 200,
-    })
-    messages = result.data
-    if (messages.at(-1)?.role === 'assistant') {
-      return { data: messages, complete: true }
-    }
-  }
-
-  return { data: messages, complete: false }
-}
-
 export function getMessage(conversationId: string, id: string, signal?: AbortSignal) {
   return api.get<DataResponse<ConversationMessage>>(
     `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(id)}`,
@@ -111,8 +73,7 @@ export function getMessage(conversationId: string, id: string, signal?: AbortSig
 }
 
 /**
- * 追加一轮（REST 落库）。正常聊天应走 channel `prompt`（自动落库 + 开热 + AI 回复）。
- * 此接口留给需要直接写历史的场景。
+ * 向 PMO 本地话题追加来源记录；它不是聊天 API。
  */
 export function createMessage(
   conversationId: string,

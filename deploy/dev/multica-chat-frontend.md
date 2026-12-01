@@ -11,7 +11,7 @@ Design: PMO formal revision `01a2316f-7128-72e8-9867-d61e1b1406ab` (v1.2). Wire 
 - Disable sending and switching views while `state.sending`; only a session with `access: 'active'` accepts follow-ups. Treat `archived` as read-only and `missing` as terminal for the window. Read-only/deleted are distinct from `realtimeProblem`, `historyProblem`, `metadataProblem`, and `olderProblem`. `chatProblem(error)` exposes action/REST codes for UI messages, including PMO authentication vs. upstream credentials or timeout.
 - If initial create is uncertain, `view.uncertainCreate` exposes same-agent candidates after reloading the server list. Do not assume which was created; let the user verify and explicitly open the existing session or abandon the draft. If the session ID is known and a write is uncertain, show `view.sendFailure` and an explicit `retrySend()` action. The controller checks history before an ambiguous retry, preserves the original UUID/body/refs, and never retries a write automatically. The contract does not expose a submission ID in history; identical text is not proof of delivery.
 
-Keep PMO document/proposal provenance separate (`/conversations` is not a chat fallback). This handoff does not yet replace the legacy components or remove their Pi/AI settings and actions. Connect the existing PMO chat entry points and include the approved removals while preserving manual task difficulty/estimate and requirement priority. Then validate with the paired PMO test environment, including PMO ↔ Multica continuation and reconnect; do not use production or clean up legacy data on first cutover.
+The conversation page, global dock and document dock use `ConversationChatPanel` with one controller per window. Document annotations can still open the PMO topic's proposal working set; `/conversations` never acts as chat fallback. The task and requirement cards retain manual planning writes, and document formalization/filing remains manual. The local browser fixture asserts frontend behavior using REST and Phoenix doubles only. Validate PMO ↔ Multica continuation and reconnect separately in an authorized paired PMO test environment; do not clean up legacy data on first cutover.
 
 ## Verification commands
 
@@ -20,4 +20,6 @@ pnpm test src/api/chat.test.ts src/api/chatChannel.test.ts src/lib/chatThread.te
 pnpm test
 pnpm build
 pnpm exec oxlint src
+node scripts/check-multica-chat.mjs
+node scripts/check-workset-references.mjs
 ```

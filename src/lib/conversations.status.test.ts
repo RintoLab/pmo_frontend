@@ -8,7 +8,6 @@ function conversation(hot: boolean): Conversation {
     title: 'Topic',
     actor_id: null,
     assistant_actor_id: null,
-    pi_session_id: null,
     hot,
     inserted_at: '2026-09-11T08:00:00Z',
     updated_at: '2026-09-11T08:00:00Z',

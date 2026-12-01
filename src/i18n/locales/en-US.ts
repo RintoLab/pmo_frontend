@@ -1474,8 +1474,8 @@ const dict: Record<MessageKey, string> = {
   'conv.deleteAgain': 'Click again to delete',
   'conv.newOptions': 'New topic options',
   'conv.moveWindow': 'Drag to move the conversation window, or use arrow keys',
-  'conv.newFresh': 'New fresh topic',
-  'conv.newFreshHint': 'Start a blank chat with no linked resources',
+  'conv.newFresh': 'New draft',
+  'conv.newFreshHint': 'Discard the current draft. The current page is still linked when you send.',
   'conv.back': 'Back to topics',
   'conv.backToAnn': 'Back to annotation',
   'conv.backToTopic': 'Back to topic',
@@ -1687,7 +1687,25 @@ const dict: Record<MessageKey, string> = {
   'actors.systemPromptPlaceholder':
     'You are a technical writer who values architectural clarity…',
 
-  // Multica chat agent
+  // Multica chat
+  'chat.refresh': 'Refresh chats',
+  'chat.refreshHistory': 'Refresh history',
+  'chat.refreshHint': 'Updates may be delayed. Refresh from the saved history.',
+  'chat.createUncertain': 'Could not confirm chat creation. Check the sessions below or discard this draft; do not resend to create another chat.',
+  'chat.abandonDraft': 'Discard draft',
+  'chat.loadOlder': 'Load older messages',
+  'chat.sendUncertain': 'Delivery is unconfirmed. Retry only if you want to resend the same message.',
+  'chat.retryMessage': 'Retry this message',
+  'chat.problem.missing': 'This chat no longer exists in Multica.',
+  'chat.problem.notConfigured': 'Multica chat has not been configured in PMO.',
+  'chat.problem.upstreamAuth': 'Multica rejected the server credentials.',
+  'chat.problem.pmoAuth': 'PMO could not authenticate this request.',
+  'chat.problem.forbidden': 'You do not have access to this chat.',
+  'chat.problem.timeout': 'The chat request timed out.',
+  'chat.problem.unavailable': 'The chat connection is unavailable. Try again.',
+  'chat.problem.conflict': 'The chat changed. Refresh before retrying.',
+  'chat.problem.rejected': 'The chat service did not accept the message.',
+  'chat.problem.general': 'The chat operation did not complete.',
   'chat.agent.label': 'Agent',
   'chat.agent.choose': 'Choose an agent',
   'chat.agent.loading': 'Loading agents…',
@@ -1764,7 +1782,7 @@ const dict: Record<MessageKey, string> = {
   'promptShortcuts.useDefault': 'Use system default',
   'promptShortcuts.diffTitle': 'Changes from system default',
 
-  // AI chat (Pi Session Channel)
+  //  Legacy translation keys retained for existing document records.
   'chat.title': 'Topics',
   'chat.open': 'Open topics',
   'chat.collapse': 'Collapse topics',

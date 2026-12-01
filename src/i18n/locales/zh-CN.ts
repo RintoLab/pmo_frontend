@@ -1399,8 +1399,8 @@ export default {
   'conv.deleteAgain': '再次点击删除',
   'conv.newOptions': '新话题选项',
   'conv.moveWindow': '拖动以移动会话窗口，也可使用方向键',
-  'conv.newFresh': '新建空白话题',
-  'conv.newFreshHint': '开启全新聊天，不关联任何资源',
+  'conv.newFresh': '新建草稿',
+  'conv.newFreshHint': '放弃当前草稿；发送时仍会引用当前页面。',
   'conv.back': '返回话题列表',
   'conv.backToAnn': '返回批注',
   'conv.backToTopic': '返回话题',
@@ -1603,7 +1603,25 @@ export default {
   'actors.systemPromptHint': '拼在预注入之前的固有指令',
   'actors.systemPromptPlaceholder': '你是一名注重架构清晰度的技术写作者……',
 
-  // Multica chat agent
+  // Multica chat
+  'chat.refresh': '刷新会话',
+  'chat.refreshHistory': '刷新历史',
+  'chat.refreshHint': '实时更新可能延迟。可重新读取已保存的消息。',
+  'chat.createUncertain': '未能确认会话是否已创建。请核对下方同一 Agent 的会话或放弃草稿，不要重发来另建会话。',
+  'chat.abandonDraft': '放弃草稿',
+  'chat.loadOlder': '加载更早的消息',
+  'chat.sendUncertain': '未能确认消息是否送达。确定要重发同一条消息时再重试。',
+  'chat.retryMessage': '重试这条消息',
+  'chat.problem.missing': '此会话在 Multica 中已不存在。',
+  'chat.problem.notConfigured': 'PMO 尚未配置 Multica 聊天。',
+  'chat.problem.upstreamAuth': 'Multica 拒绝了服务端凭证。',
+  'chat.problem.pmoAuth': 'PMO 未能验证此请求的身份。',
+  'chat.problem.forbidden': '你无权访问此会话。',
+  'chat.problem.timeout': '聊天请求超时。',
+  'chat.problem.unavailable': '聊天连接暂不可用，请重试。',
+  'chat.problem.conflict': '会话状态已变更，请刷新后重试。',
+  'chat.problem.rejected': '聊天服务未接受此消息。',
+  'chat.problem.general': '未能完成聊天操作。',
   'chat.agent.label': 'Agent',
   'chat.agent.choose': '选择 Agent',
   'chat.agent.loading': '正在加载 Agent…',
@@ -1671,7 +1689,7 @@ export default {
   'promptShortcuts.useDefault': '使用系统默认值',
   'promptShortcuts.diffTitle': '与系统默认值的差异',
 
-  // AI 聊天（Pi Session Channel）
+  //  Legacy translation keys retained for existing document records.
   'chat.title': '话题',
   'chat.open': '打开话题',
   'chat.collapse': '收起话题',

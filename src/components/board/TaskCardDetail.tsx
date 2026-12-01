@@ -659,54 +659,54 @@ export function TaskCardDetail({
                               : undefined
                           }
                         >
-                        {hasEstimate ? (
-                          <>
-                            {current.estimateConfirmed ? '' : '~'}
-                            {formatMinutes(current.estimateHours)}
-                          </>
-                        ) : (
-                          '—'
-                        )}
-                      </MetaButton>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-64" align="start">
-                      <div className="flex flex-col gap-2.5">
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {[
-                            { label: t('board.detail.estimateO'), value: optimistic, set: setOptimistic },
-                            { label: t('board.detail.estimateM'), value: likely, set: setLikely },
-                            { label: t('board.detail.estimateP'), value: pessimistic, set: setPessimistic },
-                          ].map((field) => (
-                            <label key={field.label} className="flex flex-col gap-1">
-                              <span className="text-[0.72rem] text-muted-foreground">
-                                {field.label}
-                              </span>
-                              <TextInput
-                                type="number"
-                                min="0"
-                                step="1"
-                                inputMode="numeric"
-                                value={field.value}
-                                disabled={busy != null}
-                                onChange={(event) => field.set(event.target.value)}
-                                className="px-2 py-1.5"
-                              />
-                            </label>
-                          ))}
+                          {hasEstimate ? (
+                            <>
+                              {current.estimateConfirmed ? '' : '~'}
+                              {formatMinutes(current.estimateHours)}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </MetaButton>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-64" align="start">
+                        <div className="flex flex-col gap-2.5">
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {[
+                              { label: t('board.detail.estimateO'), value: optimistic, set: setOptimistic },
+                              { label: t('board.detail.estimateM'), value: likely, set: setLikely },
+                              { label: t('board.detail.estimateP'), value: pessimistic, set: setPessimistic },
+                            ].map((field) => (
+                              <label key={field.label} className="flex min-w-0 flex-col justify-between gap-1">
+                                <span className="text-[0.72rem] text-muted-foreground">
+                                  {field.label}
+                                </span>
+                                <TextInput
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  inputMode="numeric"
+                                  value={field.value}
+                                  disabled={busy != null}
+                                  onChange={(event) => field.set(event.target.value)}
+                                  className="min-w-0 px-2 py-1.5"
+                                />
+                              </label>
+                            ))}
+                          </div>
+                          <div className="flex items-baseline justify-between">
+                            <span className="text-[0.78rem] text-muted-foreground">
+                              {t('board.detail.estimateE')}
+                            </span>
+                            <span className="font-mono text-[0.95rem] font-semibold tabular-nums text-heading">
+                              {previewE != null ? formatMinutes(previewE) : '—'}
+                            </span>
+                          </div>
+                          <p className="text-[0.72rem] leading-snug text-muted-foreground">
+                            {t('board.detail.estimateHintLive')}
+                          </p>
                         </div>
-                        <div className="flex items-baseline justify-between">
-                          <span className="text-[0.78rem] text-muted-foreground">
-                            {t('board.detail.estimateE')}
-                          </span>
-                          <span className="font-mono text-[0.95rem] font-semibold tabular-nums text-heading">
-                            {previewE != null ? formatMinutes(previewE) : '—'}
-                          </span>
-                        </div>
-                        <p className="text-[0.72rem] leading-snug text-muted-foreground">
-                          {t('board.detail.estimateHintLive')}
-                        </p>
-                      </div>
-                    </PopoverContent>
+                      </PopoverContent>
                     </Popover>
                   ) : (
                     <MetaItem icon={Timer} label={t('board.detail.estimateE')}>

@@ -32,9 +32,6 @@ function conversation(
   return {
     id: 'topic-1',
     title: 'Topic',
-    actor_id: 'human-1',
-    assistant_actor_id: 'ai-1',
-    pi_session_id: null,
     hot: false,
     inserted_at: '2026-08-28T08:00:00Z',
     updated_at: '2026-08-28T08:00:00Z',

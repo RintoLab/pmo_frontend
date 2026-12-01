@@ -12,7 +12,7 @@ const codeOnly = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c20'
 const uri = (id) => `rinto://workset/${id}`
 const text = `[Plan](${uri(active)})\n\n<${uri(active)}>\n\n${uri(active)}。\n\n[Past](${uri(archived)})\n\n[Gone](${uri(missing)})\n\n[Malformed](rinto://workset/not-an-id)\n\n\`${uri(codeOnly)}\`\n\n~~~text\n${uri(codeOnly)}\n~~~`
 const now = '2026-11-17T08:00:00Z'
-const conversation = { id: 'topic', title: 'References in chat', mode: 'chat', actor_id: null, assistant_actor_id: null, pi_session_id: null, hot: false, status: 'idle', annotation_ids: [], inserted_at: now, updated_at: now }
+const conversation = { id: 'topic', title: 'References in chat', status: 'idle', annotation_ids: [], inserted_at: now, updated_at: now }
 const turns = [
   { id: 'user', role: 'user', body: text.replace('[Plan]', '[User plan]') + '\n[document](reference#0)', inserted_at: now,
     refs: [{ position: 0, ref_type: 'document', ref_id: 'doc', payload: { title: 'Existing mention' } }] },
@@ -35,8 +35,8 @@ const h = React.createElement;
 const examples = h('div', null,
   h('section', {id: 'markdown'}, h(MarkdownContent, {text: ${JSON.stringify(text)}})),
   h('section', {id: 'chat', style: {height: 720}}, h(ConversationDetail, {
-    conversation: ${JSON.stringify(conversation)}, turns: ${JSON.stringify(turns)}, pendingUi: [],
-    aiSelection: null, onAiSelectionChange() {}, onBack() {}, onSend: async () => {}, onAnswerUi() {}
+    conversation: ${JSON.stringify(conversation)}, turns: ${JSON.stringify(turns)},
+    agentControl: { kind: 'session', agent: { id: 'agent', name: 'Agent' } }, onBack() {}, onSend: async () => {}
   })));
 createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
   h(I18nContext.Provider, {value: {locale: 'en-US', setLocale() {}, t: (key, params) => translate('en-US', key, params)}},
@@ -48,6 +48,7 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
 </script></body></html>`
 
 const server = await createServer({
+  mode: 'test',
   server: { host: '127.0.0.1', port: 0, open: false },
   plugins: [{ name: 'workset-references-check', configureServer(server) {
     server.middlewares.use(async (req, res, next) => {

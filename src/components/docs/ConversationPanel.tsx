@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type FormEvent,
   type ReactNode,
 } from 'react'
 import { Link } from 'react-router-dom'
@@ -33,14 +32,12 @@ import {
   Paperclip,
   Plus,
   SendHorizontal,
-  Trash2,
   User,
   X,
 } from 'lucide-react'
 import { deleteAttachment, uploadAttachment } from '@/api/attachments'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
 import { AttachmentPreview } from '@/components/chat/AttachmentPreview'
-import { ThinkingBlock } from '@/components/chat/ChatMessages'
 import { FollowLatestButton } from '@/components/chat/FollowLatestButton'
 import { PromptShortcutIcon } from '@/components/chat/PromptShortcutIcon'
 import {
@@ -53,7 +50,6 @@ import {
   type ResourceMentionContext,
   type ResourceMentionMenuHandle,
 } from '@/components/chat/ResourceMentionMenu'
-import { UiRequestPanel } from '@/components/chat/UiRequestPanel'
 import { WorksetReferenceText } from '@/components/chat/WorksetReferenceText'
 import { BlockView } from '@/components/docs/BlockView'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
@@ -63,8 +59,6 @@ import type {
 } from '@/components/docs/conversationPanelTypes'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Field, Select, TextInput } from '@/components/ui/field'
-import { Modal } from '@/components/ui/modal'
 import {
   Popover,
   PopoverContent,
@@ -80,11 +74,10 @@ import {
   type DraggedAnnotationRef,
 } from '@/lib/annotationDrag'
 import type { AnnCollabVisual } from '@/lib/annCollab'
-import { resolveAiModelSelection, type AiModelSelection } from '@/lib/aiModelSelection'
-import { ChatAgentControl, chatAgentCanSend, type ChatAgentControlState } from '@/components/chat/ChatAgentControl'
+import { ChatAgentControl } from '@/components/chat/ChatAgentControl'
+import { chatAgentCanSend, type ChatAgentControlState } from '@/components/chat/chatAgentChoice'
 import {
   attachmentIdsFromRefs,
-  coalesceAdjacentAiTurns,
   conversationDisplayStatus,
   conversationTitle,
   groupConversationsByDate,
@@ -101,14 +94,13 @@ import {
 import { isSvgImage, prepareImageUpload } from '@/lib/svgImage'
 import { shownPromptShortcuts } from '@/lib/promptShortcuts'
 import { cn } from '@/lib/utils'
-import type { AiProviderModels, Attachment } from '@/types/api'
+import type { Attachment } from '@/types/api'
 import type {
   ConversationListItem,
   ConversationTurn,
   ConversationUiStatus,
   MessageRefInput,
 } from '@/types/conversations'
-import type { PiAnswerPayload, PiUiRequest } from '@/types/piSession'
 
 /** 返回光标前正在输入的 @ 查询；空白和常见中英文标点都可作为边界。 */
 function calendarDateKey(date: Date): string {
@@ -142,69 +134,9 @@ function mentionAtCaret(
   }
 }
 
-function ConversationDeleteButton({ title, onDelete }: {
-  title: string
-  onDelete: () => Promise<void>
-}) {
-  const { t } = useI18n()
-  const [armed, setArmed] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const deletingRef = useRef(false)
-  const label = deleting ? t('common.processing') : armed ? t('conv.deleteAgain') : t('conv.delete')
-
-  async function handleClick() {
-    if (deletingRef.current) return
-    if (!armed) {
-      setArmed(true)
-      return
-    }
-    deletingRef.current = true
-    setDeleting(true)
-    try {
-      await onDelete()
-    } finally {
-      deletingRef.current = false
-      setDeleting(false)
-      setArmed(false)
-    }
-  }
-
-  return (
-    <div className="group/delete relative mr-2 shrink-0">
-      <button
-        type="button"
-        aria-label={`${label}：${title}`}
-        disabled={deleting}
-        onClick={() => void handleClick()}
-        onMouseLeave={() => setArmed(false)}
-        onBlur={() => setArmed(false)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setArmed(false)
-        }}
-        className={cn(
-          'flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground/50 transition-colors hover:bg-destructive-soft hover:text-destructive focus-visible:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait',
-          armed && 'bg-destructive-soft text-destructive',
-        )}
-      >
-        {deleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-      </button>
-      <span
-        role="tooltip"
-        className={cn(
-          'pointer-events-none absolute right-full top-1/2 z-10 mr-1 -translate-y-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-sm',
-          !armed && 'hidden group-hover/delete:block group-focus-within/delete:block',
-        )}
-      >
-        {label}
-      </span>
-    </div>
-  )
-}
-
 export function ConversationList({
   items,
   onOpen,
-  onDelete,
   onNew,
   hasUnconfirmedAnnotations,
   onGoAnnotations,
@@ -212,10 +144,10 @@ export function ConversationList({
   activeId = null,
   showDraftItem = false,
   draftActive = false,
+  disabled = false,
 }: {
   items: ConversationListItem[]
   onOpen: (id: string) => void
-  onDelete?: (id: string) => Promise<void>
   onNew: () => void
   hasUnconfirmedAnnotations: boolean
   onGoAnnotations: () => void
@@ -223,6 +155,7 @@ export function ConversationList({
   activeId?: string | null
   showDraftItem?: boolean
   draftActive?: boolean
+  disabled?: boolean
 }) {
   const { t, locale } = useI18n()
   const groups = useMemo(() => groupConversationsByDate(items), [items])
@@ -274,7 +207,7 @@ export function ConversationList({
                   {t('conv.empty.goAnn')}
                 </Button>
               ) : (
-                <Button variant="secondary" size="sm" onClick={onNew}>
+                <Button variant="secondary" size="sm" onClick={onNew} disabled={disabled}>
                   <Plus className="size-3.5" />
                   {t('conv.new')}
                 </Button>
@@ -293,6 +226,7 @@ export function ConversationList({
           <button
             type="button"
             onClick={onNew}
+            disabled={disabled}
             className={cn(
               'relative flex min-h-14 min-w-0 w-full cursor-pointer items-center gap-2.5 overflow-hidden border-0 border-b border-border/60 px-3 py-2 text-left transition-colors before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-r-full before:bg-transparent',
               draftActive
@@ -366,6 +300,7 @@ export function ConversationList({
                   <button
                     type="button"
                     onClick={() => onOpen(c.id)}
+                    disabled={disabled}
                     className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-2 text-left"
                   >
                     <StatusIcon status={c.activity ?? c.status} />
@@ -383,12 +318,6 @@ export function ConversationList({
                       </span>
                     </span>
                   </button>
-                  {onDelete ? (
-                    <ConversationDeleteButton
-                      title={conversationTitle(c, t('conv.untitled'))}
-                      onDelete={() => onDelete(c.id)}
-                    />
-                  ) : null}
                 </div>
               ))}
             </section>
@@ -397,7 +326,7 @@ export function ConversationList({
       </div>
       {showFooterNewAction ? (
         <div className="shrink-0 border-t border-border p-2.5">
-          <Button variant="secondary" className="w-full" onClick={onNew}>
+          <Button variant="secondary" className="w-full" onClick={onNew} disabled={disabled}>
             <Plus className="size-3.5" />
             {t('conv.new')}
           </Button>
@@ -491,8 +420,12 @@ export function ConversationPanelExpandButton({
 
 export function ConversationDetail({
   conversation,
+  composerIdentity = conversation.id,
   turns,
-  pendingUi,
+  interactionBusy = false,
+  noticeSlot,
+  onRetrySend,
+  keepFailedAttachments,
   connecting,
   streaming,
   channelError,
@@ -504,14 +437,8 @@ export function ConversationDetail({
   requestedPrompt = null,
   onPromptApplied,
   onShortcutApplied,
-  /** 从批注跳入时，返回应回到该批注 */
-  backToAnnotation = false,
   agentControl,
-  aiModelCatalog = [],
-  aiSelection,
   attachmentActorId,
-  onAiSelectionChange,
-  onRename,
   mentionContext = { kind: 'global' },
   expanded = false,
   onToggleExpanded,
@@ -519,14 +446,17 @@ export function ConversationDetail({
   showBackAction = true,
   onBack,
   onSend,
-  onAnswerUi,
   onOpenAnnotation,
   /** 详情头部右侧的扩展槽（如话题的「审阅并提交」入口） */
   headerSlot = null,
 }: {
   conversation: ConversationListItem
+  composerIdentity?: string
   turns: ConversationTurn[]
-  pendingUi: PiUiRequest[]
+  interactionBusy?: boolean
+  noticeSlot?: ReactNode
+  onRetrySend?: () => Promise<void>
+  keepFailedAttachments?: () => boolean
   connecting?: boolean
   streaming?: boolean
   channelError?: string | null
@@ -544,16 +474,9 @@ export function ConversationDetail({
   requestedPrompt?: { text: string } | null
   onPromptApplied?: () => void
   onShortcutApplied?: () => void
-  backToAnnotation?: boolean
-  /** Selection is local to drafts; established chats supply a read-only identity. */
-  agentControl?: ChatAgentControlState
-  aiModelCatalog?: readonly AiProviderModels[]
-  aiSelection?: AiModelSelection | null
+  agentControl: ChatAgentControlState
   /** Human actor credited for image uploads. */
   attachmentActorId?: string | null
-  onAiSelectionChange?: (selection: AiModelSelection) => void
-  /** 手动标题会覆盖自动标题，后端负责标记 title_source=manual。 */
-  onRename?: (title: string) => void | Promise<void>
   /** @ 引用菜单按当前页面优先展示的资源范围。 */
   mentionContext?: ResourceMentionContext
   expanded?: boolean
@@ -562,12 +485,7 @@ export function ConversationDetail({
   /** 分栏布局已有常驻列表时可隐藏返回按钮。 */
   showBackAction?: boolean
   onBack: () => void
-  onSend: (
-    body: string,
-    refs: MessageRefInput[] | undefined,
-    aiSelection: AiModelSelection | null,
-  ) => Promise<void>
-  onAnswerUi: (payload: PiAnswerPayload) => Promise<void> | void
+  onSend: (body: string, refs: MessageRefInput[] | undefined) => Promise<void>
   onOpenAnnotation?: (annotationId: string) => void
   headerSlot?: ReactNode
 }) {
@@ -581,9 +499,7 @@ export function ConversationDetail({
   const [composerExpanded, setComposerExpanded] = useState(false)
   const [sending, setSending] = useState(false)
   const submissionRef = useRef<object | null>(null)
-  const [renameOpen, setRenameOpen] = useState(false)
-  const [renameValue, setRenameValue] = useState('')
-  const [renameBusy, setRenameBusy] = useState(false)
+  const failedDraft = useRef<{ text: string; refs: ComposerResourceRef[]; attachments: ComposerAttachment[] } | null>(null)
   const [composerRefs, setComposerRefs] = useState<ComposerResourceRef[]>([])
   const [composerAttachments, setComposerAttachments] = useState<ComposerAttachment[]>([])
   const [mention, setMention] = useState<{
@@ -596,6 +512,7 @@ export function ConversationDetail({
   const attachmentInputRef = useRef<HTMLInputElement>(null)
   const composerAttachmentsRef = useRef<ComposerAttachment[]>([])
   const cancelledUploadIdsRef = useRef(new Set<string>())
+  const possiblySentUploads = useRef(new Set<string>())
   composerAttachmentsRef.current = composerAttachments
   /** Escape 后把当前 @ 当普通文本；离开该 token 或删掉 @ 后才允许再次触发。 */
   const dismissedMentionStartRef = useRef<number | null>(null)
@@ -606,12 +523,7 @@ export function ConversationDetail({
     dismissedMentionStartRef.current = null
   })
   const [dragOverPanel, setDragOverPanel] = useState(false)
-  const composerReadOnly = agentControl?.kind === 'session' && Boolean(agentControl.readOnly)
-  // Multica turns are already canonical; preserve distinct persisted messages.
-  const displayTurns = useMemo(
-    () => agentControl ? turns : coalesceAdjacentAiTurns(turns),
-    [agentControl, turns],
-  )
+  const composerReadOnly = agentControl.kind === 'session' && Boolean(agentControl.readOnly)
   const {
     scrollRef,
     contentRef,
@@ -619,9 +531,9 @@ export function ConversationDetail({
     onScroll,
     onWheel,
     followLatest,
-  } = useFollowLatest(displayTurns)
+  } = useFollowLatest(turns)
 
-  const isEmpty = displayTurns.length === 0
+  const isEmpty = turns.length === 0
   const resources = useMemo(() => {
     const out: TopicResourceRef[] = []
     const seen = new Set<string>()
@@ -665,38 +577,9 @@ export function ConversationDetail({
     () => shownPromptShortcuts(promptShortcuts ?? [], shortcutReferences),
     [promptShortcuts, shortcutReferences],
   )
-  const aiModelOptions = useMemo(
-    () =>
-      aiModelCatalog.flatMap(({ provider, models }) =>
-        models.map((model) => ({
-          provider,
-          model,
-          value: JSON.stringify([provider, model.model]),
-          label: `${provider} / ${
-            model.name ? `${model.name} (${model.model})` : model.model
-          }`,
-        })),
-      ),
-    [aiModelCatalog],
-  )
-  const selectedModelOption = aiModelOptions.find(
-    (item) =>
-      item.provider === aiSelection?.provider &&
-      item.model.model === aiSelection?.model,
-  )
-  const selectedModel = selectedModelOption?.model
-  const thinkingLevels = selectedModel?.thinking_levels ?? []
-  const declaredConversationMode = conversation.mode ?? 'actor'
-  // 旧前端创建的无 Actor 草稿无法发送；在当前普通聊天 UI 中把它作为 chat 待迁移。
-  const usesChatModel = !agentControl && (declaredConversationMode === 'chat' || !conversation.assistant_actor_id)
-  const assistantSelectionReady = agentControl
-    ? chatAgentCanSend(agentControl)
-    : usesChatModel
-      ? Boolean(aiSelection && selectedModel)
-      : Boolean(conversation.assistant_actor_id)
-  const backLabel = backToAnnotation ? t('conv.backToAnn') : t('conv.back')
-  const activityStatus =
-    pendingUi.length > 0 ? 'waiting' : streaming ? 'running' : 'ready'
+  const assistantSelectionReady = chatAgentCanSend(agentControl)
+  const backLabel = t('conv.back')
+  const activityStatus = streaming ? 'running' : 'ready'
   const panelToggle = onToggleExpanded ? (
     <ConversationPanelExpandButton
       expanded={expanded}
@@ -749,7 +632,7 @@ export function ConversationDetail({
       URL.revokeObjectURL(item.previewUrl)
       if (item.status === 'uploading') {
         cancelledUploadIdsRef.current.add(item.clientId)
-      } else if (item.attachment) {
+      } else if (item.attachment && !possiblySentUploads.current.has(item.clientId)) {
         void deleteAttachment(item.attachment.id).catch(() => undefined)
       }
     }
@@ -770,9 +653,8 @@ export function ConversationDetail({
     setMention(null)
     dismissedMentionStartRef.current = null
     setDragOverPanel(false)
-    setRenameOpen(false)
-    setRenameValue('')
-  }, [conversation.id, followLatest])
+    failedDraft.current = null
+  }, [composerIdentity, followLatest])
 
   useEffect(
     () => () => {
@@ -781,26 +663,6 @@ export function ConversationDetail({
     },
     [],
   )
-
-  function openRename() {
-    setRenameValue(conversation.title?.trim() ?? '')
-    setRenameOpen(true)
-  }
-
-  async function submitRename(event?: FormEvent) {
-    event?.preventDefault()
-    const title = renameValue.trim()
-    if (!title || !onRename || renameBusy) return
-    setRenameBusy(true)
-    try {
-      await onRename(title)
-      setRenameOpen(false)
-    } catch {
-      // 上层负责展示 API 错误；保留输入方便重试。
-    } finally {
-      setRenameBusy(false)
-    }
-  }
 
   function updateMention(value: string, caret: number) {
     const candidate = mentionAtCaret(value, caret)
@@ -921,7 +783,7 @@ export function ConversationDetail({
     URL.revokeObjectURL(item.previewUrl)
     if (item.status === 'uploading') {
       cancelledUploadIdsRef.current.add(clientId)
-    } else if (item.attachment) {
+    } else if (item.attachment && !possiblySentUploads.current.has(item.clientId)) {
       void deleteAttachment(item.attachment.id).catch(() => undefined)
     }
     const remaining = composerAttachmentsRef.current.filter(
@@ -931,7 +793,14 @@ export function ConversationDetail({
     setComposerAttachments(remaining)
   }
 
-  async function submit() {
+  async function submit(retry = false) {
+    if (submissionRef.current || interactionBusy) return
+    const failed = failedDraft.current
+    // Explicit retry uses the original payload. Preserve anything typed since failure.
+    if (retry && (!failed || failed.text !== composer || failed.refs !== composerRefs || failed.attachments !== composerAttachments)) {
+      try { await onRetrySend?.() } catch { /* Controller owns the visible failure. */ }
+      return
+    }
     const body = composer.trim()
     const attachmentBlocked = composerAttachments.some(
       (item) => item.status !== 'ready',
@@ -961,15 +830,21 @@ export function ConversationDetail({
     setMention(null)
     dismissedMentionStartRef.current = null
     try {
-      await onSend(
+      if (retry && onRetrySend) await onRetrySend()
+      else await onSend(
         compacted.content,
         [...compacted.refs.map((item) => item.ref), ...attachmentRefs],
-        usesChatModel ? aiSelection ?? null : null,
       )
+      failedDraft.current = null
       for (const item of sentAttachments) URL.revokeObjectURL(item.previewUrl)
     } catch {
+      // A lost response may still have persisted links; don't delete those uploads.
+      if (keepFailedAttachments?.() || submissionRef.current !== submission) {
+        for (const item of sentAttachments) possiblySentUploads.current.add(item.clientId)
+      }
       // 切换话题/卸载后，不把旧消息恢复到另一个话题的输入框。
       if (submissionRef.current === submission) {
+        failedDraft.current = { text: composer, refs: composerRefs, attachments: sentAttachments }
         setComposer(composer)
         setComposerRefs(composerRefs)
         composerAttachmentsRef.current = sentAttachments
@@ -1058,76 +933,26 @@ export function ConversationDetail({
       <header
         className={cn(
           'conv-detail-header flex shrink-0 flex-col justify-center gap-1 border-b border-border bg-background',
-          backToAnnotation
-            ? 'min-h-12 px-1.5 py-1.5'
-            : showBackAction
-              ? 'h-12 px-1.5'
-              : 'h-12 px-3.5',
+          showBackAction ? 'h-12 px-1.5' : 'h-12 px-3.5',
         )}
       >
-        {backToAnnotation ? (
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex w-fit max-w-full cursor-pointer items-center gap-0.5 rounded-md px-1.5 py-1 text-[0.82rem] font-medium text-primary transition-colors hover:bg-primary-soft"
-          >
-            <ChevronLeft className="size-3.5 shrink-0" />
-            <span className="truncate">{backLabel}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1">
-            {showBackAction ? (
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={onBack}
-                aria-label={backLabel}
-                title={backLabel}
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-            ) : null}
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <StatusIcon status={activityStatus} />
-                <h2
-                  className={cn(
-                    'min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading',
-                    onRename && 'cursor-text',
-                  )}
-                  onDoubleClick={onRename ? openRename : undefined}
-                  title={onRename ? t('conv.rename') : undefined}
-                >
-                  {conversationTitle(conversation, t('conv.untitled'))}
-                </h2>
-              </div>
-            </div>
-            {resourceMenu}
-            {headerSlot}
-            {panelToggle}
-          </div>
-        )}
-        {backToAnnotation ? (
-          <div className="flex min-w-0 items-center gap-1.5 px-1.5 pb-0.5">
+        <div className="flex items-center gap-1">
+          {showBackAction ? (
+            <Button size="icon" variant="ghost" onClick={onBack} disabled={interactionBusy}
+              aria-label={backLabel} title={backLabel}>
+              <ChevronLeft aria-hidden className="size-4" />
+            </Button>
+          ) : null}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <StatusIcon status={activityStatus} />
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <h2
-                  className={cn(
-                    'min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading',
-                    onRename && 'cursor-text',
-                  )}
-                  onDoubleClick={onRename ? openRename : undefined}
-                  title={onRename ? t('conv.rename') : undefined}
-                >
-                  {conversationTitle(conversation, t('conv.untitled'))}
-                </h2>
-              </div>
-            </div>
-            {resourceMenu}
-            {panelToggle}
+            <h2 className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading">
+              {conversationTitle(conversation, t('conv.untitled'))}
+            </h2>
           </div>
-        ) : null}
+          {resourceMenu}
+          {headerSlot}
+          {panelToggle}
+        </div>
       </header>
 
       {/* messages */}
@@ -1139,6 +964,15 @@ export function ConversationDetail({
           onWheel={onWheel}
         >
           <div ref={contentRef}>
+            {noticeSlot || onRetrySend ? (
+              <div className="mb-3 space-y-2">
+                {noticeSlot}
+                {onRetrySend ? (
+                  <Button size="sm" variant="secondary" disabled={interactionBusy || sending}
+                    onClick={() => void submit(true)}>{t('chat.retryMessage')}</Button>
+                ) : null}
+              </div>
+            ) : null}
             {connecting ? (
               <div className="mb-3 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-[0.8rem] text-muted-foreground">
                 <Loader2 className="size-3.5 animate-spin" />
@@ -1147,7 +981,7 @@ export function ConversationDetail({
             ) : null}
 
             {channelError ? (
-              <div className="mb-3 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-[0.8rem] text-destructive">
+              <div role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-[0.8rem] text-destructive">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                 <span>{channelError}</span>
               </div>
@@ -1206,20 +1040,12 @@ export function ConversationDetail({
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                {displayTurns.map((m) => (
+                {turns.map((m) => (
                   <MessageBubble key={m.id} msg={m} locale={locale} />
                 ))}
               </div>
             )}
 
-            {pendingUi.length > 0 && !isEmpty ? (
-              <div className="sticky bottom-1 flex justify-center pt-2">
-                <span className="inline-flex items-center gap-1 rounded-full border border-info/40 bg-info-soft px-2.5 py-1 text-[0.75rem] font-medium text-info">
-                  <HelpCircle className="size-3.5" />
-                  {t('conv.pendingQuestion')}
-                </span>
-              </div>
-            ) : null}
           </div>
         </div>
         <FollowLatestButton
@@ -1227,10 +1053,6 @@ export function ConversationDetail({
           onClick={followLatest}
         />
       </div>
-
-      {pendingUi.length > 0 ? (
-        <UiRequestPanel requests={pendingUi} onAnswer={onAnswerUi} />
-      ) : null}
 
       {/* composer */}
       <div className="conv-composer shrink-0 border-t border-border p-2">
@@ -1273,45 +1095,7 @@ export function ConversationDetail({
               ))}
             </div>
           ) : null}
-          {agentControl ? (
-            <ChatAgentControl state={agentControl} disabled={Boolean(connecting || streaming || sending)} />
-          ) : usesChatModel && aiModelOptions.length > 0 ? (
-            <div className="flex h-9 min-w-0 items-center gap-1 border-b border-border px-1.5">
-              <Select
-                aria-label={`${t('actors.provider')} / ${t('actors.model')}`}
-                value={selectedModelOption?.value ?? ''}
-                disabled={Boolean(connecting) || streaming || sending}
-                className="w-auto min-w-0 max-w-[72%] border-transparent bg-transparent px-1.5 py-1 text-[0.72rem] font-medium hover:bg-muted data-[state=open]:bg-muted"
-                placeholder={`${t('actors.providerPlaceholder')} / ${t('actors.modelPlaceholder')}`}
-                options={aiModelOptions.map((item) => ({
-                  value: item.value,
-                  label: item.label,
-                }))}
-                onValueChange={(value) => {
-                  const choice = aiModelOptions.find((item) => item.value === value)
-                  if (!choice) return
-                  const next = resolveAiModelSelection(aiModelCatalog, {
-                    ...aiSelection,
-                    provider: choice.provider,
-                    model: choice.model.model,
-                  })
-                  if (next) onAiSelectionChange?.(next)
-                }}
-              />
-              <Select
-                aria-label={t('actors.thinkingLevel')}
-                value={aiSelection?.thinking_level ?? ''}
-                disabled={Boolean(connecting) || streaming || sending || !selectedModel}
-                className="ml-auto w-auto min-w-0 border-transparent bg-transparent px-1.5 py-1 text-[0.72rem] hover:bg-muted data-[state=open]:bg-muted"
-                placeholder={t('actors.thinkingLevelPlaceholder')}
-                options={thinkingLevels.map((level) => ({ value: level, label: level }))}
-                onValueChange={(thinking_level) => {
-                  if (!aiSelection || !thinking_level) return
-                  onAiSelectionChange?.({ ...aiSelection, thinking_level })
-                }}
-              />
-            </div>
-          ) : null}
+          <ChatAgentControl state={agentControl} disabled={Boolean(connecting || streaming || sending || interactionBusy)} />
           <div
             className="relative px-2 py-2"
             onBlur={(event) => {
@@ -1407,7 +1191,7 @@ export function ConversationDetail({
                     ? t('conv.composer.emptyPlaceholder')
                     : t('conv.composer.placeholder')
               }
-              disabled={composerReadOnly || Boolean(connecting) || sending}
+              disabled={composerReadOnly || Boolean(connecting) || sending || interactionBusy}
               onKeyDown={(e) => {
                 // Escape 直接在输入框这一层消费。菜单卸载/重渲染不能参与焦点处理，
                 // 否则 selection 事件会用仍在文本里的 @ 把菜单再次打开。
@@ -1446,7 +1230,7 @@ export function ConversationDetail({
                 variant="ghost"
                 size="icon"
                 className="size-7 shrink-0"
-                disabled={composerReadOnly || Boolean(connecting) || sending || !attachmentActorId}
+                disabled={composerReadOnly || Boolean(connecting) || sending || interactionBusy || !attachmentActorId}
                 aria-label={t('conv.image.upload')}
                 title={attachmentActorId ? t('conv.image.upload') : t('conv.needActors')}
                 onClick={() => attachmentInputRef.current?.click()}
@@ -1489,7 +1273,7 @@ export function ConversationDetail({
                   sending ||
                   documentLinks.resolving ||
                   composerAttachments.some((item) => item.status !== 'ready') ||
-                  !assistantSelectionReady
+                  !assistantSelectionReady || interactionBusy
                 }
                 loading={sending}
                 aria-label={t('conv.send')}
@@ -1509,40 +1293,6 @@ export function ConversationDetail({
         </div>
       </div>
 
-      <Modal
-        open={renameOpen}
-        title={t('conv.renameTitle')}
-        onClose={() => {
-          if (!renameBusy) setRenameOpen(false)
-        }}
-        footer={
-          <>
-            <Button disabled={renameBusy} onClick={() => setRenameOpen(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              variant="primary"
-              loading={renameBusy}
-              disabled={!renameValue.trim()}
-              onClick={() => void submitRename()}
-            >
-              {t('common.save')}
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={(event) => void submitRename(event)}>
-          <Field label={t('conv.titleLabel')} hint={t('conv.titleHint')}>
-            <TextInput
-              value={renameValue}
-              onChange={(event) => setRenameValue(event.target.value)}
-              placeholder={t('conv.titlePlaceholder')}
-              maxLength={255}
-              autoFocus
-            />
-          </Field>
-        </form>
-      </Modal>
     </div>
   )
 }
@@ -1787,15 +1537,6 @@ const MessageBubble = memo(function MessageBubble({
       </span>
       <div className="min-w-0 max-w-[92%] flex-1">
         <div className="rounded-2xl rounded-bl-md border border-border bg-background px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-card-foreground">
-          {msg.model ? (
-            <div className="mb-1.5 text-[0.7rem] font-medium text-muted-foreground">
-              {msg.provider ? `${msg.provider} / ` : ''}{msg.model}
-              {msg.thinking_level ? ` · ${msg.thinking_level}` : ''}
-            </div>
-          ) : null}
-          {msg.thinking ? (
-            <ThinkingBlock text={msg.thinking} streaming={Boolean(msg.streaming)} />
-          ) : null}
           <MessageAttachments refs={msg.refs} />
           {msg.body ? (
             <div className="min-w-0 overflow-hidden [&_h1]:text-[1.25rem] [&_h2]:text-[1.12rem] [&_h3]:text-base [&_h4]:text-[0.95rem] [&_h5]:text-[0.9rem] [&_h6]:text-[0.85rem] [&_p]:my-1.5">

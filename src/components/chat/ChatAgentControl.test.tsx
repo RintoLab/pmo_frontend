@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ChatAgentControl, chatAgentCanSend, type ChatAgentControlState } from './ChatAgentControl'
+import { ChatAgentControl } from './ChatAgentControl'
+import { chatAgentCanSend, type ChatAgentControlState } from './chatAgentChoice'
 import { translate } from '@/i18n'
 import { I18nContext } from '@/i18n/context'
 
