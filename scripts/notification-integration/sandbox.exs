@@ -1,0 +1,132 @@
+# From the clean paired backend checkout with an isolated migrated test DB:
+# MIX_ENV=test mix run /path/to/pmo_frontend/scripts/notification-integration/sandbox.exs
+unless Mix.env() == :test and System.get_env("MIX_TEST_PARTITION") == "r64" do
+  raise "Use only the disposable RINTO-64 test database (MIX_TEST_PARTITION=r64)"
+end
+
+ExUnit.start(timeout: 120_000)
+{:ok, _} = Application.ensure_all_started(:ex_machina)
+Ecto.Adapters.SQL.Sandbox.mode(RintoPMO.Repo, :manual)
+
+defmodule NotificationBrowserTest do
+  use RintoPMOWeb.ConnCase, async: false
+  alias RintoPMO.{Notify, Repo}
+  alias RintoPMO.Notify.{Bot, Vault}
+
+  defp listen(plug, id) do
+    pid =
+      start_supervised!(
+        Supervisor.child_spec(
+          {Bandit, ip: {127, 0, 0, 1}, port: 0, startup_log: false, plug: plug}, id: id)
+      )
+
+    {:ok, {_, port}} = ThousandIsland.listener_info(pid)
+    "http://127.0.0.1:#{port}"
+  end
+
+  defp bot(name) do
+    {:ok, secret} = Vault.seal("fixture", name)
+
+    Repo.insert!(%Bot{
+      name: name,
+      app_id: name,
+      secret: secret,
+      open_id: name,
+      brand: "feishu",
+      state: "ready",
+      binding_version: 1
+    })
+  end
+
+  defp browser(phase, endpoint, receiver) do
+    {out, status} =
+      System.cmd("node", [Path.join(__DIR__, "browser.mjs"), phase, endpoint, receiver],
+        cd: Path.expand("../..", __DIR__),
+        stderr_to_stdout: true,
+        env: [{"SANDBOX_ACTOR_TOKEN", RintoPMO.Actors.configured_token()}]
+      )
+
+    assert status == 0, out
+    IO.puts(out)
+  end
+
+  @tag :tmp_dir
+  test "browser configures overlapping rules and retries one real HTTP delivery", %{tmp_dir: dir} do
+    key = Path.join(dir, "key")
+    File.write!(key, Base.encode64(:crypto.strong_rand_bytes(32)))
+    File.chmod!(key, 0o600)
+
+    Application.put_env(:rinto_pmo, Notify,
+      enabled: true,
+      key_file: key,
+      req_options: [plug: {Req.Test, __MODULE__}]
+    )
+
+    Application.put_env(:rinto_pmo, :event_links, %{"issue" => "https://multica.example/issue/"})
+    pid = self()
+    Req.Test.set_req_test_to_shared()
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      case conn.request_path do
+        "/open-apis/auth/v3/tenant_access_token/internal" ->
+          Req.Test.json(conn, %{code: 0, tenant_access_token: "fixture", expire: 3600})
+
+        "/open-apis/im/v1/messages" ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          %{"receive_id" => name, "uuid" => uuid} = Jason.decode!(body)
+          send(pid, {:card, name, uuid})
+          Req.Test.json(conn, %{code: 0, data: %{message_id: "om-sandbox"}})
+      end
+    end)
+
+    endpoint = listen(RintoPMOWeb.Endpoint, :endpoint)
+    counter = start_supervised!({Agent, fn -> 0 end})
+
+    receiver =
+      listen(
+        fn conn, _opts ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+          {tag, status} =
+            if Jason.decode!(body)["test"],
+              do: {:probe, 204},
+              else:
+                {:event,
+                 if(Agent.get_and_update(counter, &{&1, &1 + 1}) == 0, do: 400, else: 204)}
+
+          send(pid, {tag, Plug.Conn.get_req_header(conn, "idempotency-key")})
+          Plug.Conn.send_resp(conn, status, "")
+        end,
+        :receiver
+      )
+
+    bot("Bot A")
+    browser("configure", endpoint, receiver)
+    assert_receive {:probe, _}
+
+    event = %{
+      source: "multica",
+      event_id: "ui-64",
+      type: "conversation.stage_completed",
+      payload: %{context: %{type: "issue", id: "fixture"}, agent_id: "test"}
+    }
+
+    assert %{status: 202} = Req.post!(endpoint <> "/webhook", json: event)
+    Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:event, [key]}
+    assert_receive {:card, "Bot A", a}
+    assert_receive {:card, "Bot A", b}
+    refute a == b
+    bot("Bot B")
+    browser("retry", endpoint, receiver)
+    Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:event, [^key]}
+    refute_received {:card, _, _}
+
+    assert %{status: 200, body: %{"duplicate" => true}} =
+             Req.post!(endpoint <> "/webhook", json: event)
+
+    assert %{success: 0} = Oban.drain_queue(queue: :default, with_recursion: true)
+    browser("verify", endpoint, receiver)
+  end
+end

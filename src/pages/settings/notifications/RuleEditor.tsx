@@ -3,7 +3,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
-import { notifyErrorCode } from '@/api/feishuNotify'
+import { useResource } from './useResource'
+import { ReadState } from './shared'
+import { notifications } from '@/api/notifications'
+import { feishuNotify, notifyErrorCode } from '@/api/feishuNotify'
 import { sourceName, eventKey, eventName, type EventKey, type RuleInput, type Target } from './model'
 import { modalClass, small, Status } from './shared'
 
@@ -72,6 +75,23 @@ export function RuleEditor({
   const [checked, validate] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // A ready binding need not have a bus target yet. Resolve only the bindings the user saves.
+  const bots = useResource(feishuNotify.listBots)
+  const candidates = (bots.data?.bots ?? [])
+    .filter(
+      (b) =>
+        b.state === 'ready' &&
+        !targets.some((x) => x.ready && x.botId === b.id && x.bindingVersion === b.binding_version),
+    )
+    .map((b) => ({
+      id: `binding:${b.id}:${b.binding_version}`,
+      botId: b.id,
+      bindingVersion: b.binding_version,
+      kind: 'bot' as const,
+      name: b.name,
+      ready: true,
+    }))
+  const available = [...targets, ...candidates]
   const selected = draft.events.map(eventKey)
   const guard = (next: () => void) => {
     if (!busy && (draft === original || window.confirm(t('notifications.discard')))) next()
@@ -82,7 +102,13 @@ export function RuleEditor({
     setBusy(true)
     setError('')
     try {
-      await save({ ...draft, name: draft.name.trim() })
+      const targetIds = await Promise.all(
+        draft.targetIds.map((id) => {
+          const binding = candidates.find((b) => b.id === id)
+          return binding ? notifications.registerBot(binding.botId, binding.bindingVersion) : id
+        }),
+      )
+      await save({ ...draft, name: draft.name.trim(), targetIds })
       close()
     } catch (e) {
       setError(notifyErrorCode(e))
@@ -92,9 +118,9 @@ export function RuleEditor({
   // Keep old, no-longer-available selections visible and removable, never silently drop them.
   const options = [...events, ...draft.events.filter((v) => !events.some((e) => eventKey(v) === eventKey(e)))]
   const choices = [
-    ...targets,
+    ...available,
     ...draft.targetIds
-      .filter((id) => !targets.some((x) => x.id === id))
+      .filter((id) => !available.some((x) => x.id === id))
       .map((id) => ({ id, name: id, kind: 'webhook' as const, ready: false })),
   ]
   return (
@@ -197,6 +223,7 @@ export function RuleEditor({
               hint={t('notifications.targetsHint')}
               error={checked && !draft.targetIds.length ? t('notifications.requiredTargets') : undefined}
             >
+              <ReadState state={bots} />
               {(['bot', 'webhook'] as const).map((kind) => (
                 <div key={kind}>
                   <strong className={small}>

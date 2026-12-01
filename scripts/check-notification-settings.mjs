@@ -14,8 +14,8 @@ const events = [
   { source: 'external/multica', type: 'conversation.stage_completed' },
 ]
 const targets = [
-  { id: 'a', channel: 'feishu', bot_id: 'A', name: '运维群', enabled: true },
-  { id: 'w', channel: 'webhook', name: '工单系统', host: 'hooks.example.test', enabled: true },
+  { id: 'a', channel: 'feishu', bot_id: 'A', binding_version: 1, name: '运维群', ready: true, enabled: true },
+  { id: 'w', channel: 'webhook', name: '工单系统', host: 'hooks.example.test', ready: true, enabled: true },
 ]
 const bots = [
   {
@@ -29,9 +29,12 @@ const bots = [
   },
 ]
 const trigger = {
-  id: 'trigger-1',
+  instance_id: 'trigger-1',
+  total: 2,
+  succeeded: 1,
+  state: 'partial_failure',
   ...events[1],
-  accepted_at: '2026-11-28T09:24:00Z',
+  triggered_at: '2026-11-28T09:24:00Z',
   deliveries: [
     { delivery_id: 'dA', target_id: 'a', channel: 'feishu', state: 'succeeded', attempts: 1 },
     {
@@ -45,14 +48,14 @@ const trigger = {
   ],
 }
 const rules = [
-  { id: 'one', name: '阶段进展通知', events: [events[2]], target_ids: ['a'], enabled: true },
+  { id: 'one', name: '阶段进展通知', events: [events[2].type], target_ids: ['a'], enabled: true },
   {
     id: 'two',
     name: '文档发布同步',
-    events: [events[1]],
+    events: [events[1].type],
     target_ids: ['a', 'w'],
     enabled: true,
-    latest_trigger: trigger,
+    latest: trigger,
   },
 ]
 let failSave = true,
@@ -103,12 +106,20 @@ try {
     if (path === '/notifications/rules/new/history')
       return send({
         triggers: [
-          { ...trigger, id: 'trigger-new', deliveries: [{ ...trigger.deliveries[0], delivery_id: 'new-A' }] },
+          {
+            ...trigger,
+            instance_id: 'trigger-new',
+            state: 'succeeded',
+            total: 1,
+            succeeded: 1,
+            deliveries: [{ ...trigger.deliveries[0], delivery_id: 'new-A' }],
+          },
         ],
       })
     if (path === '/notifications/rules/two/history') return send({ triggers: [trigger] })
     if (path === '/notifications/rules/two/deliveries/dW/retry' && method === 'POST') {
       retryCount++
+      Object.assign(trigger, { state: 'succeeded', succeeded: 2 })
       Object.assign(trigger.deliveries[1], { state: 'succeeded', attempts: 2, reason: null })
       return send({}, 202)
     }
@@ -223,7 +234,7 @@ try {
   })
   await dialog.getByText('正在测试', { exact: true }).waitFor()
   Object.assign(bots[1], { state: 'ready' })
-  targets.push({ id: 'b', channel: 'feishu', bot_id: 'B', name: '产品群', enabled: true })
+  // A ready bot is offered without pre-registering it as a target or subscribing it.
   await dialog.getByText('已就绪', { exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })

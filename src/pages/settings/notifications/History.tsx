@@ -5,7 +5,7 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { notifications } from '@/api/notifications'
-import { eventName, result, type Rule, type Trigger, type Delivery, type Target } from './model'
+import { eventName, type Rule, type Trigger, type Delivery, type Target } from './model'
 import { ReadState, Status, small } from './shared'
 import { useResource } from './useResource'
 import { RuleFlow } from './Rules'
@@ -37,6 +37,7 @@ function TargetResult({
       reload()
     } catch (e) {
       fail(notifyErrorCode(e))
+      reload() // A conflicting retry may have been accepted from another session.
     } finally {
       setWorking(false)
     }
@@ -59,7 +60,7 @@ function TargetResult({
         </strong>
         <Status value={working ? 'retrying' : status} />
         <span className={small}>
-          {row.channel} · {t('notifications.attempts', { n: row.attempts })}
+          {row.channel === 'feishu' ? t('notifications.bot') : row.channel === 'webhook' ? t('notifications.hook') : row.channel} · {t('notifications.attempts', { n: row.attempts })}
         </span>
         {row.state === 'failed' && (
           <Button
@@ -74,7 +75,18 @@ function TargetResult({
         )}
       </div>
       {row.reason && <p className={`${small} break-all`}>{row.reason}</p>}
-      {row.at && <time className={small}>{formatDateTime(row.at, locale)}</time>}
+      <ol className={small}>
+        {row.log?.map((a) => (
+          <li key={a.number} className="flex flex-wrap items-center gap-2">
+            <strong>#{a.number}</strong>
+            <time>{formatDateTime(a.finished_at ?? a.started_at, locale)}</time>
+            <span>{a.state === 'succeeded' ? t('notifications.success') : a.state === 'failed' ? t('notifications.failed') : a.state}</span>
+            {a.detail?.http_status && <code>HTTP {a.detail.http_status}</code>}
+            {a.reason && <span>{a.reason}</span>}
+            {a.detail?.message_id && <code className="break-all">{a.detail.message_id}</code>}
+          </li>
+        ))}
+      </ol>
       {notice && (
         <p role="status" className={small}>
           {t('notifications.queued')}
@@ -90,17 +102,18 @@ function TargetResult({
 }
 export function History({ rule, targets, back }: { rule: Rule; targets: Target[]; back: () => void }) {
   const { t, locale } = useI18n()
-  const load = useCallback((s: AbortSignal) => notifications.history(rule.id, s), [rule.id])
+  const [offset, setOffset] = useState(0)
+  const load = useCallback((s: AbortSignal) => notifications.history(rule.id, s, offset), [rule.id, offset])
   const state = useResource<Trigger[]>(load)
   const [filter, setFilter] = useState('all')
   const { reload } = state
   useEffect(() => {
-    if (!state.loading && !state.error && state.data?.some((h) => result(h.deliveries) === 'pending')) {
+    if (!state.loading && !state.error && state.data?.some((h) => h.state === 'pending')) {
       const timer = setTimeout(reload, 3000)
       return () => clearTimeout(timer)
     }
   }, [state.data, state.loading, state.error, reload])
-  const rows = state.data?.filter((h) => filter === 'all' || result(h.deliveries) === filter)
+  const rows = state.data?.filter((h) => filter === 'all' || h.state === filter)
   return (
     <section className="space-y-3">
       <Button size="sm" variant="ghost" onClick={back}>
@@ -128,6 +141,20 @@ export function History({ rule, targets, back }: { rule: Rule; targets: Target[]
           {t('notifications.refresh')}
         </Button>
       </div>
+      {(offset > 0 || state.data?.length === 50) && (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={offset === 0 || state.loading} onClick={() => setOffset((n) => n - 50)}>
+            {t('notifications.previous')}
+          </Button>
+          <Button
+            size="sm"
+            disabled={state.data?.length !== 50 || state.loading}
+            onClick={() => setOffset((n) => n + 50)}
+          >
+            {t('notifications.next')}
+          </Button>
+        </div>
+      )}
       <ReadState state={state} />
       {rows && !rows.length && (
         <EmptyState title={t(state.data?.length ? 'notifications.noMatches' : 'notifications.noHistory')} />
@@ -138,11 +165,11 @@ export function History({ rule, targets, back }: { rule: Rule; targets: Target[]
             <span className="inline-flex max-w-full flex-wrap items-center gap-x-4 gap-y-1 align-middle">
               <time className={small}>{formatDateTime(h.at, locale)}</time>
               <strong>{eventName(h.event, t)}</strong>
-              <Status value={result(h.deliveries)} />
+              <Status value={h.state} />
               <span className={small}>
                 {t('notifications.successCount', {
-                  n: h.deliveries.filter((d) => d.state === 'succeeded').length,
-                  total: h.deliveries.length,
+                  n: h.succeeded,
+                  total: h.total,
                 })}
               </span>
             </span>

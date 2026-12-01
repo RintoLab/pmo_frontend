@@ -3,14 +3,15 @@ import { Bot, Plus, Webhook } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useT } from '@/i18n/context'
+import { formatDateTime } from '@/lib/format'
+import { useI18n, useT } from '@/i18n/context'
 import { notifications } from '@/api/notifications'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { NotifyBotCard } from '../notify/NotifyBotCard'
 import { NotifyRegistrationPanel } from '../notify/NotifyRegistrationPanel'
 import { NotifyError } from '../notify/NotifyError'
 import { useNotifyBots } from '../notify/useNotifyBots'
-import type { Rule, Target } from './model'
+import type { Target } from './model'
 import { panel, Section, small, Status } from './shared'
 
 function HookEditor({
@@ -113,14 +114,53 @@ function HookEditor({
   )
 }
 
+function HookTest({ target, stale, reload }: { target: Target; stale: boolean; reload: () => void }) {
+  const { t, locale } = useI18n(),
+    [busy, working] = useState(false),
+    [error, fail] = useState('')
+  async function test() {
+    working(true)
+    fail('')
+    try {
+      await notifications.testHook(target.id)
+      reload()
+    } catch (e) {
+      fail(notifyErrorCode(e))
+    } finally {
+      working(false)
+    }
+  }
+  const evidence = target.lastTest
+  return (
+    <div className="space-y-1">
+      <p role="status" className={small}>
+        {t('notifications.lastTest')}：
+        {evidence ? (
+          <>
+            <Status value={evidence.succeeded ? 'success' : 'failed'} /> {formatDateTime(evidence.at, locale)}{' '}
+            {evidence.http_status ? `HTTP ${evidence.http_status}` : evidence.reason}
+          </>
+        ) : (
+          '—'
+        )}
+      </p>
+      <Button size="sm" disabled={stale || !target.ready} loading={busy} onClick={() => void test()}>
+        {t('notifications.testHook')}
+      </Button>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
 export function Targets({
   targets,
-  rules,
   reload,
   stale,
 }: {
   targets: Target[]
-  rules?: Rule[]
   reload: () => void
   stale: boolean
 }) {
@@ -135,12 +175,8 @@ export function Targets({
     setDialog(kind)
   }
   const hooks = targets.filter((x) => x.kind === 'webhook')
-  const refCount = (id?: string) =>
-    rules && (
-      <p className={small}>
-        {t('notifications.refCount', { n: rules.filter((r) => id && r.targetIds.includes(id)).length })}
-      </p>
-    )
+  const refCount = (count: number) =>
+    !stale && <p className={small}>{t('notifications.refCount', { n: count })}</p>
   return (
     <div className="space-y-6">
       <Section
@@ -167,7 +203,9 @@ export function Targets({
           {bots.bots?.map((bot) => (
             <div className="space-y-1" key={bot.id}>
               <NotifyBotCard unified bot={bot} stale={!!bots.error} onRefresh={bots.refresh} />
-              {refCount(targets.find((x) => x.botId === bot.id)?.id)}
+              {refCount(
+                targets.filter((x) => x.botId === bot.id).reduce((n, x) => n + (x.ruleCount ?? 0), 0),
+              )}
             </div>
           ))}
         </div>
@@ -191,7 +229,8 @@ export function Targets({
                 <Status value={x.ready ? 'ready' : 'unavailable'} />
               </div>
               {x.addressHint && <code className="break-all text-xs">{x.addressHint}</code>}
-              {refCount(x.id)}
+              {refCount(x.ruleCount ?? 0)}
+              <HookTest target={x} stale={stale} reload={reload} />
               <Button size="sm" disabled={stale} onClick={(e) => open('webhook', e.currentTarget, x)}>
                 {t('notifications.editHook')}
               </Button>

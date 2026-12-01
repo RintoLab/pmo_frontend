@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useT } from '@/i18n/context'
-import type { result } from './model'
+import type { TriggerSummary } from '@/types/notifications'
 
 export function ReadState({ state }: { state: { loading: boolean; error: string; reload: () => void } }) {
   const t = useT()
@@ -20,7 +20,15 @@ export function ReadState({ state }: { state: { loading: boolean; error: string;
 export function Status({
   value,
 }: {
-  value: ReturnType<typeof result> | 'disabled' | 'idle' | 'ready' | 'unavailable' | 'success' | 'retrying'
+  value:
+    | TriggerSummary['state']
+    | 'unknown'
+    | 'disabled'
+    | 'idle'
+    | 'ready'
+    | 'unavailable'
+    | 'success'
+    | 'retrying'
 }) {
   const t = useT()
   return (

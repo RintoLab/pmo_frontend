@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
-import { sourceName, eventKey, eventName, result, type Rule, type Target } from './model'
+import { sourceName, eventKey, eventName, type Rule, type Target } from './model'
 import { small, Status } from './shared'
 
 export function RuleFlow({ rule, targets }: { rule: Rule; targets: Target[] }) {
@@ -22,7 +22,7 @@ export function RuleFlow({ rule, targets }: { rule: Rule; targets: Target[] }) {
           {rule.events.map((e) => (
             <span key={eventKey(e)} className={chip}>
               <FileText />
-              {sourceName(e.source)} · {eventName(e, t)}
+              {e.source && `${sourceName(e.source)} · `} {eventName(e, t)}
             </span>
           ))}
         </div>
@@ -77,7 +77,7 @@ function RuleCard({
     <article aria-label={rule.name} className="min-w-0 space-y-3 px-4 py-4">
       <div className="flex items-center gap-2">
         <h3 className="m-0 min-w-0 break-all text-sm">{rule.name}</h3>
-        <Status value={!rule.enabled ? 'disabled' : rule.latest ? result(rule.latest.deliveries) : 'idle'} />
+        <Status value={!rule.enabled ? 'disabled' : rule.latest ? rule.latest.state : 'idle'} />
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <button
             type="button"
@@ -108,7 +108,7 @@ function RuleCard({
         <p className={small}>
           {t('notifications.latest')}：
           {rule.latest
-            ? `${formatDateTime(rule.latest.at, locale)} · ${t('notifications.successCount', { n: rule.latest.deliveries.filter((d) => d.state === 'succeeded').length, total: rule.latest.deliveries.length })}`
+            ? `${formatDateTime(rule.latest.at, locale)} · ${t('notifications.successCount', { n: rule.latest.succeeded, total: rule.latest.total })}`
             : '—'}{' '}
           {!rule.enabled && t('notifications.keepHistory')}
         </p>

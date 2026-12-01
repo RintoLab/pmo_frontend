@@ -1,0 +1,122 @@
+// Invoked by sandbox.exs. Notification responses and writes are never intercepted.
+import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+import { preview } from 'vite'
+const [phase, backend, receiver] = process.argv.slice(2)
+for (const origin of [backend, receiver]) assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
+const server = await preview({
+  configFile: false,
+  preview: { host: '127.0.0.1', port: 0, proxy: { '/api': backend } },
+})
+const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+let browser
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } })
+  page.setDefaultTimeout(7000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.route('**/*', (r) => {
+    const u = new URL(r.request().url())
+    if (u.origin !== origin) return r.abort()
+    if (u.pathname === '/runtime-config.js')
+      return r.fulfill({
+        contentType: 'application/javascript',
+        body: `globalThis.__RINTO_CONFIG__=${JSON.stringify({ apiBaseUrl: '/api/v1', apiToken: process.env.SANDBOX_ACTOR_TOKEN })}`,
+      })
+    // Unrelated navigation counters are not part of this sandbox.
+    if (u.pathname.startsWith('/api/') && !/^\/api\/v1\/(notify|notifications)\//.test(u.pathname))
+      return r.fulfill({ json: { data: [] } })
+    return r.continue()
+  })
+  const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true })
+  const card = (name) => page.getByRole('article', { name, exact: true })
+  const dialog = page.getByRole('dialog')
+  async function shot(name) {
+    if (process.env.SCREENSHOT_DIR) {
+      mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true })
+      await page.screenshot({
+        path: join(process.env.SCREENSHOT_DIR, `live-${name}.png`),
+        animations: 'disabled',
+      })
+    }
+  }
+  async function create(name, targetNames, enabled = true) {
+    await btn('新建规则').click()
+    await dialog.getByRole('textbox', { name: '规则名称' }).fill(name)
+    await dialog.getByRole('checkbox', { name: /阶段性对话完成/ }).check()
+    for (const n of targetNames) await dialog.getByRole('checkbox', { name: new RegExp(n) }).check()
+    if (!enabled) await dialog.getByRole('checkbox', { name: '保存后启用' }).uncheck()
+    await btn('保存规则', dialog).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await card(name).waitFor()
+  }
+  await page.goto(`${origin}/settings/notifications`)
+  if (phase === 'configure') {
+    await page.getByRole('button', { name: /输出目标/ }).click()
+    await btn('添加 Webhook').click()
+    await dialog.getByRole('textbox', { name: '目标名称' }).fill('工单接收器')
+    await dialog.getByRole('textbox', { name: 'Webhook 地址' }).fill(`${receiver}/events`)
+    await btn('保存目标', dialog).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await btn('测试 Webhook').click()
+    await page.getByText(/HTTP 204/).waitFor()
+    await page
+      .getByRole('button', { name: /通知规则/ })
+      .first()
+      .click()
+    await create('仅发 Bot', ['Bot A'])
+    await create('同步到两个目标', ['Bot A', '工单接收器'])
+    await btn('编辑规则 · 同步到两个目标').click()
+    await dialog.getByRole('checkbox', { name: /文档发布/ }).check()
+    await btn('保存规则', dialog).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await page.reload()
+    await card('同步到两个目标')
+      .getByText(/文档发布/)
+      .waitFor()
+  } else if (phase === 'retry') {
+    await card('同步到两个目标').getByText('部分失败').waitFor()
+    await shot('rules')
+    await card('仅发 Bot').getByText('全部成功').waitFor()
+    // The newly ready B was not added to existing rules. It can be selected explicitly.
+    await btn('编辑规则 · 同步到两个目标').click()
+    assert(!(await dialog.getByRole('checkbox', { name: /Bot B/ }).isChecked()))
+    await page.keyboard.press('Escape')
+    await create('备用规则', ['Bot B'], false)
+    await btn('查看发送历史 ›', card('仅发 Bot')).click()
+    await page.locator('summary').click()
+    assert.equal(await btn('仅重试此目标').count(), 0)
+    await page.getByText('1 / 1 个目标成功').waitFor()
+    await btn('← 返回通知规则').click()
+    await btn('查看发送历史 ›', card('同步到两个目标')).click()
+    await page.locator('summary').focus()
+    await page.keyboard.press('Enter')
+    await page.getByText('HTTP 400').waitFor()
+    await shot('partial-history')
+    assert.equal(await btn('仅重试此目标').count(), 1)
+    await btn('仅重试此目标').click()
+    await page.getByText(/已提交重试/).waitFor()
+  } else if (phase === 'verify') {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await card('同步到两个目标').getByText('全部成功').waitFor()
+    await card('备用规则').getByText('已停用', { exact: true }).waitFor()
+    await btn('查看发送历史 ›', card('同步到两个目标')).click()
+    await page.locator('summary').click()
+    await page.getByText('2 / 2 个目标成功').waitFor()
+    await page.getByText('HTTP 400').waitFor()
+    await page.getByText('HTTP 204').waitFor()
+    await page.getByText('#2', { exact: true }).waitFor()
+    assert.equal(await btn('仅重试此目标').count(), 0)
+    assert(await page.locator('main').evaluate((e) => e.scrollWidth <= e.clientWidth))
+    await page.getByText('#2', {exact:true}).scrollIntoViewIfNeeded()
+    await shot('mobile-history')
+  } else throw new Error('Unexpected phase')
+  assert.deepEqual(errors, [])
+  console.log(`PASS ${phase}: Chromium → Phoenix ${new URL(backend).port} → disposable PostgreSQL`)
+} finally {
+  await browser?.close()
+  await server.close()
+}

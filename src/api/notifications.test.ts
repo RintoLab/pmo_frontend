@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from './client'
 import { notifications } from './notifications'
-import { result, type Delivery } from '@/pages/settings/notifications/model'
 
 const signal = new AbortController().signal
 
@@ -23,25 +22,52 @@ describe('independent rule identities', () => {
     ]
     await notifications.save(undefined, { name: 'Both', enabled: true, events, targetIds: ['bot-a', 'hook'] })
     expect(post.mock.calls).toEqual([
-      ['/notifications/rules', { name: 'Both', enabled: true, events, target_ids: ['bot-a', 'hook'] }],
+      [
+        '/notifications/rules',
+        { name: 'Both', enabled: true, events: events.map((e) => e.type), target_ids: ['bot-a', 'hook'] },
+      ],
     ])
   })
 })
 
-describe('trigger result presentation', () => {
-  const row = (state: string): Delivery => ({
-    id: 'one',
-    targetId: 'bot',
-    channel: 'feishu',
-    attempts: 1,
-    state,
+describe('wire contracts', () => {
+  it('replaces one rule by id, never a source/type set', async () => {
+    const put = vi.spyOn(api, 'put').mockResolvedValue({})
+    await notifications.save('rule-a', {
+      name: 'Updated',
+      enabled: false,
+      events: [{ source: 'pmo', type: 'document.published' }],
+      targetIds: ['target-a'],
+    })
+    expect(put).toHaveBeenCalledWith('/notifications/rules/rule-a', {
+      name: 'Updated',
+      enabled: false,
+      events: ['document.published'],
+      target_ids: ['target-a'],
+    })
   })
-  it('does not treat unconfirmed delivery as a confirmed failure', () => {
-    expect(result([row('unconfirmed'), row('succeeded')])).toBe('unknown')
+  it('rejects a different bot binding registered while the editor was open', async () => {
+    vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', ready: true, binding_version: 2 })
+    await expect(notifications.registerBot('B', 1)).rejects.toMatchObject({ code: 'stale_binding' })
   })
-  it('distinguishes partial failure, pending retry and completion', () => {
-    expect(result([row('failed'), row('succeeded')])).toBe('partial')
-    expect(result([row('retrying'), row('succeeded')])).toBe('pending')
-    expect(result([row('succeeded'), row('succeeded')])).toBe('succeeded')
+  it('uses the real aggregate even when latest has no deliveries', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      rules: [
+        {
+          id: 'a',
+          name: 'latest',
+          enabled: true,
+          events: ['document.created'],
+          target_ids: ['q', 'z'],
+          latest: { state: 'partial_failure', succeeded: 1, total: 2, triggered_at: '2026-12-01T00:00:00Z' },
+        },
+      ],
+    })
+    expect(
+      (await notifications.rules(signal, [{ source: 'pmo', type: 'document.created' }]))[0],
+    ).toMatchObject({
+      latest: { state: 'partial', total: 2, succeeded: 1 },
+      events: [{ source: 'pmo', type: 'document.created' }],
+    })
   })
 })

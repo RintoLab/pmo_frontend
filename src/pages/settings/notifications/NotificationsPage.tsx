@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { FileText, Plus } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -19,9 +19,13 @@ export function NotificationsPage() {
     [editor, setEditor] = useState<Rule | 'new' | null>(null)
   const [notice, setNotice] = useState('')
   const opener = useRef<HTMLElement | null>(null)
-  const rules = useResource(notifications.rules),
-    targets = useResource(notifications.targets),
-    events = useResource(notifications.events)
+  const events = useResource(notifications.events)
+  const readRules = useCallback(
+    (signal: AbortSignal) => notifications.rules(signal, events.data),
+    [events.data],
+  )
+  const rules = useResource(readRules),
+    targets = useResource(notifications.targets)
   const catalogReady =
     !!events.data && !!targets.data && !targets.error && !events.error && !events.loading && !targets.loading
   const open = (rule: Rule | 'new', el: HTMLElement) => {
@@ -144,7 +148,6 @@ export function NotificationsPage() {
           <ReadState state={targets} />
           <Targets
             targets={targets.data ?? []}
-            rules={rules.data}
             reload={targets.reload}
             stale={targets.loading || !!targets.error}
           />
@@ -165,6 +168,7 @@ export function NotificationsPage() {
           save={async (draft) => {
             await notifications.save(editor === 'new' ? undefined : editor.id, draft)
             rules.reload()
+            targets.reload()
             setNotice(t('notifications.saved'))
           }}
         />
