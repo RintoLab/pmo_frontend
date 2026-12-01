@@ -11,7 +11,6 @@ import {
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
-  Bot,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -37,6 +36,7 @@ import {
 } from 'lucide-react'
 import { deleteAttachment, uploadAttachment } from '@/api/attachments'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
+import { AgentAvatar } from '@/components/chat/AgentAvatar'
 import { AttachmentPreview } from '@/components/chat/AttachmentPreview'
 import { FollowLatestButton } from '@/components/chat/FollowLatestButton'
 import { PromptShortcutIcon } from '@/components/chat/PromptShortcutIcon'
@@ -1041,7 +1041,8 @@ export function ConversationDetail({
             ) : (
               <div className="flex flex-col gap-3">
                 {turns.map((m) => (
-                  <MessageBubble key={m.id} msg={m} locale={locale} />
+                  <MessageBubble key={m.id} msg={m} locale={locale}
+                    agentAvatarUrl={agentControl.kind === 'session' ? agentControl.agent?.avatar_url : null} />
                 ))}
               </div>
             )}
@@ -1499,16 +1500,18 @@ function MessageBodyWithReferences({
 const MessageBubble = memo(function MessageBubble({
   msg,
   locale,
+  agentAvatarUrl,
 }: {
   msg: ConversationTurn
   locale: string
+  agentAvatarUrl?: string | null
 }) {
   const { t } = useI18n()
   const refCount = msg.refs?.length ?? 0
 
   if (msg.role === 'user') {
     return (
-      <div className="flex justify-end gap-2">
+      <div data-message-role="user" className="flex justify-end gap-2">
         <div className="max-w-[92%] rounded-2xl rounded-br-md border border-border bg-muted px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-card-foreground shadow-sm">
           {refCount > 0 ? (
             <div className="mb-1.5">
@@ -1531,10 +1534,8 @@ const MessageBubble = memo(function MessageBubble({
   }
 
   return (
-    <div className="flex gap-2">
-      <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-        <Bot className="size-3.5" />
-      </span>
+    <div data-message-role="assistant" className="flex gap-2">
+      <AgentAvatar url={agentAvatarUrl} className="mt-1 size-7 bg-primary-soft text-primary" />
       <div className="min-w-0 max-w-[92%] flex-1">
         <div className="rounded-2xl rounded-bl-md border border-border bg-background px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-card-foreground">
           <MessageAttachments refs={msg.refs} />

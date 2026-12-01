@@ -9,8 +9,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n/context'
-import { cn } from '@/lib/utils'
 
+import { AgentAvatar } from './AgentAvatar'
 import { AgentDescription } from './AgentDescription'
 import type { ChatAgentControlState } from './chatAgentChoice'
 
@@ -105,19 +105,5 @@ export function ChatAgentControl({ state, disabled }: {
         <AgentDescription id={descriptionId} description={selected?.description} />
       </div>
     </div>
-  )
-}
-
-function AgentAvatar({ url, className }: { url?: string | null; className: string }) {
-  const src = url?.trim()
-  const [failedSrc, setFailedSrc] = useState<string | null>(null)
-  // The adjacent name identifies the agent; don't announce the decorative image twice.
-  return (
-    <span aria-hidden="true" className={cn('inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-muted-foreground', className)}>
-      {src && src !== failedSrc ? (
-        <img key={src} src={src} alt="" referrerPolicy="no-referrer" className="size-full object-cover"
-          onError={() => setFailedSrc(src)} />
-      ) : <Bot aria-hidden className="size-4" />}
-    </span>
   )
 }

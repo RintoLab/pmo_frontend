@@ -49,6 +49,8 @@ const agents = [
 ]
 const session = { id: 'session-a', agent_id: agents[0].id, status: 'active', title: 'Release handoff', created_at: stamp, updated_at: stamp }
 const archived = { ...session, id: 'archived', agent_id: 'agent-z', status: 'archived', title: 'Archived elsewhere' }
+const sampleSessions = agents.slice(1, 4).map((agent) => ({ ...session, id: `sample-${agent.id}`, agent_id: agent.id, title: `Sample: ${agent.name}` }))
+const sampleHistory = (id) => history([{ id: 'same-message-id', chat_session_id: id, role: 'assistant', content: 'Sample reply.', created_at: stamp }])
 let created = false
 let removed = false
 let unavailable = false
@@ -85,11 +87,13 @@ try {
     const error = (code, status) => route.fulfill({ status, json: { error: code, message: code, details: null } })
     if (path === '/chat/agents') return data(agents)
     if (path === '/chat/sessions') {
-      if (method === 'GET') return data([...(created && !removed ? [session] : []), archived])
+      if (method === 'GET') return data([...(created && !removed ? [session] : []), archived, ...sampleSessions])
       calls.push({ path, body: route.request().postDataJSON() })
       created = true
       return data(session, 201)
     }
+    const sample = sampleSessions.find((s) => path === `/chat/sessions/${s.id}` || path === `/chat/sessions/${s.id}/messages`)
+    if (sample) return data(path.endsWith('/messages') ? sampleHistory(sample.id) : sample)
     if (path === '/chat/sessions/archived') return data(archived)
     if (path === '/chat/sessions/archived/messages') return data(history([]))
     if (path === '/chat/sessions/session-a' || path === '/chat/sessions/session-a/messages') {
@@ -120,7 +124,8 @@ try {
       if (event === 'phx_join') {
         if (topic === 'chat:session-a') activeSocket = { ws, push }
         reply({ realtime: 'ready' })
-        push('snapshot', { history: topic === 'chat:archived' ? history([]) : history(), pending: null })
+        const sample = sampleSessions.find((s) => topic === `chat:${s.id}`)
+        push('snapshot', { history: sample ? sampleHistory(sample.id) : topic === 'chat:archived' ? history([]) : history(), pending: null })
       } else {
         reply()
       }
@@ -183,7 +188,7 @@ try {
   await duty(composerShell).hover()
   await tip.waitFor()
   assert.equal((await composerShell.boundingBox()).height, initialHeight, 'preview must not move composer')
-  await selected('Mei Ning').hover()
+  await page.getByRole('button', { name: 'Open page B' }).hover() // outside both anchor and tooltip
   await tip.waitFor({ state: 'hidden' })
   await selected('Mei Ning').press('Enter')
   assert.equal(await mei.getAttribute('aria-checked'), 'true')
@@ -232,6 +237,8 @@ try {
   activeSocket.push('text', { task_id: 'task-3', seq: 1, content: 'Local checks' })
   activeSocket.push('text', { task_id: 'task-3', seq: 1, content: 'Local checks' })
   await page.getByText('Local checks validated.', { exact: true }).waitFor()
+  const assistantBubble = page.locator('[data-message-role="assistant"]')
+  await expectPortrait(assistantBubble, agents[0].avatar_url) // live fragment, before persistence
   activeSocket.push('realtime', { status: 'disconnected' })
   await page.getByText('Updates may be delayed.', { exact: false }).waitFor()
   const completed = { id: 'assistant-3', chat_session_id: session.id, task_id: 'task-3', role: 'assistant', content: 'Local checks validated.', created_at: new Date(time + 7_000).toISOString() }
@@ -253,6 +260,10 @@ try {
   await tip.waitFor()
   await page.keyboard.press('Escape')
   await tip.waitFor({ state: 'hidden' })
+  await expectPortrait(assistantBubble, agents[0].avatar_url) // persisted message after reconciliation
+  const userBubbles = page.locator('[data-message-role="user"]')
+  assert.equal(await userBubbles.locator('svg.lucide-user').count(), 2)
+  assert.equal(await userBubbles.locator('img').count(), 0)
   await shot('rinto45-session-390.png')
   await duty(composerShell).tap()
   await tip.waitFor()
@@ -270,6 +281,18 @@ try {
   assert.equal(await send.isDisabled(), true)
   await page.getByRole('button', { name: 'Back to topics' }).click()
   assert.equal(await page.getByRole('button', { name: /Release handoff/ }).count(), 0)
+  for (const sample of sampleSessions) {
+    await page.getByRole('button', { name: new RegExp(sample.title) }).click()
+    await assistantBubble.getByText('Sample reply.', { exact: true }).waitFor()
+    if (sample.agent_id === agents[1].id) {
+      await expectPortrait(assistantBubble, agents[1].avatar_url)
+      await expectPortrait(composerShell, agents[1].avatar_url)
+    } else {
+      await expectBot(assistantBubble) // missing URL or HTTP 404
+      await expectBot(composerShell)
+    }
+    await page.getByRole('button', { name: 'Back to topics' }).click()
+  }
   await page.getByRole('button', { name: /Archived elsewhere/ }).click()
   await page.getByText('Archived Agent', { exact: true }).waitFor()
   await page.getByText('Read-only chat', { exact: true }).waitFor()
