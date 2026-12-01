@@ -50,7 +50,7 @@ export function FloatingConversationWindow({
     right: number
     bottom: number
   } | null>(null)
-  const [position, setPosition] = useState({ right: 20, bottom: 20 })
+  const [position, setPosition] = useState({ right: 20, bottom: 56 })
   const [moving, setMoving] = useState(false)
 
   function constrainPosition(next: typeof position) {
@@ -58,7 +58,7 @@ export function FloatingConversationWindow({
     if (!element) return next
     return {
       right: Math.max(8, Math.min(next.right, window.innerWidth - element.offsetWidth - 8)),
-      bottom: Math.max(8, Math.min(next.bottom, window.innerHeight - element.offsetHeight - 8)),
+      bottom: Math.max(48, Math.min(next.bottom, window.innerHeight - element.offsetHeight - 8)),
     }
   }
 
@@ -108,16 +108,16 @@ export function FloatingConversationWindow({
         ref={windowRef}
         style={open && expanded ? undefined : position}
         className={cn(
-          'pointer-events-none fixed right-5 bottom-5 z-40 flex flex-col items-end gap-3',
+          'pointer-events-none fixed right-5 bottom-14 z-40 flex flex-col items-end gap-3',
           open && expanded &&
-            'top-[4.5rem] left-5 w-auto sm:left-auto sm:w-[min(64rem,calc(100vw-2.5rem))]',
+            'top-5 left-5 w-auto sm:left-auto sm:w-[min(64rem,calc(100vw-2.5rem))]',
         )}
       >
         <div
           className={cn(
             'pointer-events-auto min-h-0 w-[min(22rem,calc(100vw-2.5rem))] flex-col shadow-card',
             !open && 'hidden',
-            open && !expanded && 'flex h-[min(70vh,640px)]',
+            open && !expanded && 'flex h-[min(70vh,640px,calc(100dvh-7rem))]',
             open && expanded && 'flex min-h-0 w-full flex-1 shadow-2xl',
           )}
         >

@@ -86,16 +86,21 @@ export function ProjectsMenu() {
       <PopoverTrigger asChild>
         <button
           type="button"
+          aria-label={t('nav.projects')}
+          title={t('nav.projects')}
           className={cn(
-            'inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[0.82rem] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-heading focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-muted',
+            'flex min-h-10 cursor-pointer items-center justify-center gap-2.5 rounded-md px-2 text-sm md:justify-start font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-heading focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-muted',
             /^\/projects\/[^/]+$/.test(pathname) && 'bg-primary-soft text-primary',
           )}
         >
-          {t('nav.projects')}
-          <ChevronDown aria-hidden className="size-3.5" />
+          <FolderKanban aria-hidden className="size-4 shrink-0" />
+          <span className="hidden md:inline">{t('nav.projects')}</span>
+          <ChevronDown aria-hidden className="ml-auto hidden size-3.5 md:block" />
         </button>
       </PopoverTrigger>
       <PopoverContent
+        side="right"
+        align="start"
         aria-label={t('nav.projects')}
         className="w-80 max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-2"
       >
