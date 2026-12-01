@@ -15,7 +15,6 @@ import {
   ListTodo,
   Layers,
   MessageSquare,
-  MessagesSquare,
   Paperclip,
   Pilcrow,
   GitPullRequestArrow,
@@ -113,8 +112,6 @@ function ReferenceIcon({ type }: { type: string | null }) {
       return <Layers className={className} aria-hidden="true" />
     case 'task':
       return <ListTodo className={className} aria-hidden="true" />
-    case 'conversation':
-      return <MessagesSquare className={className} aria-hidden="true" />
     case 'block':
       return <Pilcrow className={className} aria-hidden="true" />
     case 'annotation':
