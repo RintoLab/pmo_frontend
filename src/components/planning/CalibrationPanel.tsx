@@ -14,12 +14,12 @@ export function CalibrationPanel({ data }: { data: CalibrationData }) {
   )
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,0.75fr)]">
-      <section className="overflow-hidden rounded-lg border border-border bg-card">
-        <header className="flex items-start gap-2 border-b border-border px-4 py-3">
+    <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,0.75fr)]">
+      <section className="min-w-0 overflow-hidden rounded-[3px] border border-border bg-card">
+        <header className="flex items-start gap-2 border-b border-border bg-muted px-3 py-2">
           <BarChart3 className="mt-0.5 size-4 text-primary" aria-hidden />
           <div>
-            <h2 className="font-serif text-[1.05rem] text-heading">
+            <h2 className="font-sans text-[13px] font-semibold text-heading">
               {t('planning.calibrationWeeks')}
             </h2>
             <p className="text-[0.8rem] text-muted-foreground">
@@ -95,11 +95,11 @@ export function CalibrationPanel({ data }: { data: CalibrationData }) {
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-lg border border-border bg-card">
-        <header className="flex items-start gap-2 border-b border-border px-4 py-3">
+      <section className="min-w-0 overflow-hidden rounded-[3px] border border-border bg-card">
+        <header className="flex items-start gap-2 border-b border-border bg-muted px-3 py-2">
           <Gauge className="mt-0.5 size-4 text-primary" aria-hidden />
           <div>
-            <h2 className="font-serif text-[1.05rem] text-heading">
+            <h2 className="font-sans text-[13px] font-semibold text-heading">
               {t('planning.calibrationDifficulty')}
             </h2>
             <p className="text-[0.8rem] text-muted-foreground">
@@ -111,9 +111,9 @@ export function CalibrationPanel({ data }: { data: CalibrationData }) {
           {data.difficulty.map((rung) => (
             <li
               key={rung.difficulty}
-              className="flex items-center gap-3 rounded-md border border-border bg-background px-3 py-2.5"
+              className="flex items-center gap-3 rounded-[3px] border border-border bg-background px-2.5 py-2"
             >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-soft font-mono text-[0.9rem] font-bold text-primary">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-[3px] bg-primary-soft font-mono text-xs font-bold text-primary">
                 {rung.difficulty}
               </span>
               <div className="min-w-0 flex-1">

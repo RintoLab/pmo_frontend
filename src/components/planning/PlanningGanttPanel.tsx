@@ -90,7 +90,8 @@ export function PlanningGanttPanel({
         onOpenTask={onOpenTask}
         headerActions={weekNavigation ? (
           <div
-            className="flex items-center rounded-full border border-border bg-card p-0.5"
+            role="group"
+            className="flex items-center gap-0.5 rounded-[3px] border border-border bg-card p-0.5"
             aria-label={t('planning.weekSwitcher')}
           >
             <Button
@@ -106,7 +107,7 @@ export function PlanningGanttPanel({
             <Button
               size="sm"
               variant="ghost"
-              className="min-w-24 px-2 py-1 text-[0.72rem] tabular-nums"
+              className="min-w-24 px-2 py-1 font-mono text-xs tabular-nums"
               title={t('planning.thisWeek')}
               onClick={() => setSelectedWeek(currentWeek)}
             >
@@ -126,7 +127,7 @@ export function PlanningGanttPanel({
         ) : undefined}
       />
       {(schedule.externalEdges?.length ?? 0) > 0 ? (
-        <section className="rounded-lg border border-border bg-card px-4 py-3">
+        <section className="rounded-[3px] border border-border bg-card px-3 py-2.5">
           <h3 className="text-[0.8rem] font-semibold text-heading">
             {t('gantt.externalTitle')}
           </h3>

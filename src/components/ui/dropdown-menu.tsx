@@ -88,7 +88,7 @@ export function DropdownMenuItem({
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       className={cn(
-        "flex cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-[0.9rem] outline-none select-none focus:bg-muted-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg]:text-muted-foreground",
+        "flex min-h-7 cursor-pointer items-center gap-2 rounded-[3px] px-2 py-1 text-[13px] outline-none select-none focus:bg-muted-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg]:text-muted-foreground",
         className,
       )}
       {...props}
@@ -106,7 +106,7 @@ export function DropdownMenuRadioItem({
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       className={cn(
-        "group flex cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-[0.9rem] outline-none select-none focus:bg-muted-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[state=checked]:font-semibold data-[state=checked]:text-primary [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg]:text-muted-foreground data-[state=checked]:[&_svg]:text-primary",
+        "group flex min-h-7 cursor-pointer items-center gap-2 rounded-[3px] px-2 py-1 text-[13px] outline-none select-none focus:bg-muted-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[state=checked]:font-semibold data-[state=checked]:text-primary [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg]:text-muted-foreground data-[state=checked]:[&_svg]:text-primary",
         className,
       )}
       {...props}
@@ -136,7 +136,7 @@ export function DropdownMenuSubTrigger({
     <DropdownMenuPrimitive.SubTrigger
       data-slot="dropdown-menu-sub-trigger"
       className={cn(
-        "flex cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-[0.9rem] outline-none select-none focus:bg-muted-hover data-[state=open]:bg-muted-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg]:text-muted-foreground",
+        "flex min-h-7 cursor-pointer items-center gap-2 rounded-[3px] px-2 py-1 text-[13px] outline-none select-none focus:bg-muted-hover data-[state=open]:bg-muted-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg]:text-muted-foreground",
         className,
       )}
       {...props}

@@ -1,11 +1,11 @@
 import { cva } from 'class-variance-authority'
 
 export const buttonVariants = cva(
-  "inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-transparent font-semibold transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-55 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[3px] border border-transparent font-semibold transition-colors outline-none focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-55 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
+        primary: 'bg-control-primary text-control-primary-text hover:bg-control-primary-hover',
         secondary:
           'border-input bg-card text-card-foreground hover:bg-muted-hover',
         danger:
@@ -13,9 +13,9 @@ export const buttonVariants = cva(
         ghost: 'text-muted-foreground hover:bg-muted hover:text-card-foreground',
       },
       size: {
-        md: 'px-3.5 py-2 text-[0.92rem]',
-        sm: 'px-2.5 py-[5px] text-[0.84rem]',
-        icon: 'size-[34px] rounded-full',
+        md: 'min-h-[30px] px-2.5 py-1 text-[13px]',
+        sm: 'min-h-[28px] px-2 py-1 text-xs',
+        icon: 'size-[30px]',
       },
     },
     defaultVariants: {

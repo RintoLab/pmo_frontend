@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { PlanningPage } from '/src/pages/planning/PlanningPage.tsx';
 import { FlashProvider } from '/src/components/ui/flash.tsx';
+import { RequirementCardsProvider } from '/src/pages/requirements/RequirementCardsProvider.tsx';
 import { I18nContext } from '/src/i18n/context.ts';
 import { translate, setActiveLocale } from '/src/i18n/index.ts';
 import '/src/index.css';
@@ -19,9 +20,10 @@ const locale = new URLSearchParams(location.search).get('locale') || 'zh-CN';
 setActiveLocale(locale);
 createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter, null,
   React.createElement(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}},
-    React.createElement(FlashProvider, null, React.createElement(PlanningPage)))));
+    React.createElement(FlashProvider, null, React.createElement(RequirementCardsProvider, null, React.createElement(PlanningPage))))));
 </script></body></html>`
 const server = await createServer({
+  mode: 'test',
   server: { host: '127.0.0.1', port: 0, open: false },
   plugins: [{
     name: 'planning-browser-check',
@@ -105,7 +107,7 @@ try {
       }
       throw new Error(`Unexpected API call ${path}`)
     })
-    await page.goto(`${base}planning-check?locale=${locale}`)
+    await page.goto(`${base}planning-check?tab=schedule&locale=${locale}`)
     await page.locator('[data-requirement-id="Parent"]').waitFor()
     const group = (id) => page.locator(`[data-requirement-id="${id}"]`).first()
     const header = (id) => group(id).locator(':scope > [draggable]')

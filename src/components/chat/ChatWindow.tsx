@@ -4,7 +4,7 @@ import {
   ConversationChatPanel,
   type ConversationChatPanelHandle,
 } from '@/components/chat/ConversationChatPanel'
-import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
+import { ConversationDock } from '@/components/chat/ConversationDock'
 import type { ComposerResourceRef, ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
 
 export type ChatWindowHandle = {
@@ -33,7 +33,7 @@ function isDocumentWorkspacePath(pathname: string): boolean {
 }
 
 /**
- * 全局话题入口。文档工作区复用同一浮动窗口外壳，但使用文档自己的批注关联数据。
+ * 全局话题入口。文档工作区复用同一状态栏停靠外壳，但使用文档自己的批注关联数据。
  */
 export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>, onOpenChange?: (open: boolean) => void }) {
   const { pathname } = useLocation()
@@ -88,7 +88,7 @@ export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>,
   if (hidden) return null
 
   return (
-    <FloatingConversationWindow
+    <ConversationDock
       open={panelOpen}
       expanded={expanded}
       starting={starting}
@@ -98,6 +98,7 @@ export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>,
     >
       <ConversationChatPanel
         ref={panelRef}
+        className="rounded-[4px] bg-background"
         showFooterNewAction={false}
         deferCreationUntilFirstMessage
         mentionContext={mentionContext}
@@ -105,6 +106,6 @@ export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>,
         onToggleExpanded={() => setExpanded((value) => !value)}
         onClosePanel={() => setPanelOpen(false)}
       />
-    </FloatingConversationWindow>
+    </ConversationDock>
   )
 }

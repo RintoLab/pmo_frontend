@@ -16,13 +16,14 @@ export function LanguageSwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="inline-flex size-[34px] cursor-pointer items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 data-[state=open]:bg-accent data-[state=open]:text-card-foreground [&_svg]:size-4"
+        className="workbench-status-action"
         aria-label={t('language.switchTo', { label: current?.label ?? locale })}
         title={t('language.switchTo', { label: current?.label ?? locale })}
       >
-        <Globe />
+        <Globe aria-hidden />
+        <span className="hidden min-[641px]:inline">{current?.label ?? locale}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" aria-label={t('language.menuLabel')}>
+      <DropdownMenuContent side="top" align="end" aria-label={t('language.menuLabel')}>
         <DropdownMenuRadioGroup
           value={locale}
           onValueChange={(value) => setLocale(value as typeof locale)}

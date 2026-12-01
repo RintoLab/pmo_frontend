@@ -1,6 +1,6 @@
 import type { VariantProps } from 'class-variance-authority'
 import { Slot } from '@radix-ui/react-slot'
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ComponentPropsWithRef, ReactNode } from 'react'
 import { buttonVariants } from '@/components/ui/buttonVariants'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n/context'
@@ -14,7 +14,7 @@ export function Button({
   className,
   disabled,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> &
+}: ComponentPropsWithRef<'button'> &
   VariantProps<typeof buttonVariants> & {
     loading?: boolean
     asChild?: boolean

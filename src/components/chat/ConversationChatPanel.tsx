@@ -1008,7 +1008,7 @@ export const ConversationChatPanel = forwardRef<
         {!listCollapsed ? (
           <>
             <MessagesSquare className="size-4 text-primary" />
-            <h2 className="text-[0.95rem] font-semibold text-heading">
+            <h2 className="font-sans text-[13px] font-semibold text-heading">
               {t('conv.tab')}
             </h2>
           </>

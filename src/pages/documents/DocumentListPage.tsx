@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { archiveDocument, listDocuments, setDocumentPin } from '@/api/documents'
 import { listProjects } from '@/api/projects'
@@ -7,6 +7,8 @@ import { DocumentChangesBadge } from '@/components/docs/DocumentChangesBadge'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { DocumentRefileModal } from '@/components/docs/DocumentRefileModal'
 import { PageHeader } from '@/components/PageHeader'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -89,6 +91,7 @@ function matchesListFilter(document: Document, filter: DocumentListFilter): bool
 
 export function DocumentListPage() {
   const { t, locale } = useI18n()
+  const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -301,7 +304,7 @@ export function DocumentListPage() {
             </span>
           </div>
 
-          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(170px,0.7fr)_minmax(200px,1.2fr)_140px_auto]">
+          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(140px,0.7fr)_minmax(150px,1.2fr)_140px]">
             <label className="relative min-w-0">
               <span className="sr-only">{t('docs.filter.project')}</span>
               <FolderKanban
@@ -347,42 +350,19 @@ export function DocumentListPage() {
               { value: '', label: t('docs.kind.all') },
               ...LIBRARY_DOCUMENT_KINDS.map((value) => ({ value, label: t(`docs.kind.${value}`) })),
             ]} />
-
-            <div className="flex min-w-0 items-center gap-2">
-              <div
-                className="grid h-10 min-w-0 flex-1 grid-cols-3 rounded-lg bg-card p-1 shadow-sm ring-1 ring-border/70"
-                role="tablist"
-                aria-label={t('docs.filter.stage.label')}
-              >
-                {(
-                  [
-                    { id: 'all' as const, label: t('docs.filter.stage.all') },
-                    { id: 'draft' as const, label: t('docs.filter.stage.draft') },
-                    { id: 'formal' as const, label: t('docs.filter.stage.formal') },
-                  ] as const
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={stage === item.id}
-                    onClick={() => setStage(item.id)}
-                    className={cn(
-                      'cursor-pointer rounded-md px-3 text-[0.84rem] transition-colors',
-                      stage === item.id
-                        ? 'bg-muted font-semibold text-heading'
-                        : 'text-muted-foreground hover:bg-muted/60 hover:text-heading',
-                    )}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
         </div>
       </div>
-
+      <WorkbenchPanel>
+        <div className="flex flex-col gap-0.5 p-2" role="group" aria-label={t('docs.filter.stage.label')}>
+          <p className="px-2 py-1 text-xs text-muted-foreground">{t('docs.filter.stage.label')}</p>
+          {(['all', 'draft', 'formal'] as const).map((value) => <button key={value} type="button" className="workbench-filter"
+            aria-pressed={stage === value} onClick={() => {
+              setStage(value)
+              workbench?.dismissMobilePanel()
+            }}>{t(`docs.filter.stage.${value}`)}</button>)}
+        </div>
+      </WorkbenchPanel>
 
       {unknownProjectSlug ? (
         <Alert variant="warning" title={t('docs.filter.unknownProject')}>

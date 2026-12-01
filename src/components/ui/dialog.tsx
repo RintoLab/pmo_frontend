@@ -39,7 +39,7 @@ export function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        'fixed inset-0 z-50 bg-black/45 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
+        'fixed inset-0 z-50 bg-black/45 motion-reduce:animate-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0',
         className,
       )}
       {...props}
@@ -74,11 +74,11 @@ export function DialogContent({
     <DialogPortal>
       <DialogOverlay />
       {alongsideChat ? <div className="fixed inset-0 z-30 bg-black/45" aria-hidden="true" /> : null}
-      <div className={cn('fixed inset-0 flex items-start justify-center overflow-auto p-[8vh_16px_16px]', alongsideChat ? 'z-30' : 'z-50')}>
+      <div className={cn('fixed inset-0 flex justify-center overflow-auto p-4', alongsideChat ? 'z-30 items-start pt-[8vh]' : 'z-50 items-center')}>
         <DialogPrimitive.Content
           data-slot="dialog-content"
           className={cn(
-            'relative flex max-h-[min(84vh,900px)] w-full max-w-[480px] flex-col rounded-2xl border border-border bg-card shadow-card outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+            'relative flex max-h-[min(84dvh,900px)] w-full max-w-[460px] flex-col rounded-[5px] border border-border bg-card shadow-card outline-none motion-reduce:animate-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
             className,
           )}
           {...props}
@@ -97,7 +97,7 @@ export function DialogContent({
         >
           {children}
           {showClose ? (
-            <DialogPrimitive.Close className="absolute top-3.5 right-3.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 focus-visible:outline-none [&_svg]:size-4">
+            <DialogPrimitive.Close className="absolute top-3.5 right-3.5 inline-flex size-7 cursor-pointer items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-muted hover:text-card-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4">
               <X />
               <span className="sr-only">Close</span>
             </DialogPrimitive.Close>
@@ -148,7 +148,7 @@ export function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('font-serif text-[1.15rem] font-semibold text-heading', className)}
+      className={cn('font-sans text-[15px] font-semibold text-heading', className)}
       {...props}
     />
   )

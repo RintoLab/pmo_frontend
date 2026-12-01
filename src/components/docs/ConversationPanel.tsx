@@ -260,6 +260,7 @@ export function ConversationList({
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
           <EmptyState
+            className="conv-empty-list"
             title={t('conv.empty.title')}
             description={
               hasUnconfirmedAnnotations
@@ -1046,7 +1047,7 @@ export function ConversationDetail({
       ) : null}
       <header
         className={cn(
-          'flex shrink-0 flex-col justify-center gap-1 border-b border-border bg-background',
+          'conv-detail-header flex shrink-0 flex-col justify-center gap-1 border-b border-border bg-background',
           backToAnnotation
             ? 'min-h-12 px-1.5 py-1.5'
             : showBackAction
@@ -1144,7 +1145,7 @@ export function ConversationDetail({
 
             {isEmpty && isNewConversation &&
             ((showTopicRefs && hasTopicRefs) || quickStartActions.length > 0) ? (
-              <section className="overflow-hidden rounded-xl border border-border bg-card">
+              <section className="overflow-hidden rounded-[4px] border border-border bg-card">
                 {showTopicRefs && hasTopicRefs ? (
                   <div className="p-1">
                     <TopicResourceList
@@ -1184,8 +1185,9 @@ export function ConversationDetail({
                 ) : null}
               </section>
             ) : isEmpty ? (
-              <div className="rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
-                <h3 className="text-[0.9rem] font-semibold text-heading">
+              <div className="conv-empty-topic rounded-xl border border-dashed border-border bg-muted/30 px-3.5 py-4">
+                <MessageSquare aria-hidden className="mx-auto mb-3 hidden size-5 text-primary" />
+                <h3 className="font-sans text-[0.9rem] font-semibold text-heading">
                   {t('conv.emptyTopic.title')}
                 </h3>
                 <p className="mt-1 text-[0.82rem] text-muted-foreground">
@@ -1221,8 +1223,8 @@ export function ConversationDetail({
       ) : null}
 
       {/* composer */}
-      <div className="shrink-0 border-t border-border p-1.5">
-        <div className="relative rounded-xl border border-input bg-background focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/15">
+      <div className="conv-composer shrink-0 border-t border-border p-2">
+        <div className="relative rounded-[3px] border border-input bg-background focus-within:border-ring focus-within:ring-2 focus-within:ring-ring">
           {composerAttachments.length > 0 ? (
             <div
               className="flex gap-2 overflow-x-auto px-2 pt-2 pb-1"
@@ -1425,7 +1427,7 @@ export function ConversationDetail({
                 }
               }}
             />
-            <div className="absolute right-2 bottom-2 flex items-center gap-0.5 rounded-xl border border-border bg-card/95 p-0.5 shadow-sm backdrop-blur-sm">
+            <div className="absolute right-2 bottom-2 flex items-center gap-0.5 rounded-[3px] border border-border bg-card p-0.5">
               <Button
                 type="button"
                 variant="ghost"

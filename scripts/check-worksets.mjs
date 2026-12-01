@@ -31,6 +31,7 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
 </script></body></html>`
 
 const server = await createServer({
+  mode: 'test',
   server: { host: '127.0.0.1', port: 0, open: false },
   plugins: [{ name: 'workset-check', configureServer(server) {
     server.middlewares.use(async (req, res, next) => {
@@ -111,14 +112,15 @@ try {
   assert.equal(new URL(page.url()).search, '?status=open')
   assert.equal(new URL(page.url()).hash, '#start')
   assert.equal(listRequests.at(-1), '?status=open')
-  assert.equal(await page.getByRole('button', { name: 'Completion status', exact: true }).innerText(), 'In progress')
+  const statusFilters = page.getByRole('group', { name: 'Completion status', exact: true })
+  assert.equal(await statusFilters.getByRole('button', { name: 'In progress', exact: true }).getAttribute('aria-pressed'), 'true')
   await page.getByRole('button', { name: 'New workset', exact: true }).click()
   await page.getByLabel('Workset title', { exact: true }).fill('Cross-session audit')
   await page.getByLabel('Purpose and description', { exact: true }).fill('Review first, correct later.')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('heading', { name: 'Cross-session audit' }).waitFor()
   await page.getByText('In progress', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'New workset document', exact: true }).click()
   await page.getByLabel('Document title', { exact: true }).fill('Roadmap')
   await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click()
   await page.getByLabel('Markdown content', { exact: true }).fill('# First findings\n\nDo not fix yet.')
@@ -189,22 +191,18 @@ try {
   await page.getByRole('link', { name: 'Worksets', exact: true }).click()
   await page.getByText('No worksets match these filters.', { exact: true }).waitFor()
   assert.equal(listRequests.at(-1), '?status=open')
-  await page.getByRole('button', { name: 'Completion status', exact: true }).click()
-  await page.getByRole('menuitemradio', { name: 'Completed', exact: true }).click()
-  await page.getByRole('menu').waitFor({ state: 'hidden' })
-  await page.getByRole('heading', { name: 'Cross-session audit' }).waitFor()
+  await statusFilters.getByRole('button', { name: 'Completed', exact: true }).click()
+  await page.getByRole('link', { name: 'Cross-session audit', exact: true }).waitFor()
   assert.equal(listRequests.at(-1), '?status=completed')
-  await page.getByRole('button', { name: 'Completion status', exact: true }).click()
   await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v1/worksets' && new URL(response.url()).search === ''),
-    page.getByRole('menuitemradio', { name: 'All statuses', exact: true }).click(),
+    statusFilters.getByRole('button', { name: 'All statuses', exact: true }).click(),
   ])
-  await page.getByRole('menu').waitFor({ state: 'hidden' })
   assert.equal(new URL(page.url()).searchParams.get('status'), 'all')
   assert.equal(listRequests.at(-1), '')
   await page.reload()
-  await page.getByRole('heading', { name: 'Cross-session audit' }).waitFor()
-  assert.equal(await page.getByRole('button', { name: 'Completion status', exact: true }).innerText(), 'All statuses')
+  await page.getByRole('link', { name: 'Cross-session audit', exact: true }).waitFor()
+  assert.equal(await statusFilters.getByRole('button', { name: 'All statuses', exact: true }).getAttribute('aria-pressed'), 'true')
   assert.equal(listRequests.at(-1), '')
   if (process.env.WORKSET_SCREENSHOTS) await page.screenshot({ path: '/tmp/rinto-workset-list.png', fullPage: true })
   await page.getByRole('link', { name: /Cross-session audit/ }).click()

@@ -82,13 +82,13 @@ export function MiniGantt({
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-lg border border-border bg-card',
+        'min-w-0 overflow-hidden rounded-[3px] border border-border bg-card',
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-muted px-3 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="truncate font-serif text-[1.05rem] text-heading">
+          <span className="text-[13px] font-semibold text-heading">
             {ungrouped ? t('gantt.liveTitle') : schedule.iterationName}
           </span>
           {showDateRange ? (
@@ -102,7 +102,7 @@ export function MiniGantt({
             </span>
           ) : null}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Legend live={ungrouped} />
           {headerActions}
         </div>

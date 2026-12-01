@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import './components/layout/workbench.css';
 
 /*
  * 主题系统
@@ -16,20 +17,19 @@
 html[data-theme='light'] {
   color-scheme: light;
 
-  --bg: #f6f5f2;
-  --bg-elevated: #ffffff;
-  --bg-muted: #efeee9;
-  --bg-hover: #e8e6df;
-  --border: #ddd9cf;
-  --border-strong: #c9c3b5;
-  --text: #3d3a34;
-  --text-h: #1a1814;
-  /* WCAG AA ≥4.5:1 on --bg / --bg-muted / --bg-elevated */
-  --text-muted: #706b61;
-  --accent: #2f6f5e;
-  --accent-hover: #255a4c;
+  --bg: #ffffff;
+  --bg-elevated: #f5f6f7;
+  --bg-muted: #eceef0;
+  --bg-hover: #e5e8ed;
+  --border: #d5d8dd;
+  --border-strong: #a1a7b1;
+  --text: #35383d;
+  --text-h: #1f2227;
+  --text-muted: #626871;
+  --accent: #315fb5;
+  --accent-hover: #234e9c;
   --accent-contrast: #ffffff;
-  --accent-soft: rgba(47, 111, 94, 0.12);
+  --accent-soft: rgba(49, 95, 181, 0.12);
   --danger: #b42318;
   --danger-soft: rgba(180, 35, 24, 0.1);
   --warning: #b54708;
@@ -42,7 +42,7 @@ html[data-theme='light'] {
   --workflow-review: #96600d;
   --workflow-reviewed: #187566;
   --shadow: 0 1px 2px rgba(26, 24, 20, 0.06), 0 8px 24px rgba(26, 24, 20, 0.06);
-  --radius: 12px;
+  --radius: 6px;
   --sans: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
     "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
   --ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC",
@@ -50,22 +50,32 @@ html[data-theme='light'] {
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
+html:not([data-theme]),
+html[data-theme='light'] {
+  --control-primary: #3568c7;
+  --control-primary-hover: #2856ae;
+  --control-primary-text: #ffffff;
+}
+
 html[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg: #141311;
-  --bg-elevated: #1c1b18;
-  --bg-muted: #24221e;
-  --bg-hover: #2d2a25;
-  --border: #35322c;
-  --border-strong: #4a463d;
-  --text: #d4d0c6;
-  --text-h: #f4f1ea;
-  --text-muted: #9a9486;
-  --accent: #6fbfa8;
-  --accent-hover: #89d0bb;
-  --accent-contrast: #141311;
-  --accent-soft: rgba(111, 191, 168, 0.14);
+  --bg: #1e1f22;
+  --bg-elevated: #2b2d30;
+  --bg-muted: #242628;
+  --bg-hover: #32353a;
+  --border: #3c3f43;
+  --border-strong: #5b6068;
+  --text: #dfe1e5;
+  --text-h: #f2f3f5;
+  --text-muted: #9da1a8;
+  --accent: #82aaff;
+  --accent-hover: #a1bfff;
+  --accent-contrast: #1e1f22;
+  --accent-soft: rgba(88, 141, 246, 0.23);
+  --control-primary: #3866cd;
+  --control-primary-hover: #315ab9;
+  --control-primary-text: #ffffff;
   --danger: #f97066;
   --danger-soft: rgba(249, 112, 102, 0.14);
   --warning: #fdb022;
@@ -421,6 +431,7 @@ html[data-theme='catppuccin-mocha'],
 html[data-theme='tokyo-night'],
 html[data-theme='gruvbox'],
 html[data-theme='flexoki-dark'] {
+  --wb-status-bg: #315e55;
   --workflow-empty: #a8b4c4;
   --workflow-review: #edbd68;
   --workflow-reviewed: #71c9b4;
@@ -441,6 +452,9 @@ html[data-theme='flexoki-dark'] {
    * 则使用卡片底色作为反色。原始色仍供 --accent-soft 与局部装饰使用。
    */
   --color-primary: color-mix(in srgb, var(--accent) 60%, var(--text-h));
+  --color-control-primary: var(--control-primary, color-mix(in srgb, var(--accent) 60%, var(--text-h)));
+  --color-control-primary-hover: var(--control-primary-hover, color-mix(in srgb, var(--accent-hover) 50%, var(--text-h)));
+  --color-control-primary-text: var(--control-primary-text, var(--bg-elevated));
   --color-primary-foreground: var(--bg-elevated);
   --color-primary-hover: color-mix(in srgb, var(--accent-hover) 50%, var(--text-h));
   --color-primary-soft: var(--accent-soft);
@@ -475,8 +489,8 @@ html[data-theme='flexoki-dark'] {
   --font-serif: var(--sans);
   --font-mono: var(--mono);
   --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: 3px;
+  --radius-sm: 2px;
   --shadow-card: var(--shadow);
 }
 

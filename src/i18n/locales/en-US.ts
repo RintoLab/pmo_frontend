@@ -25,6 +25,9 @@ const dict: Record<MessageKey, string> = {
   "worksets.scope": "Archive status",
   "worksets.active": "Not archived",
   "worksets.archived": "Archived",
+  "worksets.results": "{n} results",
+  "worksets.column.status": "Status",
+  "worksets.updated": "Last updated",
   "worksets.empty": "No worksets match these filters.",
   "worksets.noDescription": "No description yet.",
   "worksets.documentCount": "{n} documents",
@@ -326,6 +329,12 @@ const dict: Record<MessageKey, string> = {
   'error.field.prompt': 'Prompt',
 
   // Navigation
+  'nav.context': 'Context panel',
+  'nav.context.show': 'Show context panel',
+  'nav.context.hide': 'Hide context panel',
+  'nav.filters': 'Workset filters',
+  'nav.workspace': 'Workspace',
+  'nav.location': 'Workbench path',
   'nav.main': 'Main navigation',
   'nav.home': 'Home',
   'nav.projects': 'Projects',
@@ -471,7 +480,6 @@ const dict: Record<MessageKey, string> = {
   'calendar.subtitle': 'Manage workdays, holidays, and leave in one place to give cross-project planning real capacity.',
 
   // Planning, Gantt, and calibration
-  'planning.eyebrow': 'Personal workspace',
   'planning.title': 'Plan & review',
   'planning.subtitle': 'Track task status, review schedules, and plan work across projects.',
   'planning.tabsAria': 'Planning views',
