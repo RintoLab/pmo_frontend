@@ -1,0 +1,15 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.pnpmfile.cjs
+!index.html
+!tsconfig.json
+!vite.config.ts
+!src/**
+!public/**
+!scripts/generate-runtime-config.mjs
+!deploy/nginx/pmo_frontend.conf.template
+!deploy/nginx/compose-upstream.conf
+public/runtime-config.js
+**/.env*
