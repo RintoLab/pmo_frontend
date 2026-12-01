@@ -166,7 +166,6 @@ export interface BlockProposal {
   /** 同一次提案写进同一个空隙的若干插入共用一个 run，按 run_ordinal 排written 顺序。 */
   run_id: string | null
   run_ordinal: number | null
-  conversation_id: string | null
   actor_id: string
   /** update / insert 有内容；delete / move 没有。 */
   content: string | null
@@ -254,7 +253,6 @@ export type ProposalCommitInput = {
   /** 本次明确选择的提案。必填，且是发布内容的全部 —— 服务端不推断任何东西。 */
   proposal_ids: string[]
   confirm_annotation_ids?: string[]
-  source_conversation_id?: string | null
   change_summary?: string | null
 }
 

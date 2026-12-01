@@ -141,7 +141,6 @@ describe('proposal API', () => {
   })
 })
 
-
 describe('batch commit', () => {
   it('posts one /commits call with every entry, order preserved', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [{ id: 'r-1' }, { id: 'r-2' }] }, 201))
@@ -152,7 +151,6 @@ describe('batch commit', () => {
         document_id: 'doc-1',
         base_revision_id: 'rev-1',
         proposal_ids: ['p-1'],
-        source_conversation_id: 'topic-1',
         change_summary: null,
       },
       {
