@@ -16,7 +16,6 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  Circle,
   ClipboardCheck,
   FileText,
   Folder,
@@ -54,7 +53,6 @@ import { WorksetReferenceText } from '@/components/chat/WorksetReferenceText'
 import { BlockView } from '@/components/docs/BlockView'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import type {
-  TopicAnnotationRef,
   TopicResourceRef,
 } from '@/components/docs/conversationPanelTypes'
 import { Button } from '@/components/ui/button'
@@ -71,9 +69,7 @@ import { useI18n } from '@/i18n/context'
 import {
   hasAnnotationDrag,
   readAnnotationDrag,
-  type DraggedAnnotationRef,
 } from '@/lib/annotationDrag'
-import type { AnnCollabVisual } from '@/lib/annCollab'
 import { ChatAgentControl } from '@/components/chat/ChatAgentControl'
 import { chatAgentCanSend, type ChatAgentControlState } from '@/components/chat/chatAgentChoice'
 import {
@@ -81,7 +77,6 @@ import {
   conversationDisplayStatus,
   conversationTitle,
   groupConversationsByDate,
-  sortConversations,
 } from '@/lib/conversations'
 import { formatDateTime, formatRelativeTime } from '@/lib/format'
 import {
@@ -138,8 +133,6 @@ export function ConversationList({
   items,
   onOpen,
   onNew,
-  hasUnconfirmedAnnotations,
-  onGoAnnotations,
   showFooterNewAction = true,
   activeId = null,
   showDraftItem = false,
@@ -149,8 +142,6 @@ export function ConversationList({
   items: ConversationListItem[]
   onOpen: (id: string) => void
   onNew: () => void
-  hasUnconfirmedAnnotations: boolean
-  onGoAnnotations: () => void
   showFooterNewAction?: boolean
   activeId?: string | null
   showDraftItem?: boolean
@@ -196,22 +187,12 @@ export function ConversationList({
           <EmptyState
             className="conv-empty-list"
             title={t('conv.empty.title')}
-            description={
-              hasUnconfirmedAnnotations
-                ? t('conv.empty.descWithAnn')
-                : t('conv.empty.desc')
-            }
+            description={t('conv.empty.desc')}
             action={
-              hasUnconfirmedAnnotations ? (
-                <Button variant="primary" size="sm" onClick={onGoAnnotations}>
-                  {t('conv.empty.goAnn')}
-                </Button>
-              ) : (
-                <Button variant="secondary" size="sm" onClick={onNew} disabled={disabled}>
-                  <Plus className="size-3.5" />
-                  {t('conv.new')}
-                </Button>
-              )
+              <Button variant="secondary" size="sm" onClick={onNew} disabled={disabled}>
+                <Plus className="size-3.5" />
+                {t('conv.new')}
+              </Button>
             }
           />
         </div>
@@ -303,7 +284,7 @@ export function ConversationList({
                     disabled={disabled}
                     className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-2 text-left"
                   >
-                    <StatusIcon status={c.activity ?? c.status} />
+                    <StatusIcon status={c.status} />
                     <span className="min-w-0 flex-1 overflow-hidden">
                       <span className="flex min-w-0 items-center gap-1.5">
                         <span className="block min-w-0 flex-1 truncate text-[0.82rem] font-medium text-heading">
@@ -312,9 +293,6 @@ export function ConversationList({
                       </span>
                       <span className="mt-0.5 block min-w-0 truncate text-[0.68rem] text-muted-foreground">
                         {formatRelativeTime(c.updated_at, locale)}
-                        {c.annotation_ids.length > 0
-                          ? ` · ${t('conv.annCount', { n: c.annotation_ids.length })}`
-                          : ''}
                       </span>
                     </span>
                   </button>
@@ -429,7 +407,6 @@ export function ConversationDetail({
   connecting,
   streaming,
   channelError,
-  topicAnnotations = [],
   topicResources = [],
   showTopicRefs = true,
   isNewConversation = false,
@@ -447,8 +424,6 @@ export function ConversationDetail({
   onBack,
   onSend,
   onOpenAnnotation,
-  /** 详情头部右侧的扩展槽（如话题的「审阅并提交」入口） */
-  headerSlot = null,
 }: {
   conversation: ConversationListItem
   composerIdentity?: string
@@ -460,8 +435,6 @@ export function ConversationDetail({
   connecting?: boolean
   streaming?: boolean
   channelError?: string | null
-  /** 本话题关联的批注（pending refs 或消息派生） */
-  topicAnnotations?: TopicAnnotationRef[]
   /** 本话题关联的文档、批注、项目、附件等资源。 */
   topicResources?: TopicResourceRef[]
   /** 是否展示关联资源区。 */
@@ -487,7 +460,6 @@ export function ConversationDetail({
   onBack: () => void
   onSend: (body: string, refs: MessageRefInput[] | undefined) => Promise<void>
   onOpenAnnotation?: (annotationId: string) => void
-  headerSlot?: ReactNode
 }) {
   const { t, locale } = useI18n()
   const { data: promptShortcuts } = useAsync(
@@ -544,14 +516,6 @@ export function ConversationDetail({
       out.push(item)
     }
     topicResources.forEach(push)
-    topicAnnotations.forEach((annotation) =>
-      push({
-        type: 'annotation',
-        id: annotation.id,
-        title: annotation.preview,
-        confirmed: annotation.confirmed,
-      }),
-    )
     parseInlineRefs(composer).forEach((segment) => {
       if (segment.type !== 'reference') return
       const resource = composerRefs[segment.index]
@@ -565,7 +529,7 @@ export function ConversationDetail({
       })
     })
     return out
-  }, [composer, composerRefs, topicAnnotations, topicResources])
+  }, [composer, composerRefs, topicResources])
   const hasTopicRefs = resources.length > 0
   const shortcutReferences = useMemo(
     () => composerAttachments.some((item) => item.status === 'ready')
@@ -950,7 +914,6 @@ export function ConversationDetail({
             </h2>
           </div>
           {resourceMenu}
-          {headerSlot}
           {panelToggle}
         </div>
       </header>
@@ -1578,266 +1541,3 @@ const MessageBubble = memo(function MessageBubble({
     </div>
   )
 })
-
-/** 侧栏 tab 角标 */
-export function TabBadge({
-  count,
-  tone,
-}: {
-  count: number
-  tone: 'conclusion' | 'waiting'
-}) {
-  if (count <= 0) return null
-  return (
-    <span
-      className={cn(
-        'inline-flex min-w-[1.15rem] items-center justify-center rounded-full px-1.5 py-0.5 text-[0.68rem] font-bold leading-none text-white',
-        tone === 'conclusion' ? 'bg-amber-500' : 'bg-info',
-      )}
-    >
-      {count}
-    </span>
-  )
-}
-
-/** 开话题入口（替代原右下角 AI 浮钮）。 */
-export function StartTopicFab({
-  onStart,
-  onDropRefs,
-}: {
-  onStart: () => void
-  onDropRefs?: (refs: DraggedAnnotationRef[]) => void
-}) {
-  const { t } = useI18n()
-  const [dragOver, setDragOver] = useState(false)
-
-  return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-end p-5">
-      <div
-        role="region"
-        aria-label={t('conv.new')}
-        className={cn(
-          'pointer-events-auto flex max-w-[min(24rem,calc(100vw-2.5rem))] items-center gap-2 rounded-2xl border bg-card/95 px-3 py-2.5 shadow-card backdrop-blur-md transition-colors',
-          dragOver ? 'border-primary bg-primary-soft ring-2 ring-primary/25' : 'border-border',
-        )}
-        onDragEnter={(event) => {
-          if (!onDropRefs || !hasAnnotationDrag(event.dataTransfer)) return
-          event.preventDefault()
-          setDragOver(true)
-        }}
-        onDragOver={(event) => {
-          if (!onDropRefs || !hasAnnotationDrag(event.dataTransfer)) return
-          event.preventDefault()
-          event.dataTransfer.dropEffect = 'copy'
-          setDragOver(true)
-        }}
-        onDragLeave={(event) => {
-          const next = event.relatedTarget
-          if (next instanceof Node && event.currentTarget.contains(next)) return
-          setDragOver(false)
-        }}
-        onDrop={(event) => {
-          if (!onDropRefs) return
-          const refs = readAnnotationDrag(event.dataTransfer)
-          if (refs.length === 0) return
-          event.preventDefault()
-          setDragOver(false)
-          onDropRefs(refs)
-        }}
-      >
-        <span className={cn(
-          'min-w-0 flex-1 truncate text-[0.84rem]',
-          dragOver ? 'font-medium text-primary' : 'text-muted-foreground',
-        )}>
-          {dragOver ? t('conv.fab.dropHint') : t('conv.fab.hint')}
-        </span>
-        <Button
-          size="sm"
-          variant="primary"
-          className="shrink-0"
-          onClick={onStart}
-          aria-label={t('conv.new')}
-          title={t('conv.new')}
-        >
-          <MessageSquarePlus className="size-3.5" />
-          {t('conv.new')}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-/** @deprecated 使用 StartTopicFab */
-export const StartTopicBar = StartTopicFab
-
-export function LinkedConversations({
-  items,
-  onOpen,
-}: {
-  items: ConversationListItem[]
-  onOpen: (id: string) => void
-}) {
-  const { t } = useI18n()
-  if (items.length === 0) return null
-  const active = items.filter((c) => c.status !== 'cold')
-  const cold = items.filter((c) => c.status === 'cold')
-  return (
-    <div className="mt-2 border-t border-border/70 pt-2">
-      <div className="mb-1 text-[0.72rem] text-muted-foreground">
-        {t('conv.linked')}
-      </div>
-      <div className="flex flex-col gap-0.5">
-        {active.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-[0.8rem] hover:bg-muted"
-            onClick={() => onOpen(c.id)}
-          >
-            <StatusIcon status={c.activity ?? c.status} />
-            <span className="truncate text-heading">
-              {conversationTitle(c, t('conv.untitled'))}
-            </span>
-            <ChevronRight className="ml-auto size-3.5 text-muted-foreground" />
-          </button>
-        ))}
-        {cold.length > 0 ? (
-          <div className="px-1.5 text-[0.7rem] text-muted-foreground">
-            {t('conv.moreCold', { n: cold.length })}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
-/**
- * 批注卡右上角：空心=未确认，脉冲=有 hot 话题正在讨论。
- * 不从话题阶段推导“该你处理”。单个关联话题直接打开，多个则展示列表。
- */
-export function AnnTopicButton({
-  visual,
-  conversations,
-  onOpen,
-}: {
-  visual: AnnCollabVisual
-  conversations: ConversationListItem[]
-  onOpen: (conversationId: string) => void
-}) {
-  const { t } = useI18n()
-  const [open, setOpen] = useState(false)
-  const sorted = useMemo(() => sortConversations(conversations), [conversations])
-
-  if (visual === 'done') return null
-
-  const displayVisual = visual
-  const label = t(`ann.collab.${displayVisual}`)
-  const countLabel =
-    sorted.length > 1
-      ? t('ann.gutter.count', { n: sorted.length })
-      : sorted.length === 1
-        ? conversationTitle(sorted[0]!, t('conv.untitled'))
-        : label
-
-  const trigger = (
-    <button
-      type="button"
-      className={cn(
-        'doc-ann-gutter-btn',
-        `doc-ann-collab--${displayVisual}`,
-      )}
-      title={countLabel}
-      aria-label={countLabel}
-      onClick={(e) => {
-        e.stopPropagation()
-        if (sorted.length === 1) onOpen(sorted[0]!.id)
-      }}
-      onMouseDown={(e) => e.preventDefault()}
-    >
-      <Circle
-        className="doc-ann-collab__icon"
-        fill={displayVisual === 'discussing' ? 'currentColor' : 'none'}
-        aria-hidden
-      />
-      {sorted.length > 1 ? (
-        <span className="doc-ann-gutter-btn__n">
-          {sorted.length > 9 ? '9+' : sorted.length}
-        </span>
-      ) : null}
-    </button>
-  )
-
-  if (sorted.length === 1) return trigger
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent
-        side="left"
-        align="start"
-        sideOffset={6}
-        className="w-64 p-2"
-        onOpenAutoFocus={(e) => e.preventDefault()}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-1.5 pb-1.5 text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">
-          {sorted.length > 0
-            ? t('conv.linkedCount', { n: sorted.length })
-            : t('conv.linked')}
-        </div>
-        {sorted.length === 0 ? (
-          <p className="px-1.5 py-2 text-[0.82rem] leading-snug text-muted-foreground">
-            {t('ann.gutter.empty')}
-          </p>
-        ) : (
-          <ul className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
-            {sorted.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  className="flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-muted"
-                  onClick={() => {
-                    setOpen(false)
-                    onOpen(c.id)
-                  }}
-                >
-                  <StatusIcon status={c.activity ?? c.status} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[0.84rem] font-medium leading-snug text-heading">
-                      {conversationTitle(c, t('conv.untitled'))}
-                    </span>
-                    <span className="mt-0.5 flex items-center gap-1 text-[0.7rem] text-muted-foreground">
-                      <span>{t(`conv.status.${conversationDisplayStatus(c.activity ?? c.status)}`)}</span>
-                    </span>
-                  </span>
-                  <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </PopoverContent>
-    </Popover>
-  )
-}
-
-/** @deprecated 使用 AnnTopicButton */
-export function CollabGlyph({ visual }: { visual: AnnCollabVisual }) {
-  const { t } = useI18n()
-  if (visual === 'done') return null
-
-  return (
-    <span
-      role="img"
-      title={t(`ann.collab.${visual}`)}
-      aria-label={t(`ann.collab.${visual}`)}
-      className={cn('ann-collab-glyph', `ann-collab-glyph--${visual}`)}
-    >
-      <Circle
-        className="doc-ann-collab__icon"
-        fill={visual === 'discussing' ? 'currentColor' : 'none'}
-        aria-hidden
-      />
-    </span>
-  )
-}

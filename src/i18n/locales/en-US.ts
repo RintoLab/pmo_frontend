@@ -705,7 +705,7 @@ const dict: Record<MessageKey, string> = {
   'projects.form.name': 'Name',
   'projects.form.namePlaceholder': 'e.g. PMO System',
   'projects.form.slug': 'Slug',
-  'projects.form.slugHint': 'Used in URLs and the CLI; letters, digits, and hyphens',
+  'projects.form.slugHint': 'Used in URLs; letters, digits, and hyphens',
   'projects.form.description': 'Description',
   'projects.form.descriptionHint': 'Injected as part of the AI context',
   'projects.form.descriptionPlaceholder': 'What problem does this project solve?',

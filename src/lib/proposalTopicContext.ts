@@ -1,5 +1,3 @@
-import { withDocumentRef } from '@/lib/conversations'
-import type { MessageRefInput } from '@/types/conversations'
 import type { BlockProposal } from '@/types/docs'
 
 type ProposalVersions = {
@@ -28,20 +26,4 @@ export function proposalTopicIds(
   const versions = proposalVersions(candidate)
   const adopted = versions.find((proposal) => proposal.adopted)
   return (!conflictView && adopted ? [adopted] : versions).map((proposal) => proposal.id)
-}
-
-/** 再次打开草稿时替换本页自动引用的提案，保留其余资源与输入框内的手动引用。 */
-export function withProposalTopicRefs(
-  documentId: string,
-  proposalIds: readonly string[],
-  refs: readonly MessageRefInput[] = [],
-): MessageRefInput[] {
-  return withDocumentRef(documentId, [
-    ...refs.filter((ref) => ref.type !== 'proposal' || ref.document_id !== documentId),
-    ...proposalIds.map((id): MessageRefInput => ({
-      type: 'proposal',
-      id,
-      document_id: documentId,
-    })),
-  ])
 }
