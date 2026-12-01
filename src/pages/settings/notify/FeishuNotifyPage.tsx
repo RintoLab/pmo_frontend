@@ -14,14 +14,14 @@ export function FeishuNotifyPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
-      <PageHeader title={t('nav.feishuNotify')} description={t('feishuNotify.intro')} />
+      <PageHeader title={t('nav.feishuNotify')} description={t('notifications.independent')} />
       <NotifyRegistrationPanel onRegistered={refresh} />
 
       <section className="space-y-3" aria-labelledby="notify-bots">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 id="notify-bots" className="m-0 text-base">{t('feishuNotify.bots')}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{t('feishuNotify.botsIntro')}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('notifications.steps')}</p>
           </div>
           <Button size="sm" variant="ghost" disabled={refreshing} onClick={() => refresh()}>
             <RefreshCw aria-hidden="true" />{t('feishuNotify.refresh')}
@@ -35,7 +35,7 @@ export function FeishuNotifyPage() {
         )}
         {bots && bots.length > 0 && (
           <div className="grid gap-3">
-            {[...bots].sort((a, b) => Number(b.default) - Number(a.default)).map(bot => (
+            {bots.map(bot => (
               <NotifyBotCard key={bot.id} bot={bot} stale={!!error} onRefresh={refresh} />
             ))}
           </div>

@@ -9,7 +9,7 @@ import { feishuNotify, notifyErrorCode, type NotifyBot, type NotifyChallenge } f
 import { NotifyError } from './NotifyError'
 import { useExpired } from './notifyPresentation'
 
-type Action = 'binding' | 'test' | 'setDefault' | 'revoke'
+type Action = 'binding' | 'test' | 'revoke'
 type Confirmation = { action: Exclude<Action, 'binding'>; bot: NotifyBot }
 const tone = { needs_binding: 'warning', testing: 'accent', blocked: 'danger', ready: 'success' } as const
 
@@ -42,10 +42,12 @@ function BindingCode({ issued }: { issued: NotifyChallenge }) {
 }
 
 export function NotifyBotCard({
-  bot, stale, onRefresh,
+  bot, stale, onRefresh, unified = false, idPrefix = 'notify-bot',
 }: {
   bot: NotifyBot
   stale: boolean
+  unified?: boolean
+  idPrefix?: string
   onRefresh: (updated?: NotifyBot) => void
 }) {
   const { t, locale } = useI18n()
@@ -98,13 +100,12 @@ export function NotifyBotCard({
   }
 
   const busy = stale || !!working
-  const confirmAvailable = confirmation?.action === 'setDefault' ? bot.state === 'ready' && !bot.default
-    : confirmation?.action === 'test' ? bot.test_id === confirmation.bot.test_id &&
-      (bot.state === 'ready' && bot.default || bot.state === 'blocked' && bot.error_code === 'test_delivery_unknown')
+  const confirmAvailable = confirmation?.action === 'test' ? bot.test_id === confirmation.bot.test_id &&
+      (bot.state === 'ready' || bot.state === 'blocked' && bot.error_code === 'test_delivery_unknown')
     : bot.state !== 'needs_binding' && !bindingActive
 
   return (
-    <article id={`notify-bot-${encodeURIComponent(bot.id)}`} aria-labelledby={headingId}
+    <article id={`${idPrefix}-${encodeURIComponent(bot.id)}`} aria-labelledby={headingId}
       className="scroll-mt-4 space-y-3 rounded-xl border border-border bg-card p-4 target:border-primary">
       <div className="flex min-w-0 items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-primary">
@@ -113,17 +114,13 @@ export function NotifyBotCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 ref={heading} tabIndex={-1} id={headingId} className="m-0 min-w-0 break-words text-base">{bot.name}</h3>
-            {bot.default && <Badge variant="accent">{t('feishuNotify.defaultBot')}</Badge>}
             <span role="status">
               <Badge variant={tone[bot.state]}>{t(`feishuNotify.bot.${bot.state}`)}</Badge>
             </span>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            {t(bot.state === 'ready' && bot.default ? 'feishuNotify.bot.defaultReady' : `feishuNotify.detail.${bot.state}`)}
+            {t(bot.state === 'ready' ? 'notifications.readyHint' : `feishuNotify.detail.${bot.state}`)}
           </p>
-          {bot.default && bot.state !== 'ready' && (
-            <p className="mt-1 text-sm text-muted-foreground">{t('feishuNotify.bot.defaultUnavailable')}</p>
-          )}
         </div>
       </div>
       {bot.error_code && <NotifyError code={bot.error_code} />}
@@ -147,21 +144,16 @@ export function NotifyBotCard({
             {t('feishuNotify.binding.begin')}
           </Button>
         )}
-        {bot.state === 'ready' && !bot.default && (
-          <Button variant="primary" disabled={busy} onClick={() => setConfirmation({ action: 'setDefault', bot })}>
-            {t('feishuNotify.setDefault')}
-          </Button>
-        )}
         {(bot.state === 'ready' || bot.state === 'blocked') && (
           <Button disabled={busy} loading={working === 'test'} onClick={() => {
-            if ((bot.default && bot.state === 'ready') || bot.error_code === 'test_delivery_unknown') {
+            if (bot.state === 'ready' || bot.error_code === 'test_delivery_unknown') {
               setConfirmation({ action: 'test', bot })
             } else {
               void run('test')
             }
           }}>{t('feishuNotify.test')}</Button>
         )}
-        {bot.state !== 'needs_binding' && !bindingActive && (
+        {!unified && bot.state !== 'needs_binding' && !bindingActive && (
           <Button variant="ghost" disabled={busy} onClick={() => setConfirmation({ action: 'revoke', bot })}>
             {t('feishuNotify.revoke')}
           </Button>
@@ -172,7 +164,7 @@ export function NotifyBotCard({
           open
           title={t(`feishuNotify.${confirmation.action}`)}
           danger={confirmation.action === 'revoke'}
-          confirmLabel={t(confirmation.action === 'setDefault' ? 'feishuNotify.confirmDefault' : `feishuNotify.${confirmation.action}`)}
+          confirmLabel={t(`feishuNotify.${confirmation.action}`)}
           loading={!!working}
           onCloseAutoFocus={event => {
             event.preventDefault()
@@ -190,7 +182,7 @@ export function NotifyBotCard({
           }}
         >
           {t(confirmation.action === 'test' && bot.error_code === 'test_delivery_unknown'
-            ? 'feishuNotify.confirmUnknownDetail' : `feishuNotify.confirm.${confirmation.action}`, { name: bot.name })}
+            ? 'feishuNotify.confirmUnknownDetail' : confirmation.action === 'test' ? 'notifications.testConfirm' : `feishuNotify.confirm.${confirmation.action}`, { name: bot.name })}
         </ConfirmDialog>
       )}
     </article>

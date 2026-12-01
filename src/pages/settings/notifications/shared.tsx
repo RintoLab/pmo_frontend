@@ -1,0 +1,65 @@
+import type { ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { useT } from '@/i18n/context'
+import type { result } from './model'
+
+export function ReadState({ state }: { state: { loading: boolean; error: string; reload: () => void } }) {
+  const t = useT()
+  if (state.error)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
+        {t('notifications.loadError')} · {state.error}
+        <Button size="sm" onClick={state.reload}>
+          {t('notifications.retryRead')}
+        </Button>
+      </div>
+    )
+  return state.loading ? <p role="status">{t('common.loading')}</p> : null
+}
+export function Status({
+  value,
+}: {
+  value: ReturnType<typeof result> | 'disabled' | 'idle' | 'ready' | 'unavailable' | 'success' | 'retrying'
+}) {
+  const t = useT()
+  return (
+    <Badge
+      className="rounded-full"
+      variant={
+        ['succeeded', 'success', 'ready'].includes(value)
+          ? 'success'
+          : ['partial', 'failed'].includes(value)
+            ? 'danger'
+            : ['pending', 'unknown', 'unavailable', 'retrying'].includes(value)
+              ? 'warning'
+              : 'muted'
+      }
+    >
+      {t(`notifications.${value}`)}
+    </Badge>
+  )
+}
+export function Section({
+  title,
+  children,
+  action,
+}: {
+  title: string
+  children: ReactNode
+  action?: ReactNode
+}) {
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m-0 text-base">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+export const panel = 'min-w-0 rounded-md border border-border bg-card p-4'
+export const small = 'text-xs text-muted-foreground'
+export const modalClass =
+  'sm:max-w-[880px] max-sm:fixed max-sm:inset-0 max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none'

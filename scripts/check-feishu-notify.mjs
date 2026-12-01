@@ -137,8 +137,8 @@ try {
     assert.equal(await page.getByRole('link', { name: '在飞书打开注册链接' }).getAttribute('href'), qrUrl)
   }
 
-  await page.goto(`${origin}/settings/profile`)
-  await page.getByRole('link', { name: '飞书通知', exact: true }).click()
+  // Legacy deep links continue to work; settings navigation uses the notification system.
+  await page.goto(`${origin}${path}`)
   await text('还没有飞书 bot').waitFor()
   await start('拒绝授权夹具')
   await screenshot(page, 'rinto25-desktop-scan-1440x960')
@@ -200,14 +200,7 @@ try {
   await text('正在测试', first).waitFor()
   Object.assign(bots.get('bot-1'), { state: 'ready', error_code: null })
   await text('已就绪', first).waitFor()
-  await button('设为默认', first).click()
-  await dialog.getByText(/在手机收到/).waitFor()
-  await page.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'hidden' })
-  assert.equal(defaultWrites, 0)
-  await button('设为默认', first).click()
-  await button('已收到，设为默认', dialog).click()
-  await text('默认 bot', first).waitFor()
+  assert.equal(await button('设为默认', first).count(), 0)
 
   await start('备份通知')
   completeRegistration('session-5', bot('bot-2', '备份通知', 'testing', {
@@ -217,11 +210,8 @@ try {
   bots.get('bot-2').state = 'ready'
   await text('已就绪', second).waitFor()
   assert.equal(await text('默认 bot', second).count(), 0)
-  assert.equal(await text('默认 bot', first).count(), 1)
-  await button('设为默认', second).click()
-  await button('已收到，设为默认', dialog).click()
-  await text('默认 bot', second).waitFor()
   assert.equal(await text('默认 bot', first).count(), 0)
+  assert.equal(await button('设为默认', second).count(), 0)
   assert.equal(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth), true)
   await page.setViewportSize({ width: 1440, height: 960 })
   await screenshot(page, 'rinto25-desktop-ready-1440x960')
@@ -229,7 +219,7 @@ try {
   await button('撤销收件人绑定', second).click()
   await button('撤销收件人绑定', dialog).click()
   await text('待绑定收件人', second).waitFor()
-  await second.getByText(/不会受理新的业务通知/).waitFor()
+  await second.getByText(/未确认该应用的收件人/).waitFor()
   registrationUrl = rejectedUrl
   await page.getByRole('textbox', { name: 'Bot 名称' }).fill('无效验证地址夹具')
   await button('新建飞书 bot').click()
@@ -246,11 +236,11 @@ try {
   assert.deepEqual(errors, [])
   assert.equal(sessions.size, 6)
   assert.equal(testWrites, 2)
-  assert.equal(defaultWrites, 2)
+  assert.equal(defaultWrites, 0)
   assert(!responseBodies.some(body => /app_secret|client_secret|tenant_access_token|device_code|open_id/.test(body)))
   assert(!/app_secret|client_secret|tenant_access_token/.test(await page.locator('main').innerText()))
   assert.equal(new URL(page.url()).pathname, path)
-  console.log('Feishu browser fixtures passed: resume, failure paths, linking, retest, default, second bot and secrets.')
+  console.log('Feishu browser fixtures passed: resume, failure paths, linking, retest, no default, second bot and secrets.')
 } finally {
   await browser?.close()
   await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()))

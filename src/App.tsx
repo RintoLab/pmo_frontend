@@ -11,6 +11,7 @@ import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
 import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
 import { CredentialsPage } from '@/pages/settings/CredentialsPage'
+import { NotificationsPage } from '@/pages/settings/notifications/NotificationsPage'
 import { FeishuNotifyPage } from '@/pages/settings/notify/FeishuNotifyPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
           <Route path="credentials" element={<CredentialsPage />} />
           <Route path="publish-webhooks" element={<PublishWebhooksPage />} />
+          <Route path="notifications" element={<NotificationsPage />} />
           <Route path="feishu-notify" element={<FeishuNotifyPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,0 +1,251 @@
+import { useRef, useState } from 'react'
+import { Bot, Plus, Webhook } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { useT } from '@/i18n/context'
+import { notifications } from '@/api/notifications'
+import { notifyErrorCode } from '@/api/feishuNotify'
+import { NotifyBotCard } from '../notify/NotifyBotCard'
+import { NotifyRegistrationPanel } from '../notify/NotifyRegistrationPanel'
+import { NotifyError } from '../notify/NotifyError'
+import { useNotifyBots } from '../notify/useNotifyBots'
+import type { Rule, Target } from './model'
+import { panel, Section, small, Status } from './shared'
+
+function HookEditor({
+  target,
+  close,
+  opener,
+  reload,
+}: {
+  target?: Target
+  close: () => void
+  opener: HTMLElement | null
+  reload: () => void
+}) {
+  const t = useT()
+  const [name, setName] = useState(target?.name ?? ''),
+    [url, setUrl] = useState(''),
+    [busy, working] = useState(false),
+    [error, fail] = useState('')
+  function cancel() {
+    if (!busy && ((name === (target?.name ?? '') && !url) || window.confirm(t('notifications.discard'))))
+      close()
+  }
+  async function save() {
+    if (busy) return
+    if (!name.trim()) {
+      fail(t('notifications.requiredName'))
+      return
+    }
+    if (url.trim() || !target) {
+      try {
+        const u = new URL(url.trim())
+        if (!['http:', 'https:'].includes(u.protocol)) throw Error()
+      } catch {
+        fail(t('notifications.badUrl'))
+        return
+      }
+    }
+    working(true)
+    fail('')
+    try {
+      await notifications.saveHook(target?.id, name.trim(), url.trim() || undefined)
+      reload()
+      close()
+    } catch (e) {
+      fail(notifyErrorCode(e))
+      working(false)
+    }
+  }
+  return (
+    <Modal
+      open
+      title={t(target ? 'notifications.editHook' : 'notifications.newHook')}
+      onClose={cancel}
+      onCloseAutoFocus={(e) => {
+        e.preventDefault()
+        opener?.focus()
+      }}
+      footer={
+        <>
+          <Button disabled={busy} onClick={cancel}>
+            {t('notifications.cancel')}
+          </Button>
+          <Button type="submit" form="hook-editor" variant="primary" loading={busy}>
+            {t('notifications.saveTarget')}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="hook-editor"
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <label className="block">
+          {t('notifications.hookName')}
+          <Input value={name} required disabled={busy} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="block">
+          {t('notifications.url')}
+          <Input
+            type="url"
+            autoComplete="off"
+            required={!target}
+            value={url}
+            placeholder={target ? t('notifications.keepUrl') : 'https://…'}
+            disabled={busy}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        </label>
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+      </form>
+    </Modal>
+  )
+}
+
+export function Targets({
+  targets,
+  rules,
+  reload,
+  stale,
+}: {
+  targets: Target[]
+  rules?: Rule[]
+  reload: () => void
+  stale: boolean
+}) {
+  const t = useT(),
+    bots = useNotifyBots()
+  const [dialog, setDialog] = useState<'bot' | 'webhook' | null>(null),
+    [editing, edit] = useState<Target>()
+  const opener = useRef<HTMLElement | null>(null)
+  function open(kind: 'bot' | 'webhook', el: HTMLElement, target?: Target) {
+    opener.current = el
+    edit(target)
+    setDialog(kind)
+  }
+  const hooks = targets.filter((x) => x.kind === 'webhook')
+  const refCount = (id?: string) =>
+    rules && (
+      <p className={small}>
+        {t('notifications.refCount', { n: rules.filter((r) => id && r.targetIds.includes(id)).length })}
+      </p>
+    )
+  return (
+    <div className="space-y-6">
+      <Section
+        title={t('notifications.bot')}
+        action={
+          <Button onClick={(e) => open('bot', e.currentTarget)}>
+            <Plus />
+            {t('notifications.addBot')}
+          </Button>
+        }
+      >
+        <p className={small}>{t('notifications.independent')}</p>
+        {bots.error && (
+          <div>
+            <NotifyError code={bots.error} />
+            <Button size="sm" onClick={() => bots.refresh()}>
+              {t('notifications.refresh')}
+            </Button>
+          </div>
+        )}
+        {bots.refreshing && <p role="status">{t('common.loading')}</p>}
+        {!bots.error && bots.bots?.length === 0 && <p className={small}>{t('notifications.noTargets')}</p>}
+        <div className="grid gap-3 min-[980px]:grid-cols-2">
+          {bots.bots?.map((bot) => (
+            <div className="space-y-1" key={bot.id}>
+              <NotifyBotCard unified bot={bot} stale={!!bots.error} onRefresh={bots.refresh} />
+              {refCount(targets.find((x) => x.botId === bot.id)?.id)}
+            </div>
+          ))}
+        </div>
+      </Section>
+      <Section
+        title={t('notifications.hook')}
+        action={
+          <Button onClick={(e) => open('webhook', e.currentTarget)}>
+            <Plus />
+            {t('notifications.newHook')}
+          </Button>
+        }
+      >
+        {!stale && !hooks.length && <p className={small}>{t('notifications.noTargets')}</p>}
+        <div className="grid gap-3 min-[980px]:grid-cols-2">
+          {hooks.map((x) => (
+            <article key={x.id} className={`${panel} space-y-3`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Webhook className="size-4 text-primary" />
+                <h3 className="m-0 break-all text-sm">{x.name}</h3>
+                <Status value={x.ready ? 'ready' : 'unavailable'} />
+              </div>
+              {x.addressHint && <code className="break-all text-xs">{x.addressHint}</code>}
+              {refCount(x.id)}
+              <Button size="sm" disabled={stale} onClick={(e) => open('webhook', e.currentTarget, x)}>
+                {t('notifications.editHook')}
+              </Button>
+            </article>
+          ))}
+        </div>
+      </Section>
+      {dialog === 'webhook' && (
+        <HookEditor target={editing} opener={opener.current} close={() => setDialog(null)} reload={reload} />
+      )}
+      {dialog === 'bot' && (
+        <Modal
+          open
+          title={
+            <span className="flex items-center gap-2">
+              <Bot className="size-4" />
+              {t('notifications.addBot')}
+            </span>
+          }
+          onClose={() => {
+            setDialog(null)
+            reload()
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault()
+            opener.current?.focus()
+          }}
+          className="sm:max-w-[640px]"
+          headerExtra={<p className="mt-2 rounded-md bg-muted p-2 text-sm">{t('notifications.steps')}</p>}
+        >
+          <NotifyRegistrationPanel
+            onRegistered={bots.refresh}
+            registeredBot={(id) => {
+              const b = bots.bots?.find((x) => x.id === id)
+              return b ? (
+                <div className="space-y-2">
+                  <NotifyBotCard
+                    unified
+                    idPrefix="register-bot"
+                    bot={b}
+                    stale={!!bots.error}
+                    onRefresh={bots.refresh}
+                  />
+                  {b.state === 'ready' && <p role="status">{t('notifications.independent')}</p>}
+                </div>
+              ) : bots.error ? (
+                <NotifyError code={bots.error} />
+              ) : (
+                <p role="status">{t('common.loading')}</p>
+              )
+            }}
+          />
+        </Modal>
+      )}
+    </div>
+  )
+}
