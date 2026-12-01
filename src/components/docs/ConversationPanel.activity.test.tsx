@@ -10,7 +10,7 @@ import type { Conversation } from '@/types/conversations'
 const noop = () => undefined
 const conversation: Conversation = {
   id: 'topic', title: 'Current topic', hot: false,
-  pi_session_id: null, actor_id: null, assistant_actor_id: null,
+  actor_id: null, assistant_actor_id: null,
   inserted_at: '2026-09-11T08:00:00Z', updated_at: '2026-09-11T08:00:00Z',
 }
 

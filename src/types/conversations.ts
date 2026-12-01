@@ -27,12 +27,8 @@ export type Conversation = {
   provider?: string | null
   model?: string | null
   thinking_level?: ThinkingLevel | null
-  /** 声称在承载的 pi 进程；非空只是声称，请用 hot */
-  pi_session_id: string | null
-  /** 是否真有活进程 */
+  /** Historical activity metadata on PMO provenance records. */
   hot: boolean
-  /** 刚起进程，下一条还欠它最近对话；解释为何某次回复更慢 */
-  replay_pending?: boolean
   inserted_at: string
   updated_at: string
 }
@@ -211,8 +207,9 @@ export type ListMessagesParams = {
   limit?: number
 }
 
-/** 列表行：Conversation + 派生 UI 状态 */
-export type ConversationListItem = Conversation & {
+/** Presentation shape shared by Multica chat and PMO provenance lists. */
+export type ConversationListItem = Pick<Conversation, 'id' | 'title' | 'inserted_at' | 'updated_at'> & {
+  hot?: boolean
   status: ConversationUiStatus
   /** 图标显示的交互状态，独立于用于排序/折叠的内部状态。 */
   activity?: 'ready' | 'waiting' | 'running'

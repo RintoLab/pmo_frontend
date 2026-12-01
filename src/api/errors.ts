@@ -36,8 +36,6 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   invalid_difficulty: 'error.code.invalid_difficulty',
   invalid_actual: 'error.code.invalid_actual',
   nothing_to_estimate: 'error.code.nothing_to_estimate',
-  no_estimation_ai: 'error.code.no_estimation_ai',
-  no_prioritization_ai: 'error.code.no_prioritization_ai',
   no_annotation_actor: 'error.code.no_annotation_actor',
   default_assistant_missing: 'error.code.default_assistant_missing',
   no_documents: 'error.code.no_documents',

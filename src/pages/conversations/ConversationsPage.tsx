@@ -10,7 +10,6 @@ export function ConversationsPage() {
       <div className="flex min-h-0 min-w-0 w-full flex-1">
         <ConversationChatPanel
           mentionContext={{ kind: 'global' }}
-          deferCreationUntilFirstMessage
           splitLayout
         />
       </div>

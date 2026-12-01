@@ -15,7 +15,6 @@ import {
   Highlighter,
   History,
   MessageSquareWarning,
-  MessagesSquare,
 } from 'lucide-react'
 import {
   confirmAnnotation,
@@ -27,22 +26,10 @@ import {
   unconfirmAnnotation,
 } from '@/api/annotations'
 import { listActors } from '@/api/actors'
-import { listAiModels } from '@/api/aiModels'
-import { ConversationChannelClient } from '@/api/conversationChannel'
+import { listAnnotationConversations, listConversations } from '@/api/conversations'
 import {
-  createConversation,
-  getConversation,
-  listAnnotationConversations,
-  listCompletedTurnMessages,
-  listConversations,
-  listMessages,
-  updateConversation,
-} from '@/api/conversations'
-import {
-  decomposeDocument,
   fileBreakdownDocument,
   formalizeDocument,
-  getDecomposition,
   getDocument,
   getRevision,
   listRevisions,
@@ -51,7 +38,6 @@ import { ApiError } from '@/api/errors'
 import {
   adoptProposal,
   commitProposalSelection,
-  getProposal,
   listContentions,
   listProposals,
   rejectProposal,
@@ -59,24 +45,14 @@ import {
   updateProposalStaged,
 } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
-import { lookupJob } from '@/api/jobs'
-import { requestReview } from '@/api/reviews'
 import { listProjects } from '@/api/projects'
-import {
-  AnnotationSidebar,
-  type SidebarView,
-} from '@/components/docs/AnnotationSidebar'
-import { DocumentActionsMenu } from '@/components/docs/DecompositionPanel'
-import { WorkingSetReviewButton } from '@/components/docs/WorkingSetReviewDialog'
+import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
+import { DocumentActionsMenu } from '@/components/docs/DocumentActionsMenu'
+import { WorkingSetReviewDialog } from '@/components/docs/WorkingSetReviewDialog'
 import { ConversationDock } from '@/components/chat/ConversationDock'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
-import {
-  ConversationDetail,
-  ConversationList,
-  ConversationPanelExpandButton,
-  TabBadge,
-} from '@/components/docs/ConversationPanel'
-import type { TopicResourceRef } from '@/components/docs/conversationPanelTypes'
+import { ConversationChatPanel, type ConversationChatPanelHandle } from '@/components/chat/ConversationChatPanel'
+import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
 import { BlockView } from '@/components/docs/BlockView'
 import { BacklinksDialog } from '@/components/docs/BacklinksDialog'
 import { DiffView } from '@/components/docs/DiffView'
@@ -103,9 +79,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/ui/empty-state'
-import { useAiModelSelection } from '@/hooks/useAiModelSelection'
 import { useAsync } from '@/hooks/useAsync'
-import { useConversationActivities } from '@/hooks/useConversationActivities'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
 import {
@@ -123,71 +97,20 @@ import {
   type TextMarkSpec,
 } from '@/lib/annotations'
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
-import {
-  chatConversationInput,
-  conversationAiModelSelection,
-  type AiModelSelection,
-} from '@/lib/aiModelSelection'
-import {
-  annotationIdsFromMessages,
-  annotationIdsFromRefInputs,
-  buildConvAnnotationMap,
-  conversationTitle,
-  finalizeStreamingTurns,
-  latestMessagePosition,
-  mergeAnnotationIdMaps,
-  mergeRuntimeErrorTurns,
-  mergeTurnsFromHistoryDelta,
-  messageRefsFromInputs,
-  messagesToTurns,
-  missingRefsFromDetails,
-  patchTrailingAiTurn,
-  resourceRefsFromTurns,
-  resolveActors,
-  toListItem,
-  uniqueIds,
-  uniqueRefInputs,
-  withDocumentRef,
-} from '@/lib/conversations'
+import { buildConvAnnotationMap, resolveActors, toListItem, uniqueIds } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
-import { conversationWaitingCount } from '@/lib/conversations'
 import { formatDateTime } from '@/lib/format'
-import { inlineRefToken } from '@/lib/inlineRefs'
 import {
   documentTocHeadings,
   tocHeadingIdsByBlock,
 } from '@/lib/documentToc'
-import { parseMessagesPayload } from '@/lib/piChatMessages'
-import { withProposalTopicRefs } from '@/lib/proposalTopicContext'
-import {
-  clearCachedReviewJob,
-  getCachedReviewJob,
-  setCachedReviewJob,
-} from '@/lib/reviewJobCache'
-import { optimisticConversationSend } from '@/lib/optimisticConversationSend'
 import { cn } from '@/lib/utils'
-import type {
-  Conversation,
-  ConversationListItem,
-  ConversationTurn,
-  MessageRefInput,
-} from '@/types/conversations'
+import type { MessageRefInput } from '@/types/conversations'
 import type {
   Annotation,
   AnnotationKind,
   BlockProposal,
-  Decomposition,
 } from '@/types/docs'
-import type { PiAnswerPayload, PiEventFrame, PiUiRequest } from '@/types/piSession'
-import {
-  applyAssistantMessageEvent,
-  extractTextContent,
-  extractThinkingContent,
-  getAssistantMessageEvent,
-  mergeThinkingSegments,
-  preferNonEmpty,
-  type PiAgentMessage,
-} from '@/types/piSession'
 import {
   documentBlocks,
   documentTitle,
@@ -202,14 +125,6 @@ type HistoryDisplay = 'snapshot' | 'diff'
  * 一次通读的终态。补查 GET /jobs/{id} 时没有条数，
  * 用 null 表示「条数未知，按差集算」。
  */
-type ReviewOutcome = {
-  job_id: number
-  document_id: string
-  status: 'succeeded' | 'failed'
-  error: string | null
-  count: number | null
-}
-
 type DocumentPageProps = {
   /** 固定文档 id（临时体验页用，不走路由参数） */
   forcedDocId?: string
@@ -268,19 +183,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       (await listConversations({ document_id: docId }, signal)).data,
     [docId],
   )
-  const reloadConversations = conversationsQuery.reload
-  const conversationActivities = useConversationActivities(conversationsQuery.data, reloadConversations)
   const actorsQuery = useAsync(
     async (signal) => (await listActors(signal)).data,
     [],
   )
-  const aiModelsQuery = useAsync(
-    async (signal) => (await listAiModels(signal)).data,
-    [],
-  )
-  const aiModelCatalog = useMemo(() => aiModelsQuery.data ?? [], [aiModelsQuery.data])
-  const { selection: aiSelection, setSelection: setAiSelection } =
-    useAiModelSelection(aiModelCatalog)
   const proposalsQuery = useAsync(
     async (signal) =>
       isDemo
@@ -307,7 +213,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const reloadContentions = contentionsQuery.reload
 
   // Proposal creation has no document-channel event. Returning to this page is
-  // therefore an explicit refresh boundary, alongside turn_end below.
+  // therefore an explicit refresh boundary.
   useEffect(() => {
     if (isDemo) return
     const refresh = () => {
@@ -352,7 +258,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     )
     return buildConvAnnotationMap(pairs)
   }, [docId, annotationIdKey, annotationsQuery.data])
-  const reloadConvLinks = convLinksQuery.reload
 
   const { settings, updateSettings } = useDocReaderSettings()
   const [mode, setMode] = useState<Mode>('read')
@@ -363,52 +268,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(null)
   const [contextAnnotationIds, setContextAnnotationIds] = useState<string[]>([])
   const [hoveredAnnotationId, setHoveredAnnotationId] = useState<string | null>(null)
-  const [sidebarView, setSidebarView] = useState<SidebarView>('annotations')
   const [topicPanelOpen, setTopicPanelOpen] = useState(false)
   const [topicPanelExpanded, setTopicPanelExpanded] = useState(false)
-  const [draftConversation, setDraftConversation] =
-    useState<ConversationListItem | null>(null)
-  const [requestedShortcutLabel, setRequestedShortcutLabel] = useState<string | null>(null)
-  const [activeConvId, setActiveConvId] = useState<string | null>(null)
-  const [activeConvMeta, setActiveConvMeta] = useState<Conversation | null>(null)
-  const [activeTurns, setActiveTurns] = useState<ConversationTurn[]>([])
-  const [pendingUi, setPendingUi] = useState<PiUiRequest[]>([])
-  const [connectingConv, setConnectingConv] = useState(false)
-  const [streamingConv, setStreamingConv] = useState(false)
-  const [channelError, setChannelError] = useState<string | null>(null)
-  /** 首条消息待发送的 refs（选批注开话题后预填，成功发送后清空） */
-  const [pendingTopicRefs, setPendingTopicRefs] = useState<MessageRefInput[]>([])
   const [reviewTopicProposalIds, setReviewTopicProposalIds] = useState<string[]>([])
-  /** 本页会话内学到的 conv → annotation_ids（打开话题 / 本地新建） */
-  const [localAnnIdsByConv, setLocalAnnIdsByConv] = useState<Record<string, string[]>>(
-    () => ({}),
-  )
-  /** 从某条批注跳进话题：详情返回时回到该批注 */
-  const [entryAnnotationId, setEntryAnnotationId] = useState<string | null>(null)
-  /** 从话题跳进批注：批注侧栏显示「返回话题」 */
-  const [returnConversationId, setReturnConversationId] = useState<string | null>(null)
-  const [missingRefsPrompt, setMissingRefsPrompt] = useState<null | {
-    message: string
-    refs: MessageRefInput[]
-    missing: unknown[]
-  }>(null)
-  const [skipRefsSending, setSkipRefsSending] = useState(false)
-  const channelRef = useRef<ConversationChannelClient | null>(null)
-  /** 首条消息发送失败时保留已创建的话题，重试不再重复创建。 */
-  const draftCreatedRef = useRef<Conversation | null>(null)
-  const streamingTurnIdRef = useRef<string | null>(null)
-  /** 当前打开话题里，最近一次非空 thinking（不按 id，避免 REST 换 id / 轮次错位） */
-  const lastHotThinkingRef = useRef<string>('')
-  /**
-   * 同 turn 内已完成的 assistant 段 thinking。
-   * 一轮里可能有多条 assistant（tool 前后），UI 合成一个气泡，thinking 用这个分段拼。
-   */
-  const committedThinkingRef = useRef<string>('')
-  /** 下一段 thinking_delta 前是否需要插入分段分隔 */
-  const thinkingSegmentSepRef = useRef(false)
-  const lastMessagePositionRef = useRef(-1)
-  const activeConvIdRef = useRef<string | null>(null)
-  activeConvIdRef.current = activeConvId
+  const [provenanceConversationId, setProvenanceConversationId] = useState<string | null>(null)
+  const chatPanel = useRef<ConversationChatPanelHandle>(null)
   const [selectionRect, setSelectionRect] = useState<DOMRect | null>(null)
   const [actionMenuOpen, setActionMenuOpen] = useState(false)
   const [composerOpen, setComposerOpen] = useState(false)
@@ -422,15 +286,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     useState<Annotation | null>(null)
   const [menuBusy, setMenuBusy] = useState(false)
   const [focusToolbarRect, setFocusToolbarRect] = useState<DOMRect | null>(null)
-  // ---- 整体评审（让 AI 通读） -----------------------------------------------
-  const [reviewStarting, setReviewStarting] = useState(false)
-  const [reviewPending, setReviewPending] = useState(false)
-  const reviewJobIdRef = useRef<number | null>(null)
-  /** 已处理过终态的评审 job；实测服务端会把同一事件推两遍，按 job_id 去重 */
-  const settledReviewJobsRef = useRef<Set<number>>(new Set())
-  /** 「本次评审的 N 条」临时分组：进页内内存，切文档即清 */
-  const [reviewBatchIds, setReviewBatchIds] = useState<Set<string> | null>(null)
-  const annotationsBeforeReviewRef = useRef<Set<string>>(new Set())
   const articleRef = useRef<HTMLElement | null>(null)
   /** 文档列：独立滚动容器，侧栏不跟着滚 */
   const docColumnRef = useRef<HTMLDivElement | null>(null)
@@ -444,15 +299,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   useEffect(() => {
     setDeleteAnnotationTarget(null)
     setUnconfirmAnnotationTarget(null)
-    // 通读可能跑几十秒，中途刷新不该把在飞的作业丢掉：把 job id 与差分快照
-    // 从 localStorage 捞回来，直接进转圈态，终态由频道或下面的补查补上。
-    const cachedReview = isDemo ? null : getCachedReviewJob(docId)
-    reviewJobIdRef.current = cachedReview?.jobId ?? null
-    annotationsBeforeReviewRef.current = new Set(cachedReview?.before ?? [])
-    settledReviewJobsRef.current = new Set()
-    setReviewStarting(false)
-    setReviewPending(cachedReview != null)
-    setReviewBatchIds(null)
+    setProvenanceConversationId(null)
   }, [docId, isDemo])
 
   const doc = docQuery.data
@@ -486,17 +333,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     return () => cancelAnimationFrame(frame)
   }, [deepLinkBlockId, mode, orderedBlockIds])
 
-  // ---- 拆解任务（formal → 任务文档 draft） ------------------------------------
-  const [decomposition, setDecomposition] = useState<Decomposition | null>(null)
-  const [decompositionReady, setDecompositionReady] = useState(false)
-  const [decomposeOutput, setDecomposeOutput] = useState('')
-  const [decomposeReceivedOutput, setDecomposeReceivedOutput] = useState(false)
-  const [decomposeBusy, setDecomposeBusy] = useState(false)
   const [formalizeBusy, setFormalizeBusy] = useState(false)
   const [formalizeConfirmOpen, setFormalizeConfirmOpen] = useState(false)
-  /** decomposition_exists 时 details.document_id 指向已有任务文档 */
-  const [existingResultDocId, setExistingResultDocId] = useState<string | null>(null)
-  const [missingDecompositionActor, setMissingDecompositionActor] = useState(false)
   const [fileBusy, setFileBusy] = useState(false)
   const [fileConfirmOpen, setFileConfirmOpen] = useState(false)
   const [fileError, setFileError] = useState<
@@ -507,227 +345,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     | { code: 'validation_error'; chunk: string | null }
     | null
   >(null)
-  const decomposeOutputRef = useRef('')
-  const activeDecompositionIdRef = useRef<string | null>(null)
-
-  const applyDecomposition = useCallback((next: Decomposition | null) => {
-    setDecomposition((prev) => {
-      const prevId = prev?.id ?? null
-      const nextId = next?.id ?? null
-      // 新 attempt：清空过程缓冲（过程流不回放，也不跨 attempt 拼接）
-      if (prevId !== nextId) {
-        decomposeOutputRef.current = ''
-        setDecomposeOutput('')
-        setDecomposeReceivedOutput(false)
-      }
-      activeDecompositionIdRef.current = nextId
-      return next
-    })
-  }, [])
-
-  // ---- 整体评审：终态处理 / 断线补查 / 发起 ----------------------------------
-
-  /**
-   * document_review 只给终态与条数：重拉一遍列表，拿差集做「本次评审的 N 条」
-   * 临时分组。count: 0 是真答案（这篇没找出问题），不是失败。
-   *
-   * count: null 表示这条终态是补查 GET /jobs/{id} 拼出来的 —— 作业本身不带条数，
-   * 此时用差集的长度当条数报给用户。
-   */
-  const finishDocumentReview = useCallback(
-    (event: ReviewOutcome, opts?: { announce?: boolean }) => {
-      // 同一 job 的终态事件可能重复推送；第二遍起只刷新，不再弹提示
-      if (settledReviewJobsRef.current.has(event.job_id)) return
-      settledReviewJobsRef.current.add(event.job_id)
-      if (settledReviewJobsRef.current.size > 100) {
-        const oldest = settledReviewJobsRef.current.values().next().value
-        if (typeof oldest === 'number') {
-          settledReviewJobsRef.current.delete(oldest)
-        }
-      }
-      const announce = opts?.announce ?? true
-      const ours = reviewJobIdRef.current === event.job_id
-      if (ours) {
-        reviewJobIdRef.current = null
-        setReviewPending(false)
-        clearCachedReviewJob(docId)
-      }
-      void (async () => {
-        // 只有本页发起的评审才有快照可差分；别处发起的只刷新列表
-        let batchIds: string[] = []
-        if (event.status === 'succeeded' && ours) {
-          try {
-            const fresh = await listAnnotations(docId, {})
-            batchIds = fresh.data
-              .map((a) => a.id)
-              .filter((id) => !annotationsBeforeReviewRef.current.has(id))
-          } catch {
-            /* 分组拿不到就算了，提示照常 */
-          }
-        }
-        await reloadAnnotations()
-        if (!announce) return
-        if (event.status === 'failed') {
-          flash.error(event.error ?? t('docs.review.failed'))
-          return
-        }
-        if (batchIds.length > 0) setReviewBatchIds(new Set(batchIds))
-        const count = event.count ?? batchIds.length
-        if (count === 0) {
-          flash.info(t('docs.review.doneEmpty'))
-        } else {
-          flash.success(t('docs.review.done', { n: count }))
-        }
-      })()
-    },
-    [docId, flash, reloadAnnotations, t],
-  )
-
-  // 频道断线重连后补查在飞评审的终态；查不到（已清队）就当结束
-  const reconcileDocumentReviewJob = useCallback(async () => {
-    const jobId = reviewJobIdRef.current
-    if (!jobId) return
-    try {
-      const job = await lookupJob(jobId)
-      if (job?.status === 'running') return
-      // 查不到（已清队）也当结束，否则转圈永远停不下来；但那种情况说不出
-      // 是成功还是失败，只静默收尾，不报条数。
-      finishDocumentReview(
-        {
-          job_id: jobId,
-          document_id: docId,
-          status: job?.status === 'failed' ? 'failed' : 'succeeded',
-          error: job?.error ?? null,
-          count: null,
-        },
-        { announce: job != null },
-      )
-    } catch {
-      // 保留 pending；下次频道重连继续核对。
-    }
-  }, [docId, finishDocumentReview])
-
-  const startReview = useCallback(async () => {
-    if (!docId || isDemo || reviewStarting || reviewPending) return
-    setReviewStarting(true)
-    annotationsBeforeReviewRef.current = new Set(
-      (annotationsQuery.data ?? []).map((a) => a.id),
-    )
-    try {
-      const { data: job } = await requestReview([docId])
-      // 极快任务可能在 POST promise 落地前先到频道终态事件；此时提示已出、
-      // 列表已刷新，不要再置 pending（否则永远没人来清它）。
-      if (settledReviewJobsRef.current.has(job.id)) return
-      reviewJobIdRef.current = job.id
-      setReviewPending(true)
-      setCachedReviewJob(docId, job.id, [...annotationsBeforeReviewRef.current])
-      // 极快任务也可能在返回前就已终态（REST 直接拿到终态）
-      if (job.status !== 'running') {
-        finishDocumentReview({
-          job_id: job.id,
-          document_id: docId,
-          status: job.status === 'failed' ? 'failed' : 'succeeded',
-          error: job.error,
-          count: 0,
-        })
-      }
-    } catch (err) {
-      annotationsBeforeReviewRef.current = new Set()
-      if (err instanceof ApiError && err.code === 'no_annotation_actor') {
-        flash.warning(t('docs.review.noActor'))
-      } else {
-        flash.error(
-          err instanceof ApiError
-            ? err.summary
-            : err instanceof Error
-              ? err.message
-              : t('docs.review.failed'),
-        )
-      }
-    } finally {
-      setReviewStarting(false)
-    }
-  }, [
-    docId,
-    isDemo,
-    reviewStarting,
-    reviewPending,
-    annotationsQuery.data,
-    finishDocumentReview,
-    flash,
-    t,
-  ])
-
-  // 从缓存捞回在飞评审后立刻补一次终态：频道 onJoined 也会补，但 socket 连不上
-  // 时那条路走不到，转圈就永远停不下来。
-  useEffect(() => {
-    void reconcileDocumentReviewJob()
-  }, [reconcileDocumentReviewJob])
-
-  // 进页拉一次最近 attempt；pending/running 直接进进度态
-  useEffect(() => {
-    if (!docId || isDemo) {
-      setDecomposition(null)
-      setDecompositionReady(true)
-      return
-    }
-    let cancelled = false
-    setDecompositionReady(false)
-    void getDecomposition(docId)
-      .then((res) => {
-        if (cancelled) return
-        applyDecomposition(res.data)
-        setDecompositionReady(true)
-      })
-      .catch(() => {
-        if (cancelled) return
-        setDecompositionReady(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [docId, isDemo, applyDecomposition])
-
-  const startDecomposition = useCallback(async () => {
-    if (!docId || decomposeBusy || isDemo) return
-    setDecomposeBusy(true)
-    setExistingResultDocId(null)
-    setMissingDecompositionActor(false)
-    try {
-      const res = await decomposeDocument(docId)
-      applyDecomposition(res.data)
-    } catch (err) {
-      if (!(err instanceof ApiError)) {
-        flash.error(t('docs.decompose.failedStart'))
-        return
-      }
-      // 连点：静默切到进度态（频道会推最新行；这里也主动再拉一次）
-      if (err.code === 'decomposition_in_flight') {
-        try {
-          const latest = await getDecomposition(docId)
-          applyDecomposition(latest.data)
-        } catch {
-          /* 频道仍会补 */
-        }
-        return
-      }
-      if (err.code === 'decomposition_exists') {
-        const resultId = detailString(err.details, 'document_id')
-        setExistingResultDocId(resultId)
-        flash.warning(err.summary || t('docs.decompose.exists'))
-        return
-      }
-      if (err.code === 'no_decomposition_actor') {
-        setMissingDecompositionActor(true)
-        flash.warning(err.summary || t('docs.decompose.noActor'))
-        return
-      }
-      flash.error(err.summary || t('docs.decompose.failedStart'))
-    } finally {
-      setDecomposeBusy(false)
-    }
-  }, [docId, decomposeBusy, isDemo, applyDecomposition, flash, t])
-
   const handleFormalize = useCallback(async () => {
     if (!docId || formalizeBusy || isDemo) return
     setFormalizeBusy(true)
@@ -803,21 +420,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }, [docId, fileBusy, isDemo, docQuery, projectsQuery.data, flash, t, navigate])
 
-  // 本会话内刚成功时，给一个温和提示（不强制跳转，面板上有链接）
-  const prevDecompStatusRef = useRef<string | null>(null)
-  useEffect(() => {
-    const status = decomposition?.status ?? null
-    const prev = prevDecompStatusRef.current
-    prevDecompStatusRef.current = status
-    if (
-      prev &&
-      (prev === 'pending' || prev === 'running') &&
-      status === 'succeeded' &&
-      decomposition?.result_document_id
-    ) {
-      flash.success(t('docs.decompose.succeeded'))
-    }
-  }, [decomposition?.status, decomposition?.result_document_id, flash, t])
   const liveProposals = useMemo(
     () => proposalsQuery.data?.data ?? [],
     [proposalsQuery.data],
@@ -941,171 +543,27 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     () => resolveActors((actorsQuery.data ?? []).filter((a) => a.enabled)),
     [actorsQuery.data],
   )
-  const annIdsByConv = useMemo(() => {
-    const fromApi = convLinksQuery.data ?? new Map<string, string[]>()
-    return mergeAnnotationIdMaps(fromApi, localAnnIdsByConv)
-  }, [convLinksQuery.data, localAnnIdsByConv])
-
-  const conversations = useMemo((): ConversationListItem[] => {
-    const list = conversationsQuery.data ?? []
-    const source =
-      activeConvId && activeConvMeta && !list.some((c) => c.id === activeConvId)
-        ? [activeConvMeta, ...list]
-        : list
-
-    return source.map((c) => {
-      const annotation_ids = annIdsByConv.get(c.id) ?? []
-      if (c.id === activeConvId) {
-        return toListItem(activeConvMeta ?? c, {
-          pendingUi: pendingUi.length > 0 || conversationActivities[c.id]?.pendingUi,
-          streaming: streamingConv || conversationActivities[c.id]?.streaming,
-          annotation_ids,
-        })
-      }
-      return toListItem(c, { ...conversationActivities[c.id], annotation_ids })
-    })
-  }, [
-    conversationsQuery.data,
-    annIdsByConv,
-    activeConvId,
-    activeConvMeta,
-    pendingUi.length,
-    streamingConv,
-    conversationActivities,
-  ])
-
-  const activeConversation = useMemo(() => {
-    if (draftConversation) return draftConversation
-    const fromList = conversations.find((c) => c.id === activeConvId)
-    if (fromList) return fromList
-    return activeConvMeta
-      ? toListItem(activeConvMeta, {
-          pendingUi: pendingUi.length > 0,
-          streaming: streamingConv,
-          annotation_ids: annIdsByConv.get(activeConvMeta.id) ?? [],
-        })
-      : null
-  }, [
-    draftConversation,
-    conversations,
-    activeConvId,
-    activeConvMeta,
-    pendingUi.length,
-    streamingConv,
-    annIdsByConv,
-  ])
-  const activeAiSelection = draftConversation
-    ? aiSelection
-    : conversationAiModelSelection(activeConvMeta) ??
-      (!activeConvMeta?.assistant_actor_id ? aiSelection : null)
-  const contextAnnIdSet = useMemo(
-    () => new Set(contextAnnotationIds),
-    [contextAnnotationIds],
-  )
+  // Local topics remain provenance for annotations and proposals, never chat history.
+  const conversations = useMemo(() => (conversationsQuery.data ?? []).map((conversation) =>
+    toListItem(conversation, { annotation_ids: convLinksQuery.data?.get(conversation.id) ?? [] }),
+  ), [conversationsQuery.data, convLinksQuery.data])
+  const contextAnnIdSet = useMemo(() => new Set(contextAnnotationIds), [contextAnnotationIds])
   const project = useMemo(() => {
     if (!doc?.project_id) return null
     return (projectsQuery.data ?? []).find((p) => p.id === doc.project_id) ?? null
   }, [doc?.project_id, projectsQuery.data])
-
-  const referencedProposalIds = useMemo(
-    () => uniqueIds([
-      ...pendingTopicRefs.flatMap((ref) =>
-        ref.type === 'proposal' && 'id' in ref && typeof ref.id === 'string'
-          ? [ref.id]
-          : [],
-      ),
-      ...resourceRefsFromTurns(activeTurns).flatMap((ref) =>
-        ref.type === 'proposal' ? [ref.id] : [],
-      ),
-    ]),
-    [activeTurns, pendingTopicRefs],
-  )
-  const missingProposalIds = referencedProposalIds.filter(
-    (id) => !liveProposals.some((proposal) => proposal.id === id),
-  )
-  const missingProposalKey = missingProposalIds.join(',')
-  const referencedProposalQuery = useAsync(
-    async (signal) => {
-      const proposals = await Promise.all(
-        missingProposalIds.map((id) =>
-          getProposal(docId, id, signal)
-            .then((response) => response.data)
-            .catch(() => null),
-        ),
-      )
-      return proposals.filter((proposal): proposal is BlockProposal => proposal !== null)
+  const pageChatResources: ComposerResourceRef[] = doc?.id === docId && !isDemo ? [
+    {
+      key: `document:${doc.id}`, type: 'document', id: doc.id, title: documentTitle(doc),
+      href: `/documents/${encodeURIComponent(doc.id)}`, ref: { type: 'document', id: doc.id },
     },
-    [docId, missingProposalKey],
-  )
-  const decisionProposalIds = contendedProposalIds
-
-  const hasDocumentContext = useMemo(
-    () =>
-      [...pendingTopicRefs, ...resourceRefsFromTurns(activeTurns)].some(
-        (ref) =>
-          (ref.type === 'document' && 'id' in ref && ref.id === docId) ||
-          ('document_id' in ref && ref.document_id === docId),
-      ) || contextAnnotationIds.length > 0,
-    [activeTurns, contextAnnotationIds, docId, pendingTopicRefs],
-  )
-
-  const topicResources = useMemo((): TopicResourceRef[] => {
-    if (!doc) return []
-    const proposalsById = new Map(
-      [...liveProposals, ...(referencedProposalQuery.data ?? [])].map((proposal) => [
-        proposal.id,
-        proposal,
-      ]),
-    )
-    const proposalResources: TopicResourceRef[] = referencedProposalIds.map((id) => {
-      const proposal = proposalsById.get(id)
-      const rawTitle = proposal?.change_summary?.trim() || proposal?.content?.trim() || id
-      const title = rawTitle.length > 72 ? `${rawTitle.slice(0, 72)}…` : rawTitle
-      const subtitle = proposal
-        ? proposal.scope === 'title'
-          ? t('proposal.scope.title.label')
-          : t('proposal.scope.block.label')
-        : undefined
-      const decisionPending = decisionProposalIds.has(id)
-      const href = decisionPending
-        ? `/documents/${encodeURIComponent(doc.id)}/review?proposal=${encodeURIComponent(id)}`
-        : undefined
-      const status: TopicResourceRef['status'] = decisionPending
-        ? 'decision_pending'
-        : proposal?.status === 'accepted'
-          ? 'accepted'
-          : proposal?.status === 'rejected'
-            ? 'rejected'
-            : proposal?.status === 'superseded'
-              ? 'superseded'
-              : proposal?.status === 'live'
-                ? 'ready'
-                : undefined
-      return { type: 'proposal', id, title, subtitle, href, status }
-    })
-    return [
-      ...(hasDocumentContext
-        ? [{
-            type: 'document' as const,
-            id: doc.id,
-            title: documentTitle(doc),
-            subtitle: project?.name,
-            href: `/documents/${encodeURIComponent(doc.id)}`,
-          }]
-        : []),
-      ...proposalResources,
-    ]
-  }, [
-    decisionProposalIds,
-    doc,
-    hasDocumentContext,
-    liveProposals,
-    project?.name,
-    referencedProposalIds,
-    referencedProposalQuery.data,
-    t,
-  ])
-
+    ...(reviewMode ? reviewTopicProposalIds.map((id): ComposerResourceRef => ({
+      key: `proposal:${id}`, type: 'proposal', id,
+      title: liveProposals.find((proposal) => proposal.id === id)?.change_summary || t('conv.ref.proposal'),
+      href: `/documents/${encodeURIComponent(doc.id)}/review?proposal=${encodeURIComponent(id)}`,
+      ref: { type: 'proposal', id, document_id: doc.id },
+    })) : []),
+  ] : []
   const annotationById = useMemo(() => {
     const map = new Map<string, Annotation>()
     for (const a of annotations) map.set(a.id, a)
@@ -1114,48 +572,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   /** measureFocusToolbar 挂着 scroll/resize 监听，不能因批注变化重订阅 */
   const annotationByIdRef = useRef(annotationById)
   annotationByIdRef.current = annotationById
-
-  const topicAnnotations = useMemo(() => {
-    const ids = uniqueIds([
-      ...contextAnnotationIds,
-      ...(activeConvId ? (annIdsByConv.get(activeConvId) ?? []) : []),
-      ...annotationIdsFromRefInputs(pendingTopicRefs),
-    ])
-    return ids.map((id) => {
-      const ann = annotationById.get(id)
-      const raw = (ann?.body ?? ann?.content ?? '').trim().replace(/\s+/g, ' ')
-      const preview =
-        raw.length > 0
-          ? raw.length > 72
-            ? `${raw.slice(0, 72)}…`
-            : raw
-          : id.slice(0, 8)
-      return {
-        id,
-        preview,
-        confirmed: ann ? ann.confirmed_at !== null : undefined,
-      }
-    })
-  }, [
-    contextAnnotationIds,
-    activeConvId,
-    annIdsByConv,
-    pendingTopicRefs,
-    annotationById,
-  ])
-
-  const returnToTopic = useMemo(() => {
-    if (!returnConversationId) return null
-    const c =
-      conversations.find((x) => x.id === returnConversationId) ??
-      (activeConvMeta?.id === returnConversationId ? activeConvMeta : null)
-    return {
-      id: returnConversationId,
-      title: c
-        ? conversationTitle(c, t('conv.untitled'))
-        : t('conv.untitled'),
-    }
-  }, [returnConversationId, conversations, activeConvMeta, t])
 
   const visibleAnnotations = useMemo(
     () => partitionAnnotations(annotations).unconfirmed,
@@ -1487,8 +903,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     if (!annotation) return
 
     handledAnnotationDeepLinkRef.current = deepLinkKey
-    setSidebarView('annotations')
-    setTopicPanelOpen(false)
+    if (chatPanel.current?.showList() !== false) setTopicPanelOpen(false)
     setShowAnnMarks(true)
     focusAnnotation(annotation)
 
@@ -1750,411 +1165,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }
 
-  const detachChannel = useCallback(() => {
-    const client = channelRef.current
-    if (client) {
-      client.detach()
-      channelRef.current = null
-    }
-    streamingTurnIdRef.current = null
-    lastHotThinkingRef.current = ''
-    committedThinkingRef.current = ''
-    thinkingSegmentSepRef.current = false
-    setStreamingConv(false)
-    setPendingUi([])
-    setChannelError(null)
-    setConnectingConv(false)
-  }, [])
-
-  useEffect(() => () => detachChannel(), [detachChannel])
-
-  const rememberThinking = useCallback((thinking: string) => {
-    const trimmed = thinking.trim()
-    if (!trimmed) return
-    lastHotThinkingRef.current = thinking
-  }, [])
-
-  const applyAgentMessage = useCallback(
-    (message: PiAgentMessage, phase: 'start' | 'update' | 'end') => {
-      // user 帧可能带展开后的 prelude（`<document>` / `<conversation>` 等），
-      // 不要渲染；界面上的用户气泡用本地乐观写入 / REST 落库的原始 content。
-      if (message.role === 'user' || message.role === 'toolResult') return
-      if (message.role !== 'assistant') return
-
-      const bodyFromMsg = extractTextContent(message.content)
-      const thinkingFromMsg = extractThinkingContent(message.content)
-      const insertedAt = new Date(message.timestamp ?? Date.now()).toISOString()
-      const preferredId = streamingTurnIdRef.current
-
-      if (phase === 'start') {
-        setStreamingConv(true)
-        setActiveTurns((prev) => {
-          const existing = preferredId
-            ? prev.find((t) => t.id === preferredId && t.role === 'ai')
-            : [...prev].reverse().find((t) => t.role === 'ai')
-          // 同 turn 复用：先把已有 thinking 收成 committed，再拼本段
-          if (existing && existing.role === 'ai' && preferredId) {
-            const committed = existing.thinking || lastHotThinkingRef.current || ''
-            committedThinkingRef.current = committed
-            thinkingSegmentSepRef.current = Boolean(committed.trim())
-          } else if (!preferredId) {
-            // 真正的新气泡才清空 committed
-            const trailingAi = [...prev].reverse().find((t) => t.role === 'ai')
-            const trailingUser = [...prev].reverse().find((t) => t.role === 'user')
-            const canReuseTrailing =
-              trailingAi &&
-              (!trailingUser ||
-                prev.lastIndexOf(trailingAi) > prev.lastIndexOf(trailingUser))
-            if (!canReuseTrailing) {
-              committedThinkingRef.current = ''
-              thinkingSegmentSepRef.current = false
-            } else {
-              const committed = trailingAi.thinking || lastHotThinkingRef.current || ''
-              committedThinkingRef.current = committed
-              thinkingSegmentSepRef.current = Boolean(committed.trim())
-            }
-          }
-
-          const result = patchTrailingAiTurn(
-            prev,
-            preferredId,
-            (t) => {
-              const thinking = mergeThinkingSegments(
-                mergeThinkingSegments(
-                  committedThinkingRef.current,
-                  t.thinking || lastHotThinkingRef.current,
-                ),
-                thinkingFromMsg,
-              )
-              if (thinking) rememberThinking(thinking)
-              return {
-                ...t,
-                body: preferNonEmpty(bodyFromMsg, t.body),
-                thinking: thinking || undefined,
-                streaming: true,
-              }
-            },
-            () => {
-              if (thinkingFromMsg) rememberThinking(thinkingFromMsg)
-              return {
-                id: `ws-ai-${message.timestamp ?? Date.now()}`,
-                role: 'ai' as const,
-                body: bodyFromMsg,
-                thinking: thinkingFromMsg || undefined,
-                inserted_at: insertedAt,
-                streaming: true,
-              }
-            },
-          )
-          streamingTurnIdRef.current = result.id
-          return result.turns
-        })
-        return
-      }
-
-      setActiveTurns((prev) => {
-        const result = patchTrailingAiTurn(
-          prev,
-          preferredId,
-          (t) => {
-            const thinking = mergeThinkingSegments(
-              mergeThinkingSegments(
-                committedThinkingRef.current,
-                t.thinking || lastHotThinkingRef.current,
-              ),
-              thinkingFromMsg,
-            )
-            if (thinking) rememberThinking(thinking)
-            return {
-              ...t,
-              body: preferNonEmpty(bodyFromMsg, t.body),
-              thinking: thinking || undefined,
-              // message 结束不收起：整 turn 结束才折叠 thinking
-              streaming: true,
-              incomplete: Boolean(message.errorMessage),
-              errorMessage: message.errorMessage,
-            }
-          },
-          () => {
-            const thinking = preferNonEmpty(thinkingFromMsg, lastHotThinkingRef.current)
-            if (thinking) rememberThinking(thinking)
-            return {
-              id: `ws-ai-${message.timestamp ?? Date.now()}`,
-              role: 'ai' as const,
-              body: bodyFromMsg,
-              thinking: thinking || undefined,
-              inserted_at: insertedAt,
-              streaming: phase !== 'end',
-              incomplete: Boolean(message.errorMessage),
-              errorMessage: message.errorMessage,
-            }
-          },
-        )
-        if (phase !== 'end' || !streamingTurnIdRef.current) {
-          streamingTurnIdRef.current = result.id
-        }
-        return result.turns
-      })
-
-      if (phase === 'end') {
-        // 提交本段 thinking，保留 streaming id 供同 turn 下一条 assistant 复用
-        if (lastHotThinkingRef.current) {
-          committedThinkingRef.current = lastHotThinkingRef.current
-        }
-        thinkingSegmentSepRef.current = Boolean(committedThinkingRef.current.trim())
-      }
-    },
-    [rememberThinking],
-  )
-
-  /** RPC wire 的 message_update 常只有 assistantMessageEvent delta，没有完整 message */
-  const applyAssistantDelta = useCallback(
-    (frame: PiEventFrame) => {
-      const event = getAssistantMessageEvent(frame)
-      if (!event) return
-
-      setStreamingConv(true)
-      setActiveTurns((prev) => {
-        const preferredId = streamingTurnIdRef.current
-        const result = patchTrailingAiTurn(
-          prev,
-          preferredId,
-          (t) => {
-            let baseThinking = t.thinking || lastHotThinkingRef.current || ''
-            if (
-              thinkingSegmentSepRef.current &&
-              event.type === 'thinking_delta' &&
-              baseThinking.trim()
-            ) {
-              baseThinking = baseThinking + '\n\n'
-              thinkingSegmentSepRef.current = false
-            } else if (event.type === 'thinking_delta') {
-              thinkingSegmentSepRef.current = false
-            }
-            const parts = applyAssistantMessageEvent(
-              { text: t.body, thinking: baseThinking },
-              event,
-            )
-            if (parts.thinking) rememberThinking(parts.thinking)
-            return {
-              ...t,
-              body: parts.text,
-              thinking: parts.thinking || undefined,
-              streaming: true,
-            }
-          },
-          () => {
-            committedThinkingRef.current = ''
-            thinkingSegmentSepRef.current = false
-            const parts = applyAssistantMessageEvent({ text: '', thinking: '' }, event)
-            if (parts.thinking) rememberThinking(parts.thinking)
-            return {
-              id: `ws-ai-${Date.now()}`,
-              role: 'ai' as const,
-              body: parts.text,
-              thinking: parts.thinking || undefined,
-              inserted_at: new Date().toISOString(),
-              streaming: true,
-            }
-          },
-        )
-        streamingTurnIdRef.current = result.id
-        return result.turns
-      })
-    },
-    [rememberThinking],
-  )
-
-  const handleChannelEvent = useCallback(
-    (frame: PiEventFrame) => {
-      switch (frame.type) {
-        case 'message_start':
-          if (frame.message) applyAgentMessage(frame.message, 'start')
-          break
-        case 'message_update':
-          // 有完整 message 快照用快照（空 thinking 不会冲掉热态）；否则拼 delta
-          if (frame.message) applyAgentMessage(frame.message, 'update')
-          else applyAssistantDelta(frame)
-          break
-        case 'message_end':
-          if (frame.message) applyAgentMessage(frame.message, 'end')
-          break
-        case 'turn_start':
-          // 新的一轮才清空热态 thinking；同轮多条 assistant 合成一个气泡
-          lastHotThinkingRef.current = ''
-          committedThinkingRef.current = ''
-          thinkingSegmentSepRef.current = false
-          streamingTurnIdRef.current = null
-          setStreamingConv(true)
-          break
-        case 'turn_end': {
-          // AI 可能在本轮通过工具写入/改写 proposal。回合结束后刷新工作台，
-          // 让段落标记和争用无需整页刷新即可出现。
-          void Promise.all([reloadProposals(), reloadContentions()])
-
-          if (frame.message && streamingTurnIdRef.current) {
-            applyAgentMessage(frame.message, 'end')
-          }
-          // 整轮结束：收起 streaming / thinking 展开态
-          streamingTurnIdRef.current = null
-          thinkingSegmentSepRef.current = false
-          setStreamingConv(false)
-          setActiveTurns((prev) => finalizeStreamingTurns(prev))
-
-          // 只拉当前游标之后的持久化增量；Recorder 尚未写完时保留本地流式结果。
-          if (activeConvIdRef.current) {
-            const id = activeConvIdRef.current
-            const afterPosition = lastMessagePositionRef.current
-            const thinkingSnapshot = lastHotThinkingRef.current
-            void listCompletedTurnMessages(id, afterPosition)
-              .then((result) => {
-                if (activeConvIdRef.current !== id || !result.complete) return
-                setActiveTurns((prev) =>
-                  mergeTurnsFromHistoryDelta(
-                    prev,
-                    messagesToTurns(result.data),
-                    afterPosition,
-                    thinkingSnapshot || lastHotThinkingRef.current,
-                  ),
-                )
-                lastMessagePositionRef.current = latestMessagePosition(
-                  result.data,
-                  afterPosition,
-                )
-                const fromMsgs = annotationIdsFromMessages(result.data)
-                if (fromMsgs.length > 0) {
-                  setContextAnnotationIds(fromMsgs)
-                  setLocalAnnIdsByConv((prev) => {
-                    const merged = uniqueIds([...(prev[id] ?? []), ...fromMsgs])
-                    return { ...prev, [id]: merged }
-                  })
-                  void reloadConvLinks()
-                }
-              })
-              .catch(() => undefined)
-            void getConversation(id)
-              .then((res) => {
-                if (activeConvIdRef.current === res.data.id) {
-                  setActiveConvMeta(res.data)
-                }
-              })
-              .catch(() => undefined)
-            void reloadConversations()
-          }
-          break
-        }
-        default:
-          break
-      }
-    },
-    [
-      applyAgentMessage,
-      applyAssistantDelta,
-      reloadConversations,
-      reloadContentions,
-      reloadConvLinks,
-      reloadProposals,
-    ],
-  )
-
-  const connectConversation = useCallback(
-    async (id: string) => {
-      detachChannel()
-      setConnectingConv(true)
-      setChannelError(null)
-      setPendingUi([])
-      streamingTurnIdRef.current = null
-      setStreamingConv(false)
-
-      const client = new ConversationChannelClient(id, {
-        onPendingUi: (reqs) => {
-          if (activeConvIdRef.current === id) setPendingUi(reqs)
-        },
-        onUiRequest: (req) => {
-          if (activeConvIdRef.current !== id) return
-          setPendingUi((prev) => (prev.some((p) => p.id === req.id) ? prev : [...prev, req]))
-        },
-        onUiResolved: (uiId) => {
-          if (activeConvIdRef.current !== id) return
-          setPendingUi((prev) => prev.filter((p) => p.id !== uiId))
-        },
-        onEvent: (frame) => {
-          if (activeConvIdRef.current === id) handleChannelEvent(frame)
-        },
-        onConversationUpdated: (conversation) => {
-          if (activeConvIdRef.current !== conversation.id) return
-          setActiveConvMeta((previous) =>
-            previous ? { ...previous, ...conversation } : conversation,
-          )
-          void reloadConversations()
-        },
-        onExit: () => {
-          if (activeConvIdRef.current !== id) return
-          setStreamingConv(false)
-          streamingTurnIdRef.current = null
-          // 进程没了但频道还在；刷新 meta 以反映 cold
-          void getConversation(id)
-            .then((res) => {
-              if (activeConvIdRef.current === id) setActiveConvMeta(res.data)
-            })
-            .catch(() => undefined)
-          void reloadConversations()
-        },
-        onError: (reason) => {
-          if (activeConvIdRef.current === id) {
-            setChannelError(t('conv.channelError', { reason }))
-          }
-        },
-      })
-      channelRef.current = client
-
-      const joined = await client.join()
-      if (activeConvIdRef.current !== id) {
-        client.detach()
-        return false
-      }
-      setConnectingConv(false)
-      if (!joined.ok) {
-        setChannelError(t('conv.channelError', { reason: joined.reason }))
-        return false
-      }
-
-      // join 后 pending_ui 会推一次；再主动拉一次兜底
-      const [pending, runtimeMessages] = await Promise.all([
-        client.fetchPendingUi(),
-        client.getMessages(),
-      ])
-      if (activeConvIdRef.current === id) {
-        setPendingUi(pending)
-        if (runtimeMessages.ok) {
-          setActiveTurns((previous) =>
-            mergeRuntimeErrorTurns(
-              previous,
-              parseMessagesPayload(runtimeMessages.response),
-            ),
-          )
-        }
-      }
-      return true
-    },
-    [detachChannel, handleChannelEvent, reloadConversations, t],
-  )
-
-  function rememberConvAnnotationIds(convId: string, ids: readonly string[]) {
-    if (ids.length === 0) return
-    setLocalAnnIdsByConv((prev) => {
-      const merged = uniqueIds([...(prev[convId] ?? []), ...ids])
-      const prevIds = prev[convId] ?? []
-      if (
-        merged.length === prevIds.length &&
-        merged.every((x, i) => x === prevIds[i])
-      ) {
-        return prev
-      }
-      return { ...prev, [convId]: merged }
-    })
-  }
-
   function revealAnnotationInMarks(annId: string) {
     const ann = annotationById.get(annId)
     if (!ann) return
@@ -2174,188 +1184,36 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     })
   }
 
-  /** 离开话题进批注，并记下可返回的话题 */
-  function leaveTopicToAnnotation(annId: string) {
-    const fromTopicId = activeConvIdRef.current
-    setTopicPanelOpen(false)
-    handleSidebarViewChange('annotations')
-    setShowAnnMarks(true)
-    setEntryAnnotationId(null)
-    setReturnConversationId(fromTopicId)
-    revealAnnotationInMarks(annId)
-  }
-
-  async function openConversation(
-    id: string,
-    seed?: Conversation,
-    opts?: {
-      pendingRefs?: MessageRefInput[]
-      annotationIds?: string[]
-      /** 从哪条批注跳进来的；详情返回会回到它 */
-      fromAnnotationId?: string
-    },
-  ) {
-    detachChannel()
-    setConnectingConv(true)
-    setRequestedShortcutLabel(null)
-    draftCreatedRef.current = null
-    setDraftConversation(null)
-    activeConvIdRef.current = id
-    setActiveConvId(id)
-    setSidebarView('detail')
-    setTopicPanelOpen(true)
-    // 正文批注痕迹继续保留，方便直接拖进话题作为 ref。
-    clearFocusedAnnotation()
-    setChannelError(null)
-    lastMessagePositionRef.current = -1
-    setActiveTurns([])
-    setPendingUi([])
-    setMissingRefsPrompt(null)
-    setEntryAnnotationId(opts?.fromAnnotationId ?? null)
-    setReturnConversationId(null)
-
-    const seedAnnIds = opts?.annotationIds ?? annotationIdsFromRefInputs(opts?.pendingRefs ?? [])
-    setPendingTopicRefs(opts?.pendingRefs ?? [])
-    setContextAnnotationIds(seedAnnIds)
-    if (seedAnnIds.length > 0) rememberConvAnnotationIds(id, seedAnnIds)
-
-    try {
-      const meta = seed ?? (await getConversation(id)).data
-      if (activeConvIdRef.current !== id) return
-      setActiveConvMeta(meta)
-
-      const msgs = await listMessages(id)
-      if (activeConvIdRef.current !== id) return
-      lastMessagePositionRef.current = latestMessagePosition(msgs.data)
-      setActiveTurns(messagesToTurns(msgs.data))
-
-      const fromMsgs = annotationIdsFromMessages(msgs.data)
-      if (fromMsgs.length > 0) {
-        setContextAnnotationIds(fromMsgs)
-        rememberConvAnnotationIds(id, fromMsgs)
-        // 历史里已有 refs，不必再挂 pending
-        setPendingTopicRefs([])
-      } else if (seedAnnIds.length > 0) {
-        setContextAnnotationIds(seedAnnIds)
-      } else {
-        setContextAnnotationIds([])
-      }
-
-      await connectConversation(id)
-    } catch (err) {
-      flash.error(
-        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.loadFailed'),
-      )
-      setConnectingConv(false)
+  function setChatOpen(open: boolean) {
+    if (!open) {
+      if (chatPanel.current?.showList() === false) return
+      setContextAnnotationIds([])
+    } else {
+      chatPanel.current?.refreshList()
     }
+    setTopicPanelOpen(open)
   }
 
-  async function handleConversationRename(title: string) {
-    if (!activeConvId) return
-    try {
-      const res = await updateConversation(activeConvId, { title })
-      setActiveConvMeta(res.data)
-      await reloadConversations()
-      flash.success(t('conv.titleUpdated'))
-    } catch (err) {
-      flash.error(
-        err instanceof ApiError
-          ? err.summary
-          : err instanceof Error
-            ? err.message
-            : t('common.saveFailed'),
-      )
-      throw err
-    }
-  }
-
-  async function handleAiSelectionChange(selection: AiModelSelection) {
-    setAiSelection(selection)
-    if (draftConversation || !activeConvId || activeConvMeta?.mode !== 'chat') return
-    try {
-      const result = await updateConversation(activeConvId, selection)
-      if (activeConvIdRef.current !== activeConvId) return
-      setActiveConvMeta(result.data)
-      setStreamingConv(false)
-      streamingTurnIdRef.current = null
-      await reloadConversations()
-    } catch (err) {
-      flash.error(
-        err instanceof ApiError
-          ? err.summary
-          : err instanceof Error
-            ? err.message
-            : t('common.saveFailed'),
-      )
-    }
-  }
-
-  function handleNewConversation(
+  async function handleNewConversation(
     refs: MessageRefInput[] = [],
-    { fresh = false }: { fresh?: boolean } = {},
+    options?: { fresh?: boolean; shortcutLabel?: string },
   ) {
-    setRequestedShortcutLabel(null)
-    const contextualRefs = fresh
-      ? uniqueRefInputs(refs)
-      : reviewMode
-        ? withProposalTopicRefs(docId, reviewTopicProposalIds, refs)
-        : withDocumentRef(docId, refs)
-
-    // 普通新话题复用草稿；空白话题使用新 id，让输入框清理文字、手动引用和附件。
-    if (draftConversation && !fresh) {
-      if (contextualRefs.length > 0) {
-        setPendingTopicRefs((current) =>
-          reviewMode
-            ? withProposalTopicRefs(docId, reviewTopicProposalIds, [...current, ...contextualRefs])
-            : uniqueRefInputs([...current, ...contextualRefs]),
-        )
-        setContextAnnotationIds((current) =>
-          uniqueIds([...current, ...annotationIdsFromRefInputs(contextualRefs)]),
-        )
-      }
-      setSidebarView('detail')
-      setTopicPanelOpen(true)
-      return
-    }
-
-    detachChannel()
-    draftCreatedRef.current = null
-    activeConvIdRef.current = null
-    setActiveConvId(null)
-    setActiveConvMeta(null)
-    lastMessagePositionRef.current = -1
-    setActiveTurns([])
-    setPendingUi([])
-    setChannelError(null)
-    setMissingRefsPrompt(null)
-    setStreamingConv(false)
-
-    const now = new Date().toISOString()
-    setDraftConversation({
-      id: `__new_document_conversation__:${globalThis.crypto?.randomUUID?.() ?? now}`,
-      title: t('conv.new'),
-      actor_id: null,
-      mode: 'chat',
-      assistant_actor_id: null,
-      provider: aiSelection?.provider ?? null,
-      model: aiSelection?.model ?? null,
-      thinking_level: aiSelection?.thinking_level ?? null,
-      pi_session_id: null,
-      hot: false,
-      inserted_at: now,
-      updated_at: now,
-      status: 'idle',
-      annotation_ids: [],
+    const resources = refs.flatMap((ref): ComposerResourceRef[] => {
+      if (ref.type !== 'annotation' || typeof ref.id !== 'string') return []
+      const annotation = annotationById.get(ref.id)
+      return [{
+        key: `annotation:${ref.id}`, type: 'annotation', id: ref.id,
+        title: (annotation?.body || annotation?.content || '').trim() || ref.id,
+        ref,
+      }]
     })
-
-    const annotationIds = annotationIdsFromRefInputs(contextualRefs)
-    setPendingTopicRefs(contextualRefs)
-    setContextAnnotationIds(annotationIds)
-    setEntryAnnotationId(null)
-    setReturnConversationId(null)
-    setSidebarView('detail')
-    setTopicPanelOpen(true)
+    if (!await chatPanel.current?.startConversation(resources, undefined, options)) return
+    setContextAnnotationIds((current) => uniqueIds([
+      ...(options?.fresh ? [] : current),
+      ...resources.map((resource) => resource.id),
+    ]))
     clearFocusedAnnotation()
+    setTopicPanelOpen(true)
   }
 
   /**
@@ -2468,249 +1326,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       throw err
     }
   }
-
-  async function promptOnChannel(opts: {
-    conversationId: string
-    body: string
-    refs?: MessageRefInput[]
-    onMissingRefs?: 'skip'
-    localId: string
-  }) {
-    const client = channelRef.current
-    if (!client?.isJoined || client.conversationId !== opts.conversationId) {
-      setChannelError(t('conv.notConnected'))
-      throw new Error(t('conv.notConnected'))
-    }
-
-    const result = await client.prompt({
-      message: opts.body,
-      record: true,
-      refs: opts.refs && opts.refs.length > 0 ? opts.refs : undefined,
-      on_missing_refs: opts.onMissingRefs,
-    })
-
-    if (!result.ok) {
-      setActiveTurns((prev) => prev.filter((t) => t.id !== opts.localId))
-      setStreamingConv(false)
-      const reason = result.reason
-      if (reason === 'assistant_actor_required') {
-        setChannelError(t('conv.err.assistantRequired'))
-      } else if (reason === 'session_limit_reached') {
-        setChannelError(t('conv.err.sessionLimit'))
-      } else if (reason === 'agent_unavailable') {
-        setChannelError(t('conv.err.agentUnavailable'))
-      } else if (reason === 'invalid_ref') {
-        setChannelError(t('conv.err.invalidRef'))
-      } else if (reason === 'ref_not_found') {
-        setMissingRefsPrompt({
-          message: opts.body,
-          refs: opts.refs ?? [],
-          missing: missingRefsFromDetails(result.details),
-        })
-        setChannelError(t('conv.sendError.title'))
-      } else {
-        setChannelError(t('conv.channelError', { reason }))
-      }
-      throw new Error(reason)
-    }
-
-    // 首条带 refs 成功后清 pending，并刷新反查
-    if (opts.refs && opts.refs.length > 0) {
-      const annIds = annotationIdsFromRefInputs(opts.refs)
-      if (annIds.length > 0) {
-        rememberConvAnnotationIds(opts.conversationId, annIds)
-        setContextAnnotationIds((prev) => uniqueIds([...prev, ...annIds]))
-      }
-      setPendingTopicRefs([])
-      void reloadConvLinks()
-    }
-
-    try {
-      const res = await getConversation(opts.conversationId)
-      if (activeConvIdRef.current === opts.conversationId) {
-        setActiveConvMeta(res.data)
-      }
-      await reloadConversations()
-    } catch {
-      /* ignore */
-    }
-  }
-
-  function finishDraftConversation(conversationId: string) {
-    draftCreatedRef.current = null
-    void reloadConversations()
-
-    // 先让 ConversationDetail 清理已发送的输入与附件，再切换真实 id。
-    window.setTimeout(() => {
-      if (activeConvIdRef.current !== conversationId) return
-      setDraftConversation(null)
-    }, 0)
-  }
-
-  async function handleSendMessage(
-    body: string,
-    droppedRefs: MessageRefInput[] = [],
-    selection: AiModelSelection | null,
-  ) {
-    const sendingDraft = Boolean(draftConversation)
-    if (sendingDraft && !selection) throw new Error(t('actors.modelsLoadFailed'))
-    let conversationId = activeConvIdRef.current
-
-    // 输入框里的 refs 已由 [type](reference#N) 定位，必须保持在数组前部。
-    // 开话题时预填、但没有光标位置的 refs 追加到正文末尾并补上 link。
-    const inlineRefs = uniqueRefInputs(droppedRefs)
-    const mergedRefs = uniqueRefInputs([...inlineRefs, ...pendingTopicRefs])
-    const pendingOnly = mergedRefs.slice(inlineRefs.length)
-    const pendingMarkers = pendingOnly.map((ref, index) =>
-      inlineRefToken(inlineRefs.length + index, ref.type),
-    )
-    const messageBody = pendingMarkers.length > 0
-      ? `${body}${/\s$/.test(body) ? '' : ' '}${pendingMarkers.join(' ')}`
-      : body
-    const refs = mergedRefs.length > 0 ? mergedRefs : undefined
-    setChannelError(null)
-    setMissingRefsPrompt(null)
-    try {
-      await optimisticConversationSend({ body: messageBody, refs }, setActiveTurns, async (localId) => {
-        if (sendingDraft) {
-          let conversation = draftCreatedRef.current
-          if (!conversation) {
-            try {
-              const created = await createConversation(chatConversationInput(selection!))
-              conversation = created.data
-              draftCreatedRef.current = conversation
-            } catch (err) {
-              const message =
-                err instanceof ApiError
-                  ? err.summary
-                  : err instanceof Error
-                    ? err.message
-                    : t('common.saveFailed')
-              flash.error(message)
-              throw err
-            }
-          }
-
-          conversationId = conversation.id
-          activeConvIdRef.current = conversation.id
-          setActiveConvId(conversation.id)
-          setActiveConvMeta(conversation)
-
-          if (!channelRef.current?.isJoined) {
-            const connected = await connectConversation(conversation.id)
-            if (!connected) throw new Error(t('conv.notConnected'))
-          }
-        }
-
-        if (!conversationId) throw new Error(t('conv.notConnected'))
-
-        if (
-          !sendingDraft &&
-          (activeConvMeta?.mode ?? 'actor') !== 'chat' &&
-          !activeConvMeta?.assistant_actor_id
-        ) {
-          if (!selection) throw new Error(t('actors.modelsLoadFailed'))
-          const updated = await updateConversation(conversationId, {
-            mode: 'chat',
-            ...selection,
-          })
-          if (activeConvIdRef.current !== conversationId) {
-            throw new Error(t('conv.notConnected'))
-          }
-          setActiveConvMeta(updated.data)
-          void reloadConversations()
-        }
-
-        setStreamingConv(true)
-        await promptOnChannel({ conversationId, body: messageBody, refs, localId })
-        if (sendingDraft) finishDraftConversation(conversationId)
-      })
-    } catch (error) {
-      if (activeConvIdRef.current === conversationId) setStreamingConv(false)
-      throw error
-    }
-  }
-
-  async function handleSkipMissingRefsAndResend() {
-    if (!missingRefsPrompt || !activeConvId) return
-
-    const { message, refs } = missingRefsPrompt
-    const localId = `local-${Date.now()}`
-    setSkipRefsSending(true)
-    setActiveTurns((prev) => [
-      ...prev,
-      {
-        id: localId,
-        role: 'user',
-        body: message,
-        refs: refs.length > 0 ? messageRefsFromInputs(refs) : undefined,
-        inserted_at: new Date().toISOString(),
-      },
-    ])
-    setStreamingConv(true)
-    setChannelError(null)
-
-    try {
-      await promptOnChannel({
-        conversationId: activeConvId,
-        body: message,
-        refs,
-        onMissingRefs: 'skip',
-        localId,
-      })
-      setMissingRefsPrompt(null)
-      if (draftConversation) finishDraftConversation(activeConvId)
-    } catch {
-      /* channelError 已设 */
-    } finally {
-      setSkipRefsSending(false)
-    }
-  }
-
-  async function handleAnswerUi(payload: PiAnswerPayload) {
-    const client = channelRef.current
-    if (!client?.isJoined) {
-      setChannelError(t('conv.notConnected'))
-      return
-    }
-    const result = await client.answer(payload)
-    if (!result.ok) {
-      setChannelError(t('conv.channelError', { reason: result.reason }))
-    }
-  }
-
-  function handleSidebarViewChange(next: SidebarView) {
-    setRequestedShortcutLabel(null)
-    setSidebarView(next)
-    if (next === 'annotations') setTopicPanelOpen(false)
-    if (next !== 'detail') {
-      detachChannel()
-      activeConvIdRef.current = null
-      setActiveConvId(null)
-      setActiveConvMeta(null)
-      setDraftConversation(null)
-      draftCreatedRef.current = null
-      lastMessagePositionRef.current = -1
-      setActiveTurns([])
-      setContextAnnotationIds([])
-      setPendingTopicRefs([])
-      setMissingRefsPrompt(null)
-      setPendingUi([])
-      setChannelError(null)
-      setStreamingConv(false)
-      if (next === 'conversations') {
-        setEntryAnnotationId(null)
-      }
-      if (next === 'annotations' && !returnConversationId) {
-        setEntryAnnotationId(null)
-      }
-    }
-  }
-
-  const waitingTopicCount = useMemo(
-    () => conversationWaitingCount(conversations),
-    [conversations],
-  )
 
   if (docQuery.status === 'loading' && !doc) {
     return (
@@ -2927,40 +1542,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 </button>
               ) : null}
               <ReaderSettings value={settings} onChange={updateSettings} />
-              {mode === 'read' && !isDemo && !archived ? (
+              {mode === 'read' && !isDemo && !archived && (doc.status === 'draft' || (doc.status === 'formal' && doc.requirement_id)) ? (
                 <DocumentActionsMenu
-                  decomposition={decomposition}
-                  output={decomposeOutput}
-                  receivedOutput={decomposeReceivedOutput}
-                  decompositionEnabled={
-                    doc.status === 'formal' && decompositionReady
-                  }
-                  decomposeBusy={decomposeBusy}
                   fileBusy={fileBusy}
                   formalizeBusy={formalizeBusy}
-                  reviewBusy={reviewStarting || reviewPending}
-                  reviewDisabled={!hasContent}
-                  onReview={() => void startReview()}
-                  onFormalize={
-                    doc.status === 'draft'
-                      ? () => setFormalizeConfirmOpen(true)
-                      : undefined
-                  }
-                  onStartDecomposition={
-                    doc.status === 'formal' && decompositionReady
-                      ? () => void startDecomposition()
-                      : undefined
-                  }
-                  onRetryDecomposition={
-                    doc.status === 'formal' && decompositionReady
-                      ? () => void startDecomposition()
-                      : undefined
-                  }
-                  onFile={
-                    doc.status === 'formal' && decompositionReady && !!doc.requirement_id
-                      ? () => setFileConfirmOpen(true)
-                      : undefined
-                  }
+                  onFormalize={doc.status === 'draft' ? () => setFormalizeConfirmOpen(true) : undefined}
+                  onFile={doc.status === 'formal' && doc.requirement_id ? () => setFileConfirmOpen(true) : undefined}
                 />
               ) : null}
             </div>
@@ -2986,25 +1573,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         </Alert>
       ) : null}
 
-      {!isDemo && !archived && doc.status === 'formal' && decompositionReady ? (
+      {!isDemo && !archived && doc.status === 'formal' && fileError ? (
         <div className="space-y-2">
-          {existingResultDocId ? (
-            <Alert variant="warning" title={t('docs.decompose.exists')}>
-              <Link
-                to={`/documents/${existingResultDocId}`}
-                className="underline"
-              >
-                {t('docs.decompose.existsLink')}
-              </Link>
-            </Alert>
-          ) : null}
-          {missingDecompositionActor ? (
-            <Alert variant="warning" title={t('docs.decompose.noActor')}>
-              <Link to="/settings/actors" className="underline">
-                {t('docs.decompose.noActorLink')}
-              </Link>
-            </Alert>
-          ) : null}
           {fileError === 'not_formal' ? (
             <Alert variant="warning" title={t('docs.file.notFormal')}>
               {t('docs.formalize.hint')}
@@ -3477,24 +2047,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 onDeleteReply={handleDeleteReply}
                 onDelete={setDeleteAnnotationTarget}
                 busyId={busyId}
-                onOpenConversation={(id, fromAnnId) =>
-                  void openConversation(id, undefined, {
-                    fromAnnotationId: fromAnnId,
-                  })
-                }
-                returnToTopic={returnToTopic}
-                onReturnToTopic={() => {
-                  if (!returnConversationId) return
-                  void openConversation(returnConversationId, undefined, {
-                    fromAnnotationId: focusedAnnotationId ?? undefined,
-                  })
-                }}
-                reviewFilter={reviewBatchIds}
-                onClearReviewFilter={() => setReviewBatchIds(null)}
-                onRequestReview={() => {
-                  handleNewConversation()
-                  setRequestedShortcutLabel('通读文档')
-                }}
+                onOpenConversation={(id) => setProvenanceConversationId(id)}
+                onRequestReview={() => { void handleNewConversation([], { shortcutLabel: '通读文档' }) }}
                 className="min-h-0 flex-1"
               />
             </div>
@@ -3507,145 +2061,46 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       <ConversationDock
         open={topicPanelOpen}
         expanded={topicPanelExpanded}
-        onOpenChange={(open) => {
-          setTopicPanelOpen(open)
-          if (open && sidebarView === 'annotations') {
-            setSidebarView('conversations')
-          }
-        }}
+        onOpenChange={setChatOpen}
         onExpandedChange={setTopicPanelExpanded}
-        onStart={() => handleNewConversation()}
-        onStartFresh={() => handleNewConversation([], { fresh: true })}
-        onDropRefs={
-          mode === 'read' && hasContent
-            ? (refs) => {
-                setTopicPanelOpen(true)
-                void handleNewConversation(
-                  refs.map(({ id, document_id }) => ({
-                    type: 'annotation',
-                    id,
-                    document_id,
-                  })),
-                )
-              }
-            : undefined
-        }
+        onStart={() => { void handleNewConversation() }}
+        onStartFresh={() => { void handleNewConversation([], { fresh: true }) }}
+        onDropRefs={mode === 'read' && hasContent ? (refs) => {
+          void handleNewConversation(refs.map(({ id, document_id }) => ({ type: 'annotation', id, document_id })))
+        } : undefined}
       >
-        <aside
-          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-border bg-background"
-          aria-label={t('conv.tab')}
-        >
-          {sidebarView === 'detail' && activeConversation ? (
-            <ConversationDetail
-              conversation={activeConversation}
-              turns={activeTurns}
-              pendingUi={pendingUi}
-              connecting={connectingConv}
-              streaming={streamingConv}
-              channelError={channelError}
-              topicAnnotations={topicAnnotations}
-              topicResources={topicResources}
-              isNewConversation={Boolean(draftConversation)}
-              requestedShortcutLabel={draftConversation ? requestedShortcutLabel : null}
-              onShortcutApplied={() => setRequestedShortcutLabel(null)}
-              backToAnnotation={Boolean(entryAnnotationId)}
-              onBack={() => {
-                if (entryAnnotationId) {
-                  leaveTopicToAnnotation(entryAnnotationId)
-                  return
-                }
-                handleSidebarViewChange('conversations')
-              }}
-              onSend={handleSendMessage}
-              onAnswerUi={handleAnswerUi}
-              onOpenAnnotation={(annId) => {
-                if (!annotationById.has(annId)) return
-                leaveTopicToAnnotation(annId)
-              }}
-              aiModelCatalog={aiModelCatalog}
-              aiSelection={activeAiSelection}
-              attachmentActorId={defaultActors.human?.id ?? null}
-              onAiSelectionChange={(selection) => void handleAiSelectionChange(selection)}
-              onRename={draftConversation ? undefined : handleConversationRename}
-              mentionContext={hasDocumentContext
-                ? { kind: 'document', documentId: docId, annotations }
-                : { kind: 'global' }}
-              headerSlot={
-                <WorkingSetReviewButton
-                  conversationId={activeConvId ?? activeConversation.id}
-                  conversationTitle={conversationTitle(
-                    activeConversation,
-                    t('conv.untitled'),
-                  )}
-                  disabled={isDemo || Boolean(draftConversation) || !activeConvId}
-                  onCommitted={(result) => {
-                    flash.success(
-                      t('proposal.workingSet.success', {
-                        n: result.proposals,
-                        docs: result.documents,
-                      }),
-                    )
-                    void Promise.all([
-                      docQuery.reload(),
-                      revisionsQuery.reload(),
-                      reloadAnnotations(),
-                      reloadProposals(),
-                      reloadContentions(),
-                    ])
-                  }}
-                  onResolveContention={(targetDocId, proposal) => {
-                    if (targetDocId === docId) {
-                      openProposalReview(proposal.id)
-                    } else {
-                      navigate(
-                        `/documents/${encodeURIComponent(targetDocId)}/review?proposal=${encodeURIComponent(proposal.id)}`,
-                      )
-                    }
-                  }}
-                />
-              }
-              expanded={topicPanelExpanded}
-              onToggleExpanded={() =>
-                setTopicPanelExpanded((expanded) => !expanded)
-              }
-              onClosePanel={() => setTopicPanelOpen(false)}
-            />
-          ) : (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3.5">
-                <MessagesSquare className="size-4 text-primary" />
-                <h2 className="font-sans text-[13px] font-semibold text-heading">
-                  {t('conv.tab')}
-                </h2>
-                <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
-                  {conversations.length}
-                </span>
-                <TabBadge count={waitingTopicCount} tone="waiting" />
-                <span className="ml-auto">
-                  <ConversationPanelExpandButton
-                    expanded={topicPanelExpanded}
-                    onToggle={() =>
-                      setTopicPanelExpanded((expanded) => !expanded)
-                    }
-                    onClose={() => setTopicPanelOpen(false)}
-                  />
-                </span>
-              </header>
-              <ConversationList
-                items={conversations}
-                onOpen={(id) => void openConversation(id)}
-                onNew={() => void handleNewConversation()}
-                hasUnconfirmedAnnotations={unconfirmedCount > 0}
-                onGoAnnotations={() => {
-                  handleSidebarViewChange('annotations')
-                  setShowAnnMarks(true)
-                }}
-                showFooterNewAction={false}
-              />
-            </div>
-          )}
-        </aside>
+        <ConversationChatPanel
+          ref={chatPanel}
+          showFooterNewAction={false}
+          mentionContext={isDemo ? { kind: 'global' } : { kind: 'document', documentId: docId, annotations }}
+          pageResources={pageChatResources}
+          expanded={topicPanelExpanded}
+          onToggleExpanded={() => setTopicPanelExpanded((value) => !value)}
+          onClosePanel={() => setChatOpen(false)}
+          onOpenAnnotation={(id) => {
+            setChatOpen(false)
+            setShowAnnMarks(true)
+            revealAnnotationInMarks(id)
+          }}
+        />
       </ConversationDock>
+      {provenanceConversationId && !isDemo ? (
+        <WorkingSetReviewDialog
+          key={provenanceConversationId}
+          open
+          conversationId={provenanceConversationId}
+          conversationTitle={conversations.find((item) => item.id === provenanceConversationId)?.title || t('conv.untitled')}
+          onOpenChange={(open) => { if (!open) setProvenanceConversationId(null) }}
+          onCommitted={(result) => {
+            flash.success(t('proposal.workingSet.success', { n: result.proposals, docs: result.documents }))
+            void Promise.all([docQuery.reload(), revisionsQuery.reload(), reloadAnnotations(), reloadProposals(), reloadContentions()])
+          }}
+          onResolveContention={(targetDocId, proposal) => {
+            if (targetDocId === docId) openProposalReview(proposal.id)
+            else navigate(`/documents/${encodeURIComponent(targetDocId)}/review?proposal=${encodeURIComponent(proposal.id)}`)
+          }}
+        />
+      ) : null}
 
       <SelectionActionMenu
         visible={
@@ -3762,32 +2217,6 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         {t('docs.formalize.confirmBody')}
       </ConfirmDialog>
 
-      <ConfirmDialog
-        open={missingRefsPrompt != null}
-        title={t('conv.sendError.title')}
-        confirmLabel={t('conv.sendError.skipResend')}
-        danger={false}
-        loading={skipRefsSending}
-        onCancel={() => {
-          if (!skipRefsSending) setMissingRefsPrompt(null)
-        }}
-        onConfirm={() => void handleSkipMissingRefsAndResend()}
-      >
-        {[t('conv.sendError.body')]
-          .concat(
-            missingRefsPrompt && missingRefsPrompt.missing.length > 0
-              ? [
-                  '',
-                  ...missingRefsPrompt.missing.map((item) =>
-                    item && typeof item === 'object'
-                      ? JSON.stringify(item)
-                      : String(item),
-                  ),
-                ]
-              : [],
-          )
-          .join('\n')}
-      </ConfirmDialog>
       </div>
     </div>
   )

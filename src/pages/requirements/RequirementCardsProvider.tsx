@@ -1,19 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { RequirementCardsContext, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
-import { useRequirementEstimation } from '@/hooks/useRequirementEstimation'
 import { RequirementCard } from './RequirementCard'
-import { useRequirementPrioritization } from '@/hooks/useRequirementPrioritization'
 
-/** One card and one estimation controller; closing a card never stops background jobs. */
 export function RequirementCardsProvider({ children }: { children: ReactNode }) {
   const [stack, setStack] = useState<RequirementCardTarget[]>([])
   const trigger = useRef<HTMLElement | null>(null)
   const closing = useRef(false)
   const [revision, setRevision] = useState(0)
   const changed = useCallback(() => setRevision((value) => value + 1), [])
-  const estimation = useRequirementEstimation(changed)
-  const prioritization = useRequirementPrioritization(changed)
   const { pathname, search } = useLocation()
   const previousPath = useRef(pathname)
   const navigate = useNavigate()
@@ -49,7 +44,7 @@ export function RequirementCardsProvider({ children }: { children: ReactNode }) 
   }, [pathname, search, navigate, close])
 
   const active = stack.at(-1)
-  return <RequirementCardsContext value={{ open, close, restoreFocus, back, canGoBack: stack.length > 1, changed, revision, estimation, prioritization }}>
+  return <RequirementCardsContext value={{ open, close, restoreFocus, back, canGoBack: stack.length > 1, changed, revision }}>
     {children}
     {active ? <RequirementCard key={`${active.slug}/${active.id}`} target={active} /> : null}
   </RequirementCardsContext>

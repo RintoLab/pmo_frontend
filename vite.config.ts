@@ -56,7 +56,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<ViteUs
           target: apiProxyTarget,
           changeOrigin: true,
         },
-        // Pi Session Channel（Phoenix websocket）
+        // PMO Phoenix socket, including Multica chat subscriptions.
         [pairing ? '^/socket(?:/|\\?|$)' : '/socket']: {
           target: apiProxyTarget,
           changeOrigin: true,

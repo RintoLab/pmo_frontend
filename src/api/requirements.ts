@@ -1,8 +1,7 @@
 import { api } from '@/api/client'
-import type { Job } from '@/types/jobs'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type { Task } from '@/types/tasks'
-import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementEstimationEntry, RequirementSort } from '@/types/requirements'
+import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementSort } from '@/types/requirements'
 
 function collectionPath(slug: string) {
   return `/projects/${encodeURIComponent(slug)}/requirements`
@@ -56,14 +55,6 @@ export function updateRequirement(slug: string, id: string, input: RequirementUp
 
 export function archiveRequirement(slug: string, id: string) {
   return api.delete(requirementPath(slug, id))
-}
-
-export function estimateRequirements(ids: string[]) {
-  return api.post<ListResponse<RequirementEstimationEntry>>('/requirements/estimate', { requirement_ids: ids })
-}
-
-export function prioritizeRequirement(id: string) {
-  return api.post<DataResponse<Job>>(`/requirements/${encodeURIComponent(id)}/prioritize`, {})
 }
 
 export function getRequirementById(id: string, signal?: AbortSignal) {

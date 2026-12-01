@@ -27,7 +27,6 @@ import {
 import { parseTask } from '@/api/tasks'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type {
-  Decomposition,
   Document,
   DocumentCreateInput,
   DocumentDetail,
@@ -153,35 +152,6 @@ export async function formalizeDocument(
   return api.post<DataResponse<DocumentDetail>>(
     `/documents/${encodeURIComponent(docId)}/formalize`,
     undefined,
-    signal,
-  )
-}
-
-/**
- * 发起拆解。答 202 + attempt，不是拆解结果。
- * 模型调用在后台跑；前端应 join `document:{id}` 看进度。
- */
-export async function decomposeDocument(
-  docId: string,
-  signal?: AbortSignal,
-): Promise<DataResponse<Decomposition>> {
-  return api.post<DataResponse<Decomposition>>(
-    `/documents/${encodeURIComponent(docId)}/decompose`,
-    undefined,
-    signal,
-  )
-}
-
-/**
- * 最近一次拆解 attempt；从未拆过则为 null。
- * 只回答行，不回放过程输出。
- */
-export async function getDecomposition(
-  docId: string,
-  signal?: AbortSignal,
-): Promise<DataResponse<Decomposition | null>> {
-  return api.get<DataResponse<Decomposition | null>>(
-    `/documents/${encodeURIComponent(docId)}/decomposition`,
     signal,
   )
 }

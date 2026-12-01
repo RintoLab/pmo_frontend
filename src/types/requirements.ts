@@ -1,6 +1,5 @@
 import type { ProjectSummary } from '@/types/api'
 import type { TaskPriority } from '@/types/tasks'
-import type { Job } from '@/types/jobs'
 import type { Document } from '@/types/docs'
 
 export type RequirementSort = 'created' | 'updated' | 'priority'
@@ -54,11 +53,4 @@ export interface RequirementEstimate {
   likely: number
   pessimistic: number
   expected: number
-}
-
-export interface RequirementEstimationEntry {
-  requirement_id: string
-  title: string
-  job: Job | null
-  reason: 'no_tasks' | 'no_pending_tasks' | 'already_estimated' | null
 }

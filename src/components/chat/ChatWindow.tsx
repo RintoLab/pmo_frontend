@@ -55,6 +55,8 @@ export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>,
   }, [panelOpen, hidden, onOpenChange])
 
   function setPanelOpen(open: boolean) {
+    if (!open && panelRef.current?.showList() === false) return
+    if (open) panelRef.current?.refreshList()
     setPanelOpenState(open)
     try {
       sessionStorage.setItem('pmo-conversation-open', open ? '1' : '0')
@@ -100,8 +102,12 @@ export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>,
         ref={panelRef}
         className="rounded-[4px] bg-background"
         showFooterNewAction={false}
-        deferCreationUntilFirstMessage
         mentionContext={mentionContext}
+        pageResources={mentionContext.kind === 'project' ? [{
+          key: `project:${mentionContext.projectSlug}`, type: 'project', id: mentionContext.projectSlug,
+          title: mentionContext.projectSlug,
+          ref: { type: 'project', slug: mentionContext.projectSlug },
+        }] : []}
         expanded={expanded}
         onToggleExpanded={() => setExpanded((value) => !value)}
         onClosePanel={() => setPanelOpen(false)}
