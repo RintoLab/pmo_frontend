@@ -4,7 +4,7 @@
  * 与后端 OpenAPI 对齐：
  * - 文档是顶层资源（project_id 可空）
  * - 标题与正文在 latest_revision 上
- * - block = 写入侧切好的 markdown 片段（无 kind）；粒度由 CLI/调用方决定
+ * - block = 写入侧切好的 markdown 片段（无 kind）；粒度由调用方决定
  * - revision.parent_id 是修订链（上一版），不是文档树父节点
  */
 

@@ -55,7 +55,6 @@ function listItem(session: ChatSession, title: string, streaming = false): Conve
   return {
     id: session.id, title: session.title || title, status: streaming ? 'running' : 'idle',
     inserted_at: session.created_at ?? '', updated_at: session.updated_at ?? session.created_at ?? '',
-    annotation_ids: [],
   }
 }
 
@@ -209,7 +208,6 @@ export function ConversationChatPanel({
               const session = shownSessions.find((entry) => entry.id === id)
               if (session) openSession(session)
             }} onNew={() => startConversation()} disabled={sending}
-            hasUnconfirmedAnnotations={false} onGoAnnotations={() => undefined}
             showFooterNewAction={!splitLayout && showFooterNewAction}
             activeId={activeId} showDraftItem={splitLayout} draftActive={view.kind === 'draft'} />
         )}

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { proposalTopicIds, withProposalTopicRefs } from '@/lib/proposalTopicContext'
-import { shownPromptShortcuts } from '@/lib/promptShortcuts'
+import { proposalTopicIds } from '@/lib/proposalTopicContext'
 import type { BlockProposal } from '@/types/docs'
-import type { PromptShortcut } from '@/types/promptShortcuts'
 
 function proposal(id: string, overrides: Partial<BlockProposal> = {}): BlockProposal {
   return {
@@ -42,7 +40,6 @@ describe('proposal topic context', () => {
 
   it('references only the current ordinary proposal, even if it is not staged', () => {
     expect(proposalTopicIds({ proposals: [a], competitors: [] }, false)).toEqual(['a'])
-    expect(withProposalTopicRefs('doc', [])).toEqual([{ type: 'document', id: 'doc' }])
     expect(proposalTopicIds(null, false)).toEqual([])
   })
 
@@ -69,32 +66,5 @@ describe('proposal topic context', () => {
     const deletion = proposal('delete', { operation: 'delete' })
     expect(proposalTopicIds({ proposals: [a], competitors: [deletion] }, false))
       .toEqual(['a', 'delete'])
-  })
-
-  it('replaces stale automatic refs when reopening a draft after resolving or switching a conflict', () => {
-    const refs = withProposalTopicRefs('doc', ['a', 'b'], [
-      { type: 'annotation', id: 'annotation', document_id: 'doc' },
-      { type: 'proposal', id: 'elsewhere', document_id: 'other-doc' },
-    ])
-    const adoptedRefs = withProposalTopicRefs('doc', ['b', 'b'], refs)
-    expect(adoptedRefs).toEqual([
-      { type: 'document', id: 'doc' },
-      { type: 'annotation', id: 'annotation', document_id: 'doc' },
-      { type: 'proposal', id: 'elsewhere', document_id: 'other-doc' },
-      { type: 'proposal', id: 'b', document_id: 'doc' },
-    ])
-    expect(withProposalTopicRefs('doc', ['b'], adoptedRefs)).toEqual(adoptedRefs)
-    expect(withProposalTopicRefs('doc', [], adoptedRefs)).toEqual(adoptedRefs.slice(0, 3))
-  })
-
-  it('makes proposal quick prompts available from the automatically attached refs', () => {
-    const shortcut: PromptShortcut = {
-      id: 'shortcut', key: 'proposal_merge', resource_type: 'proposal',
-      label: 'AI 融合', icon: 'sparkles', prompt: 'Merge', default_prompt: 'Merge',
-      inserted_at: '', updated_at: '',
-    }
-    const refs = withProposalTopicRefs('doc', proposalTopicIds({ proposals: [a], competitors: [] }, false))
-    expect(shownPromptShortcuts([shortcut], refs)).toEqual([shortcut])
-    expect(shownPromptShortcuts([shortcut], withProposalTopicRefs('doc', []))).toEqual([])
   })
 })

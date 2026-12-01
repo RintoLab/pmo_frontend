@@ -160,7 +160,7 @@ const v5: DocBlock[] = [
     kind: 'code',
     heading_level: null,
     content:
-      '```mermaid\nflowchart LR\n  web[Web 前端] -->|REST + Channels| api[Phoenix API]\n  cli[CLI] -->|REST| api\n  api --> db[(PostgreSQL)]\n  api --> queue[Oban 任务队列]\n  queue --> worker[通知投递进程]\n```',
+      '```mermaid\nflowchart LR\n  web[Web 前端] -->|REST + Channels| api[Phoenix API]\n  api --> db[(PostgreSQL)]\n  api --> queue[Oban 任务队列]\n  queue --> worker[通知投递进程]\n```',
     position: 'a3V0',
   },
   v4[4],
@@ -172,7 +172,7 @@ const v5: DocBlock[] = [
     heading_level: null,
     content: JSON.stringify({
       attachment_id: '01JYB5ATT0000000000000A1',
-      alt: '部署拓扑图：浏览器与 CLI 经 REST 访问 Phoenix API，下接 PostgreSQL 与通知投递进程',
+      alt: '部署拓扑图：浏览器经 REST 访问 Phoenix API，下接 PostgreSQL 与通知投递进程',
     }),
     position: 'a3wU',
   },

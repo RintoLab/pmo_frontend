@@ -12,7 +12,7 @@ const codeOnly = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c20'
 const uri = (id) => `rinto://workset/${id}`
 const text = `[Plan](${uri(active)})\n\n<${uri(active)}>\n\n${uri(active)}。\n\n[Past](${uri(archived)})\n\n[Gone](${uri(missing)})\n\n[Malformed](rinto://workset/not-an-id)\n\n\`${uri(codeOnly)}\`\n\n~~~text\n${uri(codeOnly)}\n~~~`
 const now = '2026-11-17T08:00:00Z'
-const conversation = { id: 'topic', title: 'References in chat', status: 'idle', annotation_ids: [], inserted_at: now, updated_at: now }
+const conversation = { id: 'topic', title: 'References in chat', status: 'idle', inserted_at: now, updated_at: now }
 const turns = [
   { id: 'user', role: 'user', body: text.replace('[Plan]', '[User plan]') + '\n[document](reference#0)', inserted_at: now,
     refs: [{ position: 0, ref_type: 'document', ref_id: 'doc', payload: { title: 'Existing mention' } }] },
