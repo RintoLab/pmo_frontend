@@ -34,8 +34,6 @@ vi.mock('@/components/board/TaskCardDetail', () => ({
 const project: Project = {
   id: 'p1', name: 'Project Atlas', slug: 'atlas', description: '', status: 'active',
   inserted_at: null, updated_at: null,
-  repos: [{ id: 'repo-1', project_id: 'p1', name: 'Frontend repository', git_url: '',
-    credential_id: null, last_synced_at: null, last_sync_error: null, inserted_at: null, updated_at: null }],
 }
 
 function requirement(id: string, overrides: Partial<Requirement> = {}): Requirement {
@@ -51,7 +49,7 @@ function requirement(id: string, overrides: Partial<Requirement> = {}): Requirem
 
 function task(id: string, requirement_id: string, overrides: Partial<Task> = {}): Task {
   return {
-    id, requirement_id, project_id: 'p1', repo_id: 'repo-1', document_id: null,
+    id, requirement_id, project_id: 'p1', document_id: null,
     title: `Task ${id}`, description: null, status: 'open', assignee_id: null,
     estimate: null, difficulty: null, actual_minutes: null, planned_start_on: null,
     first_planned_on: null, priority: 3, due_on: null, started_at: null,
@@ -154,11 +152,11 @@ describe.each(['en-US', 'zh-CN'] as const)('ProjectTasksTab (%s)', (locale) => {
     expect(html).not.toMatch(/\bborder-l(?:\s|\b-)/)
   })
 
-  it('preserves task statuses, repository name fallback and expected or missing estimates', () => {
+  it('preserves task statuses, expected or missing estimates', () => {
     const tasks = [
       task('backlog', 'owner', { estimate: { optimistic: 30, likely: 60, pessimistic: 150, expected: 70 } }),
       task('scheduled', 'owner', { planned_start_on: '2026-10-12' }),
-      task('working', 'owner', { status: 'in_progress', repo_id: 'missing-repo-id' }),
+      task('working', 'owner', { status: 'in_progress' }),
       task('finished', 'owner', { status: 'done', estimate: { optimistic: 0, likely: 0, pessimistic: 0, expected: 0 } }),
       task('cancelled', 'owner', { status: 'cancelled' }),
     ]
@@ -168,7 +166,6 @@ describe.each(['en-US', 'zh-CN'] as const)('ProjectTasksTab (%s)', (locale) => {
     const statuses = ['backlog', 'todo', 'in_progress', 'done', 'cancelled'] as const
     rows.forEach((row, index) => {
       expect(row).toContain(translate(locale, `board.column.${statuses[index]}`))
-      expect(row).toContain(index === 2 ? 'missing-repo-id' : 'Frontend repository')
       expect(row).toContain(index === 0 ? '70m' : index === 3 ? '0m' : translate(locale, 'requirements.workload.unestimated'))
       expect(row).toContain('aria-haspopup="dialog"')
     })

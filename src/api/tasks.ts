@@ -39,7 +39,6 @@ function appendListParams(params: URLSearchParams, filter: TaskListFilter): void
   if (filter.status) params.set('status', filter.status)
   if (filter.assignee_id) params.set('assignee_id', filter.assignee_id)
   if (filter.document_id) params.set('document_id', filter.document_id)
-  if (filter.repo_id) params.set('repo_id', filter.repo_id)
   if (filter.live !== undefined) params.set('live', String(filter.live))
   if (filter.overdue !== undefined) params.set('overdue', String(filter.overdue))
   if (filter.priority !== undefined) params.set('priority', String(filter.priority))
@@ -261,7 +260,6 @@ export function parseTask(raw: unknown): Task | null {
   if (typeof rec.id !== 'string' || rec.id.length === 0) return null
   if (typeof rec.project_id !== 'string' || rec.project_id.length === 0) return null
   if (typeof rec.requirement_id !== 'string' || rec.requirement_id.length === 0) return null
-  if (typeof rec.repo_id !== 'string' || rec.repo_id.length === 0) return null
   if (typeof rec.title !== 'string') return null
 
   const status =
@@ -312,7 +310,6 @@ export function parseTask(raw: unknown): Task | null {
     first_planned_on,
     priority,
     requirement_id: rec.requirement_id,
-    repo_id: rec.repo_id,
     due_on,
     started_at,
     completed_at,

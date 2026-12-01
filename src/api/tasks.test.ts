@@ -21,7 +21,6 @@ const work: Task = {
   id: 't-work',
   project_id: 'p1',
     requirement_id: 'req1',
-    repo_id: 'repo-1',
   document_id: 'doc-source',
   title: '写接口',
   description: '按 `document\\_id` 落字段',
@@ -45,7 +44,6 @@ const otherTask: Task = {
   id: 't-sum',
   project_id: 'p1',
     requirement_id: 'req1',
-    repo_id: 'repo-1',
   document_id: 'doc-source',
   title: '后端',
   description: null,
@@ -198,11 +196,8 @@ describe('parseTask', () => {
 })
 
 describe('listProjectTasks', () => {
-  it('rejects tasks whose repository ownership is missing', () => {
-    for (const repo_id of [undefined, null, '', ['repo-1']]) {
-      expect(parseTask({ ...work, repo_id })).toBeNull()
-    }
-    expect(parseTask(work)?.repo_id).toBe('repo-1')
+  it('accepts a task with only business ownership', () => {
+    expect(parseTask(work)?.requirement_id).toBe(work.requirement_id)
   })
 
   it('lists a project and skips malformed rows', async () => {
@@ -220,13 +215,13 @@ describe('listProjectTasks', () => {
     )
   })
 
-  it('passes repository and live filters', async () => {
+  it('passes the live filter', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await listProjectTasks('p', { live: true, repo_id: 'repo-1' })
+    await listProjectTasks('p', { live: true })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/projects/p/tasks?repo_id=repo-1&live=true',
+      '/api/v1/projects/p/tasks?live=true',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -234,9 +229,9 @@ describe('listProjectTasks', () => {
   it('lists the global pool with schedule filters and packer order', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
-    await listTasks({ live: true, scheduled: false, priority: 2, sort: 'plan', repo_id: 'repo-1' })
+    await listTasks({ live: true, scheduled: false, priority: 2, sort: 'plan' })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/tasks?repo_id=repo-1&live=true&priority=2&scheduled=false&sort=plan',
+      '/api/v1/tasks?live=true&priority=2&scheduled=false&sort=plan',
       expect.objectContaining({ method: 'GET' }),
     )
   })
