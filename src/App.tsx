@@ -10,7 +10,6 @@ import { ConfirmationSessionProvider } from '@/pages/knowledge/ConfirmationSessi
 import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
 import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
-import { CredentialsPage } from '@/pages/settings/CredentialsPage'
 import { FeishuNotifyPage } from '@/pages/settings/notify/FeishuNotifyPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
@@ -61,7 +60,6 @@ export default function App() {
           <Route path="profile" element={<ProfilePage />} />
           <Route path="actors" element={<Navigate to="/settings/profile" replace />} />
           <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
-          <Route path="credentials" element={<CredentialsPage />} />
           <Route path="publish-webhooks" element={<PublishWebhooksPage />} />
           <Route path="feishu-notify" element={<FeishuNotifyPage />} />
         </Route>

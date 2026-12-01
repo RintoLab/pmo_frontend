@@ -17,9 +17,9 @@ const server = await createServer({
   server: { host: '127.0.0.1', port: 0 },
 })
 const screenshotDir = process.env.WORKBENCH_SCREENSHOTS
-const project = { id: 'pmo', slug: 'pmo', name: 'Rinto PMO', description: 'Isolated example project', status: 'active', repos: [] }
+const project = { id: 'pmo', slug: 'pmo', name: 'Rinto PMO', description: 'Isolated example project', status: 'active' }
 const planningTask = {
-  id: 'planning-task', project_id: project.id, requirement_id: 'r1', repo_id: 'repo1',
+  id: 'planning-task', project_id: project.id, requirement_id: 'r1',
   title: 'Review the IDE workspace', status: 'in_progress', priority: 3,
   estimate: { optimistic: 30, likely: 45, pessimistic: 60, expected: 45 },
 }
@@ -268,12 +268,8 @@ try {
   assert.equal(await tasks.getAttribute('aria-selected'), 'true')
 
   await projectTabs.getByRole('tab', { name: 'Settings', exact: true }).click()
-  const sections = contextPanel.getByRole('navigation', { name: 'Project settings sections' })
-  await sections.getByRole('button', { name: 'General', exact: true }).waitFor()
-  await projectTabs.waitFor({ state: 'hidden' })
-  assert.equal(await title.innerText(), '../../ Project settings')
-  await sections.getByRole('button', { name: 'Repositories', exact: true }).click()
-  await expectCurrent('Repositories')
+  await expectCurrent('Settings')
+  await page.getByRole('heading', { name: 'General', exact: true }).waitFor()
   await screenshot('cascade-project-settings-1440')
   await trail.getByRole('link', { name: 'Rinto PMO', exact: true }).click()
   await projectTabs.waitFor()

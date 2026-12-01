@@ -14,7 +14,6 @@ const task: Task = {
   id: 'task-1',
   project_id: 'project-1',
     requirement_id: 'req1',
-    repo_id: 'repo-1',
   document_id: null,
   title: '接排期',
   description: null,

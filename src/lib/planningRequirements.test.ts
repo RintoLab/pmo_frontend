@@ -11,7 +11,7 @@ const requirement = (id: string, parent_id: string | null = null, overrides: Par
   ...overrides,
 }) as RequirementOverview
 const task = (id: string, requirement_id: string, overrides = {}) => parseTask({
-  id, requirement_id, project_id: 'p1', repo_id: 'repo', title: id, status: 'open',
+  id, requirement_id, project_id: 'p1', title: id, status: 'open',
   planned_start_on: null, estimate: { optimistic: 30, likely: 30, pessimistic: 30, expected: 30 },
   ...overrides,
 })!

@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react'
 import { useTreeExpansion } from '@/hooks/useTreeExpansion'
 import { TreeExpansionControls } from '@/components/ui/tree-expansion-controls'
-import { Archive, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, CircleDot, CircleSlash, Clock3, GitBranch, ListTodo } from 'lucide-react'
+import { Archive, ChevronDown, ChevronRight, Circle, CircleCheck, CircleDashed, CircleDot, CircleSlash, Clock3, ListTodo } from 'lucide-react'
 import { listProjectTasks } from '@/api/tasks'
 import { getRequirement, listRequirements } from '@/api/requirements'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
@@ -86,7 +86,6 @@ export function ProjectTasksTab({ project }: { project: Project }) {
               <span className="block break-words text-[0.8125rem] text-heading [overflow-wrap:anywhere]">{task.title}</span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.6875rem] text-muted-foreground">
                 <Badge variant={statusBadgeVariant(card.status)} className="gap-1.5 bg-transparent p-0 text-[0.6875rem] font-normal"><StatusIcon aria-hidden className="size-3 shrink-0" />{t(STATUS_LABEL_KEY[card.status])}</Badge>
-                <span className="inline-flex min-w-0 max-w-full items-center gap-1"><GitBranch aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.repos.find((repo) => repo.id === task.repo_id)?.name ?? task.repo_id}</span></span>
                 <span className="inline-flex items-center gap-1"><Clock3 aria-hidden className="size-3 shrink-0" />{task.estimate ? formatMinutes(task.estimate.expected) : t('requirements.workload.unestimated')}</span>
               </span>
             </span>

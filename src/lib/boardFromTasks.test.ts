@@ -9,7 +9,6 @@ function task(partial: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
   return {
     project_id: 'p1',
     requirement_id: 'req1',
-    repo_id: 'repo-1',
     document_id: 'doc-source',
     description: null,
     status: 'open',
