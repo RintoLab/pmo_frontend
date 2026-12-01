@@ -116,13 +116,13 @@ let store: Conversation[] = [
       {
         id: 'm4',
         role: 'user',
-        body: '清单里有 pi Runner，正文里却没交代职责。怎么补？',
+        body: '清单里有 通知投递进程，正文里却没交代职责。怎么补？',
         inserted_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
       },
       {
         id: 'm5',
         role: 'ai',
-        body: '建议在拓扑段补一句：\n\n> pi Runner 进程池负责执行 AI 会话任务，与 Phoenix 请求路径解耦。\n\n组件清单保持现状即可，正文补职责说明。',
+        body: '建议在拓扑段补一句：\n\n> 通知投递进程负责异步发送通知，与 Phoenix 请求路径解耦。\n\n组件清单保持现状即可，正文补职责说明。',
         inserted_at: nowIso(),
         streaming: true,
       },

@@ -239,8 +239,8 @@ function initialStore(): Annotation[] {
         {
           block_id: B.compList,
           anchor_quote:
-            '- Phoenix API 服务（REST + Channels）\n- PostgreSQL 数据库\n- Oban 任务队列\n- pi Runner 进程池\n- Web 前端',
-          selected_text: 'pi Runner 进程池',
+            '- Phoenix API 服务（REST + Channels）\n- PostgreSQL 数据库\n- Oban 任务队列\n- 通知投递进程\n- Web 前端',
+          selected_text: '通知投递进程',
           position: 1,
           stale: false,
         },

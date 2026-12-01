@@ -1737,8 +1737,7 @@ const dict: Record<MessageKey, string> = {
     'Username placeholder for HTTPS auth; on GitHub the token itself is commonly used as the password and the username can be anything',
   'credentials.tokenHintEdit': 'Leave blank to keep the current token',
   'credentials.tokenHintNew': 'It cannot be read back after creation',
-  'credentials.note':
-    'This is not an LLM API key. AI model credentials are managed by pi on the server; PMO neither reads nor writes them.',
+  'credentials.note': 'These are repository credentials, not LLM API keys.',
 
   // Quick prompts
   'promptShortcuts.title': 'Quick prompts',
@@ -1810,7 +1809,6 @@ const dict: Record<MessageKey, string> = {
   'chat.status.busy': 'Working',
   'chat.status.error': 'Connection failed ({reason})',
   'chat.status.expired': 'Session expired',
-  'chat.status.piNotFound': 'pi binary not found on server',
   'chat.status.timeout': 'Connection timed out',
   'chat.status.exited': 'Session ended',
   'chat.status.closed': 'Disconnected',
@@ -1836,26 +1834,6 @@ const dict: Record<MessageKey, string> = {
     'Delete "{name}"? This closes the server process and cannot be undone.',
 
   // Sessions management page
-  'sessions.title': 'AI sessions',
-  'sessions.desc':
-    'Manage AI conversations recorded on this device. The bottom-right bubble is a quick entry to the active session.',
-  'sessions.new': 'New session',
-  'sessions.open': 'Open',
-  'sessions.rename': 'Rename',
-  'sessions.renameTitle': 'Rename session',
-  'sessions.nameLabel': 'Title',
-  'sessions.namePlaceholder': 'Name this conversation',
-  'sessions.openQuick': 'Open quick chat',
-  'sessions.emptyTitle': 'No sessions yet',
-  'sessions.emptyDesc':
-    'Create one to start chatting. The list is stored locally; server processes are lost when BEAM restarts.',
-  'sessions.noteTitle': 'About persistence',
-  'sessions.note':
-    'Session processes live only in server memory. The list and titles are kept in this browser. After a BEAM or pi restart, old sessions expire and you need a new one. Deleting a session sends close to the server.',
-  'sessions.noPreview': 'No messages yet',
-  'sessions.updatedAt': 'Updated {time}',
-  'sessions.badge.active': 'Active',
-  'sessions.badge.dead': 'Expired',
 
   'knowledge.habits': 'Habits',
   'knowledge.skills': 'Recorded skills',
