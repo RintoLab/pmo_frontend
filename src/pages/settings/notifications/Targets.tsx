@@ -202,7 +202,7 @@ export function Targets({
         <div className="grid gap-3 min-[980px]:grid-cols-2">
           {bots.bots?.map((bot) => (
             <div className="space-y-1" key={bot.id}>
-              <NotifyBotCard unified bot={bot} stale={!!bots.error} onRefresh={bots.refresh} />
+              <NotifyBotCard bot={bot} stale={!!bots.error} onRefresh={bots.refresh} />
               {refCount(
                 targets.filter((x) => x.botId === bot.id).reduce((n, x) => n + (x.ruleCount ?? 0), 0),
               )}
@@ -268,7 +268,6 @@ export function Targets({
               return b ? (
                 <div className="space-y-2">
                   <NotifyBotCard
-                    unified
                     idPrefix="register-bot"
                     bot={b}
                     stale={!!bots.error}

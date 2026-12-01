@@ -9,7 +9,7 @@ import { feishuNotify, notifyErrorCode, type NotifyBot, type NotifyChallenge } f
 import { NotifyError } from './NotifyError'
 import { useExpired } from './notifyPresentation'
 
-type Action = 'binding' | 'test' | 'revoke'
+type Action = 'binding' | 'test'
 type Confirmation = { action: Exclude<Action, 'binding'>; bot: NotifyBot }
 const tone = { needs_binding: 'warning', testing: 'accent', blocked: 'danger', ready: 'success' } as const
 
@@ -42,11 +42,10 @@ function BindingCode({ issued }: { issued: NotifyChallenge }) {
 }
 
 export function NotifyBotCard({
-  bot, stale, onRefresh, unified = false, idPrefix = 'notify-bot',
+  bot, stale, onRefresh, idPrefix = 'notify-bot',
 }: {
   bot: NotifyBot
   stale: boolean
-  unified?: boolean
   idPrefix?: string
   onRefresh: (updated?: NotifyBot) => void
 }) {
@@ -100,9 +99,8 @@ export function NotifyBotCard({
   }
 
   const busy = stale || !!working
-  const confirmAvailable = confirmation?.action === 'test' ? bot.test_id === confirmation.bot.test_id &&
-      (bot.state === 'ready' || bot.state === 'blocked' && bot.error_code === 'test_delivery_unknown')
-    : bot.state !== 'needs_binding' && !bindingActive
+  const confirmAvailable = bot.test_id === confirmation?.bot.test_id &&
+    (bot.state === 'ready' || bot.state === 'blocked' && bot.error_code === 'test_delivery_unknown')
 
   return (
     <article id={`${idPrefix}-${encodeURIComponent(bot.id)}`} aria-labelledby={headingId}
@@ -153,17 +151,12 @@ export function NotifyBotCard({
             }
           }}>{t('feishuNotify.test')}</Button>
         )}
-        {!unified && bot.state !== 'needs_binding' && !bindingActive && (
-          <Button variant="ghost" disabled={busy} onClick={() => setConfirmation({ action: 'revoke', bot })}>
-            {t('feishuNotify.revoke')}
-          </Button>
-        )}
       </div>
       {confirmation && (
         <ConfirmDialog
           open
           title={t(`feishuNotify.${confirmation.action}`)}
-          danger={confirmation.action === 'revoke'}
+          danger={false}
           confirmLabel={t(`feishuNotify.${confirmation.action}`)}
           loading={!!working}
           onCloseAutoFocus={event => {
@@ -181,8 +174,7 @@ export function NotifyBotCard({
             }
           }}
         >
-          {t(confirmation.action === 'test' && bot.error_code === 'test_delivery_unknown'
-            ? 'feishuNotify.confirmUnknownDetail' : confirmation.action === 'test' ? 'notifications.testConfirm' : `feishuNotify.confirm.${confirmation.action}`, { name: bot.name })}
+          {t(bot.error_code === 'test_delivery_unknown' ? 'feishuNotify.confirmUnknownDetail' : 'notifications.testConfirm')}
         </ConfirmDialog>
       )}
     </article>

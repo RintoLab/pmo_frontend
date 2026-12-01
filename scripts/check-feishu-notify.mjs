@@ -111,11 +111,6 @@ try {
         for (const item of bots.values()) item.default = item.id === id
         return send(row)
       }
-      if (action === 'revoke-binding' && method === 'POST') {
-        Object.assign(row, { state: 'needs_binding', binding_version: row.binding_version + 1,
-          test_id: null, error_code: null, challenge_expires_at: null })
-        return send(row)
-      }
       throw new Error(`Unhandled request: ${method} ${pathname}`)
     } catch (err) {
       errors.push(String(err))
@@ -216,10 +211,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 960 })
   await screenshot(page, 'rinto25-desktop-ready-1440x960')
 
-  await button('撤销收件人绑定', second).click()
-  await button('撤销收件人绑定', dialog).click()
-  await text('待绑定收件人', second).waitFor()
-  await second.getByText(/未确认该应用的收件人/).waitFor()
+  assert.equal(await button('撤销收件人绑定', second).count(), 0)
   registrationUrl = rejectedUrl
   await page.getByRole('textbox', { name: 'Bot 名称' }).fill('无效验证地址夹具')
   await button('新建飞书 bot').click()
@@ -231,7 +223,7 @@ try {
   relayDisabled = true
   await button('刷新 bot 状态').click()
   await text('relay_disabled').waitFor()
-  assert.equal(await button('获取绑定口令', second).isDisabled(), true)
+  assert.equal(await button('重新测试私信', second).isDisabled(), true)
 
   assert.deepEqual(errors, [])
   assert.equal(sessions.size, 6)

@@ -1,4 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { LegacyPublication } from './LegacyPublication'
+import { assertLegacyPublicationRetired } from './legacyPublication'
 import { FileText, Plus } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -14,7 +17,9 @@ import { useResource } from './useResource'
 
 export function NotificationsPage() {
   const t = useT()
-  const [tab, setTab] = useState<'rules' | 'sources' | 'targets'>('rules')
+  const [params, setParams] = useSearchParams()
+  const view = params.get('tab')
+  const tab = view === 'sources' || view === 'targets' ? view : 'rules'
   const [history, showHistory] = useState<Rule | null>(null),
     [editor, setEditor] = useState<Rule | 'new' | null>(null)
   const [notice, setNotice] = useState('')
@@ -34,7 +39,7 @@ export function NotificationsPage() {
     setEditor(rule)
   }
   const select = (value: typeof tab) => {
-    setTab(value)
+    setParams(value === 'rules' ? {} : { tab: value }, { replace: true })
     showHistory(null)
     setNotice('')
     if (value === 'rules' || value === 'targets') targets.reload()
@@ -107,6 +112,7 @@ export function NotificationsPage() {
                   showHistory(r)
                 }}
                 toggle={async (r) => {
+                  await assertLegacyPublicationRetired(!r.enabled, r.events, r.targetIds, targets.data ?? [])
                   await notifications.toggle(r)
                   rules.reload()
                   setNotice(t('notifications.saved'))
@@ -145,6 +151,7 @@ export function NotificationsPage() {
       )}
       {tab === 'targets' && (
         <>
+          <LegacyPublication />
           <ReadState state={targets} />
           <Targets
             targets={targets.data ?? []}
@@ -166,6 +173,12 @@ export function NotificationsPage() {
             select('targets')
           }}
           save={async (draft) => {
+            await assertLegacyPublicationRetired(
+              draft.enabled,
+              draft.events,
+              draft.targetIds,
+              targets.data ?? [],
+            )
             await notifications.save(editor === 'new' ? undefined : editor.id, draft)
             rules.reload()
             targets.reload()

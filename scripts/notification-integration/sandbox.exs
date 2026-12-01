@@ -17,7 +17,9 @@ defmodule NotificationBrowserTest do
     pid =
       start_supervised!(
         Supervisor.child_spec(
-          {Bandit, ip: {127, 0, 0, 1}, port: 0, startup_log: false, plug: plug}, id: id)
+          {Bandit, ip: {127, 0, 0, 1}, port: 0, startup_log: false, plug: plug},
+          id: id
+        )
       )
 
     {:ok, {_, port}} = ThousandIsland.listener_info(pid)
@@ -100,8 +102,22 @@ defmodule NotificationBrowserTest do
         :receiver
       )
 
-    bot("Bot A")
+    a_bot = bot("Bot A")
+    auth = [authorization: "Bearer #{RintoPMO.Actors.configured_token()}"]
+
+    assert %{status: 201, body: %{"data" => %{"id" => old_id}}} =
+             Req.post!(endpoint <> "/api/v1/publish_webhook_rules",
+               headers: auth,
+               json: %{
+                 name: "旧发布订阅",
+                 enabled: true,
+                 scope: "all",
+                 destination_url: receiver <> "/events"
+               }
+             )
+
     browser("configure", endpoint, receiver)
+    assert {:ok, %{enabled: false}} = RintoPMO.PublishWebhooks.get_rule(old_id)
     assert_receive {:probe, _}
 
     event = %{
@@ -128,5 +144,15 @@ defmodule NotificationBrowserTest do
 
     assert %{success: 0} = Oban.drain_queue(queue: :default, with_recursion: true)
     browser("verify", endpoint, receiver)
+    assert %{state: "ready", binding_version: 1} = Repo.get!(Bot, a_bot.id)
+
+    assert %{status: 202} =
+             Req.post!(endpoint <> "/webhook", json: %{event | event_id: "after-output-removal"})
+
+    Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:card, "Bot A", _}
+    assert_receive {:event, [_]}
+    refute_received {:card, _, _}
+    refute_received {:event, _}
   end
 end

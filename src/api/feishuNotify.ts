@@ -42,8 +42,6 @@ export const feishuNotify = {
     api.post<NotifyChallenge>(`${botPath(bot)}/binding`, binding(bot), signal),
   test: (bot: NotifyBot, signal?: AbortSignal) =>
     api.post<NotifyBot>(`${botPath(bot)}/test`, binding(bot), signal),
-  revoke: (bot: NotifyBot, signal?: AbortSignal) =>
-    api.post<NotifyBot>(`${botPath(bot)}/revoke-binding`, binding(bot), signal),
 }
 
 // This API uses a nested error envelope. Don't show upstream prose or raw bodies.

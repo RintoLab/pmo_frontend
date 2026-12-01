@@ -97,7 +97,7 @@ try {
       ruleWrites++
       return send(row, 201)
     }
-    if (path === '/notifications/rules/two' && method === 'PATCH') {
+    if (path === '/notifications/rules/two' && (method === 'PATCH' || method === 'PUT')) {
       Object.assign(rules[1], req.postDataJSON())
       ruleWrites++
       return send(rules[1])
@@ -250,7 +250,13 @@ try {
   assert(!(await dialog.getByRole('checkbox', { name: /产品群/ }).isChecked()))
   assert.equal(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth), true)
   await shot('mobile-editor')
-  await page.keyboard.press('Escape')
+  await dialog.getByRole('checkbox', { name: /运维群/ }).uncheck()
+  await button('保存规则', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(rules[1].target_ids, ['w'])
+  assert.deepEqual(rules[0].target_ids, ['a'])
+  assert.equal(bots[0].state, 'ready')
+  assert.equal(trigger.deliveries[0].attempts, 1)
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
   await shot('mobile-dark')

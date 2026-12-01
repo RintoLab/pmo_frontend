@@ -15,7 +15,6 @@ import { FeishuNotifyPage } from '@/pages/settings/notify/FeishuNotifyPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
-import { PublishWebhooksPage } from '@/pages/settings/PublishWebhooksPage'
 import { CalendarPage } from '@/pages/calendar/CalendarPage'
 import { ConversationsPage } from '@/pages/conversations/ConversationsPage'
 import { PlanningPage } from '@/pages/planning/PlanningPage'
@@ -61,7 +60,7 @@ export default function App() {
           <Route path="profile" element={<ProfilePage />} />
           <Route path="actors" element={<Navigate to="/settings/profile" replace />} />
           <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
-          <Route path="publish-webhooks" element={<PublishWebhooksPage />} />
+          <Route path="publish-webhooks" element={<Navigate to="/settings/notifications?tab=targets" replace />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="feishu-notify" element={<FeishuNotifyPage />} />
         </Route>

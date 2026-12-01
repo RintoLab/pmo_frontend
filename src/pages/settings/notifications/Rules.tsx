@@ -1,3 +1,4 @@
+import { LegacyPublicationError } from './legacyPublication'
 import { useState } from 'react'
 import { ArrowRight, Bell, Bot, FileText, Pencil, Search, Webhook } from 'lucide-react'
 import { Input } from '@/components/ui/input'
@@ -68,7 +69,7 @@ function RuleCard({
     try {
       await toggle(rule)
     } catch (e) {
-      fail(notifyErrorCode(e))
+      fail(e instanceof LegacyPublicationError ? t(e.messageKey) : notifyErrorCode(e))
     } finally {
       working(false)
     }

@@ -1,3 +1,4 @@
+import { LegacyPublicationError } from './legacyPublication'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -111,7 +112,7 @@ export function RuleEditor({
       await save({ ...draft, name: draft.name.trim(), targetIds })
       close()
     } catch (e) {
-      setError(notifyErrorCode(e))
+      setError(e instanceof LegacyPublicationError ? t(e.messageKey) : notifyErrorCode(e))
       setBusy(false)
     }
   }
