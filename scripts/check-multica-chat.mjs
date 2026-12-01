@@ -38,11 +38,13 @@ const screenshots = process.env.PMO_CHAT_SCREENSHOTS
 const time = Date.now()
 const stamp = new Date(time).toISOString()
 const avatarBase = 'https://avatars.example.test/'
+const longDuty = '专业界面工程师，负责基于已批准的产品设计、功能界面契约及可运行的功能基础版本，完成正式页面、UI 组件、设计系统、复杂交互、响应式布局及无障碍支持。具备跨 UI 技术栈的工程实现能力，通过实际界面操作、截图分析及视觉验证持续完善实现，确保视觉与交互符合设计，同时保持既有业务语义、应用逻辑及系统契约不变。'
 const agents = [
-  { id: 'agent-a', name: 'Mei Ning', description: 'Implements application flows and connects the interface to PMO services.', avatar_url: `${avatarBase}mei.svg` },
+  { id: 'agent-a', name: 'Mei Ning', description: longDuty, avatar_url: `${avatarBase}mei.svg` },
   { id: 'agent-b', name: 'Yuan Yao', description: 'Investigates technical questions and verifies integrations against deployed versions.', avatar_url: `${avatarBase}yuan.svg` },
   { id: 'agent-no-photo', name: 'Test Reviewer', description: 'Reviews changes before release.' },
   { id: 'agent-broken-photo', name: 'Test Analyst', description: 'Checks project requirements.', avatar_url: `${avatarBase}broken.svg` },
+  { id: 'agent-empty', name: 'Test Observer', description: '  ' },
   { id: 'agent-z', name: 'Archived Agent', archived_at: stamp, description: 'No longer available for new chats.' },
 ]
 const session = { id: 'session-a', agent_id: agents[0].id, status: 'active', title: 'Release handoff', created_at: stamp, updated_at: stamp }
@@ -59,7 +61,7 @@ let page
 try {
   await server.listen()
   browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), headless: true })
-  page = await browser.newPage({ viewport: { width: 1024, height: 732 } })
+  page = await browser.newPage({ viewport: { width: 1024, height: 732 }, hasTouch: true })
   page.setDefaultTimeout(9000)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -154,8 +156,35 @@ try {
   await expectPortrait(yuan, agents[1].avatar_url)
   await expectBot(missingPhoto)
   await expectBot(brokenPhoto)
+  const tip = page.getByRole('tooltip', { name: longDuty, exact: true })
+  const duty = (scope) => scope.getByText(longDuty, { exact: true })
+  const composerShell = page.locator('.conv-composer')
+  const assertLines = async (element, lines, clipped) => {
+    const metrics = await element.evaluate((el) => [el.clientHeight, parseFloat(getComputedStyle(el).lineHeight), el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth])
+    assert.ok(Math.abs(metrics[0] - metrics[1] * lines) <= 1, `Expected ${lines} lines: ${metrics}`)
+    assert.equal(metrics[2], clipped)
+  }
+  await assertLines(duty(mei), 2, true)
+  await assertLines(missingPhoto.getByText(agents[2].description), 1, false)
+  assert.equal(await page.getByRole('menuitemradio', { name: 'Test Observer' }).locator('.line-clamp-2').count(), 0)
+  await mei.focus()
+  await tip.waitFor()
+  assert.equal(await tip.textContent(), longDuty)
+  await page.keyboard.press('Escape')
+  await tip.waitFor({ state: 'hidden' })
+  await duty(mei).tap()
+  await tip.waitFor()
+  assert.equal(await mei.getAttribute('aria-checked'), 'false', 'tapping the duty only previews it')
+  await page.keyboard.press('Escape')
   await mei.press('Enter')
   await expectPortrait(selected('Mei Ning'), agents[0].avatar_url)
+  await assertLines(duty(composerShell), 1, true)
+  const initialHeight = (await composerShell.boundingBox()).height
+  await duty(composerShell).hover()
+  await tip.waitFor()
+  assert.equal((await composerShell.boundingBox()).height, initialHeight, 'preview must not move composer')
+  await selected('Mei Ning').hover()
+  await tip.waitFor({ state: 'hidden' })
   await selected('Mei Ning').press('Enter')
   assert.equal(await mei.getAttribute('aria-checked'), 'true')
   await expectPortrait(yuan, agents[1].avatar_url)
@@ -173,7 +202,12 @@ try {
   await selected('Test Analyst').press('Enter')
   await missingPhoto.press('Enter')
   await expectBot(selected('Test Reviewer'))
-  await page.locator('.conv-composer').getByText('Reviews changes before release.', { exact: true }).waitFor()
+  await assertLines(composerShell.getByText('Reviews changes before release.', { exact: true }), 1, false)
+  await selected('Test Reviewer').press('Enter')
+  await page.getByRole('menuitemradio', { name: 'Test Observer' }).press('Enter')
+  await selected('Test Observer').waitFor()
+  assert.equal(await selected('Test Observer').getAttribute('aria-describedby'), null)
+  assert.equal(await composerShell.locator('span[tabindex="0"]').count(), 0)
   await page.getByRole('button', { name: 'Back to topics' }).click()
   assert.deepEqual(calls, [], 'selecting then canceling a draft does not write')
   await page.getByRole('button', { name: /new topic/i }).click()
@@ -213,8 +247,17 @@ try {
   assert.deepEqual(calls[3].body.refs, [{ type: 'document', id: 'page-b' }])
   await page.setViewportSize({ width: 390, height: 754 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-  await expectPortrait(page.locator('.conv-composer'), agents[0].avatar_url)
+  await expectPortrait(composerShell, agents[0].avatar_url)
+  await assertLines(duty(composerShell), 1, true)
+  await duty(composerShell).focus()
+  await tip.waitFor()
+  await page.keyboard.press('Escape')
+  await tip.waitFor({ state: 'hidden' })
   await shot('rinto45-session-390.png')
+  await duty(composerShell).tap()
+  await tip.waitFor()
+  await composer.tap()
+  await tip.waitFor({ state: 'hidden' })
   unavailable = true
   activeSocket.push('realtime', { status: 'disconnected' })
   await page.getByRole('button', { name: 'Refresh history' }).click()

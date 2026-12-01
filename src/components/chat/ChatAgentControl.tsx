@@ -11,6 +11,7 @@ import {
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 
+import { AgentDescription } from './AgentDescription'
 import type { ChatAgentControlState } from './chatAgentChoice'
 
 export function ChatAgentControl({ state, disabled }: {
@@ -19,6 +20,7 @@ export function ChatAgentControl({ state, disabled }: {
 }) {
   const { t } = useI18n()
   const descriptionId = useId()
+  const [focusedChoice, setFocusedChoice] = useState<string | null>(null)
   const rowClass = 'flex min-w-0 items-start gap-2 border-b border-border px-2.5 py-2'
 
   if (state.kind === 'session') {
@@ -66,7 +68,7 @@ export function ChatAgentControl({ state, disabled }: {
   return (
     <div className={rowClass}>
       <div className="min-w-0 flex-1">
-        <DropdownMenu modal={false}>
+        <DropdownMenu modal={false} onOpenChange={(open) => { if (!open) setFocusedChoice(null) }}>
           <DropdownMenuTrigger asChild>
             <Button
               size="sm"
@@ -87,11 +89,13 @@ export function ChatAgentControl({ state, disabled }: {
               onValueChange={(value) => { if (!disabled && !state.locked) state.onSelect(value) }}
             >
               {choices.map((agent) => (
-                <DropdownMenuRadioItem key={agent.id} value={agent.id} textValue={agent.name} className="items-start py-2">
+                <DropdownMenuRadioItem key={agent.id} value={agent.id} textValue={agent.name} className="items-start py-2"
+                  onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setFocusedChoice(agent.id) }}
+                  onBlur={() => setFocusedChoice(null)}>
                   <AgentAvatar url={agent.avatar_url} className="size-7 self-start" />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium break-words">{agent.name}</span>
-                    <AgentDescription description={agent.description} />
+                    <AgentDescription description={agent.description} inMenu rowFocused={focusedChoice === agent.id} />
                   </span>
                 </DropdownMenuRadioItem>
               ))}
@@ -116,12 +120,4 @@ function AgentAvatar({ url, className }: { url?: string | null; className: strin
       ) : <Bot aria-hidden className="size-4" />}
     </span>
   )
-}
-
-function AgentDescription({ id, description }: { id?: string; description?: string | null }) {
-  return description?.trim() ? (
-    <span id={id} className="mt-0.5 block text-xs leading-snug break-words whitespace-pre-line text-muted-foreground">
-      {description.trim()}
-    </span>
-  ) : null
 }

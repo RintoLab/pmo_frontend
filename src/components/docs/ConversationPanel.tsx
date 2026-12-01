@@ -863,7 +863,7 @@ export function ConversationDetail({
   return (
     <div
       className={cn(
-        'relative flex min-h-0 flex-1 flex-col transition-colors',
+        'relative flex min-h-0 min-w-0 flex-1 flex-col transition-colors',
         dragOverPanel && 'bg-primary-soft/20 ring-2 ring-inset ring-primary/45',
       )}
       onDragEnter={(event) => {
