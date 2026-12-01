@@ -23,6 +23,9 @@ export default {
   "worksets.scope": "归档状态",
   "worksets.active": "未归档",
   "worksets.archived": "已归档",
+  "worksets.results": "{n} 个结果",
+  "worksets.column.status": "状态",
+  "worksets.updated": "最近更新",
   "worksets.empty": "没有符合条件的工作集。",
   "worksets.noDescription": "暂无说明。",
   "worksets.documentCount": "{n} 篇文档",
@@ -303,6 +306,10 @@ export default {
   'error.field.prompt': '提示语',
 
   // 导航
+  'nav.context': '上下文面板',
+  'nav.context.show': '显示上下文面板',
+  'nav.context.hide': '隐藏上下文面板',
+  'nav.filters': '工作集筛选',
   'nav.main': '主导航',
   'nav.home': '首页',
   'nav.projects': '项目',

@@ -92,7 +92,7 @@ export function Select({
           aria-label={ariaLabel}
           disabled={disabled}
           className={cn(
-            'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-card px-2.5 py-[9px] text-left text-card-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/15 disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:border-ring data-[state=open]:ring-3 data-[state=open]:ring-ring/15',
+            'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-card min-h-7 px-2 py-1 text-left text-[13px] text-card-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:border-ring data-[state=open]:ring-2 data-[state=open]:ring-ring',
             !current && placeholder ? 'text-muted-foreground' : null,
             className,
           )}

@@ -68,7 +68,7 @@ import {
 } from '@/components/docs/AnnotationSidebar'
 import { DocumentActionsMenu } from '@/components/docs/DecompositionPanel'
 import { WorkingSetReviewButton } from '@/components/docs/WorkingSetReviewDialog'
-import { FloatingConversationWindow } from '@/components/chat/FloatingConversationWindow'
+import { ConversationDock } from '@/components/chat/ConversationDock'
 import {
   ConversationDetail,
   ConversationList,
@@ -3499,7 +3499,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         </>
       )}
 
-      <FloatingConversationWindow
+      <ConversationDock
         open={topicPanelOpen}
         expanded={topicPanelExpanded}
         onOpenChange={(open) => {
@@ -3527,7 +3527,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         }
       >
         <aside
-          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card"
+          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[4px] border border-border bg-background"
           aria-label={t('conv.tab')}
         >
           {sidebarView === 'detail' && activeConversation ? (
@@ -3609,7 +3609,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             <div className="flex min-h-0 flex-1 flex-col">
               <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3.5">
                 <MessagesSquare className="size-4 text-primary" />
-                <h2 className="text-[0.95rem] font-semibold text-heading">
+                <h2 className="font-sans text-[13px] font-semibold text-heading">
                   {t('conv.tab')}
                 </h2>
                 <span className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground">
@@ -3640,7 +3640,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             </div>
           )}
         </aside>
-      </FloatingConversationWindow>
+      </ConversationDock>
 
       <SelectionActionMenu
         visible={

@@ -2,27 +2,29 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown, FolderKanban, Plus } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { createProject, listProjects } from '@/api/projects'
+import { createProject } from '@/api/projects'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, TextArea, TextInput } from '@/components/ui/field'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Spinner } from '@/components/ui/spinner'
-import { useAsync } from '@/hooks/useAsync'
+import type { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { slugify } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { ProjectCreateInput } from '@/types/api'
+import type { ProjectSummary, ProjectCreateInput } from '@/types/api'
 
 const emptyProjectForm: ProjectCreateInput = { name: '', slug: '', description: '' }
 
-export function ProjectsMenu() {
+export function ProjectsMenu({ variant = 'activity', projectsQuery }: {
+  variant?: 'activity' | 'context'
+  projectsQuery: ReturnType<typeof useAsync<ProjectSummary[]>>
+}) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
-  const projectsQuery = useAsync(async (signal) => (await listProjects(signal)).data, [])
   const [createOpen, setCreateOpen] = useState(false)
   const [projectForm, setProjectForm] = useState<ProjectCreateInput>(emptyProjectForm)
   const [slugTouched, setSlugTouched] = useState(false)
@@ -86,20 +88,22 @@ export function ProjectsMenu() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={t('nav.projects')}
+          aria-label={variant === 'context' ? `Rinto PMO · ${t('nav.projects')}` : t('nav.projects')}
           title={t('nav.projects')}
           className={cn(
-            'flex min-h-10 cursor-pointer items-center justify-center gap-2.5 rounded-md px-2 text-sm md:justify-start font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-heading focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-muted',
-            /^\/projects\/[^/]+$/.test(pathname) && 'bg-primary-soft text-primary',
+            variant === 'activity' ? 'workbench-activity-item' : 'workbench-project',
+            /^\/projects\/[^/]+$/.test(pathname) && 'is-current',
           )}
         >
           <FolderKanban aria-hidden className="size-4 shrink-0" />
-          <span className="hidden md:inline">{t('nav.projects')}</span>
-          <ChevronDown aria-hidden className="ml-auto hidden size-3.5 md:block" />
+          {variant === 'context' && <>
+            <span className="min-w-0 flex-1 truncate text-left">Rinto PMO</span>
+            <ChevronDown aria-hidden className="size-3.5 shrink-0" />
+          </>}
         </button>
       </PopoverTrigger>
       <PopoverContent
-        side="right"
+        side={variant === 'activity' ? 'right' : 'bottom'}
         align="start"
         aria-label={t('nav.projects')}
         className="w-80 max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-2"

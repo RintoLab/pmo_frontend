@@ -35,7 +35,7 @@ function ThemeRadioList({ themes }: { themes: ThemeMeta[] }) {
   )
 }
 
-export function ThemeSwitcher() {
+export function ThemeSwitcher({ variant = 'status' }: { variant?: 'status' | 'activity' }) {
   const { mode, resolved, themes, setMode } = useTheme()
   const { t } = useI18n()
 
@@ -54,13 +54,14 @@ export function ThemeSwitcher() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="inline-flex size-[34px] cursor-pointer items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-card-foreground focus-visible:ring-3 focus-visible:ring-ring/25 data-[state=open]:bg-accent data-[state=open]:text-card-foreground [&_svg]:size-4"
+        className={variant === 'status' ? 'workbench-status-action' : 'workbench-activity-item'}
         aria-label={t('theme.switchTo', { label: currentLabel })}
         title={t('theme.tooltip', { label: currentLabel })}
       >
         {mode === 'system' ? <Monitor /> : schemeIcon(resolved.scheme)}
+        {variant === 'status' && <span className="hidden min-[641px]:inline">{resolvedLabel}</span>}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" aria-label={t('theme.menuLabel')}>
+      <DropdownMenuContent side={variant === 'status' ? 'top' : 'right'} align="end" aria-label={t('theme.menuLabel')}>
         <DropdownMenuRadioGroup value={mode} onValueChange={setMode}>
           <DropdownMenuRadioItem value="system">
             <Monitor />

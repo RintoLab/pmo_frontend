@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Layers, Plus } from 'lucide-react'
+import { Archive, CheckCircle2, Circle, Layers, List, Plus, Search } from 'lucide-react'
 import { createWorkset, listWorksets } from '@/api/worksets'
-import { PageHeader } from '@/components/PageHeader'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
@@ -16,6 +16,7 @@ import { WorksetForm } from './WorksetForm'
 
 export function WorksetListPage() {
   const { t, locale } = useI18n()
+  const workbench = useContext(WorkbenchContext)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const statusParam = params.get('status')
@@ -25,6 +26,20 @@ export function WorksetListPage() {
   const query = useAsync(async (signal) => (await listWorksets({ status: status === 'all' ? undefined : status, q, archived }, signal)).data, [status, q, archived])
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
+  const search = useRef<HTMLInputElement>(null)
+  const createButton = useRef<HTMLButtonElement>(null)
+  const resultCount = query.status === 'success' ? t('worksets.results', { n: query.data.length }) : null
+
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'k') return
+      if (document.querySelector('[data-slot="dialog-content"][data-state="open"], [role="menu"][data-state="open"]')) return
+      event.preventDefault()
+      search.current?.focus()
+    }
+    window.addEventListener('keydown', focusSearch)
+    return () => window.removeEventListener('keydown', focusSearch)
+  }, [])
 
   function filter(key: string, value: string) {
     setParams((current) => {
@@ -32,29 +47,88 @@ export function WorksetListPage() {
       if (value) next.set(key, value); else next.delete(key)
       return next
     }, { replace: true })
+    if (key !== 'q') workbench?.dismissMobilePanel()
   }
 
-  return <div className="flex flex-col gap-5">
-    <PageHeader title={t('worksets.title')} description={t('worksets.subtitle')} actions={
-      <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" />{t('worksets.new')}</Button>
-    } />
-    <div className="flex flex-wrap gap-3 rounded-xl border border-border bg-muted/30 p-3">
-      <Select className="sm:w-48" aria-label={t('worksets.status')} value={status} onValueChange={(value) => filter('status', value === 'open' ? '' : value)} options={[{ value: 'open', label: t('worksets.status.open') }, { value: 'completed', label: t('worksets.status.completed') }, { value: 'all', label: t('worksets.allStatuses') }]} />
-      <Input className="min-w-48 flex-1" type="search" aria-label={t('worksets.search')} placeholder={t('worksets.search')} value={q} onChange={(e) => filter('q', e.target.value)} />
-      <Select className="sm:w-40" aria-label={t('worksets.scope')} value={archived ? 'archived' : 'active'} onValueChange={(value) => filter('archived', value === 'archived' ? 'true' : '')} options={[{ value: 'active', label: t('worksets.active') }, { value: 'archived', label: t('worksets.archived') }]} />
+  const filters = <div className="flex flex-col gap-3 px-2 pb-3">
+    <div role="group" aria-label={t('worksets.status')}>
+      <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.status')}</p>
+      {[
+        { value: 'open', label: t('worksets.status.open'), icon: Circle },
+        { value: 'completed', label: t('worksets.status.completed'), icon: CheckCircle2 },
+        { value: 'all', label: t('worksets.allStatuses'), icon: Layers },
+      ].map(({ value, label, icon: Icon }) => <button key={value} type="button" className="workbench-filter" aria-pressed={status === value}
+        onClick={() => filter('status', value === 'open' ? '' : value)}><Icon aria-hidden />{label}</button>)}
     </div>
-    {query.error ? <Alert variant="error">{query.error.summary}<Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert> : null}
-    {query.status === 'loading' ? <Spinner /> : null}
-    {query.status === 'success' && query.data.length === 0 ? <p className="rounded-xl border border-dashed border-border p-12 text-center text-muted-foreground">{t('worksets.empty')}</p> : null}
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {(query.data ?? []).map((workset) => <Link key={workset.id} to={`/worksets/${workset.id}`} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5 text-inherit no-underline transition-colors hover:border-primary/50 hover:no-underline">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground"><Layers className="size-4" /><Badge variant={workset.status === 'completed' ? 'success' : 'accent'}>{t(`worksets.status.${workset.status}`)}</Badge>{workset.archived_at ? <span className="ml-auto">{t('worksets.archived')}</span> : null}</div>
-        <h2 className="break-words text-lg font-semibold">{workset.title}</h2>
-        <p className="line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">{workset.description || t('worksets.noDescription')}</p>
-        <div className="mt-auto flex justify-between gap-2 text-xs text-muted-foreground"><span>{t('worksets.documentCount', { n: workset.document_count })}</span><time dateTime={workset.updated_at}>{new Date(workset.updated_at).toLocaleString(locale)}</time></div>
-      </Link>)}
+    <div role="group" aria-label={t('worksets.scope')}>
+      <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.scope')}</p>
+      <button type="button" className="workbench-filter" aria-pressed={!archived} onClick={() => filter('archived', '')}><Layers aria-hidden />{t('worksets.active')}</button>
+      <button type="button" className="workbench-filter" aria-pressed={archived} onClick={() => filter('archived', 'true')}><Archive aria-hidden />{t('worksets.archived')}</button>
     </div>
-    <Modal open={creating} title={t('worksets.new')} onClose={() => { if (!busy) setCreating(false) }}>
+  </div>
+
+  return <div className="workset-workbench">
+    <header className="flex min-h-[75px] items-center gap-2 px-2.5 py-2 min-[641px]:px-4">
+      <div className="min-w-0 flex-1">
+        <div className="mb-0.5 truncate font-mono text-[10px] uppercase text-muted-foreground">Rinto PMO / worksets</div>
+        <h1 className="font-sans text-lg">{t('worksets.title')}</h1>
+        <p className="truncate text-xs text-muted-foreground" title={t('worksets.subtitle')}>{t('worksets.subtitle')}</p>
+      </div>
+      <Button ref={createButton} variant="primary" className="max-[640px]:size-11" aria-label={t('worksets.new')} title={t('worksets.new')} onClick={() => setCreating(true)}>
+        <Plus aria-hidden className="size-3.5" /><span className="hidden min-[641px]:inline">{t('worksets.new')}</span>
+      </Button>
+    </header>
+    {workbench ? workbench.panel && createPortal(filters, workbench.panel) : filters}
+    {workbench?.status && createPortal(resultCount, workbench.status)}
+    <div className="flex min-h-[42px] items-center justify-between gap-3 border-y border-border bg-card px-2.5 min-[641px]:px-4">
+      <div className="relative w-full max-w-[360px]">
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input ref={search} className="bg-background pl-7 min-[901px]:pr-[74px]" type="search" aria-label={t('worksets.search')} placeholder={t('worksets.search')} value={q} onChange={(e) => filter('q', e.target.value)} />
+        <kbd aria-hidden className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded-[3px] border border-border px-1 font-mono text-[10px] text-muted-foreground min-[901px]:inline">⌘/Ctrl K</kbd>
+      </div>
+      <span role="status" className="sr-only shrink-0 items-center gap-2 text-xs text-muted-foreground min-[641px]:not-sr-only min-[641px]:flex">
+        {resultCount && <><List aria-hidden className="size-3.5" />{resultCount}</>}
+      </span>
+    </div>
+    {query.error ? <Alert className="m-3" variant="error">{query.error.summary}<Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert> : null}
+    {query.status === 'loading' ? <div className="p-4"><Spinner /></div> : null}
+    {query.status === 'success' && query.data.length === 0 ? <p className="p-4 text-muted-foreground">{t('worksets.empty')}</p> : null}
+    {!!query.data?.length && <table className="w-full table-fixed text-left" aria-label={t('worksets.title')}>
+      <thead className="border-b border-border bg-muted text-[11px] text-muted-foreground">
+        <tr>
+          <th scope="col" className="h-[30px] w-[90px] pl-2.5 font-medium min-[641px]:w-[106px] min-[641px]:pl-4">{t('worksets.column.status')}</th>
+          <th scope="col" className="px-1.5 font-medium">{t('worksets.name')}</th>
+          <th scope="col" className="hidden w-[110px] px-2 font-medium min-[641px]:table-cell">{t('nav.documents')}</th>
+          <th scope="col" className="hidden w-[140px] px-2 font-medium min-[641px]:table-cell min-[901px]:w-[170px]">{t('worksets.updated')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {query.data.map((workset) => <tr key={workset.id} className="workset-row relative h-[46px] border-b border-border hover:bg-muted focus-within:bg-primary-soft max-[640px]:h-[54px]">
+          <td className="py-1 pl-2.5 min-[641px]:pl-4">
+            <Badge className="max-w-full gap-1 text-[10px]" variant={workset.status === 'completed' ? 'muted' : 'success'}>
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />{t(`worksets.status.${workset.status}`)}
+            </Badge>
+            {workset.archived_at && <div className="mt-0.5 text-[10px] text-muted-foreground">{t('worksets.archived')}</div>}
+          </td>
+          <td className="px-1.5 py-1 pr-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Layers aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <div className="min-w-0">
+                <Link className="block truncate font-semibold text-heading no-underline after:absolute after:inset-0" to={`/worksets/${workset.id}`} title={workset.title}>{workset.title}</Link>
+                <p className="truncate text-[11px] text-muted-foreground" title={workset.description}>{workset.description || t('worksets.noDescription')}</p>
+              </div>
+            </div>
+          </td>
+          <td className="hidden px-2 font-mono text-[11px] text-muted-foreground min-[641px]:table-cell">{t('worksets.documentCount', { n: workset.document_count })}</td>
+          <td className="hidden px-2 font-mono text-[11px] text-muted-foreground min-[641px]:table-cell"><time className="block truncate" dateTime={workset.updated_at} title={new Date(workset.updated_at).toLocaleString(locale)}>{new Date(workset.updated_at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}</time></td>
+        </tr>)}
+      </tbody>
+    </table>}
+    <Modal open={creating} title={t('worksets.new')} headerClassName="mb-1 border-b border-border pb-3" onClose={() => { if (!busy) setCreating(false) }} onCloseAutoFocus={(event) => {
+      if (!createButton.current?.isConnected) return
+      event.preventDefault()
+      createButton.current.focus()
+    }}>
       {creating ? <WorksetForm initial={{ title: '', description: '' }} onBusyChange={setBusy} onCancel={() => setCreating(false)} onSubmit={async (input) => {
         const { data } = await createWorkset(input)
         navigate(`/worksets/${data.id}`)
