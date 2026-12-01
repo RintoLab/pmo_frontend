@@ -145,6 +145,15 @@
   text-align: center;
 }
 .workbench-chat .conv-empty-topic > svg { display: block; }
+.workbench-chat .conv-empty-list {
+  border: 0;
+  background: transparent;
+  padding: 1.5rem 0.5rem;
+}
+.workbench-chat .conv-empty-list h3 {
+  font-family: var(--ui);
+  font-size: 13px;
+}
 .workbench-chat .conv-composer { background-color: var(--bg-elevated); }
 
 @media (max-height: 400px) {
