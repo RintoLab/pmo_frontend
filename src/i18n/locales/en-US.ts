@@ -480,7 +480,6 @@ const dict: Record<MessageKey, string> = {
   'calendar.subtitle': 'Manage workdays, holidays, and leave in one place to give cross-project planning real capacity.',
 
   // Planning, Gantt, and calibration
-  'planning.eyebrow': 'Personal workspace',
   'planning.title': 'Plan & review',
   'planning.subtitle': 'Track task status, review schedules, and plan work across projects.',
   'planning.tabsAria': 'Planning views',

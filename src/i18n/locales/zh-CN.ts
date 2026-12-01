@@ -457,7 +457,6 @@ export default {
   'calendar.subtitle': '集中管理工作日、节假日和请假，为跨项目排期提供真实容量。',
 
   // 排期、甘特与校准
-  'planning.eyebrow': '个人工作台',
   'planning.title': '排期与复盘',
   'planning.subtitle': '跨项目查看任务状态、甘特排期，安排每周工作并复盘。',
   'planning.tabsAria': '排期视图',

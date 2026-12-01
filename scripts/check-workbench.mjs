@@ -18,6 +18,11 @@ const server = await createServer({
 })
 const screenshotDir = process.env.WORKBENCH_SCREENSHOTS
 const project = { id: 'pmo', slug: 'pmo', name: 'Rinto PMO', description: 'Isolated example project', status: 'active', repos: [] }
+const planningTask = {
+  id: 'planning-task', project_id: project.id, requirement_id: 'r1', repo_id: 'repo1',
+  title: 'Review the IDE workspace', status: 'in_progress', priority: 3,
+  estimate: { optimistic: 30, likely: 45, pessimistic: 60, expected: 45 },
+}
 const worksets = [
   ['assistant', '多智能体协作流程重构', '梳理核心协作流程与交付边界', 'open', 6],
   ['mobile', '移动端体验走查', '记录窄屏交互和可访问性问题', 'open', 4],
@@ -55,6 +60,22 @@ try {
     }
     if (pathname === '/api/v1/projects') return reply([project])
     if (pathname === '/api/v1/projects/pmo') return reply(project)
+    if (pathname === '/api/v1/tasks') return reply(searchParams.get('scheduled') === 'false' ? [] : [{
+      ...planningTask, planned_start_on: '2026-12-01',
+    }])
+    if (pathname === '/api/v1/calendar/days') return route.fulfill({ json: { data: [], imports: [] } })
+    if (pathname === '/api/v1/schedule') {
+      const day = searchParams.get('from')
+      return reply([{
+        week: day, capacity: 480, allocated: 45, calendar_known: true,
+        days: [{ day, capacity: 480, allocated: 45, tasks: [{ task: { ...planningTask, planned_start_on: day }, minutes: 45 }] }],
+        overflow: [], blocked: [],
+      }])
+    }
+    if (pathname === '/api/v1/calibration') return reply({
+      weeks: [{ week: '2026-11-23', completed: 4, comparable: 3, expected_minutes: 150, actual_minutes: 140, unestimated: 1, unmeasured: 0 }],
+      difficulty: [{ difficulty: 3, tasks: 4, measured: 3, median_actual_minutes: 45 }],
+    })
     if (pathname === '/api/v1/ai_models') return reply([{ provider: 'fixture', models: [{ name: 'PMO Agent', model: 'pmo-agent', thinking_levels: ['off'] }] }])
     return reply([])
   })
@@ -281,18 +302,75 @@ try {
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await go('/planning?project=pmo')
+  const main = page.getByRole('main')
   const planning = contextPanel.getByRole('tablist', { name: 'Planning views' })
-  await planning.getByRole('tab', { name: 'Gantt schedule' }).click()
+  const planningTab = (name) => planning.getByRole('tab', { name, exact: true })
+  const projectFilter = contextPanel.getByRole('button', { name: 'Filter by project', exact: true })
+  const noPlanningOverflow = async () => {
+    await noOverflow()
+    assert.ok(await main.evaluate((el) => el.scrollWidth <= el.clientWidth), 'Only the views’ own scroll regions may overflow')
+  }
+  await main.getByRole('heading', { name: 'Plan & review', exact: true }).waitFor()
+  await main.getByRole('tablist', { name: 'Planning views' }).waitFor({ state: 'detached' })
+  assert.equal(await planning.getAttribute('aria-orientation'), 'vertical')
+  assert.equal(await planningTab('Task lanes').getAttribute('aria-selected'), 'true')
+  await main.getByRole('region', { name: 'Project task board' }).getByText(planningTask.title).waitFor()
+  assert.equal(await projectFilter.innerText(), project.name)
+  await noPlanningOverflow()
+  await screenshot('planning-board-1440')
+
+  await planningTab('Task lanes').focus()
+  await page.keyboard.press('ArrowDown')
+  await planningTab('Gantt schedule').and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Enter')
   await page.waitForURL('**/planning?project=pmo&tab=gantt')
   assert.equal(await title.innerText(), 'Planning')
   await expectCurrent('Gantt schedule')
-  assert.equal(await page.getByRole('main').getByRole('tablist', { name: 'Planning views' }).count(), 0)
+  await main.getByRole('group', { name: 'Week switcher' }).waitFor()
+  await projectFilter.click()
+  await page.getByRole('menuitemradio', { name: 'All projects', exact: true }).click()
+  await page.waitForURL('**/planning?tab=gantt')
+  await page.goBack()
+  assert.equal(await projectFilter.innerText(), project.name)
+
+  await planningTab('Calibration').click()
+  await page.waitForURL('**/planning?project=pmo&tab=calibration')
+  await main.getByRole('heading', { name: 'Review by completion week' }).waitFor()
+  await expectCurrent('Calibration')
+  await noPlanningOverflow()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await noPlanningOverflow()
+  const planningMenuButton = page.getByRole('button', { name: 'Context panel', exact: true })
+  await planningMenuButton.click()
+  await planningTab('Iteration board').waitFor()
+  await screenshot('planning-menu-390')
+  await planningTab('Iteration board').press('Enter')
+  await page.waitForURL('**/planning?project=pmo&tab=schedule')
+  await contextPanel.waitFor({ state: 'hidden' })
+  await planningMenuButton.and(page.locator(':focus')).waitFor()
+  await expectCurrent('Iteration board')
+  await main.getByRole('button', { name: 'Filter backlog by project' }).waitFor()
+  await main.getByText(planningTask.title, { exact: true }).waitFor()
+  const previous = main.getByRole('button', { name: 'Previous four weeks' })
+  assert.equal(await previous.isDisabled(), true)
+  await main.getByRole('button', { name: 'Next four weeks' }).click()
+  assert.equal(await previous.isEnabled(), true)
+  await main.getByRole('button', { name: 'This week', exact: true }).click()
+  assert.equal(await previous.isDisabled(), true)
+  await noPlanningOverflow()
+  await screenshot('planning-iteration-390')
+  await trail.getByRole('link', { name: 'Planning', exact: true }).click()
+  await page.waitForURL('**/planning')
+  await expectCurrent('Task lanes')
+  await page.setViewportSize({ width: 1440, height: 900 })
+
   await go('/documents')
   await contextPanel.getByRole('group', { name: 'Stage' }).getByRole('button', { name: 'Formal', exact: true }).click()
   assert.equal(new URL(page.url()).searchParams.get('status'), 'formal')
   assert.deepEqual(errors, [])
   assert.deepEqual(writes, ['/api/v1/conversations'])
-  console.log('Workbench UI passed: projects, panel, URL filters and search, theme/language, create cancel, status dock, resource menu, draft retention, rejected send, document fresh topic, and five viewports; single theme switch, settings/project/planning cascade, breadcrumb jumps, and document stage filter.')
+  console.log('Workbench UI passed: projects, panel, URL filters and search, theme/language, create cancel, status dock, resource menu, draft retention, rejected send, document fresh topic, and five viewports; single theme switch, settings/project/planning cascade, all four planning views with URL filters and narrow-screen navigation, breadcrumb jumps, and document stage filter.')
 } finally {
   await browser?.close()
   await server.close()

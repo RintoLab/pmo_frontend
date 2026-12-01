@@ -112,7 +112,7 @@ export function TaskBoard({
   return (
     <div
       className={cn(
-        'rounded-lg',
+        !embedded && 'rounded-lg',
         fillHeight && 'flex h-full min-h-0 flex-col',
         !embedded && 'overflow-hidden border border-border bg-card',
         className,
@@ -179,8 +179,8 @@ export function TaskBoard({
               </span>
               <span
                 className={cn(
-                  'font-serif tabular-nums text-heading',
-                  embedded ? 'text-[1rem]' : 'text-[1.15rem]',
+                  'tabular-nums text-heading',
+                  embedded ? 'font-mono text-[13px]' : 'font-serif text-[1.15rem]',
                 )}
               >
                 {progressPct}%
@@ -213,7 +213,8 @@ export function TaskBoard({
             onClick={() => setShowBacklog((v) => !v)}
             aria-pressed={showBacklog}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
+              'inline-flex items-center gap-1.5 border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
+              embedded ? 'min-h-7 rounded-[3px]' : 'rounded-full',
               'outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
               showBacklog
                 ? 'border-border bg-muted text-heading'
@@ -238,7 +239,8 @@ export function TaskBoard({
               onClick={() => setShowCancelled((v) => !v)}
               aria-pressed={showCancelled}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
+                'inline-flex items-center gap-1.5 border px-2.5 py-1 text-[0.75rem] font-semibold transition-colors',
+                embedded ? 'min-h-7 rounded-[3px]' : 'rounded-full',
                 'outline-none focus-visible:ring-3 focus-visible:ring-ring/25',
                 showCancelled
                   ? 'border-border bg-muted text-heading'
@@ -258,7 +260,7 @@ export function TaskBoard({
         </div>
       </div>
 
-      <div className={cn('overflow-x-auto', embedded && 'rounded-lg', fillHeight && 'min-h-0 flex-1')}>
+      <div className={cn('overflow-x-auto', fillHeight && 'min-h-0 flex-1')}>
         <div
           className={cn(
             'flex min-w-max items-start gap-3 sm:min-w-0 sm:gap-3.5',
@@ -274,6 +276,7 @@ export function TaskBoard({
               cards={col.cards}
               projectNames={projectNames}
               maxHeight={columnMaxHeight}
+              embedded={embedded}
               fillHeight={fillHeight}
               onOpenCard={onOpenCard}
             />
@@ -301,6 +304,7 @@ function BoardColumn({
   cards,
   projectNames,
   maxHeight,
+  embedded,
   fillHeight,
   onOpenCard,
 }: {
@@ -309,6 +313,7 @@ function BoardColumn({
   cards: BoardCard[]
   projectNames?: ReadonlyMap<string, string>
   maxHeight: string
+  embedded: boolean
   fillHeight: boolean
   onOpenCard: (id: string) => void
 }) {
@@ -319,7 +324,8 @@ function BoardColumn({
   return (
     <section
       className={cn(
-        'flex w-[min(260px,78vw)] shrink-0 flex-col rounded-lg sm:w-0 sm:min-w-0 sm:flex-1',
+        'flex w-[min(260px,78vw)] shrink-0 flex-col sm:w-0 sm:min-w-0 sm:flex-1',
+        embedded ? 'rounded-[3px] border border-border' : 'rounded-lg',
         fillHeight && 'min-h-0',
         // 用底色深浅表达「弱化」，不要用 opacity：整段透明会把 text-muted
         // 往页面底色上混，正文对比度掉到 WCAG AA 4.5:1 以下。
@@ -332,6 +338,7 @@ function BoardColumn({
         <h3
           className={cn(
             'text-[0.82rem] font-semibold tracking-wide uppercase',
+            embedded && 'font-sans text-xs',
             isCancelled || isBacklog
               ? 'text-muted-foreground'
               : 'text-heading',
@@ -339,7 +346,7 @@ function BoardColumn({
         >
           {title}
         </h3>
-        <span className="ml-auto rounded-full bg-card px-1.5 py-0.5 text-[0.72rem] font-semibold tabular-nums text-muted-foreground shadow-sm">
+        <span className={cn('ml-auto bg-card px-1.5 py-0.5 text-[0.72rem] font-semibold tabular-nums text-muted-foreground', embedded ? 'rounded-[3px] font-mono' : 'rounded-full shadow-sm')}>
           {cards.length}
         </span>
       </header>
@@ -361,6 +368,7 @@ function BoardColumn({
               key={card.id}
               card={card}
               projectName={card.projectId ? projectNames?.get(card.projectId) : undefined}
+              embedded={embedded}
               onOpen={() => onOpenCard(card.id)}
             />
           ))
@@ -373,10 +381,12 @@ function BoardColumn({
 function BoardCardView({
   card,
   projectName,
+  embedded,
   onOpen,
 }: {
   card: BoardCard
   projectName?: string
+  embedded: boolean
   onOpen: () => void
 }) {
   const { t, locale } = useI18n()
@@ -390,7 +400,8 @@ function BoardCardView({
         type="button"
         onClick={onOpen}
         className={cn(
-          'flex w-full min-w-0 flex-col gap-1 rounded-md border border-border bg-card p-2 text-left shadow-sm',
+          'flex w-full min-w-0 flex-col gap-1 border border-border bg-card p-2 text-left',
+          embedded ? 'rounded-[3px]' : 'rounded-md shadow-sm',
           'outline-none transition hover:-translate-y-px hover:border-primary/40 focus-visible:ring-3 focus-visible:ring-ring/25',
           isCancelled && 'bg-muted/40 shadow-none hover:border-border',
           isBacklog && 'border-dashed bg-muted/20 shadow-none',

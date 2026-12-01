@@ -19,6 +19,7 @@ import {
 } from '@/api/schedule'
 import { listRequirementOverview, scheduleRequirement } from '@/api/requirements'
 import { listProjects } from '@/api/projects'
+import { PageHeader } from '@/components/PageHeader'
 import { TaskBoard } from '@/components/board/TaskBoard'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
@@ -258,64 +259,28 @@ export function PlanningPage() {
       ? taskPoolQuery.error
       : null
 
-  return (
-    <div className={cn('flex flex-col gap-4', tab === 'board' ? 'min-h-0 flex-1' : 'shrink-0 pb-12')}>
-      <WorkbenchLocation title={t('nav.planning')} ancestors={[{ label: t('nav.planning'), to: '/planning' }]} current={t(`planning.tab.${tab}`)} />
-      <header className="flex shrink-0 flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-primary">
-            <LayoutDashboard className="size-4" aria-hidden />
-            <span className="text-[0.72rem] font-bold tracking-[0.14em] uppercase">
-              {t('planning.eyebrow')}
-            </span>
-          </div>
-          <h1 className="mt-1 font-serif text-[1.8rem] leading-tight text-heading">
-            {t('planning.title')}
-          </h1>
-          <p className="mt-1 max-w-3xl text-[0.9rem] text-muted-foreground">
-            {t('planning.subtitle')}
-          </p>
-        </div>
+  function changeProject(projectId: string) {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous)
+      if (projectId) next.set('project', projectId)
+      else next.delete('project')
+      next.delete(TASK_PARAM)
+      return next
+    })
+  }
 
-        {tab === 'schedule' ? (
-          <div className="flex items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="ghost"
-              title={t('planning.previousWeeks')}
-              disabled={rangeStart <= mondayOf(todayIso())}
-              onClick={() => setRangeStart((value) => addDays(value, -28))}
-            >
-              <ChevronLeft className="size-4" />
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => setRangeStart(mondayOf(todayIso()))}
-            >
-              <RotateCcw className="size-3.5" />
-              {t('planning.thisWeek')}
-            </Button>
-            <span className="min-w-36 text-center text-[0.78rem] text-muted-foreground tabular-nums">
-              {formatWeekRange(rangeStart, locale)} → {formatWeekRange(addDays(rangeStart, 21), locale)}
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              title={t('planning.nextWeeks')}
-              onClick={() => setRangeStart((value) => addDays(value, 28))}
-            >
-              <ChevronRight className="size-4" />
-            </Button>
-          </div>
-        ) : null}
-      </header>
+  return (
+    <div className={cn('flex min-w-0 flex-col', tab === 'board' ? 'min-h-0 flex-1' : 'shrink-0 pb-8')}>
+      <WorkbenchLocation title={t('nav.planning')} ancestors={[{ label: t('nav.planning'), to: '/planning' }]} current={t(`planning.tab.${tab}`)} />
+      <div className="shrink-0 border-b border-border pb-3">
+        <PageHeader title={t('planning.title')} description={t('planning.subtitle')} />
+      </div>
 
       <Tabs
         value={tab}
         orientation="vertical"
         activationMode="manual"
-        className={tab === 'board' ? 'min-h-0 flex-1' : undefined}
+        className={cn('gap-2.5 pt-3', tab === 'board' && 'min-h-0 flex-1')}
         onValueChange={(value) => {
           workbench?.dismissMobilePanel()
           setParams((previous) => {
@@ -333,32 +298,25 @@ export function PlanningPage() {
               <Icon aria-hidden />{t(`planning.tab.${value}`)}
             </TabsTrigger>)}
           </TabsList>
-        </WorkbenchPanel>
-        {tab !== 'schedule' && (
-            <div className="w-56">
+          {tab !== 'schedule' && (
+            <div className="space-y-1.5 border-t border-border p-2">
+              <p className="text-[11px] font-semibold text-muted-foreground">{t('planning.projectFilter')}</p>
               <Select
                 aria-label={t('planning.projectFilter')}
                 value={projectFilter}
                 placeholder={t('planning.allProjects')}
                 options={[
                   { value: '', label: t('planning.allProjects') },
-                  ...(projectsQuery.data ?? []).map((project) => ({
-                    value: project.id,
-                    label: project.name,
-                  })),
+                  ...projects.map((project) => ({ value: project.id, label: project.name })),
                 ]}
                 onValueChange={(value) => {
-                  setParams((previous) => {
-                    const next = new URLSearchParams(previous)
-                    if (value) next.set('project', value)
-                    else next.delete('project')
-                    next.delete(TASK_PARAM)
-                    return next
-                  })
+                  workbench?.dismissMobilePanel()
+                  changeProject(value)
                 }}
               />
             </div>
-        )}
+          )}
+        </WorkbenchPanel>
 
         <TabsContent value="board" className="min-h-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col">
           {boardQuery.error ? (
@@ -381,7 +339,37 @@ export function PlanningPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="schedule" className="flex flex-col gap-3">
+        <TabsContent value="schedule" className="data-[state=active]:flex data-[state=active]:flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2.5">
+            <div role="group" aria-label={t('planning.weekSwitcher')} className="flex items-center gap-0.5">
+              <Button
+                size="icon"
+                variant="ghost"
+                title={t('planning.previousWeeks')}
+                aria-label={t('planning.previousWeeks')}
+                disabled={rangeStart <= mondayOf(todayIso())}
+                onClick={() => setRangeStart((value) => addDays(value, -28))}
+              >
+                <ChevronLeft aria-hidden />
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setRangeStart(mondayOf(todayIso()))}>
+                <RotateCcw aria-hidden />
+                {t('planning.thisWeek')}
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                title={t('planning.nextWeeks')}
+                aria-label={t('planning.nextWeeks')}
+                onClick={() => setRangeStart((value) => addDays(value, 28))}
+              >
+                <ChevronRight aria-hidden />
+              </Button>
+            </div>
+            <span className="min-w-0 font-mono text-xs text-muted-foreground tabular-nums" aria-live="polite">
+              {formatWeekRange(rangeStart, locale)} → {formatWeekRange(addDays(rangeStart, 21), locale)}
+            </span>
+          </div>
           {moveError ? (
             <Alert variant="error" onClose={() => setMoveError(null)}>
               {moveError}
@@ -428,15 +416,7 @@ export function PlanningPage() {
               requirements={requirementsQuery.error ? [] : requirementsQuery.data ?? []}
               movingRequirementId={movingRequirementId}
               onScheduleRequirement={(id, day) => void addRequirement(id, day)}
-              onBacklogProjectChange={(projectId) => {
-                setParams((previous) => {
-                  const next = new URLSearchParams(previous)
-                  if (projectId) next.set('project', projectId)
-                  else next.delete('project')
-                  next.delete(TASK_PARAM)
-                  return next
-                })
-              }}
+              onBacklogProjectChange={changeProject}
               onMoveTask={(id, day) => void moveTask(id, day)}
               onOpenTask={openTask}
             />

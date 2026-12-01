@@ -103,16 +103,12 @@ export function ScheduleBoard({
   }, [unestimated, weeks])
 
   return (
-    <div className="grid min-h-0 gap-3 xl:grid-cols-[260px_minmax(0,1fr)]">
-      <aside
-        className={cn(
-          'min-w-0 rounded-lg border border-border bg-card',
-          backlogOpen ? 'xl:block' : 'xl:self-start',
-        )}
-      >
+    <div className="grid min-h-0 grid-cols-1 items-start gap-3 xl:grid-cols-[240px_minmax(0,1fr)]">
+      <aside className="min-w-0 rounded-[3px] border border-border bg-card">
         <button
           type="button"
-          className="flex w-full items-center gap-2 border-b border-border px-3.5 py-3 text-left"
+          className={cn('flex min-h-9 w-full items-center gap-2 bg-muted px-2.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', backlogOpen && 'border-b border-border')}
+          aria-expanded={backlogOpen}
           onClick={() => setBacklogOpen((value) => !value)}
         >
           {backlogOpen ? (
@@ -120,7 +116,7 @@ export function ScheduleBoard({
           ) : (
             <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
           )}
-          <span className="font-serif text-[1rem] text-heading">{t('planning.backlog')}</span>
+          <span className="text-[13px] font-semibold text-heading">{t('planning.backlog')}</span>
           <Badge className="ml-auto" variant="muted">
             {backlogProjectId ? `${filteredBacklog.length}/${backlog.length}` : backlog.length}
           </Badge>
@@ -132,7 +128,6 @@ export function ScheduleBoard({
                 aria-label={t('planning.backlogProjectFilter')}
                 value={backlogProjectId}
                 placeholder={t('planning.allProjects')}
-                className="py-2 text-[0.78rem]"
                 options={[
                   { value: '', label: t('planning.allProjects') },
                   ...[...projectNames].map(([value, label]) => ({ value, label })),
@@ -239,16 +234,16 @@ function WeekColumn({
   ].join(' · ')
 
   return (
-    <section className="w-[330px] shrink-0 overflow-hidden rounded-lg border border-border bg-card shadow-card">
+    <section className="w-[330px] shrink-0 overflow-hidden rounded-[3px] border border-border bg-card">
       <DropZone
-        className="border-b border-border px-3.5 py-3"
+        className="border-b border-border bg-muted px-3 py-2"
         disabled={busy}
         onDropRequirement={onScheduleRequirement && ((id) => onScheduleRequirement(id, week.week))}
         onDropTask={(id) => onMoveTask(id, week.week)}
       >
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h2 className="font-serif text-[1rem] text-heading">
+            <h2 className="font-mono text-[13px] font-semibold text-heading">
               {formatWeekRange(week.week, locale)}
             </h2>
             <p className="mt-0.5 text-[0.72rem] text-muted-foreground">

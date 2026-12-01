@@ -73,7 +73,15 @@ export function AppShell() {
     if (mobilePanelPath === null || !window.matchMedia('(max-width: 640px)').matches) return
     setMobilePanelPath(null)
     setProjectPickerKey(null)
-    mobileToggle.current?.focus()
+    const toggle = mobileToggle.current
+    // Let the selected control finish its native activation before returning focus.
+    requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (toggle?.isConnected && toggle.getAttribute('aria-expanded') === 'false' &&
+          (active === document.body || contextPanel.current?.contains(active))) {
+        toggle.focus()
+      }
+    })
   }, [mobilePanelPath])
 
   function openProjectPicker() {
