@@ -262,8 +262,6 @@ const dict: Record<MessageKey, string> = {
   'error.code.no_chunks': 'This document has no headings, so there is nothing to file',
   'error.code.task_before_chunk':
     'A level-3 heading appears before the first level-2 heading, so it belongs to no group',
-  'error.code.workspace_not_configured':
-    'Repository workspace sync is not enabled on this server',
   'error.http.401': 'Unauthorized; check the deployment token configuration',
   'error.http.403': 'You do not have permission to perform this action',
   'error.http.404': 'Resource not found',
@@ -284,9 +282,6 @@ const dict: Record<MessageKey, string> = {
   'error.field.thinking_level': 'Thinking level',
   'error.field.system_prompt': 'System prompt',
   'error.field.enabled': 'Enabled',
-  'error.field.git_url': 'Git URL',
-  'error.field.branch': 'Branch',
-  'error.field.credential_id': 'Credential',
   'error.field.username': 'Username',
   'error.field.token': 'Token',
   'error.field.title': 'Title',
@@ -536,7 +531,6 @@ const dict: Record<MessageKey, string> = {
   'webhooks.ruleFilterError': 'Rule filter options could not be loaded.',
   'webhooks.projectsError': 'Could not load projects.',
   'webhooks.description': 'Notify matching endpoints when a document is published with accepted proposals. Manage destinations and inspect delivery results here.',
-  'nav.credentials': 'Repo credentials',
   'nav.settings': 'Settings',
   'nav.planning': 'Planning',
   'nav.calendar': 'Calendar',
@@ -680,10 +674,10 @@ const dict: Record<MessageKey, string> = {
   // Home showcase
   'home.title': 'Projects',
   'home.desc':
-    'Every piece of work belongs to a project. Choose one to manage its tasks, schedule, and repositories.',
+    'Every piece of work belongs to a project. Choose one to manage its tasks and schedule.',
   'home.docs.loadFailed': 'Failed to load documents',
   'home.project.docsCount': '{n} documents',
-  'home.project.createHint': 'Create a project space to organize tasks, schedules, and repositories.',
+  'home.project.createHint': 'Create a project space to organize tasks and schedules.',
   'home.project.gallery': 'Document gallery',
   'home.project.galleryHint': 'Browse this project’s documents horizontally.',
   'home.project.empty': 'There are no documents in this gallery yet.',
@@ -694,7 +688,7 @@ const dict: Record<MessageKey, string> = {
   'home.docs.empty': 'No documents yet. Import a Markdown document in the library.',
   'home.docs.go': 'Open document library',
   'home.projects.title': 'Projects',
-  'home.projects.subtitle': 'Active workflows—open one for repos and docs.',
+  'home.projects.subtitle': 'Active workflows—open one for tasks and documents.',
   'home.projects.empty': 'No projects yet. Create one from the projects list.',
   'home.projects.go': 'Open projects',
   'home.gantt.title': 'Schedule',
@@ -786,7 +780,7 @@ const dict: Record<MessageKey, string> = {
   // Project list
   'projects.title': 'Projects',
   'projects.desc':
-    'Projects are a workflow on top of the knowledge base—for grouping documents, mounting repos, and running iterations.',
+    'Projects are a workflow on top of the knowledge base—for grouping documents and running iterations.',
   'projects.new': 'New project',
   'projects.emptyTitle': 'No projects yet',
   'projects.emptyDesc':
@@ -810,7 +804,6 @@ const dict: Record<MessageKey, string> = {
   'project.archiveConfirm': 'Archive project "{name}"? This cannot be undone.',
   'project.archiveConfirmTitle': 'Archive project',
   'project.loadFailed': 'Unable to load project',
-  'project.credentialsLoadFailed': 'Could not load repository credentials',
   'project.settings.title': 'Project settings',
   'project.settings.navAria': 'Project settings sections',
   'project.settings.general': 'General',
@@ -819,54 +812,6 @@ const dict: Record<MessageKey, string> = {
   'project.settings.dangerZone': 'Danger zone',
   'project.settings.archiveTitle': 'Archive this project',
   'project.settings.archiveDesc': 'Archiving removes this project from the active list and cannot be undone.',
-  'project.repos': 'Repositories',
-  'project.reposHint':
-    'Repositories are synced as read-only server copies for AI to inspect; this page shows whether each copy is usable.',
-  'project.addRepo': 'Add repository',
-  'project.editRepo': 'Edit repository',
-  'project.reposEmptyTitle': 'No repositories configured',
-  'project.reposEmptyDesc':
-    'Optional. Public repos need no credential; for private repos, create a token under "Repo credentials" first.',
-  'project.repoAdded': 'Repository added',
-  'project.repoUpdated': 'Repository updated',
-  'project.repoDeleted': 'Repository deleted',
-  'project.repoSaveFailed': 'Failed to save repository',
-  'project.repoDeleteConfirm': 'Delete repository "{name}"?',
-  'project.repoDeleteConfirmTitle': 'Delete repository',
-  'project.repoColName': 'Name',
-  'project.repoColUrl': 'Git URL',
-  'project.repoColCredential': 'Credential',
-  'project.repoColSync': 'Sync status',
-  'project.syncFailed': 'Failed',
-  'project.repoNameHint':
-    'Prefills from the Git URL and can be edited. Start with a letter or digit and use only letters, digits, . _ -',
-  'project.repoNameInvalid':
-    'Start with a letter or digit and use only letters, digits, . _ -',
-  'project.repoSync.waiting': 'Waiting to sync',
-  'project.repoSync.syncedAt': 'Synced · {time}',
-  'project.repoSync.failed': 'Sync failed',
-  'project.repoSync.staleAt': 'Current copy is from {time}',
-  'project.repoSync.unavailable': 'Unable to clone',
-  'project.repoSync.syncing': 'Syncing…',
-  'project.repoSync.retry': 'Sync again',
-  'project.repoSync.showError': 'Show original error',
-  'project.repoSync.errorDetail': 'Original Git error',
-  'project.repoSync.succeeded': 'Repository sync completed',
-  'project.repoSync.failedNotice':
-    'Sync failed; the server will continue using the last successful copy',
-  'project.repoSync.unavailableNotice':
-    'This repository has never cloned successfully and is unavailable to AI',
-  'project.repoSync.finishedUnknown':
-    'The sync job ended while repository status is still refreshing',
-  'project.repoSync.startFailed': 'Could not start repository sync',
-  'project.repoSync.timeout':
-    'Sync is still running. Automatic waiting stopped; check again or retry later.',
-  'project.repoSync.notConfiguredTitle': 'Repository sync is not enabled',
-  'project.repoSync.notConfiguredDesc':
-    'This server has no workspace configured. Repository settings remain editable, but no code copy is stored for AI.',
-  'project.repoUrlHint': 'HTTPS is required when a credential is configured',
-  'project.repoCredentialHint': 'Leave empty for public repositories',
-  'project.noCredential': '(No credential)',
   'project.futureTitle': 'Coming next',
   'project.futureDesc':
     'AI sessions and annotation review APIs are not ready yet. Browse documents from the top-level Documents entry; the board below uses sample data.',
@@ -1784,30 +1729,6 @@ const dict: Record<MessageKey, string> = {
   'chat.agent.unavailable': 'Agent unavailable',
   'chat.agent.readOnly': 'Read-only chat',
 
-  // Repo credentials
-  'credentials.title': 'Repo credentials',
-  'credentials.desc':
-    'HTTPS tokens for private repositories. Tokens are write-only — the list never shows the secret.',
-  'credentials.new': 'New credential',
-  'credentials.editTitle': 'Edit credential',
-  'credentials.emptyTitle': 'No repo credentials yet',
-  'credentials.emptyDesc':
-    'Public repositories need no credential. For private repos, a fine-grained, read-only PAT is recommended.',
-  'credentials.created': 'Credential created',
-  'credentials.updated': 'Credential updated',
-  'credentials.deleted': 'Credential deleted',
-  'credentials.deleteConfirm':
-    'Delete credential "{name}"? Repositories referencing it will no longer use a credential.',
-  'credentials.deleteConfirmTitle': 'Delete credential',
-  'credentials.colName': 'Name',
-  'credentials.colUsername': 'Username',
-  'credentials.colCreated': 'Created',
-  'credentials.colUpdated': 'Updated',
-  'credentials.usernameHint':
-    'Username placeholder for HTTPS auth; on GitHub the token itself is commonly used as the password and the username can be anything',
-  'credentials.tokenHintEdit': 'Leave blank to keep the current token',
-  'credentials.tokenHintNew': 'It cannot be read back after creation',
-  'credentials.note': 'These are repository credentials, not LLM API keys.',
 
   // Quick prompts
   'promptShortcuts.title': 'Quick prompts',

@@ -52,7 +52,7 @@ try {
     workload: { task_count: 99, estimate: { remaining: { expected: 9999 } } },
   })
   const task = (id, requirement_id, extra = {}) => ({
-    id, title: id, requirement_id, project_id: 'p1', repo_id: 'repo', status: 'open',
+    id, title: id, requirement_id, project_id: 'p1', status: 'open',
     priority: 3, planned_start_on: null, actual_minutes: null,
     estimate: { optimistic: 30, likely: 30, pessimistic: 30, expected: 30 }, ...extra,
   })

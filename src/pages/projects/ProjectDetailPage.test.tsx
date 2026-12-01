@@ -63,7 +63,7 @@ vi.mock('@/pages/projects/ProjectSettingsTab', () => ({
 
 const project: Project = {
   id: 'p1', name: 'Project Atlas', slug: 'atlas', description: '  A shared project description  ',
-  status: 'active', inserted_at: null, updated_at: null, repos: [],
+  status: 'active', inserted_at: null, updated_at: null,
 }
 const tabNames = ['tasks', 'requirements', 'facts', 'settings'] as const
 const tabLabels = { tasks: 'project.tab.tasks', requirements: 'requirements.title', facts: 'knowledge.facts', settings: 'project.tab.settings' } as const

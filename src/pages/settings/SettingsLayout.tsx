@@ -1,4 +1,4 @@
-import { Bell, KeyRound, MessageSquareText, UserRound } from 'lucide-react'
+import { Bell, MessageSquareText, UserRound } from 'lucide-react'
 import { useContext, type ReactNode } from 'react'
 import { matchPath, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -13,7 +13,6 @@ const items: { to: string; labelKey: MessageKey; icon: ReactNode }[] = [
     labelKey: 'nav.promptShortcuts',
     icon: <MessageSquareText />,
   },
-  { to: '/settings/credentials', labelKey: 'nav.credentials', icon: <KeyRound /> },
   { to: '/settings/notifications', labelKey: 'notifications.system', icon: <Bell /> },
 ]
 

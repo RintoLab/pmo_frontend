@@ -62,7 +62,7 @@ describe('manual document actions API', () => {
     const tasks = [
       {
         id: 't1',
-        project_id: 'p1', requirement_id: 'req1', repo_id: 'repo-1',
+        project_id: 'p1', requirement_id: 'req1',
         document_id: 'doc-source',
         title: '后端',
         description: null,

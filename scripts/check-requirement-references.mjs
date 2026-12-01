@@ -80,7 +80,7 @@ try {
   const errors = []
   const batches = []
   const reads = []
-  const project = { id: 'p1', slug: 'alpha', name: 'Alpha project', status: 'active', repos: [] }
+  const project = { id: 'p1', slug: 'alpha', name: 'Alpha project', status: 'active' }
   const title = (id) => id === active ? 'Resolved login' : id === archived ? 'Archived login' : id
   const detail = (id) => ({
     id, project_id: project.id, project, title: title(id), description: `Body for ${id}`,

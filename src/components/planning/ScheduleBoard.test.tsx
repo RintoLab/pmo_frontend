@@ -13,7 +13,7 @@ describe('ScheduleBoard completed history', () => {
     const history: HistoryRecord[] = [45, 0, null].map((minutes, index) => ({
       task: parseTask({
         id: `completed-${index}`,
-        project_id: 'p1', requirement_id: 'req1', repo_id: 'repo-1',
+        project_id: 'p1', requirement_id: 'req1',
         title: `Completed task ${index}`,
         kind: 'work',
         status: 'done',

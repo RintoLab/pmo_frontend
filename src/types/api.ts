@@ -86,21 +86,7 @@ export interface ProjectSummary {
   updated_at: string | null
 }
 
-export interface ProjectRepo {
-  id: string
-  project_id: string
-  name: string
-  git_url: string
-  credential_id: string | null
-  last_synced_at: string | null
-  last_sync_error: string | null
-  inserted_at: string | null
-  updated_at: string | null
-}
-
-export interface Project extends ProjectSummary {
-  repos: ProjectRepo[]
-}
+export type Project = ProjectSummary
 
 export type ProjectCreateInput = {
   name: string
@@ -112,38 +98,6 @@ export type ProjectUpdateInput = {
   name?: string
   slug?: string
   description?: string
-}
-
-export type ProjectRepoCreateInput = {
-  name: string
-  git_url: string
-  credential_id?: string | null
-}
-
-export type ProjectRepoUpdateInput = {
-  name?: string
-  git_url?: string
-  credential_id?: string | null
-}
-
-export interface RepoCredential {
-  id: string
-  name: string
-  username: string
-  inserted_at: string | null
-  updated_at: string | null
-}
-
-export type RepoCredentialCreateInput = {
-  name: string
-  username: string
-  token: string
-}
-
-export type RepoCredentialUpdateInput = {
-  name?: string
-  username?: string
-  token?: string
 }
 
 export interface Attachment {

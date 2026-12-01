@@ -40,7 +40,7 @@ export function ProjectDetailPage() {
   const { t } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const activeTab = parseProjectTab(searchParams.get('tab'))
-  const nestedMenu = workbench !== null && (activeTab === 'settings' || activeTab === 'facts')
+  const nestedMenu = workbench !== null && activeTab === 'facts'
   const currentLabel = PROJECT_MENU.find(({ value }) => value === activeTab)?.label ?? 'project.tab.tasks'
 
   const projectQuery = useAsync(

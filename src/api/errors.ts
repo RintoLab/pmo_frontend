@@ -50,7 +50,6 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   decomposition_in_flight: 'error.code.decomposition_in_flight',
   no_chunks: 'error.code.no_chunks',
   task_before_chunk: 'error.code.task_before_chunk',
-  workspace_not_configured: 'error.code.workspace_not_configured',
 }
 
 function t(key: MessageKey, params?: Record<string, string | number>): string {
@@ -112,9 +111,6 @@ const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
   thinking_level: 'error.field.thinking_level',
   system_prompt: 'error.field.system_prompt',
   enabled: 'error.field.enabled',
-  git_url: 'error.field.git_url',
-  branch: 'error.field.branch',
-  credential_id: 'error.field.credential_id',
   username: 'error.field.username',
   token: 'error.field.token',
   title: 'error.field.title',
