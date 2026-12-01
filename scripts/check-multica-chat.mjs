@@ -37,13 +37,16 @@ const executablePath = process.env.CHROME_PATH ?? ['/usr/bin/google-chrome', '/u
 const screenshots = process.env.PMO_CHAT_SCREENSHOTS
 const time = Date.now()
 const stamp = new Date(time).toISOString()
+const avatarBase = 'https://avatars.example.test/'
 const agents = [
-  { id: 'agent-a', name: 'Mei Ning', description: 'Implements application flows and connects the interface to PMO services.' },
-  { id: 'agent-b', name: 'Yuan Yao', description: 'Investigates technical questions and verifies integrations against deployed versions.' },
+  { id: 'agent-a', name: 'Mei Ning', description: 'Implements application flows and connects the interface to PMO services.', avatar_url: `${avatarBase}mei.svg` },
+  { id: 'agent-b', name: 'Yuan Yao', description: 'Investigates technical questions and verifies integrations against deployed versions.', avatar_url: `${avatarBase}yuan.svg` },
+  { id: 'agent-no-photo', name: 'Test Reviewer', description: 'Reviews changes before release.' },
+  { id: 'agent-broken-photo', name: 'Test Analyst', description: 'Checks project requirements.', avatar_url: `${avatarBase}broken.svg` },
   { id: 'agent-z', name: 'Archived Agent', archived_at: stamp, description: 'No longer available for new chats.' },
 ]
 const session = { id: 'session-a', agent_id: agents[0].id, status: 'active', title: 'Release handoff', created_at: stamp, updated_at: stamp }
-const archived = { ...session, id: 'archived', agent_id: agents[2].id, status: 'archived', title: 'Archived elsewhere' }
+const archived = { ...session, id: 'archived', agent_id: 'agent-z', status: 'archived', title: 'Archived elsewhere' }
 let created = false
 let removed = false
 let unavailable = false
@@ -60,6 +63,18 @@ try {
   page.setDefaultTimeout(9000)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
+  // Controlled directory images: distinct artwork, plus a failed request and an absent URL.
+  const portraits = {
+    'mei.svg': '<rect width="64" height="64" fill="#d5e5fa"/><path fill="#253954" d="M12 41V27a20 20 0 0 1 40 0v14z"/><circle cx="32" cy="28" r="13" fill="#f3c6a2"/><path fill="#253954" d="M17 27q1-18 15-18 16 0 16 17-7-2-11-9-7 9-20 10"/><path fill="#3f6294" d="M6 64q5-21 26-21t26 21"/>',
+    'yuan.svg': '<rect width="64" height="64" fill="#f7dfc8"/><circle cx="32" cy="28" r="14" fill="#ab6c49"/><path fill="#5a3231" d="M16 27q-2-7 3-12 0-6 8-6 5-7 13-1 9-1 9 7 5 5 0 13l-5-8-26 4z"/><path fill="#38736d" d="M4 64q7-21 28-21t28 21"/>',
+  }
+  await page.route(`${avatarBase}**`, (route) => {
+    const artwork = portraits[new URL(route.request().url()).pathname.slice(1)]
+    assert.equal(route.request().headers().referer, undefined)
+    return artwork
+      ? route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${artwork}</svg>` })
+      : route.fulfill({ status: 404, body: 'No image' })
+  })
   await page.route('**/api/v1/**', (route) => {
     const { pathname } = new URL(route.request().url())
     const path = pathname.replace('/api/v1', '')
@@ -120,9 +135,45 @@ try {
   const mei = page.getByRole('menuitemradio', { name: /Mei Ning/ })
   await mei.waitFor()
   assert.equal(await page.getByRole('menuitemradio', { name: /Archived Agent/ }).count(), 0)
-  await shot('rinto45-draft-menu-1024.png')
+  const yuan = page.getByRole('menuitemradio', { name: /Yuan Yao/ })
+  const missingPhoto = page.getByRole('menuitemradio', { name: /Test Reviewer/ })
+  const brokenPhoto = page.getByRole('menuitemradio', { name: /Test Analyst/ })
+  const selected = (name) => page.getByRole('button', { name: `Agent: ${name}`, exact: true })
+  const expectPortrait = async (owner, url) => {
+    const img = owner.locator('img')
+    await img.waitFor()
+    await img.evaluate((el) => el.decode())
+    assert.equal(await img.getAttribute('src'), url)
+    assert.equal(await img.getAttribute('alt'), '')
+  }
+  const expectBot = async (owner) => {
+    await owner.locator('svg.lucide-bot').waitFor()
+    assert.equal(await owner.locator('img').count(), 0)
+  }
+  await expectPortrait(mei, agents[0].avatar_url)
+  await expectPortrait(yuan, agents[1].avatar_url)
+  await expectBot(missingPhoto)
+  await expectBot(brokenPhoto)
   await mei.press('Enter')
-  await page.getByRole('button', { name: 'Agent: Mei Ning' }).waitFor()
+  await expectPortrait(selected('Mei Ning'), agents[0].avatar_url)
+  await selected('Mei Ning').press('Enter')
+  assert.equal(await mei.getAttribute('aria-checked'), 'true')
+  await expectPortrait(yuan, agents[1].avatar_url)
+  await expectBot(brokenPhoto)
+  await shot('rinto45-draft-menu-1024.png')
+  await yuan.press('Enter')
+  await expectPortrait(selected('Yuan Yao'), agents[1].avatar_url)
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  await page.locator('.conv-composer').getByText(agents[1].description, { exact: true }).waitFor()
+  await shot('rinto45-draft-switched-1024.png')
+  await selected('Yuan Yao').press('Enter')
+  await brokenPhoto.press('Enter')
+  await expectBot(selected('Test Analyst'))
+  await page.locator('.conv-composer').getByText('Checks project requirements.', { exact: true }).waitFor()
+  await selected('Test Analyst').press('Enter')
+  await missingPhoto.press('Enter')
+  await expectBot(selected('Test Reviewer'))
+  await page.locator('.conv-composer').getByText('Reviews changes before release.', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Back to topics' }).click()
   assert.deepEqual(calls, [], 'selecting then canceling a draft does not write')
   await page.getByRole('button', { name: /new topic/i }).click()
@@ -162,6 +213,7 @@ try {
   assert.deepEqual(calls[3].body.refs, [{ type: 'document', id: 'page-b' }])
   await page.setViewportSize({ width: 390, height: 754 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  await expectPortrait(page.locator('.conv-composer'), agents[0].avatar_url)
   await shot('rinto45-session-390.png')
   unavailable = true
   activeSocket.push('realtime', { status: 'disconnected' })

@@ -1,5 +1,5 @@
 import { Bot, ChevronDown } from 'lucide-react'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n/context'
+import { cn } from '@/lib/utils'
 
 import type { ChatAgentControlState } from './chatAgentChoice'
 
@@ -23,7 +24,7 @@ export function ChatAgentControl({ state, disabled }: {
   if (state.kind === 'session') {
     return (
       <div className={rowClass}>
-        <Bot aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <AgentAvatar url={state.agent?.avatar_url} className="size-6" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="min-w-0 text-xs font-medium break-words text-heading">
@@ -75,18 +76,19 @@ export function ChatAgentControl({ state, disabled }: {
               aria-describedby={selected?.description?.trim() ? descriptionId : undefined}
               className="-ml-1.5 h-7 max-w-[calc(100%+0.375rem)] justify-start px-1.5 text-xs"
             >
-              <Bot aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <AgentAvatar url={selected?.avatar_url} className="size-5" />
               <span className="truncate">{selected?.name ?? t('chat.agent.choose')}</span>
               <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" className="w-80 max-w-[calc(100vw-1.5rem)]">
+          <DropdownMenuContent side="top" align="start" className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto">
             <DropdownMenuRadioGroup
               value={selected?.id ?? ''}
               onValueChange={(value) => { if (!disabled && !state.locked) state.onSelect(value) }}
             >
               {choices.map((agent) => (
                 <DropdownMenuRadioItem key={agent.id} value={agent.id} textValue={agent.name} className="items-start py-2">
+                  <AgentAvatar url={agent.avatar_url} className="size-7 self-start" />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium break-words">{agent.name}</span>
                     <AgentDescription description={agent.description} />
@@ -99,6 +101,20 @@ export function ChatAgentControl({ state, disabled }: {
         <AgentDescription id={descriptionId} description={selected?.description} />
       </div>
     </div>
+  )
+}
+
+function AgentAvatar({ url, className }: { url?: string | null; className: string }) {
+  const src = url?.trim()
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  // The adjacent name identifies the agent; don't announce the decorative image twice.
+  return (
+    <span aria-hidden="true" className={cn('inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-muted-foreground', className)}>
+      {src && src !== failedSrc ? (
+        <img key={src} src={src} alt="" referrerPolicy="no-referrer" className="size-full object-cover"
+          onError={() => setFailedSrc(src)} />
+      ) : <Bot aria-hidden className="size-4" />}
+    </span>
   )
 }
 

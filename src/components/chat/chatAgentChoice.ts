@@ -1,15 +1,9 @@
-// Presentation subset of the PMO GET /chat/agents response.
-export type ChatAgentLabel = {
-  id: string
-  name: string
-  description?: string | null
-  archived_at?: string | null
-}
+import type { ChatAgent } from '@/types/chat'
 
 export type ChatAgentControlState =
   | {
       kind: 'draft'
-      agents: readonly ChatAgentLabel[]
+      agents: readonly ChatAgent[]
       selectedId: string | null
       onSelect: (agentId: string) => void
       loading?: boolean
@@ -19,7 +13,7 @@ export type ChatAgentControlState =
     }
   | {
       kind: 'session'
-      agent: ChatAgentLabel | null
+      agent: ChatAgent | null
       readOnly?: boolean
     }
 
