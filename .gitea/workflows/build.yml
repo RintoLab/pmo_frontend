@@ -15,10 +15,11 @@ defaults:
     shell: bash
 
 jobs:
-  test:
+  compile:
     if: ${{ !github.event.deleted }}
     runs-on: node-24.10
-    timeout-minutes: 15
+    container: gitea.kenton.wang/rinto/node@sha256:0fb0869210bff943c4f72e66bdeac3ef7552ee0870f0191c0cad4e458f123961
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
@@ -43,35 +44,48 @@ jobs:
           esac
           printf 'version=%s\ntag=%s\n' "$version" "$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Run frontend tests
+      - name: Test, compile and archive packaging inputs
         run: |
           set -euo pipefail
-          corepack enable
-          corepack prepare pnpm@11.18.0 --activate
-          pnpm install --frozen-lockfile
-          pnpm test
+          corepack pnpm@11.18.0 install --frozen-lockfile
+          corepack pnpm@11.18.0 test
+          corepack pnpm@11.18.0 run build
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$work/context/deploy/nginx" "$work/compiled/app"
+          cp Dockerfile "$work/context/"
+          cp deploy/nginx/{compose-upstream.conf,pmo_frontend.conf.template} "$work/context/deploy/nginx/"
+          mv dist "$work/compiled/app/"
+          tar --create --file image-input.tar --directory "$work" context compiled
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-input
+          path: image-input.tar
+          if-no-files-found: error
+          retention-days: 3
 
   build:
-    needs: test
-    runs-on: pmo-docker
+    needs: compile
+    runs-on: image-builder
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
+          name: image-input
+          path: handoff
 
-      - name: Build, publish and record the registry digest
+      - name: Assemble and publish the image
         env:
+          VERSION: ${{ needs.compile.outputs.version }}
+          TAG: ${{ needs.compile.outputs.tag }}
           REGISTRY_USER: ${{ secrets.PMO_REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.PMO_REGISTRY_PUSH_TOKEN }}
-          VERSION: ${{ needs.test.outputs.version }}
-          TAG: ${{ needs.test.outputs.tag }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           if [[ "$TAG" == latest ]]; then
             # A queued or retried run must not replace a newer main image.
-            tip="$(git ls-remote --exit-code origin refs/heads/main)"
+            tip="$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main)"
             if [[ "${tip%%$'\t'*}" != "$GITHUB_SHA" ]]; then
               echo 'Skipping superseded main commit; latest was not changed.'
               exit 0
@@ -81,16 +95,24 @@ jobs:
           : "${REGISTRY_TOKEN:?set PMO_REGISTRY_PUSH_TOKEN}"
           umask 077
           work="$(mktemp -d)"
-          trap 'rm -rf -- "$work"' EXIT
+          builder="pmo-frontend-${GITHUB_RUN_ID}-${BASHPID}"
           export DOCKER_CONFIG="$work/docker"
-          mkdir "$DOCKER_CONFIG"
+          mkdir -p "$DOCKER_CONFIG" "$work/input"
+          trap 'docker buildx rm "$builder" || true; rm -rf -- "$work"' EXIT
+          # Keep runtime file modes even though the temporary credential directory is private.
+          tar --extract --file handoff/image-input.tar --directory "$work/input" --no-same-owner --same-permissions
+          docker buildx create --name "$builder" --driver docker-container \
+            --driver-opt image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
           registry=gitea.kenton.wang
           image="$registry/rinto/pmo_frontend"
           printf '%s' "$REGISTRY_TOKEN" | docker login "$registry" --username "$REGISTRY_USER" --password-stdin
-          docker buildx build --push --tag "$image:$TAG" \
+          docker buildx build --builder "$builder" --platform linux/amd64 --provenance=false \
+            --build-context "build=$work/input/compiled" \
             --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --metadata-file "$work/metadata.json" .
-
-          digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$work/metadata.json")"
+            --push --tag "$image:$TAG" \
+            --metadata-file "$work/metadata.json" "$work/input/context"
+          digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$work/metadata.json")" ||
+            { echo 'Missing or invalid Buildx image digest.' >&2; exit 1; }
           printf 'Published %s:%s\nDeploy image: %s@%s\n' "$image" "$TAG" "$image" "$digest"
