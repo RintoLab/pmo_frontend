@@ -15,18 +15,28 @@ function TargetResult({
   ruleId,
   reload,
   targets,
+  targetsKnown,
   busy,
 }: {
   row: Delivery
   ruleId: string
   reload: () => void
   targets: Target[]
+  targetsKnown: boolean
   busy: boolean
 }) {
   const { t, locale } = useI18n()
   const [working, setWorking] = useState(false),
     [error, fail] = useState(''),
     [notice, setNotice] = useState(false)
+  const channelName =
+    row.channel === 'feishu'
+      ? t('notifications.bot')
+      : row.channel === 'webhook'
+        ? t('notifications.hook')
+        : row.channel
+  const target = targets.find((x) => x.id === row.targetId)
+  const missingBot = targetsKnown && row.channel === 'feishu' && !target
   async function retry() {
     setWorking(true)
     fail('')
@@ -36,7 +46,8 @@ function TargetResult({
       setNotice(true)
       reload()
     } catch (e) {
-      fail(notifyErrorCode(e))
+      const code = notifyErrorCode(e)
+      fail(code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
       reload() // A conflicting retry may have been accepted from another session.
     } finally {
       setWorking(false)
@@ -56,13 +67,14 @@ function TargetResult({
     <li className="space-y-1 rounded border border-border bg-card p-3">
       <div className="flex flex-wrap items-center gap-2">
         <strong className="break-all">
-          {row.name || targets.find((x) => x.id === row.targetId)?.name || row.targetId}
+          {row.name || target?.name || (missingBot ? t('notifications.bot') : row.targetId)}
         </strong>
         <Status value={working ? 'retrying' : status} />
         <span className={small}>
-          {row.channel === 'feishu' ? t('notifications.bot') : row.channel === 'webhook' ? t('notifications.hook') : row.channel} · {t('notifications.attempts', { n: row.attempts })}
+          {!missingBot && `${channelName} · `}
+          {t('notifications.attempts', { n: row.attempts })}
         </span>
-        {row.state === 'failed' && (
+        {row.state === 'failed' && !missingBot && (
           <Button
             size="sm"
             className="ml-auto"
@@ -74,13 +86,25 @@ function TargetResult({
           </Button>
         )}
       </div>
+      {missingBot && (
+        <div className={small}>
+          <p>{t('notifications.botUnavailable')}</p>
+          <code className="break-all">{row.targetId}</code>
+        </div>
+      )}
       {row.reason && <p className={`${small} break-all`}>{row.reason}</p>}
       <ol className={small}>
         {row.log?.map((a) => (
           <li key={a.number} className="flex flex-wrap items-center gap-2">
             <strong>#{a.number}</strong>
             <time>{formatDateTime(a.finished_at ?? a.started_at, locale)}</time>
-            <span>{a.state === 'succeeded' ? t('notifications.success') : a.state === 'failed' ? t('notifications.failed') : a.state}</span>
+            <span>
+              {a.state === 'succeeded'
+                ? t('notifications.success')
+                : a.state === 'failed'
+                  ? t('notifications.failed')
+                  : a.state}
+            </span>
             {a.detail?.http_status && <code>HTTP {a.detail.http_status}</code>}
             {a.reason && <span>{a.reason}</span>}
             {a.detail?.message_id && <code className="break-all">{a.detail.message_id}</code>}
@@ -100,7 +124,17 @@ function TargetResult({
     </li>
   )
 }
-export function History({ rule, targets, back }: { rule: Rule; targets: Target[]; back: () => void }) {
+export function History({
+  rule,
+  targets,
+  targetsKnown,
+  back,
+}: {
+  rule: Rule
+  targets: Target[]
+  targetsKnown: boolean
+  back: () => void
+}) {
   const { t, locale } = useI18n()
   const [offset, setOffset] = useState(0)
   const load = useCallback((s: AbortSignal) => notifications.history(rule.id, s, offset), [rule.id, offset])
@@ -180,6 +214,7 @@ export function History({ rule, targets, back }: { rule: Rule; targets: Target[]
                 key={d.id}
                 row={d}
                 targets={targets}
+                targetsKnown={targetsKnown}
                 ruleId={rule.id}
                 reload={reload}
                 busy={state.loading || !!state.error}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Bot, Copy } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -42,11 +42,12 @@ function BindingCode({ issued }: { issued: NotifyChallenge }) {
 }
 
 export function NotifyBotCard({
-  bot, stale, onRefresh, idPrefix = 'notify-bot',
+  bot, stale, onRefresh, idPrefix = 'notify-bot', actions,
 }: {
   bot: NotifyBot
   stale: boolean
   idPrefix?: string
+  actions?: ReactNode
   onRefresh: (updated?: NotifyBot) => void
 }) {
   const { t, locale } = useI18n()
@@ -151,6 +152,7 @@ export function NotifyBotCard({
             }
           }}>{t('feishuNotify.test')}</Button>
         )}
+        {actions}
       </div>
       {confirmation && (
         <ConfirmDialog

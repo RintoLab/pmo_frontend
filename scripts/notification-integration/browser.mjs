@@ -150,6 +150,90 @@ try {
     await page.locator('summary').click()
     await page.getByText('2 / 2 个目标成功').waitFor()
     await page.getByText('Bot A', { exact: true }).waitFor()
+  } else if (phase === 'delete-blockers') {
+    await card('仅发 Bot').getByRole('switch').click()
+    await card('仅发 Bot').getByText('已停用', { exact: true }).waitFor()
+    const headers = { Authorization: `Bearer ${process.env.SANDBOX_ACTOR_TOKEN}` }
+    const rulesRoot = `${backend}/api/v1/notifications/rules`
+    const { rules } = await (await page.request.get(rulesRoot, { headers })).json()
+    const original = rules.find((r) => r.name === '仅发 Bot')
+    await page.getByRole('button', { name: /输出目标/ }).click()
+    await btn('删除 Bot：Bot A').focus()
+    await page.keyboard.press('Enter')
+    await dialog.getByText('仅发 Bot', { exact: true }).waitFor()
+    await dialog.getByText('已停用', { exact: true }).waitFor()
+    assert.equal(await btn('删除 Bot', dialog).count(), 0)
+    await shot('bot-delete-references')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+
+    await page
+      .getByRole('button', { name: /通知规则/ })
+      .first()
+      .click()
+    await btn('编辑规则 · 仅发 Bot').click()
+    await dialog.getByRole('checkbox', { name: /Bot A/ }).uncheck()
+    await dialog.getByRole('checkbox', { name: /工单接收器/ }).check()
+    await btn('保存规则', dialog).click()
+    await dialog.waitFor({ state: 'hidden' })
+    const { rules: updated } = await (await page.request.get(rulesRoot, { headers })).json()
+    const saved = updated.find((r) => r.id === original.id)
+    await page.getByRole('button', { name: /输出目标/ }).click()
+    await btn('删除 Bot：Bot A').click()
+
+    // Simulate a concurrent edit after the confirmation opens. Verify the real combined 409.
+    const setTargets = async ({ name, enabled, events, target_ids }) =>
+      assert.equal(
+        (
+          await page.request.put(`${rulesRoot}/${original.id}`, {
+            headers,
+            data: { name, enabled, events, target_ids },
+          })
+        ).status(),
+        200,
+      )
+    await setTargets(original)
+    await btn('删除 Bot', dialog).click()
+    await dialog.getByText('仅发 Bot', { exact: true }).waitFor()
+    await dialog.getByText(/还有在途投递/).waitFor()
+    assert.equal(await btn('删除 Bot', dialog).count(), 0)
+    await setTargets(saved)
+    await btn('关闭', dialog).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await page.reload()
+    await btn('删除 Bot：Bot A').click()
+    await btn('删除 Bot', dialog).click()
+    await dialog.getByText(/还有在途投递/).waitFor()
+    assert.equal(await dialog.getByText('仅发 Bot', { exact: true }).count(), 0)
+    await shot('bot-delete-in-flight')
+  } else if (phase === 'delete-final') {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: /输出目标/ }).click()
+    await btn('删除 Bot：Bot A').click()
+    await shot('mobile-bot-delete-confirm')
+    await btn('删除 Bot', dialog).click()
+    await page.getByText('已从 PMO 删除「Bot A」。', { exact: true }).waitFor()
+    await card('Bot A').waitFor({ state: 'hidden' })
+    await card('Bot B').waitFor()
+    await page.waitForFunction(() => document.activeElement?.textContent?.includes('添加飞书 Bot'))
+    assert(await page.locator('main').evaluate((e) => e.scrollWidth <= e.clientWidth))
+    await page
+      .getByRole('button', { name: /通知规则/ })
+      .first()
+      .click()
+    await btn('编辑规则 · 仅发 Bot').click()
+    assert.equal(await dialog.getByRole('checkbox', { name: /Bot A/ }).count(), 0)
+    await dialog.getByRole('checkbox', { name: /Bot B/ }).waitFor()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await btn('查看发送历史 ›', card('仅发 Bot')).click()
+    const entry = page.locator('details').filter({ hasText: '0 / 1 个目标成功' })
+    await entry.locator('summary').click()
+    await entry.getByText('此飞书 Bot 不再是可用的输出目标。').waitFor()
+    await entry.getByText('#1', { exact: true }).waitFor()
+    assert.equal(await btn('仅重试此目标', entry).count(), 0)
+    await entry.getByText('#1', { exact: true }).scrollIntoViewIfNeeded()
+    await shot('mobile-retired-bot-history')
   } else throw new Error('Unexpected phase')
   assert.deepEqual(errors, [])
   console.log(`PASS ${phase}: Chromium → Phoenix ${new URL(backend).port} → disposable PostgreSQL`)

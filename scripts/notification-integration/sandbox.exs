@@ -53,7 +53,7 @@ defmodule NotificationBrowserTest do
   end
 
   @tag :tmp_dir
-  test "browser configures overlapping rules and retries one real HTTP delivery", %{tmp_dir: dir} do
+  test "browser configures rules, retries one delivery, and safely removes a bot", %{tmp_dir: dir} do
     key = Path.join(dir, "key")
     File.write!(key, Base.encode64(:crypto.strong_rand_bytes(32)))
     File.chmod!(key, 0o600)
@@ -66,6 +66,7 @@ defmodule NotificationBrowserTest do
 
     Application.put_env(:rinto_pmo, :event_links, %{"issue" => "https://multica.example/issue/"})
     pid = self()
+    failure = start_supervised!({Agent, fn -> false end}, id: :failure)
     Req.Test.set_req_test_to_shared()
 
     Req.Test.stub(__MODULE__, fn conn ->
@@ -77,7 +78,12 @@ defmodule NotificationBrowserTest do
           {:ok, body, conn} = Plug.Conn.read_body(conn)
           %{"receive_id" => name, "uuid" => uuid} = Jason.decode!(body)
           send(pid, {:card, name, uuid})
-          Req.Test.json(conn, %{code: 0, data: %{message_id: "om-sandbox"}})
+
+          if name == "Bot A" and Agent.get(failure, & &1) do
+            conn |> Plug.Conn.put_status(403) |> Req.Test.json(%{})
+          else
+            Req.Test.json(conn, %{code: 0, data: %{message_id: "om-sandbox"}})
+          end
       end
     end)
 
@@ -154,5 +160,38 @@ defmodule NotificationBrowserTest do
     assert_receive {:event, [_]}
     refute_received {:card, _, _}
     refute_received {:event, _}
+
+    Agent.update(failure, fn _ -> true end)
+
+    assert %{status: 202, body: %{"receipt_id" => receipt}} =
+             Req.post!(endpoint <> "/webhook",
+               json: %{event | event_id: "pending-when-removing-bot"}
+             )
+
+    assert %{success: 1} = Oban.drain_queue(queue: :default)
+
+    browser("delete-blockers", endpoint, receiver)
+    assert {:ok, _} = Notify.bot(a_bot.id)
+    Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:card, "Bot A", failed}
+    assert_receive {:event, [_]}
+    browser("delete-final", endpoint, receiver)
+
+    assert %{status: 404} =
+             Req.delete!(endpoint <> "/api/v1/notify/bots/" <> a_bot.id, headers: auth)
+
+    assert %{status: 200, body: %{"deliveries" => deliveries}} =
+             Req.get!(endpoint <> "/api/v1/notifications/receipts/" <> receipt, headers: auth)
+
+    assert %{"state" => "failed", "rule_id" => rule} =
+             Enum.find(deliveries, &(&1["delivery_id"] == failed))
+
+    assert %{status: 409, body: %{"error" => %{"code" => "not_retryable"}}} =
+             Req.post!(
+               endpoint <> "/api/v1/notifications/rules/#{rule}/deliveries/#{failed}/retry",
+               headers: auth
+             )
+
+    refute_received {:card, _, _}
   end
 end

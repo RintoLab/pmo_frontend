@@ -1,17 +1,18 @@
 import { useRef, useState } from 'react'
-import { Bot, Plus, Webhook } from 'lucide-react'
+import { Bot, Plus, Trash2, Webhook } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { formatDateTime } from '@/lib/format'
 import { useI18n, useT } from '@/i18n/context'
 import { notifications } from '@/api/notifications'
-import { notifyErrorCode } from '@/api/feishuNotify'
+import { notifyErrorCode, type NotifyBot } from '@/api/feishuNotify'
 import { NotifyBotCard } from '../notify/NotifyBotCard'
 import { NotifyRegistrationPanel } from '../notify/NotifyRegistrationPanel'
 import { NotifyError } from '../notify/NotifyError'
 import { useNotifyBots } from '../notify/useNotifyBots'
-import type { Target } from './model'
+import { DeleteBotDialog } from './DeleteBotDialog'
+import type { Rule, Target } from './model'
 import { panel, Section, small, Status } from './shared'
 
 function HookEditor({
@@ -157,18 +158,29 @@ function HookTest({ target, stale, reload }: { target: Target; stale: boolean; r
 }
 export function Targets({
   targets,
+  rules,
   reload,
+  refreshRules,
   stale,
 }: {
   targets: Target[]
+  rules?: Rule[]
   reload: () => void
+  refreshRules: () => void
   stale: boolean
 }) {
   const t = useT(),
     bots = useNotifyBots()
   const [dialog, setDialog] = useState<'bot' | 'webhook' | null>(null),
     [editing, edit] = useState<Target>()
+  const [candidate, setCandidate] = useState<NotifyBot | null>(null)
+  const [notice, setNotice] = useState('')
+  const addBot = useRef<HTMLButtonElement>(null)
   const opener = useRef<HTMLElement | null>(null)
+  const selectedTargets = new Set(
+    targets.filter((t) => candidate && t.botId === candidate.id).map((t) => t.id),
+  )
+  const references = (rules ?? []).filter((r) => r.targetIds.some((id) => selectedTargets.has(id)))
   function open(kind: 'bot' | 'webhook', el: HTMLElement, target?: Target) {
     opener.current = el
     edit(target)
@@ -182,13 +194,18 @@ export function Targets({
       <Section
         title={t('notifications.bot')}
         action={
-          <Button onClick={(e) => open('bot', e.currentTarget)}>
+          <Button ref={addBot} onClick={(e) => open('bot', e.currentTarget)}>
             <Plus />
             {t('notifications.addBot')}
           </Button>
         }
       >
         <p className={small}>{t('notifications.independent')}</p>
+        {notice && (
+          <p role="status" className="text-success">
+            {notice}
+          </p>
+        )}
         {bots.error && (
           <div>
             <NotifyError code={bots.error} />
@@ -202,7 +219,27 @@ export function Targets({
         <div className="grid gap-3 min-[980px]:grid-cols-2">
           {bots.bots?.map((bot) => (
             <div className="space-y-1" key={bot.id}>
-              <NotifyBotCard bot={bot} stale={!!bots.error} onRefresh={bots.refresh} />
+              <NotifyBotCard
+                bot={bot}
+                stale={!!bots.error}
+                onRefresh={bots.refresh}
+                actions={
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={bots.refreshing || !!bots.error}
+                    aria-label={t('notifications.deleteBotNamed', { name: bot.name })}
+                    onClick={(e) => {
+                      opener.current = e.currentTarget
+                      setNotice('')
+                      setCandidate(bot)
+                    }}
+                  >
+                    <Trash2 />
+                    {t('notifications.deleteBot')}
+                  </Button>
+                }
+              />
               {refCount(
                 targets.filter((x) => x.botId === bot.id).reduce((n, x) => n + (x.ruleCount ?? 0), 0),
               )}
@@ -238,6 +275,32 @@ export function Targets({
           ))}
         </div>
       </Section>
+      {candidate && (
+        <DeleteBotDialog
+          bot={candidate}
+          knownRefs={references}
+          close={() => {
+            setCandidate(null)
+            refreshRules()
+            reload()
+          }}
+          onRemoved={(gone) => {
+            setCandidate(null)
+            setNotice(
+              t(gone ? 'notifications.deleteBotGone' : 'notifications.deleteBotDone', {
+                name: candidate.name,
+              }),
+            )
+            bots.refresh()
+            reload()
+            refreshRules()
+          }}
+          restoreFocus={(removed) => {
+            if (removed || !opener.current?.isConnected) addBot.current?.focus()
+            else opener.current.focus()
+          }}
+        />
+      )}
       {dialog === 'webhook' && (
         <HookEditor target={editing} opener={opener.current} close={() => setDialog(null)} reload={reload} />
       )}

@@ -92,6 +92,7 @@ export function NotificationsPage() {
             key={history.id}
             rule={rules.data?.find((r) => r.id === history.id) ?? history}
             targets={targets.data ?? []}
+            targetsKnown={!!targets.data && !targets.loading && !targets.error}
             back={() => {
               showHistory(null)
               rules.reload()
@@ -155,6 +156,8 @@ export function NotificationsPage() {
           <ReadState state={targets} />
           <Targets
             targets={targets.data ?? []}
+            rules={rules.error ? undefined : rules.data}
+            refreshRules={rules.reload}
             reload={targets.reload}
             stale={targets.loading || !!targets.error}
           />

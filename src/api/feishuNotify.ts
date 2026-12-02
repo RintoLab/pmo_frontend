@@ -40,6 +40,7 @@ export const feishuNotify = {
   listBots: (signal?: AbortSignal) => api.get<{ bots: NotifyBot[] }>(bots, signal),
   beginBinding: (bot: NotifyBot, signal?: AbortSignal) =>
     api.post<NotifyChallenge>(`${botPath(bot)}/binding`, binding(bot), signal),
+  deleteBot: (id: string) => api.delete(`${bots}/${encodeURIComponent(id)}`),
   test: (bot: NotifyBot, signal?: AbortSignal) =>
     api.post<NotifyBot>(`${botPath(bot)}/test`, binding(bot), signal),
 }
