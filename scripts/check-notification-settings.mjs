@@ -8,10 +8,15 @@ import { preview } from 'vite'
 
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+const gitea = [
+  { type: 'gitea.workflow_run.started', zh: '工作流开始', en: 'Workflow started', rule: '仅通知开始' },
+  { type: 'gitea.workflow_run.completed', zh: '工作流结束', en: 'Workflow completed', rule: '仅通知结束' },
+]
 const events = [
   { source: 'pmo', type: 'document.created' },
   { source: 'pmo', type: 'document.published' },
   { source: 'external/multica', type: 'conversation.stage_completed' },
+  ...gitea.map(({ type }) => ({ source: 'external/gitea', type })),
 ]
 const targets = [
   { id: 'a', channel: 'feishu', bot_id: 'A', binding_version: 1, name: '运维群', ready: true, enabled: true },
@@ -92,7 +97,7 @@ try {
         failSave = false
         return send({ error: { code: 'validation_error' } }, 422)
       }
-      const row = { id: 'new', ...req.postDataJSON() }
+      const row = { id: rules.length === 2 ? 'new' : `new-${rules.length}`, ...req.postDataJSON() }
       rules.push(row)
       ruleWrites++
       return send(row, 201)
@@ -260,9 +265,52 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
   await shot('mobile-dark')
+
+  // Each catalog event can be subscribed to on its own; the mock stores the actual POST body.
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  const workflowChoice = (label) => dialog.getByRole('checkbox', { name: new RegExp(`^${label}`) })
+  for (const event of gitea) {
+    await create.click()
+    await dialog.getByText('Gitea', { exact: true }).waitFor()
+    await name.fill(event.rule)
+    await workflowChoice(event.zh).check()
+    assert(!(await workflowChoice(gitea.find((other) => other !== event).zh).isChecked()))
+    await dialog.getByRole('checkbox', { name: /运维群/ }).check()
+    await button('保存规则', dialog).click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(rules.find((r) => r.name === event.rule).events, [event.type])
+  }
+  assert.deepEqual(rules[0].events, ['conversation.stage_completed'])
+
+  await page.reload()
+  await search.fill('Gitea')
+  for (const { language, editLabel } of [
+    { language: 'zh', editLabel: '编辑规则' },
+    { language: 'en', editLabel: 'Edit rule' },
+  ]) {
+    for (const event of gitea) {
+      await page.getByRole('article', { name: event.rule }).getByText(`Gitea · ${event[language]}`, { exact: true }).waitFor()
+    }
+    await shot(`gitea-rules-${language}`)
+    for (const event of gitea) {
+      await button(`${editLabel} · ${event.rule}`).click()
+      await dialog.getByText('Gitea', { exact: true }).waitFor()
+      for (const candidate of gitea) {
+        assert.equal(await workflowChoice(candidate[language]).isChecked(), candidate === event)
+      }
+      if (event === gitea[1]) await shot(`gitea-editor-${language}`)
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
+    if (language === 'zh') {
+      await button('切换语言，当前：简体中文').click()
+      await page.getByRole('menuitemradio', { name: 'English' }).click()
+    }
+  }
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: single + multi-target, draft validation/recovery, keyboard, history/retry, B registration/binding/test, desktop + 390px (isolated HTTP fixtures)',
+    'PASS: rule/target/history regressions, desktop + 390px, independent Gitea subscriptions with original keys and zh-CN/en-US labels after reopening (isolated HTTP fixtures)',
   )
 } finally {
   await browser?.close()

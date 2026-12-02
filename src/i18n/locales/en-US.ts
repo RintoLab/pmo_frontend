@@ -420,6 +420,8 @@ const dict: Record<MessageKey, string> = {
   'notifications.created': "Document created",
   'notifications.published': "Document published",
   'notifications.conversation': "Conversation turn completed",
+  'notifications.giteaWorkflowStarted': "Workflow started",
+  'notifications.giteaWorkflowCompleted': "Workflow completed",
   'notifications.testHook': "Test webhook",
   'notifications.order': "Sort",
   'notifications.recent': "Most recently triggered",
