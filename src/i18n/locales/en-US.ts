@@ -1917,15 +1917,6 @@ const dict: Record<MessageKey, string> = {
   'knowledge.action.unknown': 'The action result could not be confirmed. Check the record’s refreshed state.',
   'knowledge.action.conflict': 'The action conflicted with the current record. Reload before deciding what to do next.',
   'knowledge.action.reload': 'Reload record',
-  'knowledge.session.https': 'Human confirmation and fact archiving require PMO and its API to use the same HTTPS origin.',
-  'knowledge.session.statusLoading': 'Checking human confirmation configuration…',
-  'knowledge.session.statusError': 'Could not check human confirmation configuration.',
-  'knowledge.session.unconfigured': 'Human confirmation credentials have not been configured.',
-  'knowledge.session.title': 'Verify human confirmation session',
-  'knowledge.session.description': 'Verify your credential for {action} on {target}. The session lasts 15 minutes.',
-  'knowledge.session.credential': 'Personal credential',
-  'knowledge.session.verify': 'Verify',
-  'knowledge.session.verified': 'Session verified. Submit the original action when ready.',
 }
 
 export default dict

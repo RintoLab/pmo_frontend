@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { archiveFact, confirmFact, getConfirmationConfigured, getFact, listHabits, startConfirmationSession } from '@/api/knowledge'
+import { archiveFact, confirmFact, confirmHabit, getFact, listHabits } from '@/api/knowledge'
 
-const secureLocation = new URL('https://pmo.example.test/habits')
-
-function stubFetch(body: unknown) {
-  const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(body))
+function stubFetch(body: unknown, status = 200) {
+  const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(body, { status }))
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
 }
@@ -23,89 +21,45 @@ describe('knowledge API', () => {
     ])
   })
 
-  it.each([null, 'seen-current'])('submits only the seen revision and the expected current %j', async (expected) => {
-    vi.stubGlobal('location', secureLocation)
-    const fetchMock = stubFetch({})
-    await confirmFact('project', 'fact', 'seen-candidate', expected, 'csrf')
+  const actions = [
+    ['confirm a habit', () => confirmHabit('habit/one'), '/habits/habit%2Fone/confirm', {}],
+    ['confirm a first revision', () => confirmFact('project/one', 'fact/one', 'candidate/one', null),
+      '/projects/project%2Fone/facts/fact%2Fone/revisions/candidate%2Fone/confirm', { expected_current_revision_id: null }],
+    ['confirm a correction', () => confirmFact('project', 'fact', 'seen-candidate', 'seen-current'),
+      '/projects/project/facts/fact/revisions/seen-candidate/confirm', { expected_current_revision_id: 'seen-current' }],
+    ['archive just the selected fact', () => archiveFact('project', 'fact'),
+      '/projects/project/facts/archive', { ids: ['fact'] }],
+  ] as const
 
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      '/api/v1/projects/project/facts/fact/revisions/seen-candidate/confirm',
-      expect.objectContaining({
-        method: 'POST',
-        credentials: 'same-origin',
-        redirect: 'error',
-        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf' }),
-        body: JSON.stringify({ expected_current_revision_id: expected }),
-      }),
-    )
+  it.each(actions)('can %s with ordinary API authentication only', async (_name, invoke, path, body) => {
+    vi.stubGlobal('__RINTO_CONFIG__', { apiToken: 'ordinary-test-token' })
+    vi.stubGlobal('location', new URL('http://localhost/habits'))
+    const response = { id: 'fixture' }
+    const fetchMock = stubFetch(response)
+
+    await expect(invoke()).resolves.toEqual(response)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/api/v1${path}`, expect.objectContaining({
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ordinary-test-token',
+      },
+      body: JSON.stringify(body),
+    }))
   })
 
-  it('uses the human session and sends just the selected fact for archive', async () => {
-    vi.stubGlobal('location', secureLocation)
-    const fetchMock = stubFetch({})
-    await archiveFact('project', 'fact', 'csrf')
-
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      '/api/v1/projects/project/facts/archive',
-      expect.objectContaining({
-        method: 'POST', body: '{"ids":["fact"]}',
-        headers: expect.objectContaining({ 'X-CSRF-Token': 'csrf' }),
-      }),
-    )
+  it.each(actions)('propagates ordinary authentication failure when trying to %s', async (_name, invoke) => {
+    const fetchMock = stubFetch({ error: 'unauthorized' }, 401)
+    await expect(invoke()).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it.each([true, false])('reads configured=%s without exchanging a credential', async (configured) => {
-    vi.stubGlobal('__RINTO_CONFIG__', { apiToken: 'shared-test-token' })
-    const fetchMock = stubFetch({ configured })
-    const { signal } = new AbortController()
-    await expect(getConfirmationConfigured(signal)).resolves.toBe(configured)
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      '/api/v1/confirmation-session',
-      expect.objectContaining({
-        method: 'GET', credentials: 'omit', signal, body: undefined,
-        headers: { Accept: 'application/json', Authorization: 'Bearer shared-test-token' },
-      }),
-    )
-    expect(fetchMock.mock.calls[0]?.[1]?.headers).not.toHaveProperty('X-CSRF-Token')
-  })
-
-  it.each([null, {}, { configured: 'false' }])('rejects invalid status data %j instead of inferring unconfigured', async (body) => {
-    stubFetch(body)
-    await expect(getConfirmationConfigured()).rejects.toMatchObject({ code: 'invalid_response' })
-  })
-
-  it('keeps a status request error distinct from configured=false', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'unauthorized' }, { status: 401 })))
-    await expect(getConfirmationConfigured()).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
-  })
-
-  it('exchanges the credential using the Phoenix session request and expiry in seconds', async () => {
-    vi.stubGlobal('location', secureLocation)
-    const startedAt = vi.spyOn(Date, 'now').mockReturnValue(1_000)
-    try {
-      const fetchMock = stubFetch({ csrf_token: 'csrf', expires_in: 900 })
-      await expect(startConfirmationSession('test credential')).resolves.toEqual({
-        csrf_token: 'csrf', expiresAt: 901_000,
-      })
-      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-        '/api/v1/confirmation-session',
-        expect.objectContaining({
-          method: 'POST', credentials: 'same-origin', redirect: 'error',
-          body: JSON.stringify({ confirmation_token: 'test credential' }),
-        }),
-      )
-    } finally {
-      startedAt.mockRestore()
-    }
-  })
-
-  it('does not send the independent credential over HTTP', async () => {
-    vi.stubGlobal('location', new URL('http://pmo.example.test/habits'))
-    const fetchMock = stubFetch({})
-    await expect(startConfirmationSession('test credential')).rejects.toMatchObject({
-      code: 'confirmation_https_required',
-    })
-    expect(fetchMock).not.toHaveBeenCalled()
+  it('propagates a version conflict without retrying the mutation', async () => {
+    const fetchMock = stubFetch({ error: 'fact_revision_conflict' }, 409)
+    await expect(confirmFact('project', 'fact', 'seen-candidate', 'seen-current'))
+      .rejects.toMatchObject({ status: 409, code: 'fact_revision_conflict' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('refuses to enable confirmation for an inconsistent fact snapshot', async () => {

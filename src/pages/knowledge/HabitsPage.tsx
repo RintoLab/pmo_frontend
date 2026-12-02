@@ -196,10 +196,9 @@ function HabitRecord({ id }: { id: string }) {
                   variant="primary"
                   loading={action.busy}
                   disabled={action.disabled}
-                  onClick={(event) => void action.submit({
-                    id: 'habit.confirm', label: 'knowledge.habit.confirm',
-                    target: habit.body.slice(0, 80), run: (csrf) => confirmHabit(habit.id, csrf),
-                  }, event.currentTarget)}
+                  onClick={() => void action.submit({
+                    id: 'habit.confirm', run: () => confirmHabit(habit.id),
+                  })}
                 >
                   {t('knowledge.habit.confirm')}
                 </Button>

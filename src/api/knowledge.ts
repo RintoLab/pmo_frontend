@@ -1,6 +1,5 @@
-import { api, apiRequest } from '@/api/client'
+import { api } from '@/api/client'
 import { ApiError } from '@/api/errors'
-import { config } from '@/config'
 import { getActiveLocale, translate } from '@/i18n'
 
 export type SourceAudit = {
@@ -70,8 +69,6 @@ export type FactMatch = {
   applies_to: string | null
   evidence: { fact_id: string; revision_id: string }
 }
-
-export type ConfirmationSession = { csrf_token: string; expiresAt: number }
 
 type HabitFilters = { confirmed?: boolean; archived?: boolean }
 
@@ -153,56 +150,8 @@ export function searchFacts(projectId: string, q: string, signal?: AbortSignal) 
   return readList<FactMatch>(`${factsPath(projectId)}/search?${query}`, signal)
 }
 
-export async function getConfirmationConfigured(signal?: AbortSignal) {
-  const data = await apiRequest<{ configured?: unknown } | null>('/confirmation-session', {
-    signal,
-    credentials: 'omit',
-  })
-  if (typeof data?.configured !== 'boolean') invalidResponse()
-  return data.configured
-}
-
-export function canUseConfirmationSession() {
-  const { location } = globalThis
-  if (location?.protocol !== 'https:') return false
-  try {
-    const apiUrl = new URL(config.apiBaseUrl, location.href)
-    return apiUrl.origin === location.origin && !apiUrl.username && !apiUrl.password
-  } catch {
-    return false
-  }
-}
-
-function confirmationRequest<T>(path: string, body: unknown, csrfToken?: string, signal?: AbortSignal) {
-  if (!canUseConfirmationSession()) {
-    throw new ApiError({
-      status: 0,
-      code: 'confirmation_https_required',
-      message: translate(getActiveLocale(), 'knowledge.session.https'),
-    })
-  }
-  return apiRequest<T>(path, {
-    method: 'POST',
-    body,
-    signal,
-    redirect: 'error',
-    credentials: 'same-origin',
-    headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : undefined,
-  })
-}
-
-export async function startConfirmationSession(credential: string, signal?: AbortSignal) {
-  const startedAt = Date.now()
-  const data = await confirmationRequest<{ csrf_token: string; expires_in: number }>(
-    '/confirmation-session', { confirmation_token: credential }, undefined, signal,
-  )
-  if (typeof data?.csrf_token !== 'string' || !data.csrf_token ||
-    !Number.isSafeInteger(data.expires_in) || data.expires_in <= 0) invalidResponse()
-  return { csrf_token: data.csrf_token, expiresAt: startedAt + data.expires_in * 1000 }
-}
-
-export function confirmHabit(id: string, csrfToken: string) {
-  return confirmationRequest(`/habits/${encodeURIComponent(id)}/confirm`, {}, csrfToken)
+export function confirmHabit(id: string) {
+  return api.post(`/habits/${encodeURIComponent(id)}/confirm`, {})
 }
 
 export function confirmFact(
@@ -210,15 +159,13 @@ export function confirmFact(
   id: string,
   revisionId: string,
   expectedCurrentRevisionId: string | null,
-  csrfToken: string,
 ) {
-  return confirmationRequest(
+  return api.post(
     `${factPath(projectId, id)}/revisions/${encodeURIComponent(revisionId)}/confirm`,
     { expected_current_revision_id: expectedCurrentRevisionId },
-    csrfToken,
   )
 }
 
-export function archiveFact(projectId: string, id: string, csrfToken: string) {
-  return confirmationRequest(`${factsPath(projectId)}/archive`, { ids: [id] }, csrfToken)
+export function archiveFact(projectId: string, id: string) {
+  return api.post(`${factsPath(projectId)}/archive`, { ids: [id] })
 }

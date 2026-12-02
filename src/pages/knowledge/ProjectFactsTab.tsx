@@ -338,11 +338,10 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
                 variant="primary"
                 disabled={disabled}
                 loading={action.busy}
-                onClick={(event) => void action.submit({
-                  id: 'fact.confirm', label: 'knowledge.fact.confirm',
-                  target: `${fact.subject} (${candidate.id})`,
-                  run: (csrf) => confirmFact(project.id, fact.id, candidate.id, fact.current_revision_id, csrf),
-                }, event.currentTarget)}
+                onClick={() => void action.submit({
+                  id: 'fact.confirm',
+                  run: () => confirmFact(project.id, fact.id, candidate.id, fact.current_revision_id),
+                })}
               >
                 {t('knowledge.fact.confirm')}
               </Button>
@@ -410,13 +409,19 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
             title={t('knowledge.fact.archive')}
             actionId="fact.archive"
             confirmLabel={t('knowledge.fact.archiveThis')}
-            onCancel={() => { setArchiveOpen(false); archiveButton.current?.focus() }}
+            onCancel={() => setArchiveOpen(false)}
+            onCloseAutoFocus={(event) => {
+              const trigger = archiveButton.current
+              if (trigger && !trigger.disabled) {
+                event.preventDefault()
+                trigger.focus()
+              }
+            }}
             onConfirm={() => {
               setArchiveOpen(false)
               void action.submit({
-                id: 'fact.archive', label: 'knowledge.fact.archive',
-                target: fact.subject, run: (csrf) => archiveFact(project.id, fact.id, csrf),
-              }, archiveButton.current)
+                id: 'fact.archive', run: () => archiveFact(project.id, fact.id),
+              })
             }}
           >
             {t('knowledge.fact.archiveDescription')}
