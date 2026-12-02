@@ -1,4 +1,6 @@
-/** 从生成的运行时配置读取临时使用的后端 API Bearer token。 */
+import { config } from '@/config'
+
+/** Existing shared credential of this trusted browser origin (not a backend secret). */
 export function getApiToken(): string {
-  return globalThis.__RINTO_CONFIG__?.apiToken ?? ''
+  return config.apiToken
 }

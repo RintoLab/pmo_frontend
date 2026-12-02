@@ -7,11 +7,12 @@ RUN corepack pnpm@11.18.0 install --frozen-lockfile
 COPY index.html tsconfig.json vite.config.ts ./
 COPY src/ src/
 COPY --chown=node:node public/ public/
-COPY scripts/generate-runtime-config.mjs scripts/
 RUN corepack pnpm@11.18.0 run build
 
 FROM nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 COPY --from=build /app/dist /usr/share/nginx/html
+COPY src/runtime-config.mjs deploy/nginx/write-config.mjs /opt/pmo/
+COPY --chmod=755 deploy/nginx/40-browser-config.sh /docker-entrypoint.d/
 # Share the native origin's REST, WebSocket, SPA and cache rules.
 COPY deploy/nginx/compose-upstream.conf /etc/nginx/conf.d/upstream.conf
 COPY deploy/nginx/pmo_frontend.conf.template /tmp/frontend.conf

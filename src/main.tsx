@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from '@/App'
+import { loadRuntimeConfig } from '@/config'
 import { FlashProvider } from '@/components/ui/flash'
 import { I18nProvider } from '@/i18n/I18nProvider'
 import { ThemeProvider } from '@/theme/ThemeProvider'
@@ -35,16 +36,28 @@ if (!root) {
   throw new Error('Root element #root not found')
 }
 
-createRoot(root).render(
-  <StrictMode>
-    <BrowserRouter>
-      <I18nProvider>
-        <ThemeProvider>
-          <FlashProvider>
-            <App />
-          </FlashProvider>
-        </ThemeProvider>
-      </I18nProvider>
-    </BrowserRouter>
-  </StrictMode>,
-)
+async function start(container: HTMLElement) {
+  try {
+    await loadRuntimeConfig()
+  } catch {
+    container.setAttribute('role', 'alert')
+    container.textContent = '无法加载页面配置（/config.json）。请检查服务后刷新页面。'
+    return
+  }
+
+  createRoot(container).render(
+    <StrictMode>
+      <BrowserRouter>
+        <I18nProvider>
+          <ThemeProvider>
+            <FlashProvider>
+              <App />
+            </FlashProvider>
+          </ThemeProvider>
+        </I18nProvider>
+      </BrowserRouter>
+    </StrictMode>,
+  )
+}
+
+void start(root)

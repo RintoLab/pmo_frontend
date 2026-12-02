@@ -8,8 +8,10 @@
 !vite.config.ts
 !src/**
 !public/**
-!scripts/generate-runtime-config.mjs
+!deploy/nginx/write-config.mjs
+!deploy/nginx/40-browser-config.sh
 !deploy/nginx/pmo_frontend.conf.template
 !deploy/nginx/compose-upstream.conf
 public/runtime-config.js
+public/config.json
 **/.env*

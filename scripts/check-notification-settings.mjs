@@ -82,10 +82,9 @@ try {
       method = req.method()
     if (u.origin !== origin) return route.abort()
     const send = (json, status = 200) => route.fulfill({ json, status })
-    if (u.pathname === '/runtime-config.js')
+    if (u.pathname === '/config.json')
       return route.fulfill({
-        contentType: 'application/javascript',
-        body: "globalThis.__RINTO_CONFIG__={apiBaseUrl:'/api/v1'}",
+        json: { resourceLinkAllowedHosts: [] },
       })
     if (!u.pathname.startsWith('/api/')) return route.continue()
     const path = u.pathname.replace('/api/v1', '')

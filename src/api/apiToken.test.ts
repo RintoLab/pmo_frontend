@@ -1,15 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
+import { loadRuntimeConfig } from '@/config'
 import { getApiToken } from './apiToken'
 
-const originalConfig = globalThis.__RINTO_CONFIG__
-
-afterEach(() => {
-  globalThis.__RINTO_CONFIG__ = originalConfig
-})
-
 describe('apiToken', () => {
-  it('返回运行时配置中的 token', () => {
-    globalThis.__RINTO_CONFIG__ = { apiToken: 'test-token' }
+  it('reads only the current browser config', async () => {
+    await loadRuntimeConfig(async () => Response.json({ apiToken: 'test-token', resourceLinkAllowedHosts: [] }))
     expect(getApiToken()).toBe('test-token')
+    await loadRuntimeConfig(async () => Response.json({ resourceLinkAllowedHosts: [] }))
+    expect(getApiToken()).toBe('')
   })
 })

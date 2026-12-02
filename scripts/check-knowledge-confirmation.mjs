@@ -36,9 +36,9 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, origin)
     const path = url.pathname.slice('/api/v1'.length)
     if (!url.pathname.startsWith('/api/v1/')) {
-      if (url.pathname === '/runtime-config.js') {
-        res.writeHead(200, { 'content-type': 'text/javascript' })
-        return res.end('globalThis.__RINTO_CONFIG__ = {apiBaseUrl:"/api/v1", apiToken:"fixture-shared-token", socketUrl:"/socket", resourceLinkAllowedHosts:[]}')
+      if (url.pathname === '/config.json') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        return res.end(JSON.stringify({ apiToken: 'fixture-shared-token', resourceLinkAllowedHosts: [] }))
       }
       const filename = url.pathname.includes('.') ? resolve(root, '.' + url.pathname) : resolve(root, 'index.html')
       assert(filename.startsWith(root + '/'))

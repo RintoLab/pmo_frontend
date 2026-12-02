@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-beforeEach(() => {
-  vi.resetModules()
-  vi.stubGlobal('__RINTO_CONFIG__', {
+import { loadRuntimeConfig } from '@/config'
+
+beforeEach(async () => {
+  await loadRuntimeConfig(async () => Response.json({
     resourceLinkAllowedHosts: ['pmo.kenton.wang', 'localhost', '127.0.0.1', '[::1]'],
-  })
+  }))
   vi.stubGlobal('location', undefined)
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.resetModules()
 })
 
 describe('internal resource link origins', () => {
@@ -50,7 +50,9 @@ describe('internal resource link origins', () => {
   })
 
   it.each([undefined, {}, { resourceLinkAllowedHosts: [] }])('requires configuration even for production, localhost and the current host: %j', async (runtimeConfig) => {
-    vi.stubGlobal('__RINTO_CONFIG__', runtimeConfig)
+    const loading = loadRuntimeConfig(async () => Response.json(runtimeConfig ?? null))
+    if (runtimeConfig && 'resourceLinkAllowedHosts' in runtimeConfig) await loading
+    else await expect(loading).rejects.toThrow()
     vi.stubGlobal('location', { hostname: 'pmo.kenton.wang' })
     const { parseInternalResourceLink } = await import('@/lib/resourceLinks')
     expect(parseInternalResourceLink('https://pmo.kenton.wang/documents/example')).toBeNull()
@@ -62,9 +64,9 @@ describe('internal resource link origins', () => {
   })
 
   it('uses only runtime hosts and applies the policy to document parsing', async () => {
-    vi.stubGlobal('__RINTO_CONFIG__', {
+    await loadRuntimeConfig(async () => Response.json({
       resourceLinkAllowedHosts: [' DEV-TOOLS.EXAMPLE.COM ', 'stage.example.com'],
-    })
+    }))
     const { documentIdFromLink } = await import('@/lib/documentLinks')
     const id = '01a023db-4af3-7823-aeb7-0eff223473cf'
     expect(documentIdFromLink(`https://dev-tools.example.com/documents/${id}`)).toBe(id)
@@ -74,9 +76,9 @@ describe('internal resource link origins', () => {
   })
 
   it('does not interpret runtime entries as suffixes, URLs or wildcard patterns', async () => {
-    vi.stubGlobal('__RINTO_CONFIG__', {
+    await expect(loadRuntimeConfig(async () => Response.json({
       resourceLinkAllowedHosts: ['*.example.com', 'https://other.example.org', 'example.net:5173'],
-    })
+    }))).rejects.toThrow()
     const { parseInternalResourceLink } = await import('@/lib/resourceLinks')
     expect(parseInternalResourceLink('https://dev.example.com/documents/example')).toBeNull()
     expect(parseInternalResourceLink('https://other.example.org/documents/example')).toBeNull()
