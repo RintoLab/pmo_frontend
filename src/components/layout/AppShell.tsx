@@ -136,7 +136,7 @@ export function AppShell() {
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
-                    <NavLink to="/" aria-label={t('nav.home')} title={t('nav.home')} className="workbench-activity-item shrink-0 border-b border-border">
+                    <NavLink to="/" aria-label={t('nav.home')} title={t('nav.home')} className="workbench-activity-item workbench-topbar min-h-0 shrink-0 border-b border-border">
                       <span className="rounded-[4px] border border-input bg-card p-1 font-mono text-[10px] font-semibold text-heading">PM</span>
                     </NavLink>
                     <nav aria-label={t('nav.main')} className="flex flex-col py-1">
@@ -153,7 +153,7 @@ export function AppShell() {
                     <div className="mt-auto hidden flex-col py-1 min-[641px]:flex"><SettingsMenu variant="activity" /></div>
                   </aside>
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                    <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-muted px-2 max-[640px]:h-11">
+                    <div className="workbench-topbar flex shrink-0 items-center justify-between border-b border-border bg-muted px-2">
                       <div className="min-w-0">
                         <div ref={setTitle} className={cn('workbench-location-slot min-w-0', projectPicker && 'hidden')} />
                         <div className="workbench-location-fallback min-w-0"><WorkbenchShortPath label={label} /></div>
