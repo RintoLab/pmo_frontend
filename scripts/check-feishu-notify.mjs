@@ -14,18 +14,20 @@ const stamp = () => new Date(Date.now() + 300_000).toISOString()
 const fixtureCode = 'binding-fixture-not-a-real-code'
 const fixtureToken = 'fixture-actor-only'
 // Matches the verified upstream launcher path, with synthetic parameters only.
-const qrUrl = 'https://open.feishu.cn/page/launcher?user_code=fixture&createOnly=true'
+const qrUrl = id => `https://open.feishu.cn/page/launcher?user_code=fixture-${id}&createOnly=true`
 const rejectedUrl = 'https://open.feishu.cn/page/unapproved?user_code=fixture'
 const screenshotDir = process.env.SCREENSHOT_DIR
 const sessionKey = 'pmo.feishu-notify.registration-id'
 const errors = []
 const responseBodies = []
 const sessions = new Map()
+const registrationReads = new Map()
 const bots = new Map()
 let requestFailed = false
 let helperUnavailable = true
 let relayDisabled = false
-let registrationUrl = qrUrl
+let registrationUrl
+let beforeCreateResponse
 let testWrites = 0
 let defaultWrites = 0
 let browser
@@ -81,12 +83,14 @@ try {
         const name = request.postDataJSON().name
         assert.deepEqual(request.postDataJSON(), { name })
         const key = `session-${sessions.size + 1}`
-        const session = { id: key, name, state: 'pending', verification_url: registrationUrl,
+        const session = { id: key, name, state: 'pending', verification_url: registrationUrl ?? qrUrl(key),
           bot_id: null, error_code: null, expires_at: stamp(), poll_after: new Date().toISOString() }
         sessions.set(key, session)
+        await beforeCreateResponse?.()
         return send(session, 201)
       }
       if (resource === 'registrations' && method === 'GET' && id) {
+        registrationReads.set(id, (registrationReads.get(id) ?? 0) + 1)
         if (requestFailed) {
           requestFailed = false
           return fail('registration_unavailable', 503)
@@ -126,15 +130,31 @@ try {
   const dialog = page.getByRole('dialog')
   const first = page.getByRole('article', { name: '研发通知' })
   const second = page.getByRole('article', { name: '备份通知' })
+  const nameInput = dialog.getByRole('textbox', { name: 'Bot 名称' })
+  const launcher = dialog.getByRole('link', { name: '在飞书打开注册链接' })
+  const readStoredId = () => page.evaluate(key => sessionStorage.getItem(key), sessionKey)
+  const isRegistrationRequest = (request, suffix, method) =>
+    request.method() === method && new URL(request.url()).pathname === `/api/v1/notify/registrations${suffix}`
+  const waitForRead = (id, minReads = 1) => page.waitForResponse(response =>
+    isRegistrationRequest(response.request(), `/${id}`, 'GET') && registrationReads.get(id) >= minReads)
+
   async function start(name, label = '新建飞书 bot') {
-    await page.getByRole('textbox', { name: 'Bot 名称' }).fill(name)
+    const before = sessions.size
+    const id = `session-${before + 1}`
+    await nameInput.fill(name)
     await button(label).click()
     await qr.waitFor()
+    assert.equal(sessions.size, before + 1, 'One POST per submission')
     assert.match(await qr.getAttribute('src'), /^data:image\/png;base64,/)
-    assert.equal(await page.getByRole('link', { name: '在飞书打开注册链接' }).getAttribute('href'), qrUrl)
+    assert.equal(await launcher.getAttribute('href'), qrUrl(id))
+    return id
   }
 
-  const openRegistration = () => button('添加飞书 Bot').click()
+  const addBot = button('添加飞书 Bot')
+  const openRegistration = async () => {
+    await addBot.click()
+    await dialog.waitFor()
+  }
   const closeRegistration = async () => {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
@@ -147,32 +167,56 @@ try {
   await text('还没有此类目标。').last().waitFor()
   assert.equal(await page.getByText(/读取失败/).count(), 0)
   await openRegistration()
-  await start('拒绝授权夹具')
-  await screenshot(page, 'rinto25-desktop-scan-1440x960')
-  requestFailed = true
+  const [, abandoned] = await Promise.all([waitForRead('session-1'), start('放弃扫码夹具 A')])
+  const abandonedQr = await qr.getAttribute('src')
+  assert.equal(await readStoredId(), abandoned)
+  await button('Close', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await addBot.and(page.locator(':focus')).waitFor()
+  const readsAtClose = registrationReads.get(abandoned)
+  await openRegistration()
+  assert.equal(await nameInput.isVisible(), true, 'Closing pending A must reopen a fresh form')
+  assert.equal(await nameInput.inputValue(), '')
+  assert.equal(await qr.count(), 0)
+  assert.equal(await launcher.count(), 0)
+  assert.equal(await readStoredId(), null)
+  await screenshot(page, 'rinto82-reopened-form-1440x960')
+
+  const [, resumed] = await Promise.all([waitForRead('session-2', 2), start('拒绝授权夹具 B')])
+  const resumedQr = await qr.getAttribute('src')
+  assert.notEqual(resumedQr, abandonedQr)
+  assert.equal(sessions.size, 2)
+  assert.equal(sessions.get(abandoned).state, 'pending')
+  assert.equal(registrationReads.get(abandoned), readsAtClose, 'No polling A after dismissal, even while B polls')
+  await screenshot(page, 'rinto82-new-qr-1440x960')
+
   await page.reload()
+  requestFailed = true
   await openRegistration()
   await text('registration_unavailable').waitFor()
   await button('重新查询开通状态').click()
   await qr.waitFor()
-  assert.equal(sessions.size, 1)
-  assert.equal(await page.evaluate(key => sessionStorage.getItem(key), sessionKey), 'session-1')
-  Object.assign(sessions.get('session-1'), { state: 'denied', verification_url: null, error_code: 'registration_denied' })
+  assert.equal(await qr.getAttribute('src'), resumedQr)
+  assert.equal(await launcher.getAttribute('href'), qrUrl(resumed))
+  assert.equal(sessions.size, 2, 'Reload must resume B without a new POST')
+  assert.equal(await readStoredId(), resumed)
+  Object.assign(sessions.get(resumed), { state: 'denied', verification_url: null, error_code: 'registration_denied' })
   await text('已拒绝授权。可重新生成二维码再试。').waitFor()
   await qr.waitFor({ state: 'hidden' })
 
-  await start('过期夹具', '重新生成二维码')
-  Object.assign(sessions.get('session-2'), { state: 'expired', verification_url: null, error_code: 'registration_expired' })
+  const expired = await start('过期夹具', '重新生成二维码')
+  Object.assign(sessions.get(expired), { state: 'expired', verification_url: null, error_code: 'registration_expired' })
   await text('二维码已过期。请重新生成后扫码。').waitFor()
   await qr.waitFor({ state: 'hidden' })
-  await start('已登记夹具', '重新生成二维码')
-  Object.assign(sessions.get('session-3'), { state: 'failed', verification_url: null, error_code: 'app_already_registered' })
+  const failed = await start('已登记夹具', '重新生成二维码')
+  Object.assign(sessions.get(failed), { state: 'failed', verification_url: null, error_code: 'app_already_registered' })
   await text('此应用已登记，请在下方查看已有 bot。').waitFor()
 
-  await start('研发通知', '重新生成二维码')
-  completeRegistration('session-4', bot('bot-1', '研发通知', 'needs_binding'))
+  const registered = await start('研发通知', '重新生成二维码')
+  completeRegistration(registered, bot('bot-1', '研发通知', 'needs_binding'))
   // The registered bot is shown inline in the onboarding dialog.
   await text('待绑定收件人', dialog.getByRole('article', { name: '研发通知' })).waitFor()
+  await start('成功后再次创建夹具')
   await closeRegistration()
   await text('待绑定收件人', first).waitFor()
   await button('获取绑定口令', first).click()
@@ -212,8 +256,8 @@ try {
   assert.equal(await button('设为默认', first).count(), 0)
 
   await openRegistration()
-  await start('备份通知')
-  completeRegistration('session-5', bot('bot-2', '备份通知', 'testing', {
+  const secondBot = await start('备份通知')
+  completeRegistration(secondBot, bot('bot-2', '备份通知', 'testing', {
     binding_version: 1, test_id: 'automatic-second-test',
   }))
   await text('正在测试', second).waitFor()
@@ -238,6 +282,31 @@ try {
   assert(!(await page.locator('main').innerText()).includes(rejectedUrl))
 
   await closeRegistration()
+  registrationUrl = undefined
+  await openRegistration()
+  const createStarted = Promise.withResolvers()
+  const createResponse = Promise.withResolvers()
+  beforeCreateResponse = () => {
+    createStarted.resolve()
+    return createResponse.promise
+  }
+  try {
+    await nameInput.fill('关闭时仍在创建的夹具')
+    await button('新建飞书 bot').click()
+    await Promise.all([
+      page.waitForEvent('requestfailed', request => isRegistrationRequest(request, '', 'POST')),
+      createStarted.promise.then(closeRegistration),
+    ])
+  } finally {
+    beforeCreateResponse = undefined
+    createResponse.resolve()
+  }
+  await openRegistration()
+  await nameInput.waitFor()
+  assert.equal(await nameInput.inputValue(), '')
+  assert.equal(await readStoredId(), null)
+  assert.equal(await qr.count(), 0)
+  await closeRegistration()
   relayDisabled = true
   await button('重新测试私信', second).click()
   await button('重新测试私信', dialog).click()
@@ -245,13 +314,14 @@ try {
   assert.equal(await button('重新测试私信', second).isDisabled(), true)
 
   assert.deepEqual(errors, [])
-  assert.equal(sessions.size, 6)
+  assert.equal(sessions.size, 9)
+  assert.equal(registrationReads.get(abandoned), readsAtClose)
   assert.equal(testWrites, 2)
   assert.equal(defaultWrites, 0)
   assert(!responseBodies.some(body => /app_secret|client_secret|tenant_access_token|device_code|open_id/.test(body)))
   assert(!/app_secret|client_secret|tenant_access_token/.test(await page.locator('main').innerText()))
   assert.equal(page.url(), `${origin}${targetsPath}`)
-  console.log('Feishu browser fixtures passed: resume, failure paths, linking, retest, no default, second bot and secrets.')
+  console.log('Feishu browser fixtures passed: dismiss and start fresh, abort in-flight create, resume on reload, terminal states, binding and retest.')
 } finally {
   await browser?.close()
   await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()))

@@ -29,6 +29,7 @@ export function useNotifyRegistration(onRegistered: () => void) {
   const [starting, setStarting] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
   const createRequest = useRef<AbortController | null>(null)
+  const stopPolling = useRef<(() => void) | null>(null)
 
   useEffect(() => () => createRequest.current?.abort(), [])
 
@@ -36,6 +37,11 @@ export function useNotifyRegistration(onRegistered: () => void) {
     if (!id) return
     const request = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
+    function stop() {
+      request.abort()
+      clearTimeout(timer)
+    }
+    stopPolling.current = stop
 
     async function read(registrationId: string) {
       try {
@@ -63,10 +69,17 @@ export function useNotifyRegistration(onRegistered: () => void) {
 
     void read(id)
     return () => {
-      request.abort()
-      clearTimeout(timer)
+      stop()
+      stopPolling.current = null
     }
   }, [id, retryCount, onRegistered])
+
+  // The dialog calls this before unmounting. Unmount alone must preserve the ID for reload.
+  function abandon() {
+    createRequest.current?.abort()
+    stopPolling.current?.()
+    rememberId(null)
+  }
 
   async function start(name: string) {
     if (createRequest.current || (id && (!session || session.state === 'pending'))) return false
@@ -93,7 +106,7 @@ export function useNotifyRegistration(onRegistered: () => void) {
   }
 
   return {
-    session, restoring: !!id && !session, readError, startError, starting, start,
+    session, restoring: !!id && !session, readError, startError, starting, start, abandon,
     retry: () => setRetryCount(count => count + 1),
   }
 }
