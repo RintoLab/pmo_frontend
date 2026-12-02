@@ -103,6 +103,6 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。浏览器专用 `runtime-config.js` 在部署时只读挂载，不从构建环境注入 token。
 
-由 Kenton 确认首次发布并启用 `PMO_IMAGE_PUBLISH_ENABLED=true` 后，推送到 `main`（含合并 PR）会在测试通过后更新 `latest`；推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会发布同名版本镜像，不更新 `latest`。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
+Gitea Actions 无需发布开关。推送到 `main`（含合并 PR）会在测试和构建通过后更新 `latest`，请在合并前确认。推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会在测试和构建通过后发布同名版本镜像，不更新 `latest`。普通分支、PR、引用删除和不匹配的发版 tag 均不发布。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
 
 前后端共用的 `compose.yaml`、Actions 配置项、隔离复验和切换／回退步骤见后端仓库的 [Compose 操作说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/deploy/compose/README.md)。

@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   test:
-    if: ${{ vars.PMO_IMAGE_PUBLISH_ENABLED == 'true' && !github.event.deleted }}
+    if: ${{ !github.event.deleted }}
     runs-on: node-24.10
     timeout-minutes: 15
     outputs:
