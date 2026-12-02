@@ -2,6 +2,7 @@
   .workbench {
     --wb-activity-width: 48px;
     --wb-context-width: 220px;
+    --wb-topbar-height: 36px;
     --wb-status-height: 24px;
     --wb-trail-height: var(--wb-status-height);
     --wb-tools-height: var(--wb-status-height);
@@ -9,6 +10,7 @@
 
   .workbench-activity { width: var(--wb-activity-width); }
   .workbench-context { width: var(--wb-context-width); }
+  .workbench-topbar { height: var(--wb-topbar-height); }
   .workbench-status {
     height: var(--wb-status-height);
     background: var(--wb-status-bg, #376c60);
@@ -148,7 +150,7 @@
   }
 
   @media (width <= 640px) {
-    .workbench { --wb-activity-width: 44px; --wb-status-height: 44px; }
+    .workbench { --wb-activity-width: 44px; --wb-topbar-height: 44px; --wb-status-height: 44px; }
     .workbench:has(.workbench-status .workbench-location-slot:not(.hidden) .workbench-trail-current:nth-child(n+5)) {
       --wb-status-height: 72px;
       --wb-trail-height: 28px;
