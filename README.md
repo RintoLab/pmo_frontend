@@ -39,7 +39,7 @@ pnpm dev
 | 06 | [排期与执行](docs/06-planning.md) —— 装箱、甘特、校准、日历、看板、WBS |
 | 07 | [国际化与主题](docs/07-i18n-theming.md) |
 | 08 | [开发指南](docs/08-development.md) —— 环境、脚本、配置注入、测试 |
-| 09 | [部署](docs/09-deployment.md) —— Gitea Actions → R-Nacos → SSH 发布 |
+| 09 | [部署](#发布) —— Gitea 容器镜像和 Compose |
 | 10 | [已知缺口](docs/10-gaps.md) —— 契约缺口、死代码、技术债 |
 
 `docs/_legacy/` 是后端交接来的旧文档原件，**已知与代码不符**，仅作追溯。
@@ -85,9 +85,9 @@ pnpm dev
 资源链接白名单按 hostname 精确匹配，忽略大小写和端口，不自动允许子域名或通配符。
 白名单完全以环境变量为准，正式域名、当前页面域名及本机开发地址均需显式配置。
 例如在 Nacos 的 `HOME / PMO_FE / .env` 中添加 `RESOURCE_LINK_ALLOWED_HOSTS=pmo.kenton.wang,localhost`，
-多个域名用逗号分隔，值不含协议、端口或路径。现有发布流程读取 Nacos 后，
-将其生成为 `runtime-config.js` 中的 `resourceLinkAllowedHosts` 数组；发布并刷新页面后生效，
-浏览器不会实时订阅 Nacos。也可单独更新该运行时文件并刷新页面，无需重新打包应用代码。
+多个域名用逗号分隔，值不含协议、端口或路径。从受保护的配置源生成部署机上的
+`runtime-config.js` 后，按 Compose 操作说明重新绑定文件并刷新页面即可生效，
+无需重新打包应用代码。浏览器不会实时订阅 Nacos。
 站内相对链接和 `rinto://` 链接继续支持；白名单外的网址保留原文，不触发资源查询。
 
 ## 飞书通知联调
@@ -101,12 +101,8 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 ## 发布
 
-生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。浏览器专用 `runtime-config.js` 在部署时只读挂载，不从构建环境注入 token。前后端共用的 `compose.yaml`、隔离复验、配置和回退步骤在后端仓库的 [Compose 操作说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/deploy/compose/README.md)。本阶段保留以下原生 Actions 路径，尚未切换线上。
+生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。浏览器专用 `runtime-config.js` 在部署时只读挂载，不从构建环境注入 token。
 
-`main` / tag / 手动触发 Gitea Actions，经 R-Nacos 取配置、SSH 发布到
-`/apps/pmo_frontend`，`current` 符号链接原子切换 + 健康检查 + 失败自动回滚，
-飞书卡片同步状态。
+由 Kenton 确认首次发布并启用 `PMO_IMAGE_PUBLISH_ENABLED=true` 后，推送到 `main`（含合并 PR）会在测试通过后更新 `latest`；推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会发布同名版本镜像，不更新 `latest`。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
 
-**bump 版本要同时改 `VERSION` 和 `package.json`**，不一致工作流直接失败。
-
-完整流程、Actions 配置项与 Nginx 说明见 [docs/09-deployment.md](docs/09-deployment.md)。
+前后端共用的 `compose.yaml`、Actions 配置项、隔离复验和切换／回退步骤见后端仓库的 [Compose 操作说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/deploy/compose/README.md)。

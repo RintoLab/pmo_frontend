@@ -1,334 +1,96 @@
-name: Build and deploy frontend
+name: Build and publish PMO frontend image
 
 on:
   push:
-    branches:
-      - main
-    tags:
-      - '**'
-  workflow_dispatch:
+    branches: [main]
+    tags: ['v*']
 
+# Do not let different runs overwrite the same registry tag concurrently.
 concurrency:
-  group: pmo-frontend-production-deployment
+  group: pmo-image-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  deployment_check:
-    name: Check deployment trigger
+  test:
+    if: ${{ vars.PMO_IMAGE_PUBLISH_ENABLED == 'true' && !github.event.deleted }}
     runs-on: node-24.10
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
-      should_deploy: ${{ steps.decision.outputs.should_deploy }}
-      trigger: ${{ steps.decision.outputs.trigger }}
-      version: ${{ steps.decision.outputs.version }}
-      commit: ${{ steps.decision.outputs.commit }}
-      reason: ${{ steps.decision.outputs.reason }}
-      lark_message_id: ${{ steps.notification.outputs.message_id }}
-      lark_started_at: ${{ steps.notification.outputs.started_at }}
-    defaults:
-      run:
-        shell: bash
-
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Create Feishu release card
-        id: notification
-        continue-on-error: true
-        env:
-          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
-          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
-          LARK_CHAT_ID: ${{ secrets.LARK_CHAT_ID }}
+      - name: Check VERSION and determine the image tag
+        id: version
         run: |
-          export DEPLOY_VERSION="$(tr -d '[:space:]' < VERSION)"
-          node scripts/lark-deploy-notification.mjs start
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ &&
+             "$version" == "$(node -p 'require("./package.json").version')" ]] ||
+            { echo 'VERSION must be a stable x.y.z and match package.json.' >&2; exit 1; }
+          case "$GITHUB_REF" in
+            refs/heads/main) tag=latest ;;
+            "refs/tags/v$version") tag="v$version" ;;
+            *) echo 'Expected main or a release tag v<VERSION> matching VERSION.' >&2; exit 1 ;;
+          esac
+          printf 'version=%s\ntag=%s\n' "$version" "$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Decide whether deployment is required
-        id: decision
-        env:
-          NACOS_URL: ${{ vars.NACOSURL }}
-          NACOS_USER: ${{ vars.NACOSUSER }}
-          NACOS_NAMESPACE: ${{ vars.NACOSNAMESPACE }}
-          NACOS_PASS: ${{ secrets.NACOSPASS }}
+      - name: Run frontend tests
         run: |
-          export DEPLOY_COMMIT="$(git rev-parse 'HEAD^{commit}')"
-          node scripts/r-nacos-deployment.mjs check
-
-      - name: Mark Feishu release card as skipped
-        if: ${{ steps.notification.outcome == 'success' && steps.decision.outputs.should_deploy == 'false' }}
-        continue-on-error: true
-        env:
-          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
-          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
-          DEPLOY_VERSION: ${{ steps.decision.outputs.version }}
-          DEPLOY_CARD_STATUS: skipped
-          DEPLOY_REASON: ${{ steps.decision.outputs.reason }}
-        run: node scripts/lark-deploy-notification.mjs end
-
-      - name: Mark Feishu release card as failed
-        if: ${{ failure() && steps.notification.outcome == 'success' }}
-        continue-on-error: true
-        env:
-          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
-          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
-          DEPLOY_CARD_STATUS: failure
-          DEPLOY_REASON: 发布条件检查失败，请查看运行日志
-        run: |
-          export DEPLOY_VERSION="$(tr -d '[:space:]' < VERSION)"
-          node scripts/lark-deploy-notification.mjs end
-
-  build:
-    needs: deployment_check
-    if: ${{ needs.deployment_check.outputs.should_deploy == 'true' }}
-    name: Build and deploy production bundle
-    runs-on: node-24.10
-    timeout-minutes: 20
-    env:
-      DEPLOY_VERSION: ${{ needs.deployment_check.outputs.version }}
-      DEPLOY_HOST: ${{ vars.DEPLOYHOST }}
-      DEPLOY_PORT: ${{ vars.DEPLOYPORT }}
-      DEPLOY_ROOT: ${{ vars.DEPLOYROOT }}
-    defaults:
-      run:
-        shell: bash
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Enable pnpm with Corepack
-        run: |
+          set -euo pipefail
           corepack enable
           corepack prepare pnpm@11.18.0 --activate
-          node --version
-          pnpm --version
+          pnpm install --frozen-lockfile
+          pnpm test
 
-      - name: Fetch production env from R-Nacos
+  build:
+    needs: test
+    runs-on: pmo-docker
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build, publish and record the registry digest
         env:
-          NACOS_URL: ${{ vars.NACOSURL }}
-          NACOS_USER: ${{ vars.NACOSUSER }}
-          NACOS_NAMESPACE: ${{ vars.NACOSNAMESPACE }}
-          NACOS_PASS: ${{ secrets.NACOSPASS }}
+          REGISTRY_USER: ${{ secrets.PMO_REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.PMO_REGISTRY_PUSH_TOKEN }}
+          VERSION: ${{ needs.test.outputs.version }}
+          TAG: ${{ needs.test.outputs.tag }}
         run: |
-          node --input-type=module <<'EOF'
-          import { appendFile, writeFile } from 'node:fs/promises'
-          import { parseEnv } from 'node:util'
-
-          const required = ['NACOS_URL', 'NACOS_USER', 'NACOS_PASS']
-          const missing = required.filter((name) => !process.env[name]?.trim())
-          if (missing.length > 0) {
-            throw new Error(`Missing Gitea Actions configuration: ${missing.join(', ')}`)
-          }
-
-          const serverUrl = process.env.NACOS_URL.trim().replace(/\/+$/, '')
-          const apiBaseUrl = serverUrl.endsWith('/nacos') ? serverUrl : `${serverUrl}/nacos`
-          const namespaceName = 'HOME'
-          const group = 'PMO_FE'
-          const dataId = '.env'
-
-          const loginResponse = await fetch(`${apiBaseUrl}/v1/auth/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              username: process.env.NACOS_USER,
-              password: process.env.NACOS_PASS,
-            }),
-          })
-          if (!loginResponse.ok) {
-            throw new Error(`R-Nacos login failed with HTTP ${loginResponse.status}`)
-          }
-
-          const loginResult = await loginResponse.json()
-          if (typeof loginResult.accessToken !== 'string' || !loginResult.accessToken) {
-            throw new Error('R-Nacos login response does not contain accessToken')
-          }
-
-          // tenant 参数必须使用 Namespace ID。优先读取 Actions Variable；未配置时才按显示名称查询。
-          let namespaceId = process.env.NACOS_NAMESPACE?.trim()
-          if (!namespaceId) {
-            const namespacesUrl = new URL(`${apiBaseUrl}/v1/console/namespaces`)
-            namespacesUrl.searchParams.set('accessToken', loginResult.accessToken)
-            const namespacesResponse = await fetch(namespacesUrl)
-            if (!namespacesResponse.ok) {
-              throw new Error(`Unable to list R-Nacos namespaces: HTTP ${namespacesResponse.status}`)
-            }
-            const namespacesResult = await namespacesResponse.json()
-            const namespaces = Array.isArray(namespacesResult.data) ? namespacesResult.data : []
-            const namespace = namespaces.find(
-              (item) => item?.namespaceShowName === namespaceName || item?.namespace === namespaceName,
-            )
-            if (typeof namespace?.namespace !== 'string') {
-              const available = namespaces
-                .map((item) => `${item?.namespaceShowName ?? '?'} (${item?.namespace ?? '?'})`)
-                .join(', ')
-              throw new Error(
-                `R-Nacos namespace ${namespaceName} was not found. Available namespaces: ${available || '(none)'}`,
-              )
-            }
-            namespaceId = namespace.namespace
-          }
-
-          const configUrl = new URL(`${apiBaseUrl}/v1/cs/configs`)
-          configUrl.searchParams.set('tenant', namespaceId)
-          configUrl.searchParams.set('dataId', dataId)
-          configUrl.searchParams.set('group', group)
-          configUrl.searchParams.set('accessToken', loginResult.accessToken)
-          const configResponse = await fetch(configUrl)
-          const envFile = await configResponse.text()
-          if (!configResponse.ok) {
-            throw new Error(
-              `Unable to read R-Nacos config ${namespaceName} (${namespaceId})/${group}/${dataId}: ` +
-                `HTTP ${configResponse.status}: ${envFile.slice(0, 200)}`,
-            )
-          }
-
-          if (!envFile.trim()) {
-            throw new Error(`R-Nacos config ${namespaceName} (${namespaceId})/${group}/${dataId} is empty`)
-          }
-
-          await writeFile('.env.production.local', envFile, { mode: 0o600 })
-
-          // Nginx 上游属于环境配置，从同一份 R-Nacos 配置传给后续部署步骤。
-          const productionEnv = parseEnv(envFile)
-          const backendUpstream = productionEnv.BACKEND_UPSTREAM?.trim()
-          if (backendUpstream) {
-            if (!/^https?:\/\/[A-Za-z0-9._:/-]+$/.test(backendUpstream)) {
-              throw new Error('R-Nacos BACKEND_UPSTREAM must be an HTTP(S) origin without a path')
-            }
-            await appendFile(process.env.GITHUB_ENV, `BACKEND_UPSTREAM=${backendUpstream}\n`)
-          }
-
-          console.log(
-            `Loaded production environment from R-Nacos config ${namespaceName} (${namespaceId})/${group}/${dataId}`,
-          )
-          EOF
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run tests
-        run: pnpm test
-
-      - name: Build production bundle
-        run: pnpm build
-
-      - name: Verify build output
-        run: |
-          test -f dist/index.html
-          echo "Production bundle created successfully:"
-          du -sh dist
-
-      - name: Package release
-        run: |
-          set -eu
-          release_id="${GITHUB_SHA:0:12}-${GITHUB_RUN_NUMBER:-0}-${GITHUB_RUN_ATTEMPT:-1}"
-          archive="pmo_frontend-${release_id}.tar.gz"
-          mkdir -p .deploy
-          tar --create --gzip --file ".deploy/$archive" --directory dist .
-          cp deploy/install-release.sh deploy/install-nginx.sh deploy/nginx/pmo_frontend.conf.template .deploy/
-          chmod 0755 .deploy/install-release.sh .deploy/install-nginx.sh
-          printf 'RELEASE_ID=%s\nRELEASE_ARCHIVE=%s\n' "$release_id" "$archive" >> "$GITHUB_ENV"
-          echo "Packaged .deploy/$archive"
-          du -h ".deploy/$archive"
-
-      - name: Configure SSH
-        env:
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_PRIVATE_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOYKNOWNHOSTS }}
-        run: |
-          set -eu
-          : "${DEPLOY_HOST:?Actions variable DEPLOYHOST is required}"
-          : "${DEPLOY_SSH_KEY:?Actions secret DEPLOY_PRIVATE_KEY is required}"
-          deploy_port="${DEPLOY_PORT:-22}"
-          case "$DEPLOY_HOST" in *[!A-Za-z0-9._-]*) echo "Invalid DEPLOYHOST" >&2; exit 2;; esac
-          case "$deploy_port" in ''|*[!0-9]*) echo "Invalid DEPLOYPORT" >&2; exit 2;; esac
-
-          if ! command -v ssh >/dev/null || ! command -v scp >/dev/null; then
-            apt-get update
-            apt-get install --yes --no-install-recommends openssh-client
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$TAG" == latest ]]; then
+            # A queued or retried run must not replace a newer main image.
+            tip="$(git ls-remote --exit-code origin refs/heads/main)"
+            if [[ "${tip%%$'\t'*}" != "$GITHUB_SHA" ]]; then
+              echo 'Skipping superseded main commit; latest was not changed.'
+              exit 0
+            fi
           fi
+          : "${REGISTRY_USER:?set PMO_REGISTRY_USER}"
+          : "${REGISTRY_TOKEN:?set PMO_REGISTRY_PUSH_TOKEN}"
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf -- "$work"' EXIT
+          export DOCKER_CONFIG="$work/docker"
+          mkdir "$DOCKER_CONFIG"
+          registry=gitea.kenton.wang
+          image="$registry/rinto/pmo_frontend"
+          printf '%s' "$REGISTRY_TOKEN" | docker login "$registry" --username "$REGISTRY_USER" --password-stdin
+          docker buildx build --push --tag "$image:$TAG" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --metadata-file "$work/metadata.json" .
 
-          install -d -m 0700 "$HOME/.ssh"
-          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
-          chmod 0600 "$HOME/.ssh/deploy_key"
-          if [ -n "$DEPLOY_KNOWN_HOSTS" ]; then
-            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-          else
-            ssh-keyscan -p "$deploy_port" -H "$DEPLOY_HOST" > "$HOME/.ssh/known_hosts"
-          fi
-          chmod 0600 "$HOME/.ssh/known_hosts"
-
-      - name: Upload, activate, and verify release
-        run: |
-          set -Eeuo pipefail
-          deploy_port="${DEPLOY_PORT:-22}"
-          deploy_root="${DEPLOY_ROOT:-/apps/pmo_frontend}"
-          backend_upstream="${BACKEND_UPSTREAM:-http://127.0.0.1:4000}"
-          keep_releases=5
-
-          case "$deploy_root" in /*) ;; *) echo "DEPLOYROOT must be an absolute path" >&2; exit 2;; esac
-          case "$deploy_root" in *[!A-Za-z0-9._/-]*) echo "Invalid DEPLOYROOT" >&2; exit 2;; esac
-          if [[ ! $backend_upstream =~ ^https?://[A-Za-z0-9._:/-]+$ ]]; then
-            echo "Invalid BACKEND_UPSTREAM from R-Nacos" >&2
-            exit 2
-          fi
-
-          deploy_target="deploy@${DEPLOY_HOST}"
-          root_target="root@${DEPLOY_HOST}"
-          deploy_remote_dir="/tmp/pmo_frontend-${RELEASE_ID}-deploy"
-          root_remote_dir="/tmp/pmo_frontend-${RELEASE_ID}-root"
-          ssh_options=(-i "$HOME/.ssh/deploy_key" -p "$deploy_port" -o BatchMode=yes -o StrictHostKeyChecking=yes)
-          scp_options=(-i "$HOME/.ssh/deploy_key" -P "$deploy_port" -o BatchMode=yes -o StrictHostKeyChecking=yes)
-
-          cleanup() {
-            ssh "${ssh_options[@]}" "$deploy_target" "rm -rf '$deploy_remote_dir'" || true
-            ssh "${ssh_options[@]}" "$root_target" "rm -rf '$root_remote_dir'" || true
-          }
-          trap cleanup EXIT
-
-          # deploy 与 root 各自接收并执行自己拥有的脚本，避免 root 执行 deploy 可修改的文件。
-          ssh "${ssh_options[@]}" "$deploy_target" "install -d -m 0700 '$deploy_remote_dir'"
-          scp "${scp_options[@]}" \
-            ".deploy/$RELEASE_ARCHIVE" \
-            .deploy/install-release.sh \
-            "$deploy_target:$deploy_remote_dir/"
-
-          ssh "${ssh_options[@]}" "$root_target" "install -d -m 0700 '$root_remote_dir'"
-          scp "${scp_options[@]}" \
-            .deploy/install-nginx.sh \
-            .deploy/pmo_frontend.conf.template \
-            "$root_target:$root_remote_dir/"
-
-          # 应用文件始终由 deploy 用户创建；先暂存版本，但暂不切换 current。
-          ssh "${ssh_options[@]}" "$deploy_target" \
-            "bash '$deploy_remote_dir/install-release.sh' stage '$RELEASE_ID' '$deploy_remote_dir/$RELEASE_ARCHIVE' '$deploy_root' '$keep_releases'"
-
-          # Debian 上的 Nginx 安装、配置及 reload 只通过 root 登录完成。
-          ssh "${ssh_options[@]}" "$root_target" \
-            "bash '$root_remote_dir/install-nginx.sh' '$root_remote_dir/pmo_frontend.conf.template' '$deploy_root' '$backend_upstream'"
-
-          # Nginx 准备成功后，由 deploy 用户切换版本并通过本机 Nginx 执行健康检查；失败自动回滚。
-          ssh "${ssh_options[@]}" "$deploy_target" \
-            "bash '$deploy_remote_dir/install-release.sh' activate '$RELEASE_ID' - '$deploy_root' '$keep_releases'"
-
-      - name: Record deployed version in R-Nacos
-        env:
-          NACOS_URL: ${{ vars.NACOSURL }}
-          NACOS_USER: ${{ vars.NACOSUSER }}
-          NACOS_NAMESPACE: ${{ vars.NACOSNAMESPACE }}
-          NACOS_PASS: ${{ secrets.NACOSPASS }}
-        run: |
-          export DEPLOY_COMMIT="$(git rev-parse 'HEAD^{commit}')"
-          node scripts/r-nacos-deployment.mjs record
-
-      - name: Update Feishu deployment card
-        if: ${{ always() }}
-        continue-on-error: true
-        env:
-          LARK_APP_ID: ${{ secrets.LARK_APP_ID }}
-          LARK_APP_SECRET: ${{ secrets.LARK_APP_SECRET }}
-          LARK_MESSAGE_ID: ${{ needs.deployment_check.outputs.lark_message_id }}
-          LARK_DEPLOY_STARTED_AT: ${{ needs.deployment_check.outputs.lark_started_at }}
-          DEPLOY_JOB_STATUS: ${{ job.status }}
-        run: node scripts/lark-deploy-notification.mjs end
+          digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$work/metadata.json")"
+          printf 'Published %s:%s\nDeploy image: %s@%s\n' "$image" "$TAG" "$image" "$digest"
