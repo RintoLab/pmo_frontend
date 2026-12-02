@@ -399,6 +399,8 @@ export default {
   'notifications.created': "文档创建",
   'notifications.published': "文档发布",
   'notifications.conversation': "阶段性对话完成",
+  'notifications.giteaWorkflowStarted': "工作流开始",
+  'notifications.giteaWorkflowCompleted': "工作流结束",
   'notifications.testHook': "测试 Webhook",
   'notifications.order': "排序",
   'notifications.recent': "最近触发优先",
