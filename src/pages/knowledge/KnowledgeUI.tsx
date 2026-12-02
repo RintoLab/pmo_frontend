@@ -1,17 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, CircleCheck, Clock3, KeyRound, ShieldCheck } from 'lucide-react'
+import { ChevronRight, CircleCheck, Clock3 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { startConfirmationSession, type SourceAudit } from '@/api/knowledge'
+import type { SourceAudit } from '@/api/knowledge'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { useI18n, useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
-import { useConfirmationSession } from './ConfirmationSessionContext'
-import type { ConfirmationAction, ConfirmationActionState } from './useConfirmationAction'
+import type { ConfirmationActionState } from './useConfirmationAction'
 
 export function KnowledgeError({ error, retry, back, title }: { error: ApiError; retry?: () => void; back?: string; title?: string }) {
   const t = useT()
@@ -100,9 +97,9 @@ export function AuditEvent({ label, actor, timestamp }: { label: string; actor?:
     <p className="m-0 flex items-center gap-1.5 text-sm text-muted-foreground">
       <Clock3 aria-hidden className="size-3.5 shrink-0" />
       <span className="min-w-0 [overflow-wrap:anywhere]">
-        {actor === undefined
-          ? t('knowledge.auditTime', { label, time })
-          : t('knowledge.auditEvent', { label, actor: actor ?? t('knowledge.notProvided'), time })}
+        {actor
+          ? t('knowledge.auditEvent', { label, actor, time })
+          : t('knowledge.auditTime', { label, time })}
       </span>
     </p>
   )
@@ -150,13 +147,6 @@ export function ConfirmationFeedback({ state, back }: { state: ConfirmationActio
   const t = useT()
   return (
     <div className="space-y-2" aria-live="polite">
-      {state.configurationError
-        ? <KnowledgeError
-            error={state.configurationError}
-            title={t('knowledge.session.statusError')}
-            retry={() => void state.rereadConfiguration()}
-          />
-        : state.disabledReason && <Alert>{t(state.disabledReason)}</Alert>}
       {state.feedback?.kind === 'error' && <KnowledgeError error={state.feedback.error} back={back} />}
       {state.feedback?.kind === 'conflict' && (
         <>
@@ -181,101 +171,6 @@ export function ConfirmationFeedback({ state, back }: { state: ConfirmationActio
           </p>
         </>
       )}
-      {state.feedback?.kind === 'verified' && (
-        <p role="status" className="m-0 flex items-center gap-2 rounded-md border border-info/25 bg-info-soft px-3.5 py-3 text-info">
-          <ShieldCheck aria-hidden className="size-4 shrink-0" />{t('knowledge.session.verified')}
-        </p>
-      )}
-      <VerificationDialog
-        action={state.verification}
-        close={state.closeVerification}
-        restoreFocus={state.restoreFocus}
-      />
     </div>
-  )
-}
-
-function VerificationDialog({
-  action, close, restoreFocus,
-}: {
-  action: ConfirmationAction | null
-  close: (verified: boolean) => void
-  restoreFocus: () => void
-}) {
-  const t = useT()
-  const session = useConfirmationSession()
-  const formId = 'confirmation-credential-form'
-  const activeRequest = useRef<AbortController | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<ApiError | null>(null)
-
-  useEffect(() => () => activeRequest.current?.abort(), [])
-
-  function dismiss() {
-    activeRequest.current?.abort()
-    activeRequest.current = null
-    setBusy(false)
-    setError(null)
-    close(false)
-  }
-
-  async function verify(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (activeRequest.current) return
-    const credential = new FormData(event.currentTarget).get('credential')
-    event.currentTarget.reset()
-    if (typeof credential !== 'string' || credential.length === 0) return
-
-    const controller = new AbortController()
-    activeRequest.current = controller
-    setError(null)
-    setBusy(true)
-    try {
-      const nextSession = await startConfirmationSession(credential, controller.signal)
-      if (!controller.signal.aborted) {
-        session.setSession(nextSession)
-        close(true)
-      }
-    } catch (failure) {
-      if (controller.signal.aborted) return
-      setError(failure instanceof ApiError ? failure : new ApiError({
-        status: 0, code: 'invalid_response', message: t('knowledge.invalidResponse'),
-      }))
-    } finally {
-      if (activeRequest.current === controller) {
-        activeRequest.current = null
-        setBusy(false)
-      }
-    }
-  }
-
-  return (
-    <Dialog open={action !== null} onOpenChange={(open) => { if (!open) dismiss() }}>
-      <DialogContent onCloseAutoFocus={(event) => {
-        event.preventDefault()
-        restoreFocus()
-      }}>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <KeyRound aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-            {t('knowledge.session.title')}
-          </DialogTitle>
-          <DialogDescription>
-            {action && t('knowledge.session.description', { action: t(action.label), target: action.target })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <form id={formId} className="space-y-2" onSubmit={(event) => void verify(event)}>
-            <label className="block text-[0.86rem] font-semibold text-heading" htmlFor="confirmation-credential">{t('knowledge.session.credential')}</label>
-            <Input id="confirmation-credential" name="credential" type="password" autoComplete="off" required disabled={busy} />
-            {error && <KnowledgeError error={error} />}
-          </form>
-        </DialogBody>
-        <DialogFooter>
-          <Button onClick={dismiss}>{t('common.cancel')}</Button>
-          <Button type="submit" form={formId} variant="primary" loading={busy}>{t('knowledge.session.verify')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }

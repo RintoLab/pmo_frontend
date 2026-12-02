@@ -6,7 +6,6 @@ import { DocumentListPage } from '@/pages/documents/DocumentListPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
 import { HomePage } from '@/pages/HomePage'
-import { ConfirmationSessionProvider } from '@/pages/knowledge/ConfirmationSessionProvider'
 import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
 import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
 import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
@@ -27,7 +26,7 @@ export default function App() {
       {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
       <Route path="requirements" element={<RequirementsRedirect />} />
       <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />
-      <Route element={<ConfirmationSessionProvider><AppShell /></ConfirmationSessionProvider>}>
+      <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
         {/* 临时：批注能力体验页（本地 mock，不持久化） */}
         <Route path="demo/annotations" element={<AnnotationDemoPage />} />
