@@ -12,7 +12,7 @@ let socketRefCount = 0
 export function acquireSocket(): Socket {
   if (!sharedSocket) {
     sharedSocket = new Socket(config.socketUrl, {
-      // 每次（重）连都从构建配置读取 token
+      // 每次（重）连都从页面运行时配置读取 token
       params: () => {
         const token = getApiToken()
         return token ? { token } : {}

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { loadRuntimeConfig } from '@/config'
 import { archiveFact, confirmFact, confirmHabit, getFact, listHabits } from '@/api/knowledge'
 
 function stubFetch(body: unknown, status = 200) {
@@ -32,7 +33,7 @@ describe('knowledge API', () => {
   ] as const
 
   it.each(actions)('can %s with ordinary API authentication only', async (_name, invoke, path, body) => {
-    vi.stubGlobal('__RINTO_CONFIG__', { apiToken: 'ordinary-test-token' })
+    await loadRuntimeConfig(async () => Response.json({ apiToken: 'ordinary-test-token', resourceLinkAllowedHosts: [] }))
     vi.stubGlobal('location', new URL('http://localhost/habits'))
     const response = { id: 'fixture' }
     const fetchMock = stubFetch(response)

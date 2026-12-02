@@ -44,6 +44,7 @@ try {
   const writes = []
   page.on('pageerror', (error) => { errors.push(error.message); console.error(error) })
   await page.routeWebSocket('**/socket/**', () => {})
+  await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [] } }))
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
     const { pathname, searchParams } = new URL(request.url())

@@ -66,42 +66,49 @@ pnpm dev
 
 尚未接入的能力见 [docs/10-gaps.md](docs/10-gaps.md)。
 
-## 环境变量
+## 前端运行时配置
 
-| 变量 | 说明 | 默认 |
+同一镜像可以用于多个环境。网页启动先从同源读取 `/config.json`（不缓存），校验失败则提示刷新，不启动业务请求，也不回退到旧 JS 或本地存储。REST 固定用 `/api/v1`，Phoenix 固定用 `/socket`；域名和代理上游都不是网页配置。
+
+下面是 **Compose 的 web 服务片段**（同一网络内需要 `api:4000`）：
+
+```yaml
+services:
+  web:
+    image: ${PMO_FRONTEND_IMAGE:?use a verified image digest}
+    ports: ["127.0.0.1:8080:80"]
+    env_file: ./frontend.env
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/config.json"]
+```
+
+也可使用 `environment:` 设置相同变量。只使用**前端专用** env；入口脚本只读取以下字段，原子写入静态 JSON 后才启动 Nginx，不连接 R-Nacos：
+
+| 前端变量 | 说明 | 缺省 |
 |---|---|---|
-| `API_BASE_URL` | API 基址 | `/api/v1` |
-| `API_TOKEN` | 临时使用的部署级共享 Token | 空 |
-| `API_PROXY_TARGET` | 开发代理目标 | `http://localhost:4000` |
-| `TIDEWAVE_ALLOWED_ORIGINS` | Tidewave 允许的来源，多个值用逗号分隔 | Tidewave 默认规则 |
-| `SOCKET_URL` | Phoenix Socket 地址 | `/socket` |
-| `RESOURCE_LINK_ALLOWED_HOSTS` | 允许解析的 HTTP(S) 资源链接域名，逗号分隔 | 空；不默认放行任何域名 |
+| `RESOURCE_LINK_ALLOWED_HOSTS` | 例如 `docs.example.org,localhost`；逗号分隔，hostname 精确匹配，忽略大小写和末尾的点；不接受协议、端口、路径、通配符 | 不识别任何外部域名；相对链接和 `rinto://` 不受影响 |
+| `API_TOKEN` | **仅限原本已提供给受信浏览器的共享令牌**，沿用 REST Bearer / WS token；不读取后端 `RINTO_TOKEN` 或任何替代值 | 不带凭据；需要鉴权的端点会拒绝 |
 
-`predev` / `prebuild` 会把允许提供给浏览器的配置生成为 `public/runtime-config.js`。
-应用代码不通过 `import.meta.env` 读配置。**`API_TOKEN` 目前仍会随前端产物公开**，
-账号登录完成后可直接从运行时配置中移除。详见
-[docs/08-development.md](docs/08-development.md#运行时配置注入)。
+**迁移旧镜像时**，先核对原入口（包括 `/config.json`）只对同一批受信访问者开放，且 API/WS 已走同源。只从已核对的**旧浏览器配置**转交域名和现有浏览器令牌，不要把后端 env 给 web。删除 `runtime-config.js` 只读挂载及其路径变量，健康检查改为请求 `/config.json`；不要挂载 JSON。保留旧镜像、旧 JS 与模板以便配套回退。若旧站依赖跨源地址或无法保证相同的入口访问控制，停止切换；不要把私密凭据放进 JSON 或放宽代理权限。
 
-资源链接白名单按 hostname 精确匹配，忽略大小写和端口，不自动允许子域名或通配符。
-白名单完全以环境变量为准，正式域名、当前页面域名及本机开发地址均需显式配置。
-例如在 Nacos 的 `HOME / PMO_FE / .env` 中添加 `RESOURCE_LINK_ALLOWED_HOSTS=pmo.kenton.wang,localhost`，
-多个域名用逗号分隔，值不含协议、端口或路径。从受保护的配置源生成部署机上的
-`runtime-config.js` 后，按 Compose 操作说明重新绑定文件并刷新页面即可生效，
-无需重新打包应用代码。浏览器不会实时订阅 Nacos。
-站内相对链接和 `rinto://` 链接继续支持；白名单外的网址保留原文，不触发资源查询。
+修改 `frontend.env` 后用 `docker compose up -d --no-deps --force-recreate web` 重建容器，再刷新网页；只 `restart` 不会重新注入 env，不需要重建镜像。非法配置会导致启动失败。勿打印完整 JSON、env 或 Compose 渲染结果。构建物不含部署配置；旧 checkout 若有生成的 `public/runtime-config.js`，在本地构建前先移出 `public/`。
+
+本地 `pnpm dev` / `pnpm preview` 由 Vite 提供同一份白名单 JSON；开发代理用 `API_PROXY_TARGET`（默认 `http://localhost:4000`），Tidewave 来源用 `TIDEWAVE_ALLOWED_ORIGINS`。二者都不进入网页配置。使用隔离令牌，不开放开发服务器。
+
+镜像隔离复验：安装前端依赖并准备本地前后端 release 镜像、项目 smoke 使用的 pgvector 镜像和 Playwright Chromium，运行 `node scripts/check-image-config.mjs <前端镜像> <后端镜像>`（可设 `CHROME_PATH`）。脚本新建临时库、凭据和回环端口，同一浏览器切换 A/B 域名后核对文档引用、REST/WS、缓存和失败状态，结束时移除专用栈和卷。不传部署 env。
 
 ## 飞书通知联调
 
 RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a4f9a89`），接入后端 [PR #8](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/8) 的 `bd6ecf6e161fc8e980ecfde987f1f5d00ebf6127`。
 
 - 使用隔离数据库并执行迁移。在后端设置 `RINTO_NOTIFY_ENABLED=true`、`RINTO_NOTIFY_KEY_FILE`（服务端可读的受限密钥文件）、`RINTO_NOTIFY_LINK_ORIGINS`（此次验收链接的 HTTPS origin）。仅可信内网可访问通知接口。备用单聊绑定按后端 `deploy/notify-relay.md` 安装监听器并配置飞书权限；缺少监听能力时页面提示但不发口令。
-- 本机联调可用 `API_BASE_URL=/api/v1 API_TOKEN=<隔离实例的 PMO actor token> API_PROXY_TARGET=<后端地址> pnpm dev --host 127.0.0.1`。共享联调使用静态构建与受控 API 代理，不开放开发服务器或 Tidewave。不要把飞书应用密钥或中继密钥放入任何前端配置。
+- 本机联调可用 `API_TOKEN=<隔离实例的 PMO actor token> API_PROXY_TARGET=<后端地址> pnpm dev --host 127.0.0.1`。共享联调使用静态构建与受控 API 代理，不开放开发服务器或 Tidewave。不要把飞书应用密钥或中继密钥放入任何前端配置。
 - 页面使用 `/api/v1/notify` 管理接口，按 bot 状态显示测试进度、诊断码和测试回执 ID。内网复验可凭 ID 查 `GET /notify/{id}`，前端不代理中继报送或回执路由。扫码会话 ID 存在当前标签的会话存储；绑定口令只在签发它的页面临时显示，刷新不会恢复该口令。
 - 离线浏览器复验：`pnpm build && node scripts/check-feishu-notify.mjs`（可设 `CHROME_PATH`、`SCREENSHOT_DIR`）。实机需由本人扫码，确认手机收到「PMO 飞书通知测试」后再设为默认。测试私信用于核对收件人，不含原文链接；应另通过内网调用提交带许可链接的业务通知，并在手机验证跳转。
 
 ## 发布
 
-生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。浏览器专用 `runtime-config.js` 在部署时只读挂载，不从构建环境注入 token。
+生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。部署参数在容器启动时生效，见上面的 Compose 片段。
 
 Gitea Actions 无需发布开关。推送到 `main`（含合并 PR）会在测试和构建通过后更新 `latest`，请在合并前确认。推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会在测试和构建通过后发布同名版本镜像，不更新 `latest`。普通分支、PR、引用删除和不匹配的发版 tag 均不发布。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
 

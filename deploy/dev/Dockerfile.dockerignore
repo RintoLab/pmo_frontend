@@ -15,6 +15,8 @@
 # `*` only matches top-level entries; without this every file under scripts/ is re-included.
 scripts/*
 !scripts/generate-runtime-config.mjs
+public/runtime-config.js
+public/config.json
 **/.env*
 **/.git
 **/.git/**

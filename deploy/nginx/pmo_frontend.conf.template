@@ -39,6 +39,8 @@ server {
 
     # Phoenix Channel websocket（同时兼容 websocket 握手前的 HTTP 请求）。
     location /socket {
+        # Phoenix sends the existing browser token in the handshake query string.
+        access_log off;
         proxy_pass __BACKEND_UPSTREAM__;
         proxy_http_version 1.1;
         proxy_ssl_server_name on;
@@ -53,7 +55,12 @@ server {
         proxy_send_timeout 1h;
     }
 
-    # React Router history fallback。runtime-config.js 禁止缓存，以便配置更新立即生效。
+    location = /config.json {
+        try_files $uri =404;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # Preserve cache policy for native rollback releases using the legacy file.
     location = /runtime-config.js {
         try_files $uri =404;
         add_header Cache-Control "no-store";

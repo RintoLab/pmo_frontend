@@ -1,9 +1,20 @@
-const runtimeConfig = globalThis.__RINTO_CONFIG__
+import { parseRuntimeConfig, type RuntimeConfig } from './runtime-config.mjs'
+
+let current: RuntimeConfig | undefined
+
+export async function loadRuntimeConfig(fetcher = fetch): Promise<void> {
+  current = undefined
+  const response = await fetcher('/config.json', {
+    cache: 'no-store', mode: 'same-origin', redirect: 'error', headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(10000),
+  })
+  if (!response.ok) throw new Error('Browser configuration unavailable')
+  current = parseRuntimeConfig(await response.json())
+}
 
 export const config = {
-  apiBaseUrl: (runtimeConfig?.apiBaseUrl ?? '/api/v1').replace(/\/$/, ''),
-  /** Phoenix socket endpoint（仅 websocket）。开发时由 Vite 代理到后端。 */
-  socketUrl: runtimeConfig?.socketUrl ?? '/socket',
-  /** HTTP(S) 资源链接只允许部署配置中明确列出的域名。 */
-  resourceLinkAllowedHosts: runtimeConfig?.resourceLinkAllowedHosts ?? [],
+  apiBaseUrl: '/api/v1',
+  socketUrl: '/socket',
+  get resourceLinkAllowedHosts() { return current?.resourceLinkAllowedHosts ?? [] },
+  get apiToken() { return current?.apiToken ?? '' },
 } as const

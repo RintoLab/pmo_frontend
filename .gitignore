@@ -19,6 +19,7 @@
 # Logs
 dist
 /public/runtime-config.js
+/public/config.json
 dist-ssr
 lerna-debug.log*
 logs

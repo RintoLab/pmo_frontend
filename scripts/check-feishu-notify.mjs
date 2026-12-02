@@ -60,9 +60,8 @@ try {
       const request = route.request()
       const { pathname, origin: dest } = new URL(request.url())
       if (dest !== origin) return route.abort()
-      if (pathname === '/runtime-config.js') return route.fulfill({
-        contentType: 'application/javascript',
-        body: `globalThis.__RINTO_CONFIG__={apiBaseUrl:'/api/v1',apiToken:'${fixtureToken}'}`,
+      if (pathname === '/config.json') return route.fulfill({
+        json: { apiToken: fixtureToken, resourceLinkAllowedHosts: [] },
       })
       if (!pathname.startsWith('/api/')) return route.continue()
       const catalog = pathname.match(/^\/api\/v1\/notifications\/(events|rules|targets)$/)

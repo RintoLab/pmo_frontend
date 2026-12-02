@@ -21,10 +21,9 @@ try {
   await page.route('**/*', (r) => {
     const u = new URL(r.request().url())
     if (u.origin !== origin) return r.abort()
-    if (u.pathname === '/runtime-config.js')
+    if (u.pathname === '/config.json')
       return r.fulfill({
-        contentType: 'application/javascript',
-        body: `globalThis.__RINTO_CONFIG__=${JSON.stringify({ apiBaseUrl: '/api/v1', apiToken: process.env.SANDBOX_ACTOR_TOKEN })}`,
+        json: { apiToken: process.env.SANDBOX_ACTOR_TOKEN, resourceLinkAllowedHosts: [] },
       })
     // Unrelated navigation counters are not part of this sandbox.
     if (
