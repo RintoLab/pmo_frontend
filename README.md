@@ -101,6 +101,8 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 ## 发布
 
+生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。浏览器专用 `runtime-config.js` 在部署时只读挂载，不从构建环境注入 token。前后端共用的 `compose.yaml`、隔离复验、配置和回退步骤在后端仓库的 [Compose 操作说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/deploy/compose/README.md)。本阶段保留以下原生 Actions 路径，尚未切换线上。
+
 `main` / tag / 手动触发 Gitea Actions，经 R-Nacos 取配置、SSH 发布到
 `/apps/pmo_frontend`，`current` 符号链接原子切换 + 健康检查 + 失败自动回滚，
 飞书卡片同步状态。
