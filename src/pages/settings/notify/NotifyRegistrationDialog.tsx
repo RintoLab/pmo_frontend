@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ExternalLink, QrCode } from 'lucide-react'
+import { Bot, ExternalLink, QrCode } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { useNotifyRegistration } from './useNotifyRegistration'
@@ -61,13 +62,53 @@ function ScanInstructions({ session }: { session: NotifyRegistration }) {
   )
 }
 
-export function NotifyRegistrationPanel({ onRegistered, registeredBot }: { onRegistered: () => void; registeredBot: (id: string) => ReactNode }) {
+export function NotifyRegistrationDialog({
+  close, opener, onRegistered, registeredBot,
+}: {
+  close: () => void
+  opener: HTMLElement | null
+  onRegistered: () => void
+  registeredBot: (id: string) => ReactNode
+}) {
+  const { t } = useI18n()
+  const registration = useNotifyRegistration(onRegistered)
+
+  return (
+    <Modal
+      open
+      title={
+        <span className="flex items-center gap-2">
+          <Bot className="size-4" />
+          {t('notifications.addBot')}
+        </span>
+      }
+      onClose={() => {
+        registration.abandon()
+        close()
+      }}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault()
+        opener?.focus()
+      }}
+      className="sm:max-w-[640px]"
+      headerExtra={<p className="mt-2 rounded-md bg-muted p-2 text-sm">{t('notifications.steps')}</p>}
+    >
+      <NotifyRegistrationPanel registration={registration} registeredBot={registeredBot} />
+    </Modal>
+  )
+}
+
+function NotifyRegistrationPanel({
+  registration, registeredBot,
+}: {
+  registration: ReturnType<typeof useNotifyRegistration>
+  registeredBot: (id: string) => ReactNode
+}) {
   const { t } = useI18n()
   const nameId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const [name, setName] = useState('')
-  const { session, restoring, readError, startError, starting, start, retry } =
-    useNotifyRegistration(onRegistered)
+  const { session, restoring, readError, startError, starting, start, retry } = registration
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

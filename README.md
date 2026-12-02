@@ -103,7 +103,7 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 - 使用隔离数据库并执行迁移。在后端设置 `RINTO_NOTIFY_ENABLED=true`、`RINTO_NOTIFY_KEY_FILE`（服务端可读的受限密钥文件）、`RINTO_NOTIFY_LINK_ORIGINS`（此次验收链接的 HTTPS origin）。仅可信内网可访问通知接口。备用单聊绑定按后端 `deploy/notify-relay.md` 安装监听器并配置飞书权限；缺少监听能力时页面提示但不发口令。
 - 本机联调可用 `API_TOKEN=<隔离实例的 PMO actor token> API_PROXY_TARGET=<后端地址> pnpm dev --host 127.0.0.1`。共享联调使用静态构建与受控 API 代理，不开放开发服务器或 Tidewave。不要把飞书应用密钥或中继密钥放入任何前端配置。
-- 页面使用 `/api/v1/notify` 管理接口，按 bot 状态显示测试进度、诊断码和测试回执 ID。内网复验可凭 ID 查 `GET /notify/{id}`，前端不代理中继报送或回执路由。扫码会话 ID 存在当前标签的会话存储；绑定口令只在签发它的页面临时显示，刷新不会恢复该口令。
+- 页面使用 `/api/v1/notify` 管理接口，按 bot 状态显示测试进度、诊断码和测试回执 ID。内网复验可凭 ID 查 `GET /notify/{id}`，前端不代理中继报送或回执路由。扫码会话 ID 存在当前标签的会话存储，刷新后重新打开添加弹窗可继续；主动关闭弹窗会清除待恢复的 ID 并停止前端轮询，下次打开显示新建表单。绑定口令只在签发它的页面临时显示，刷新不会恢复该口令。
 - 离线浏览器复验：`pnpm build && node scripts/check-feishu-notify.mjs`（可设 `CHROME_PATH`、`SCREENSHOT_DIR`）。实机需由本人扫码，确认手机收到「PMO 飞书通知测试」后再设为默认。测试私信用于核对收件人，不含原文链接；应另通过内网调用提交带许可链接的业务通知，并在手机验证跳转。
 
 ## 发布

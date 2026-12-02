@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Bot, Plus, Trash2, Webhook } from 'lucide-react'
+import { Plus, Trash2, Webhook } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -8,7 +8,7 @@ import { useI18n, useT } from '@/i18n/context'
 import { notifications } from '@/api/notifications'
 import { notifyErrorCode, type NotifyBot } from '@/api/feishuNotify'
 import { NotifyBotCard } from '../notify/NotifyBotCard'
-import { NotifyRegistrationPanel } from '../notify/NotifyRegistrationPanel'
+import { NotifyRegistrationDialog } from '../notify/NotifyRegistrationDialog'
 import { NotifyError } from '../notify/NotifyError'
 import { useNotifyBots } from '../notify/useNotifyBots'
 import { DeleteBotDialog } from './DeleteBotDialog'
@@ -305,47 +305,32 @@ export function Targets({
         <HookEditor target={editing} opener={opener.current} close={() => setDialog(null)} reload={reload} />
       )}
       {dialog === 'bot' && (
-        <Modal
-          open
-          title={
-            <span className="flex items-center gap-2">
-              <Bot className="size-4" />
-              {t('notifications.addBot')}
-            </span>
-          }
-          onClose={() => {
+        <NotifyRegistrationDialog
+          close={() => {
             setDialog(null)
             reload()
           }}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault()
-            opener.current?.focus()
+          opener={opener.current}
+          onRegistered={bots.refresh}
+          registeredBot={(id) => {
+            const b = bots.bots?.find((x) => x.id === id)
+            return b ? (
+              <div className="space-y-2">
+                <NotifyBotCard
+                  idPrefix="register-bot"
+                  bot={b}
+                  stale={!!bots.error}
+                  onRefresh={bots.refresh}
+                />
+                {b.state === 'ready' && <p role="status">{t('notifications.independent')}</p>}
+              </div>
+            ) : bots.error ? (
+              <NotifyError code={bots.error} />
+            ) : (
+              <p role="status">{t('common.loading')}</p>
+            )
           }}
-          className="sm:max-w-[640px]"
-          headerExtra={<p className="mt-2 rounded-md bg-muted p-2 text-sm">{t('notifications.steps')}</p>}
-        >
-          <NotifyRegistrationPanel
-            onRegistered={bots.refresh}
-            registeredBot={(id) => {
-              const b = bots.bots?.find((x) => x.id === id)
-              return b ? (
-                <div className="space-y-2">
-                  <NotifyBotCard
-                    idPrefix="register-bot"
-                    bot={b}
-                    stale={!!bots.error}
-                    onRefresh={bots.refresh}
-                  />
-                  {b.state === 'ready' && <p role="status">{t('notifications.independent')}</p>}
-                </div>
-              ) : bots.error ? (
-                <NotifyError code={bots.error} />
-              ) : (
-                <p role="status">{t('common.loading')}</p>
-              )
-            }}
-          />
-        </Modal>
+        />
       )}
     </div>
   )
