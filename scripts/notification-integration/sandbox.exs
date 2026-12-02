@@ -1,0 +1,197 @@
+# From the clean paired backend checkout with an isolated migrated test DB:
+# MIX_ENV=test mix run /path/to/pmo_frontend/scripts/notification-integration/sandbox.exs
+unless Mix.env() == :test and System.get_env("MIX_TEST_PARTITION") == "r64" do
+  raise "Use only the disposable RINTO-64 test database (MIX_TEST_PARTITION=r64)"
+end
+
+ExUnit.start(timeout: 120_000)
+{:ok, _} = Application.ensure_all_started(:ex_machina)
+Ecto.Adapters.SQL.Sandbox.mode(RintoPMO.Repo, :manual)
+
+defmodule NotificationBrowserTest do
+  use RintoPMOWeb.ConnCase, async: false
+  alias RintoPMO.{Notify, Repo}
+  alias RintoPMO.Notify.{Bot, Vault}
+
+  defp listen(plug, id) do
+    pid =
+      start_supervised!(
+        Supervisor.child_spec(
+          {Bandit, ip: {127, 0, 0, 1}, port: 0, startup_log: false, plug: plug},
+          id: id
+        )
+      )
+
+    {:ok, {_, port}} = ThousandIsland.listener_info(pid)
+    "http://127.0.0.1:#{port}"
+  end
+
+  defp bot(name) do
+    {:ok, secret} = Vault.seal("fixture", name)
+
+    Repo.insert!(%Bot{
+      name: name,
+      app_id: name,
+      secret: secret,
+      open_id: name,
+      brand: "feishu",
+      state: "ready",
+      binding_version: 1
+    })
+  end
+
+  defp browser(phase, endpoint, receiver) do
+    {out, status} =
+      System.cmd("node", [Path.join(__DIR__, "browser.mjs"), phase, endpoint, receiver],
+        cd: Path.expand("../..", __DIR__),
+        stderr_to_stdout: true,
+        env: [{"SANDBOX_ACTOR_TOKEN", RintoPMO.Actors.configured_token()}]
+      )
+
+    assert status == 0, out
+    IO.puts(out)
+  end
+
+  @tag :tmp_dir
+  test "browser configures rules, retries one delivery, and safely removes a bot", %{tmp_dir: dir} do
+    key = Path.join(dir, "key")
+    File.write!(key, Base.encode64(:crypto.strong_rand_bytes(32)))
+    File.chmod!(key, 0o600)
+
+    Application.put_env(:rinto_pmo, Notify,
+      enabled: true,
+      key_file: key,
+      req_options: [plug: {Req.Test, __MODULE__}]
+    )
+
+    Application.put_env(:rinto_pmo, :event_links, %{"issue" => "https://multica.example/issue/"})
+    pid = self()
+    failure = start_supervised!({Agent, fn -> false end}, id: :failure)
+    Req.Test.set_req_test_to_shared()
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      case conn.request_path do
+        "/open-apis/auth/v3/tenant_access_token/internal" ->
+          Req.Test.json(conn, %{code: 0, tenant_access_token: "fixture", expire: 3600})
+
+        "/open-apis/im/v1/messages" ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          %{"receive_id" => name, "uuid" => uuid} = Jason.decode!(body)
+          send(pid, {:card, name, uuid})
+
+          if name == "Bot A" and Agent.get(failure, & &1) do
+            conn |> Plug.Conn.put_status(403) |> Req.Test.json(%{})
+          else
+            Req.Test.json(conn, %{code: 0, data: %{message_id: "om-sandbox"}})
+          end
+      end
+    end)
+
+    endpoint = listen(RintoPMOWeb.Endpoint, :endpoint)
+    counter = start_supervised!({Agent, fn -> 0 end})
+
+    receiver =
+      listen(
+        fn conn, _opts ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+          {tag, status} =
+            if Jason.decode!(body)["test"],
+              do: {:probe, 204},
+              else:
+                {:event,
+                 if(Agent.get_and_update(counter, &{&1, &1 + 1}) == 0, do: 400, else: 204)}
+
+          send(pid, {tag, Plug.Conn.get_req_header(conn, "idempotency-key")})
+          Plug.Conn.send_resp(conn, status, "")
+        end,
+        :receiver
+      )
+
+    a_bot = bot("Bot A")
+    auth = [authorization: "Bearer #{RintoPMO.Actors.configured_token()}"]
+
+    assert %{status: 201, body: %{"data" => %{"id" => old_id}}} =
+             Req.post!(endpoint <> "/api/v1/publish_webhook_rules",
+               headers: auth,
+               json: %{
+                 name: "旧发布订阅",
+                 enabled: true,
+                 scope: "all",
+                 destination_url: receiver <> "/events"
+               }
+             )
+
+    browser("configure", endpoint, receiver)
+    assert {:ok, %{enabled: false}} = RintoPMO.PublishWebhooks.get_rule(old_id)
+    assert_receive {:probe, _}
+
+    event = %{
+      source: "multica",
+      event_id: "ui-64",
+      type: "conversation.stage_completed",
+      payload: %{context: %{type: "issue", id: "fixture"}, agent_id: "test"}
+    }
+
+    assert %{status: 202} = Req.post!(endpoint <> "/webhook", json: event)
+    Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:event, [key]}
+    assert_receive {:card, "Bot A", a}
+    assert_receive {:card, "Bot A", b}
+    refute a == b
+    bot("Bot B")
+    browser("retry", endpoint, receiver)
+    Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:event, [^key]}
+    refute_received {:card, _, _}
+
+    assert %{status: 200, body: %{"duplicate" => true}} =
+             Req.post!(endpoint <> "/webhook", json: event)
+
+    assert %{success: 0} = Oban.drain_queue(queue: :default, with_recursion: true)
+    browser("verify", endpoint, receiver)
+    assert %{state: "ready", binding_version: 1} = Repo.get!(Bot, a_bot.id)
+
+    assert %{status: 202} =
+             Req.post!(endpoint <> "/webhook", json: %{event | event_id: "after-output-removal"})
+
+    Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:card, "Bot A", _}
+    assert_receive {:event, [_]}
+    refute_received {:card, _, _}
+    refute_received {:event, _}
+
+    Agent.update(failure, fn _ -> true end)
+
+    assert %{status: 202, body: %{"receipt_id" => receipt}} =
+             Req.post!(endpoint <> "/webhook",
+               json: %{event | event_id: "pending-when-removing-bot"}
+             )
+
+    assert %{success: 1} = Oban.drain_queue(queue: :default)
+
+    browser("delete-blockers", endpoint, receiver)
+    assert {:ok, _} = Notify.bot(a_bot.id)
+    Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:card, "Bot A", failed}
+    assert_receive {:event, [_]}
+    browser("delete-final", endpoint, receiver)
+
+    assert %{status: 404} =
+             Req.delete!(endpoint <> "/api/v1/notify/bots/" <> a_bot.id, headers: auth)
+
+    assert %{status: 200, body: %{"deliveries" => deliveries}} =
+             Req.get!(endpoint <> "/api/v1/notifications/receipts/" <> receipt, headers: auth)
+
+    assert %{"state" => "failed", "rule_id" => rule} =
+             Enum.find(deliveries, &(&1["delivery_id"] == failed))
+
+    assert %{status: 409, body: %{"error" => %{"code" => "not_retryable"}}} =
+             Req.post!(
+               endpoint <> "/api/v1/notifications/rules/#{rule}/deliveries/#{failed}/retry",
+               headers: auth
+             )
+
+    refute_received {:card, _, _}
+  end
+end

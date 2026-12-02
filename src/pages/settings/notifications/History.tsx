@@ -1,0 +1,228 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { useI18n } from '@/i18n/context'
+import { formatDateTime } from '@/lib/format'
+import { notifyErrorCode } from '@/api/feishuNotify'
+import { notifications } from '@/api/notifications'
+import { eventName, type Rule, type Trigger, type Delivery, type Target } from './model'
+import { ReadState, Status, small } from './shared'
+import { useResource } from './useResource'
+import { RuleFlow } from './Rules'
+
+function TargetResult({
+  row,
+  ruleId,
+  reload,
+  targets,
+  targetsKnown,
+  busy,
+}: {
+  row: Delivery
+  ruleId: string
+  reload: () => void
+  targets: Target[]
+  targetsKnown: boolean
+  busy: boolean
+}) {
+  const { t, locale } = useI18n()
+  const [working, setWorking] = useState(false),
+    [error, fail] = useState(''),
+    [notice, setNotice] = useState(false)
+  const channelName =
+    row.channel === 'feishu'
+      ? t('notifications.bot')
+      : row.channel === 'webhook'
+        ? t('notifications.hook')
+        : row.channel
+  const target = targets.find((x) => x.id === row.targetId)
+  const missingBot = targetsKnown && row.channel === 'feishu' && !target
+  async function retry() {
+    setWorking(true)
+    fail('')
+    setNotice(false)
+    try {
+      await notifications.retry(ruleId, row.id)
+      setNotice(true)
+      reload()
+    } catch (e) {
+      const code = notifyErrorCode(e)
+      fail(code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
+      reload() // A conflicting retry may have been accepted from another session.
+    } finally {
+      setWorking(false)
+    }
+  }
+  const status =
+    row.state === 'succeeded'
+      ? 'success'
+      : row.state === 'failed'
+        ? 'failed'
+        : row.state === 'pending'
+          ? 'pending'
+          : row.state === 'retrying'
+            ? 'retrying'
+            : 'unknown'
+  return (
+    <li className="space-y-1 rounded border border-border bg-card p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <strong className="break-all">
+          {row.name || target?.name || (missingBot ? t('notifications.bot') : row.targetId)}
+        </strong>
+        <Status value={working ? 'retrying' : status} />
+        <span className={small}>
+          {!missingBot && `${channelName} · `}
+          {t('notifications.attempts', { n: row.attempts })}
+        </span>
+        {row.state === 'failed' && !missingBot && (
+          <Button
+            size="sm"
+            className="ml-auto"
+            disabled={busy}
+            loading={working}
+            onClick={() => void retry()}
+          >
+            {t('notifications.retry')}
+          </Button>
+        )}
+      </div>
+      {missingBot && (
+        <div className={small}>
+          <p>{t('notifications.botUnavailable')}</p>
+          <code className="break-all">{row.targetId}</code>
+        </div>
+      )}
+      {row.reason && <p className={`${small} break-all`}>{row.reason}</p>}
+      <ol className={small}>
+        {row.log?.map((a) => (
+          <li key={a.number} className="flex flex-wrap items-center gap-2">
+            <strong>#{a.number}</strong>
+            <time>{formatDateTime(a.finished_at ?? a.started_at, locale)}</time>
+            <span>
+              {a.state === 'succeeded'
+                ? t('notifications.success')
+                : a.state === 'failed'
+                  ? t('notifications.failed')
+                  : a.state}
+            </span>
+            {a.detail?.http_status && <code>HTTP {a.detail.http_status}</code>}
+            {a.reason && <span>{a.reason}</span>}
+            {a.detail?.message_id && <code className="break-all">{a.detail.message_id}</code>}
+          </li>
+        ))}
+      </ol>
+      {notice && (
+        <p role="status" className={small}>
+          {t('notifications.queued')}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+    </li>
+  )
+}
+export function History({
+  rule,
+  targets,
+  targetsKnown,
+  back,
+}: {
+  rule: Rule
+  targets: Target[]
+  targetsKnown: boolean
+  back: () => void
+}) {
+  const { t, locale } = useI18n()
+  const [offset, setOffset] = useState(0)
+  const load = useCallback((s: AbortSignal) => notifications.history(rule.id, s, offset), [rule.id, offset])
+  const state = useResource<Trigger[]>(load)
+  const [filter, setFilter] = useState('all')
+  const { reload } = state
+  useEffect(() => {
+    if (!state.loading && !state.error && state.data?.some((h) => h.state === 'pending')) {
+      const timer = setTimeout(reload, 3000)
+      return () => clearTimeout(timer)
+    }
+  }, [state.data, state.loading, state.error, reload])
+  const rows = state.data?.filter((h) => filter === 'all' || h.state === filter)
+  return (
+    <section className="space-y-3">
+      <Button size="sm" variant="ghost" onClick={back}>
+        ← {t('notifications.back')}
+      </Button>
+      <h2 className="m-0 break-all text-base">
+        {rule.name} · {t('notifications.historyTitle')}
+      </h2>
+      <RuleFlow rule={rule} targets={targets} />
+      <p className={small}>{t('notifications.historyHint')}</p>
+      <div className="flex gap-2">
+        <select
+          aria-label={t('notifications.allStates')}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="rounded border border-input bg-card px-2"
+        >
+          {(['all', 'succeeded', 'partial', 'failed', 'pending', 'unknown'] as const).map((k) => (
+            <option key={k} value={k}>
+              {t(k === 'all' ? 'notifications.allStates' : `notifications.${k}`)}
+            </option>
+          ))}
+        </select>
+        <Button size="sm" disabled={state.loading} onClick={reload}>
+          {t('notifications.refresh')}
+        </Button>
+      </div>
+      {(offset > 0 || state.data?.length === 50) && (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={offset === 0 || state.loading} onClick={() => setOffset((n) => n - 50)}>
+            {t('notifications.previous')}
+          </Button>
+          <Button
+            size="sm"
+            disabled={state.data?.length !== 50 || state.loading}
+            onClick={() => setOffset((n) => n + 50)}
+          >
+            {t('notifications.next')}
+          </Button>
+        </div>
+      )}
+      <ReadState state={state} />
+      {rows && !rows.length && (
+        <EmptyState title={t(state.data?.length ? 'notifications.noMatches' : 'notifications.noHistory')} />
+      )}
+      {rows?.map((h) => (
+        <details key={h.id} className="rounded-md border border-border">
+          <summary className="cursor-pointer p-3">
+            <span className="inline-flex max-w-full flex-wrap items-center gap-x-4 gap-y-1 align-middle">
+              <time className={small}>{formatDateTime(h.at, locale)}</time>
+              <strong>{eventName(h.event, t)}</strong>
+              <Status value={h.state} />
+              <span className={small}>
+                {t('notifications.successCount', {
+                  n: h.succeeded,
+                  total: h.total,
+                })}
+              </span>
+            </span>
+          </summary>
+          <ul className="space-y-2 border-t border-border bg-muted p-3">
+            {h.deliveries.map((d) => (
+              <TargetResult
+                key={d.id}
+                row={d}
+                targets={targets}
+                targetsKnown={targetsKnown}
+                ruleId={rule.id}
+                reload={reload}
+                busy={state.loading || !!state.error}
+              />
+            ))}
+          </ul>
+        </details>
+      ))}
+    </section>
+  )
+}

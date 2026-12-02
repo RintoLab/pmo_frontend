@@ -1,0 +1,145 @@
+import { api } from './client'
+import { ApiError } from './errors'
+import type {
+  Attempt,
+  EventKey,
+  Rule,
+  RuleInput,
+  Target,
+  TestResult,
+  Trigger,
+  TriggerSummary,
+} from '@/types/notifications'
+
+const root = '/notifications'
+const segment = encodeURIComponent
+interface SummaryDTO {
+  instance_id: string
+  triggered_at: string
+  source: string
+  type: string
+  state: 'succeeded' | 'partial_failure' | 'failed' | 'processing'
+  succeeded: number
+  total: number
+}
+interface TriggerDTO extends SummaryDTO {
+  deliveries: {
+    delivery_id: string
+    target_id: string
+    channel: string
+    state: string
+    attempts: number
+    reason?: string
+    attempt_log: Attempt[]
+  }[]
+}
+interface RuleDTO {
+  id: string
+  name: string
+  enabled: boolean
+  events: string[]
+  target_ids: string[]
+  latest: SummaryDTO | null
+}
+interface TargetDTO {
+  id: string
+  channel: 'webhook' | 'feishu'
+  name: string
+  ready: boolean
+  bot_id: string | null
+  binding_version: number | null
+  host: string | null
+  last_test: TestResult | null
+  rule_count: number
+}
+const summary = (row: SummaryDTO): TriggerSummary => ({
+  at: row.triggered_at,
+  succeeded: row.succeeded,
+  total: row.total,
+  state: row.state === 'partial_failure' ? 'partial' : row.state === 'processing' ? 'pending' : row.state,
+})
+export const notifications = {
+  async events(signal: AbortSignal) {
+    return (await api.get<{ events: EventKey[] }>(`${root}/events`, signal)).events
+  },
+  async targets(signal: AbortSignal): Promise<Target[]> {
+    const { targets } = await api.get<{ targets: TargetDTO[] }>(`${root}/targets`, signal)
+    return targets.map((x) => ({
+      id: x.id,
+      kind: x.channel === 'feishu' ? 'bot' : 'webhook',
+      name: x.name,
+      ready: x.ready,
+      addressHint: x.host ?? undefined,
+      botId: x.bot_id ?? undefined,
+      bindingVersion: x.binding_version ?? undefined,
+      ruleCount: x.rule_count,
+      lastTest: x.last_test,
+    }))
+  },
+  async rules(signal: AbortSignal, catalog: EventKey[] = []): Promise<Rule[]> {
+    const { rules } = await api.get<{ rules: RuleDTO[] }>(`${root}/rules`, signal)
+    if (
+      !Array.isArray(rules) ||
+      rules.some(
+        (x) =>
+          !x?.id || typeof x.name !== 'string' || !Array.isArray(x.events) || !Array.isArray(x.target_ids),
+      )
+    )
+      throw new ApiError({ status: 200, code: 'unsupported_rule_format', message: 'Unsupported rule format' })
+    return rules.map((x) => ({
+      id: x.id,
+      name: x.name,
+      enabled: x.enabled,
+      events: x.events.map((type) => catalog.find((e) => e.type === type) ?? { source: '', type }),
+      targetIds: x.target_ids,
+      latest: x.latest ? summary(x.latest) : undefined,
+    }))
+  },
+  async save(id: string | undefined, input: RuleInput) {
+    const body = {
+      name: input.name,
+      enabled: input.enabled,
+      events: input.events.map((e) => e.type),
+      target_ids: input.targetIds,
+    }
+    if (id) await api.put(`${root}/rules/${segment(id)}`, body)
+    else await api.post(`${root}/rules`, body)
+  },
+  async toggle(rule: Rule) {
+    await api.patch(`${root}/rules/${segment(rule.id)}`, { enabled: !rule.enabled })
+  },
+  async history(id: string, signal: AbortSignal, offset = 0): Promise<Trigger[]> {
+    const { triggers } = await api.get<{ triggers: TriggerDTO[] }>(
+      `${root}/rules/${segment(id)}/history?offset=${offset}`,
+      signal,
+    )
+    return triggers.map((h) => ({
+      ...summary(h),
+      id: h.instance_id,
+      event: { source: h.source, type: h.type },
+      deliveries: h.deliveries.map((d) => ({
+        id: d.delivery_id,
+        targetId: d.target_id,
+        channel: d.channel,
+        state: d.state,
+        attempts: d.attempts,
+        reason: d.reason,
+        log: d.attempt_log,
+      })),
+    }))
+  },
+  async retry(ruleId: string, deliveryId: string) {
+    await api.post(`${root}/rules/${segment(ruleId)}/deliveries/${segment(deliveryId)}/retry`)
+  },
+  async registerBot(botId: string, bindingVersion: number) {
+    const t = await api.post<TargetDTO>(`${root}/targets`, { channel: 'feishu', bot_id: botId })
+    if (!t.ready || t.binding_version !== bindingVersion)
+      throw new ApiError({ status: 409, code: 'stale_binding', message: 'Binding changed' })
+    return t.id
+  },
+  async saveHook(id: string | undefined, name: string, url?: string) {
+    if (id) await api.put(`${root}/targets/${segment(id)}`, { name, destination_url: url })
+    else await api.post(`${root}/targets`, { channel: 'webhook', name, destination_url: url })
+  },
+  testHook: (id: string) => api.post<TestResult>(`${root}/targets/${segment(id)}/test`),
+}

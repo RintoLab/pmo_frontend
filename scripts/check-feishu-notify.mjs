@@ -8,7 +8,8 @@ import { preview } from 'vite'
 
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
-const path = '/settings/feishu-notify'
+const legacyPath = '/settings/feishu-notify'
+const targetsPath = '/settings/notifications?tab=targets'
 const stamp = () => new Date(Date.now() + 300_000).toISOString()
 const fixtureCode = 'binding-fixture-not-a-real-code'
 const fixtureToken = 'fixture-actor-only'
@@ -64,6 +65,8 @@ try {
         body: `globalThis.__RINTO_CONFIG__={apiBaseUrl:'/api/v1',apiToken:'${fixtureToken}'}`,
       })
       if (!pathname.startsWith('/api/')) return route.continue()
+      const catalog = pathname.match(/^\/api\/v1\/notifications\/(events|rules|targets)$/)
+      if (catalog) return route.fulfill({ json: { [catalog[1]]: [] } })
       if (!pathname.startsWith('/api/v1/notify/')) return route.fulfill({ json: { data: [] } })
       assert.equal(request.headers().authorization, `Bearer ${fixtureToken}`)
       const [resource, id, action] = pathname.slice('/api/v1/notify/'.length).split('/')
@@ -111,11 +114,6 @@ try {
         for (const item of bots.values()) item.default = item.id === id
         return send(row)
       }
-      if (action === 'revoke-binding' && method === 'POST') {
-        Object.assign(row, { state: 'needs_binding', binding_version: row.binding_version + 1,
-          test_id: null, error_code: null, challenge_expires_at: null })
-        return send(row)
-      }
       throw new Error(`Unhandled request: ${method} ${pathname}`)
     } catch (err) {
       errors.push(String(err))
@@ -137,13 +135,24 @@ try {
     assert.equal(await page.getByRole('link', { name: '在飞书打开注册链接' }).getAttribute('href'), qrUrl)
   }
 
-  await page.goto(`${origin}/settings/profile`)
-  await page.getByRole('link', { name: '飞书通知', exact: true }).click()
-  await text('还没有飞书 bot').waitFor()
+  const openRegistration = () => button('添加飞书 Bot').click()
+  const closeRegistration = async () => {
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+  }
+
+  // Bookmarks redirect; only the unified Targets screen renders the bot UI.
+  await page.goto(`${origin}${legacyPath}`)
+  await page.waitForURL(`${origin}${targetsPath}`)
+  await page.getByRole('heading', { name: '通知系统', exact: true }).waitFor()
+  await text('还没有此类目标。').last().waitFor()
+  assert.equal(await page.getByText(/读取失败/).count(), 0)
+  await openRegistration()
   await start('拒绝授权夹具')
   await screenshot(page, 'rinto25-desktop-scan-1440x960')
   requestFailed = true
   await page.reload()
+  await openRegistration()
   await text('registration_unavailable').waitFor()
   await button('重新查询开通状态').click()
   await qr.waitFor()
@@ -163,9 +172,10 @@ try {
 
   await start('研发通知', '重新生成二维码')
   completeRegistration('session-4', bot('bot-1', '研发通知', 'needs_binding'))
+  // The registered bot is shown inline in the onboarding dialog.
+  await text('待绑定收件人', dialog.getByRole('article', { name: '研发通知' })).waitFor()
+  await closeRegistration()
   await text('待绑定收件人', first).waitFor()
-  await page.getByRole('link', { name: '查看此 bot' }).click()
-  assert.equal(new URL(page.url()).hash, '#notify-bot-bot-1')
   await button('获取绑定口令', first).click()
   await text('binding_helper_unavailable', first).waitFor()
   assert.equal(await text(fixtureCode).count(), 0)
@@ -200,15 +210,9 @@ try {
   await text('正在测试', first).waitFor()
   Object.assign(bots.get('bot-1'), { state: 'ready', error_code: null })
   await text('已就绪', first).waitFor()
-  await button('设为默认', first).click()
-  await dialog.getByText(/在手机收到/).waitFor()
-  await page.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'hidden' })
-  assert.equal(defaultWrites, 0)
-  await button('设为默认', first).click()
-  await button('已收到，设为默认', dialog).click()
-  await text('默认 bot', first).waitFor()
+  assert.equal(await button('设为默认', first).count(), 0)
 
+  await openRegistration()
   await start('备份通知')
   completeRegistration('session-5', bot('bot-2', '备份通知', 'testing', {
     binding_version: 1, test_id: 'automatic-second-test',
@@ -216,21 +220,17 @@ try {
   await text('正在测试', second).waitFor()
   bots.get('bot-2').state = 'ready'
   await text('已就绪', second).waitFor()
+  await closeRegistration()
   assert.equal(await text('默认 bot', second).count(), 0)
-  assert.equal(await text('默认 bot', first).count(), 1)
-  await button('设为默认', second).click()
-  await button('已收到，设为默认', dialog).click()
-  await text('默认 bot', second).waitFor()
   assert.equal(await text('默认 bot', first).count(), 0)
+  assert.equal(await button('设为默认', second).count(), 0)
   assert.equal(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth), true)
   await page.setViewportSize({ width: 1440, height: 960 })
   await screenshot(page, 'rinto25-desktop-ready-1440x960')
 
-  await button('撤销收件人绑定', second).click()
-  await button('撤销收件人绑定', dialog).click()
-  await text('待绑定收件人', second).waitFor()
-  await second.getByText(/不会受理新的业务通知/).waitFor()
+  assert.equal(await button('撤销收件人绑定', second).count(), 0)
   registrationUrl = rejectedUrl
+  await openRegistration()
   await page.getByRole('textbox', { name: 'Bot 名称' }).fill('无效验证地址夹具')
   await button('新建飞书 bot').click()
   await page.getByRole('alert').filter({ hasText: '飞书未返回有效的扫码地址' }).waitFor()
@@ -238,19 +238,21 @@ try {
   assert.equal(await page.getByRole('link', { name: '在飞书打开注册链接' }).count(), 0)
   assert(!(await page.locator('main').innerText()).includes(rejectedUrl))
 
+  await closeRegistration()
   relayDisabled = true
-  await button('刷新 bot 状态').click()
-  await text('relay_disabled').waitFor()
-  assert.equal(await button('获取绑定口令', second).isDisabled(), true)
+  await button('重新测试私信', second).click()
+  await button('重新测试私信', dialog).click()
+  await page.getByRole('alert').filter({ hasText: 'relay_disabled' }).first().waitFor()
+  assert.equal(await button('重新测试私信', second).isDisabled(), true)
 
   assert.deepEqual(errors, [])
   assert.equal(sessions.size, 6)
   assert.equal(testWrites, 2)
-  assert.equal(defaultWrites, 2)
+  assert.equal(defaultWrites, 0)
   assert(!responseBodies.some(body => /app_secret|client_secret|tenant_access_token|device_code|open_id/.test(body)))
   assert(!/app_secret|client_secret|tenant_access_token/.test(await page.locator('main').innerText()))
-  assert.equal(new URL(page.url()).pathname, path)
-  console.log('Feishu browser fixtures passed: resume, failure paths, linking, retest, default, second bot and secrets.')
+  assert.equal(page.url(), `${origin}${targetsPath}`)
+  console.log('Feishu browser fixtures passed: resume, failure paths, linking, retest, no default, second bot and secrets.')
 } finally {
   await browser?.close()
   await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()))

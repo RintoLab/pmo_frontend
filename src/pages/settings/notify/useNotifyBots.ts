@@ -12,7 +12,7 @@ export function useNotifyBots() {
     activeRequest.current?.abort()
     if (updated) {
       setBots(current => current?.map(bot =>
-        bot.id === updated.id ? updated : updated.default ? { ...bot, default: false } : bot,
+        bot.id === updated.id ? updated : bot,
       ) ?? null)
     }
     setRefreshing(true)

@@ -1,4 +1,4 @@
-import { Bell, MessageSquareText, UserRound, Webhook } from 'lucide-react'
+import { Bell, MessageSquareText, UserRound } from 'lucide-react'
 import { useContext, type ReactNode } from 'react'
 import { matchPath, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -13,8 +13,7 @@ const items: { to: string; labelKey: MessageKey; icon: ReactNode }[] = [
     labelKey: 'nav.promptShortcuts',
     icon: <MessageSquareText />,
   },
-  { to: '/settings/publish-webhooks', labelKey: 'nav.publishWebhooks', icon: <Webhook /> },
-  { to: '/settings/feishu-notify', labelKey: 'nav.feishuNotify', icon: <Bell /> },
+  { to: '/settings/notifications', labelKey: 'notifications.system', icon: <Bell /> },
 ]
 
 export function SettingsLayout() {

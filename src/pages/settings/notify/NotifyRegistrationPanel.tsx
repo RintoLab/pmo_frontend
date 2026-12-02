@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ExternalLink, QrCode } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -61,7 +61,7 @@ function ScanInstructions({ session }: { session: NotifyRegistration }) {
   )
 }
 
-export function NotifyRegistrationPanel({ onRegistered }: { onRegistered: () => void }) {
+export function NotifyRegistrationPanel({ onRegistered, registeredBot }: { onRegistered: () => void; registeredBot: (id: string) => ReactNode }) {
   const { t } = useI18n()
   const nameId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -98,11 +98,7 @@ export function NotifyRegistrationPanel({ onRegistered }: { onRegistered: () => 
           <p role="status" className="break-words text-sm">
             <strong>{session.name}</strong>{' · '}<span>{t(`feishuNotify.registration.${session.state}`)}</span>
           </p>
-          {session.state === 'registered' && session.bot_id && (
-            <a className="text-sm" href={`#notify-bot-${encodeURIComponent(session.bot_id)}`}>
-              {t('feishuNotify.viewRegisteredBot')}
-            </a>
-          )}
+          {session.state === 'registered' && session.bot_id && registeredBot(session.bot_id)}
           {session.state === 'failed' && session.error_code && <NotifyError code={session.error_code} />}
         </div>
       )}

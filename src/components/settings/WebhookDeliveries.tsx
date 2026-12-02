@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
-import { ApiError } from '@/api/errors'
-import { getPublishWebhookDelivery, listPublishWebhookDeliveries, listPublishWebhookRules, retryPublishWebhookDelivery } from '@/api/publishWebhooks'
+import { useState } from 'react'
+import { getPublishWebhookDelivery, listPublishWebhookDeliveries, listPublishWebhookRules } from '@/api/publishWebhooks'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,7 +8,6 @@ import { Field, Select } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
-import type { MessageKey } from '@/i18n'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import type { PublishWebhookDeliveryStatus as Status } from '@/types/publishWebhooks'
@@ -18,33 +16,11 @@ const statuses = ['queued', 'sending', 'succeeded', 'failed'] as const
 const statusKey = (status: Status) => `webhooks.${status}` as const
 const statusVariants = { failed: 'danger', succeeded: 'success', sending: 'accent', queued: 'muted' } as const
 
-function DeliveryDetail({ id, close, changed }: { id: string; close: () => void; changed: () => void }) {
+function DeliveryDetail({ id, close }: { id: string; close: () => void }) {
   const { t, locale } = useI18n()
   const detail = useAsync(async signal => (await getPublishWebhookDelivery(id, signal)).data, [id])
-  const [busy, setBusy] = useState(false)
-  const [feedback, setFeedback] = useState<MessageKey | null>(null)
   const d = detail.data
-  async function retry() {
-    if (busy || d?.status !== 'failed') return
-    setBusy(true)
-    try {
-      await retryPublishWebhookDelivery(id)
-      setFeedback('webhooks.retryQueued')
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : ''
-      setFeedback(code === 'webhook_delivery_not_failed' ? 'webhooks.notFailed' :
-        code === 'webhook_rule_unavailable' ? 'webhooks.unavailable' : 'webhooks.retryError')
-    } finally {
-      changed()
-      await detail.reload()
-      setBusy(false)
-    }
-  }
-  return <Modal open title={t('webhooks.detail')} wide onClose={close} footer={<>
-    <Button onClick={detail.reload} disabled={busy}>{t('webhooks.refresh')}</Button>
-    {detail.status === 'success' && d?.status === 'failed' &&
-      <Button variant="primary" loading={busy} onClick={retry}>{t('webhooks.retry')}</Button>}
-  </>}>
+  return <Modal open title={t('webhooks.detail')} wide onClose={close} footer={<Button onClick={detail.reload}>{t('webhooks.refresh')}</Button>}>
     {detail.status === 'error' ? <Alert variant="error">{t(detail.error.status === 404 ? 'webhooks.gone' : 'webhooks.loadError')}</Alert>
       : !d ? <Spinner /> : <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2"><strong className="break-all">{d.rule_name}</strong>
@@ -61,23 +37,22 @@ function DeliveryDetail({ id, close, changed }: { id: string; close: () => void;
           <div>{[a.duration_ms !== null && `${a.duration_ms} ms`, a.http_status !== null && `HTTP ${a.http_status}`, a.error].filter(Boolean).join(' · ') || '—'}</div>
         </li>)}</ol>
       </div>}
-    {feedback && !(feedback === 'webhooks.retryQueued' && d?.status === 'succeeded') && <p role="status" className="mt-3">{t(feedback)}</p>}
+
   </Modal>
 }
 
-export default function WebhookDeliveries({ queuedId, revision }: { queuedId: string | null; revision: number }) {
+export default function WebhookDeliveries() {
   const { t, locale } = useI18n()
   const [ruleId, setRuleId] = useState('')
   const [status, setStatus] = useState<Status | ''>('')
   const [kind, setKind] = useState('')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<string | null>(null)
-  const rules = useAsync(async signal => (await listPublishWebhookRules(signal)).data, [revision])
+  const rules = useAsync(async signal => (await listPublishWebhookRules(signal)).data)
   const list = useAsync(signal => listPublishWebhookDeliveries({
     page, per_page: 10, rule_id: ruleId || undefined, status: status || undefined,
     test: kind ? kind === 'test' : undefined,
-  }, signal), [page, ruleId, status, kind, revision, queuedId])
-  useEffect(() => { if (queuedId) { setSelected(queuedId); setPage(1) } }, [queuedId])
+  }, signal), [page, ruleId, status, kind])
   const all = { value: '', label: t('webhooks.all') }
   return <section aria-labelledby="delivery-heading" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -107,6 +82,6 @@ export default function WebhookDeliveries({ queuedId, revision }: { queuedId: st
       <Button size="sm" disabled={page === 1} onClick={() => setPage(p => p - 1)}>{t('webhooks.prev')}</Button>
       <span>{page}</span><Button size="sm" disabled={list.status !== 'success' || !list.data.has_more} onClick={() => setPage(p => p + 1)}>{t('webhooks.next')}</Button>
     </div>}
-    {selected && <DeliveryDetail key={selected} id={selected} close={() => setSelected(null)} changed={list.reload} />}
+    {selected && <DeliveryDetail key={selected} id={selected} close={() => setSelected(null)} />}
   </section>
 }
