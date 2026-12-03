@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Field, TextArea, TextInput } from '@/components/ui/field'
+import { useFlash } from '@/components/ui/flashContext'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
@@ -26,6 +27,7 @@ export function WorksetDocumentPanel(props: { worksetId: string; documentId: str
 
 function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: string; initial: WorksetDocument; archived: boolean; onSaved: () => Promise<void> }) {
   const { t, locale } = useI18n()
+  const flash = useFlash()
   const [params, setParams] = useSearchParams()
   const [current, setCurrent] = useState(initial)
   const [recovered] = useState(() => readWorksetDraft(initial.id))
@@ -35,7 +37,6 @@ function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: 
   const [history, setHistory] = useState(false)
   const [discarding, setDiscarding] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [latest, setLatest] = useState<WorksetDocument | null>(null)
   const dirty = draft.title !== current.title || draft.markdown !== current.markdown
@@ -50,30 +51,30 @@ function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: 
 
   async function save(baseVersion = draft.base_version) {
     if (busy || archived || !draft.title.trim()) return
-    setBusy(true); setError('')
+    setBusy(true)
     try {
       const { data } = await updateWorksetDocument(worksetId, current.id, { ...draft, title: draft.title.trim(), base_version: baseVersion })
       setCurrent(data); setDraft(documentDraft(data)); setEditing(false); setPreview(false); setConflict(false); setLatest(null)
       setParams((previous) => { const next = new URLSearchParams(previous); next.delete('edit'); return next }, { replace: true })
       await onSaved()
     } catch (err) {
-      setError(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
       if (err instanceof ApiError && err.code === 'stale_review_document') { setConflict(true); setLatest(null) }
     } finally { setBusy(false) }
   }
 
   async function refresh() {
-    setBusy(true); setError('')
+    setBusy(true)
     try {
       const { data } = await getWorksetDocument(worksetId, current.id)
       if (conflict || dirty) setLatest(data)
       else { setCurrent(data); setDraft(documentDraft(data)); await onSaved() }
-    } catch (err) { setError(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
+    } catch (err) { flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
     finally { setBusy(false) }
   }
 
   function discard() {
-    setDraft(documentDraft(current)); setEditing(false); setDiscarding(false); setError(''); setConflict(false); setLatest(null)
+    setDraft(documentDraft(current)); setEditing(false); setDiscarding(false); setConflict(false); setLatest(null)
   }
 
   const editMode = editing && !archived
@@ -84,7 +85,6 @@ function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: 
         {!editMode ? <><Button size="sm" onClick={() => setHistory(true)}><History className="size-4" />{t('worksets.history')}</Button><Button size="sm" loading={busy} onClick={() => void refresh()}><RefreshCw className="size-4" />{t('worksets.refresh')}</Button>{!archived ? <Button size="sm" onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button> : null}</> : null}
       </div>
     </div>
-    {error ? <Alert variant="error">{error}</Alert> : null}
     {recovered && dirty ? <p role="status" className="text-sm text-muted-foreground">{t('worksets.recoveredDraft')}</p> : null}
     {editMode ? <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); if (!conflict) void save() }}>
       <Field label={t('worksets.documentTitle')}><TextInput value={draft.title} maxLength={255} required disabled={busy} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></Field>

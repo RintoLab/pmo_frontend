@@ -271,7 +271,7 @@ export function PlanningPage() {
 
   return (
     <div className={cn('flex min-w-0 flex-col', tab === 'board' ? 'min-h-0 flex-1' : 'shrink-0 pb-8')}>
-      <WorkbenchLocation title={t('nav.planning')} ancestors={[{ label: t('nav.planning'), to: '/planning' }]} current={t(`planning.tab.${tab}`)} />
+      <WorkbenchLocation ancestors={[{ label: t('nav.planning'), to: '/planning' }]} current={t(`planning.tab.${tab}`)} />
       <div className="shrink-0 border-b border-border pb-3">
         <PageHeader title={t('planning.title')} description={t('planning.subtitle')} />
       </div>

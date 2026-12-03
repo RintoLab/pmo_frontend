@@ -1336,7 +1336,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
-      {!isDemo && <WorkbenchLocation title={title} depth={1} ancestors={[
+      {!isDemo && <WorkbenchLocation ancestors={[
         { label: t('nav.documents'), to: '/documents' },
         ...(reviewMode ? [{ label: title, to: `/documents/${docId}` }] : []),
       ]} current={reviewMode ? t('proposal.review.title') : title} />}

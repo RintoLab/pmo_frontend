@@ -4,8 +4,6 @@
     --wb-context-width: 220px;
     --wb-topbar-height: 36px;
     --wb-status-height: 24px;
-    --wb-trail-height: var(--wb-status-height);
-    --wb-tools-height: var(--wb-status-height);
   }
 
   .workbench-activity { width: var(--wb-activity-width); }
@@ -58,47 +56,50 @@
   .workbench-icon svg { width: 15px; height: 15px; }
   .workbench-location-slot:empty,
   .workbench-location-slot:not(:empty):not(.hidden) + .workbench-location-fallback { display: none; }
-  .workbench-short-path {
+  .workbench-status-tools { height: var(--wb-status-height); }
+  .workbench-trail ol {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+  .workbench-crumb { min-width: min(3.25rem, 14%); }
+  /* Keep the short workspace and section labels legible before truncating detail labels. */
+  .workbench-crumb:nth-child(-n+3):not(.workbench-trail-current) { flex-shrink: 0.1; }
+  .workbench-crumb:nth-child(-n+3):nth-last-child(-n+5):not(.workbench-trail-current) { flex-shrink: 0; }
+  .workbench-trail-current {
+    flex-shrink: 2;
+    min-width: min(4rem, 22%);
+    color: var(--text-h);
+    font-weight: 600;
+  }
+  .workbench-crumb > * {
     display: block;
     max-width: 100%;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    border: 1px solid var(--border);
     border-radius: 3px;
-    background: var(--bg-elevated);
+    padding: 0 4px;
+    line-height: calc(var(--wb-topbar-height) - 2px);
+  }
+  .workbench-trail a, .workbench-trail button {
+    color: var(--text-muted);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .workbench-trail a:hover, .workbench-trail button:hover {
+    background: var(--bg-hover);
     color: var(--text-h);
-    font: 12px/20px var(--mono);
-    padding: 0 7px;
-  }
-  .workbench-status-tools { height: var(--wb-tools-height); }
-  .workbench-trail ol {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    max-width: 100%;
-    height: var(--wb-trail-height);
-    overflow-x: auto;
-    scrollbar-width: none;
-    white-space: nowrap;
-  }
-  .workbench-trail li { flex: none; }
-  .workbench-trail a, .workbench-trail button, .workbench-trail-current {
-    display: block;
-    padding: 0 5px;
-    color: inherit;
-    line-height: var(--wb-trail-height);
-  }
-  .workbench-trail a, .workbench-trail button { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-  .workbench-trail a:hover, .workbench-trail button:hover, .workbench-trail-current {
-    background: rgb(0 0 0 / 22%);
   }
   .workbench-trail a:focus-visible, .workbench-trail button:focus-visible {
-    outline: 2px solid white;
+    outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  .workbench-trail-current { font-weight: 600; }
-  .workbench-trail-separator { opacity: 0.8; }
+  .workbench-trail-separator { flex: none; color: var(--text-muted); }
   .workbench-status-action {
     height: 100%;
     min-width: 28px;
@@ -151,16 +152,6 @@
 
   @media (width <= 640px) {
     .workbench { --wb-activity-width: 44px; --wb-topbar-height: 44px; --wb-status-height: 44px; }
-    .workbench:has(.workbench-status .workbench-location-slot:not(.hidden) .workbench-trail-current:nth-child(n+5)) {
-      --wb-status-height: 72px;
-      --wb-trail-height: 28px;
-      --wb-tools-height: 44px;
-    }
-    .workbench-status:has(.workbench-location-slot:not(.hidden) .workbench-trail-current:nth-child(n+5)) {
-      flex-direction: column;
-      row-gap: 0;
-    }
-    .workbench-status .workbench-location-slot { align-self: stretch; }
     .workbench-context {
       position: absolute;
       inset: 0 auto 0 0;

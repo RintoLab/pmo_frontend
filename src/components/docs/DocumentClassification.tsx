@@ -4,6 +4,7 @@ import { ChevronDown, GitBranch, Tags } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { updateDocumentMetadata } from '@/api/documents'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu'
+import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import { requirementHomeLocation } from '@/lib/requirementLocation'
 import type { ProjectSummary } from '@/types/api'
@@ -15,9 +16,9 @@ export function DocumentClassification({ document, readOnly = false, onUpdated }
   onUpdated: () => Promise<unknown>
 }) {
   const { t } = useI18n()
+  const flash = useFlash()
   const saving = useRef(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const kind = document.kind ?? 'general'
   const label = t(`docs.kind.${kind}`)
 
@@ -25,36 +26,35 @@ export function DocumentClassification({ document, readOnly = false, onUpdated }
     if (saving.current || value === kind || readOnly || document.archived_at) return
     saving.current = true
     setBusy(true)
-    setError(null)
     try {
       await updateDocumentMetadata(document.id, { kind: value as DocumentKind })
       await onUpdated()
     } catch (err) {
-      setError(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
     } finally {
       saving.current = false
       setBusy(false)
     }
   }
 
-  return <>
-    {readOnly || document.archived_at ? <span className="inline-flex items-center gap-2"><Tags aria-hidden className="size-3.5" />{label}</span> : (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button type="button" aria-label={t('docs.classification.edit')} title={t('docs.classification.edit')} disabled={busy} aria-busy={busy}
-            className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-50">
-            <Tags aria-hidden className="size-3.5" />{label}<ChevronDown aria-hidden className="size-3" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuRadioGroup value={kind} onValueChange={(value) => void save(value)}>
-            {DOCUMENT_KINDS.map((value) => <DropdownMenuRadioItem key={value} value={value} disabled={busy}>{t(`docs.kind.${value}`)}</DropdownMenuRadioItem>)}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    )}
-    {error ? <span role="alert" className="max-w-64 whitespace-normal text-destructive">{error}</span> : null}
-  </>
+  if (readOnly || document.archived_at) {
+    return <span className="inline-flex items-center gap-2"><Tags aria-hidden className="size-3.5" />{label}</span>
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" aria-label={t('docs.classification.edit')} title={t('docs.classification.edit')} disabled={busy} aria-busy={busy}
+          className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-50">
+          <Tags aria-hidden className="size-3.5" />{label}<ChevronDown aria-hidden className="size-3" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuRadioGroup value={kind} onValueChange={(value) => void save(value)}>
+          {DOCUMENT_KINDS.map((value) => <DropdownMenuRadioItem key={value} value={value} disabled={busy}>{t(`docs.kind.${value}`)}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 export function DocumentRequirement({ document, project }: { document: Document; project: ProjectSummary | null }) {

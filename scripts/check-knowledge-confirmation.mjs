@@ -168,6 +168,12 @@ try {
     path: resolve(process.env.WORKBENCH_SCREENSHOTS, `${name}.png`), animations: 'disabled',
   })
   const saved = 'Action saved.'
+  const acknowledgeSaved = async (tab) => {
+    const footer = tab.getByRole('contentinfo')
+    await checkText(footer, saved)
+    assert.equal(await tab.getByRole('main').getByText(saved, { exact: true }).count(), 0)
+    await footer.getByRole('button', { name: 'Clear', exact: true }).click()
+  }
   const habitConfirm = page.locator('[data-action-id="habit.confirm"]')
   await page.goto(origin + '/skills')
   await icons.getByRole('link', { name: 'Habits', exact: true }).click()
@@ -189,7 +195,7 @@ try {
   assert.equal(await page.getByText(saved, { exact: true }).count(), 0)
   assert.equal(await page.getByRole('dialog').count(), 0)
   await habitConfirm.click()
-  await checkText(page, saved)
+  await acknowledgeSaved(page)
   await checkText(page, 'Confirmed')
   await checkText(page, 'Archived')
   await page.getByText(/^Confirmed · [^·]+$/).waitFor()
@@ -209,7 +215,7 @@ try {
   await page.getByRole('link', { name: first.subject }).click()
   await checkText(page, 'No current statement')
   await confirm(page).click()
-  await checkText(page, 'Action saved.')
+  await acknowledgeSaved(page)
   assert.deepEqual(actions.at(-1), ['fact', 'F', null])
   console.log('PASS first revision confirmation sends explicit null')
 
@@ -234,7 +240,7 @@ try {
   await page.getByRole('link', { name: 'Back to list' }).click()
   await page.getByRole('link', { name: concurrent.subject }).click()
   await confirm(page).click()
-  await checkText(page, saved)
+  await acknowledgeSaved(page)
   await confirm(other).click()
   await checkText(other, 'The current statement changed. Compare the revisions again.')
   assert.equal(await confirm(other).isDisabled(), true)
@@ -282,7 +288,7 @@ try {
   await page.reload()
   await archive(page).click()
   await dialog.locator('[data-action-id="fact.archive"]').click()
-  await checkText(page, saved)
+  await acknowledgeSaved(page)
   await page.getByText(/^Archived · [^·]+$/).waitFor()
   assert.equal(actions.at(-1)?.[0], 'archive')
   await page.getByRole('link', { name: 'Back to list' }).click()

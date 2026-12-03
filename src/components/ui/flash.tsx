@@ -1,71 +1,18 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react'
-import { createPortal } from 'react-dom'
-import { cva } from 'class-variance-authority'
-import { CheckCircle2, CircleAlert, Info, TriangleAlert, X } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react'
 import { useT } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
-import { Button } from '@/components/ui/button'
-import {
-  FlashContext,
-  type FlashApi,
-  type FlashInput,
-  type FlashVariant,
-} from '@/components/ui/flashContext'
+import { FlashContext, type FlashApi, type FlashInput, type FlashVariant } from '@/components/ui/flashContext'
 
-type FlashItem = {
-  id: string
-  message: string
-  title?: string
-  variant: FlashVariant
-  duration: number
-}
+type FlashItem = FlashInput & { id: string; variant: FlashVariant }
 
-const DEFAULT_DURATION: Record<FlashVariant, number> = {
-  success: 3200,
-  info: 3200,
-  warning: 5000,
-  error: 5000,
-}
-
-const flashVariants = cva(
-  'pointer-events-auto flex w-[min(360px,calc(100vw-2rem))] items-start gap-2.5 rounded-lg border bg-card px-3.5 py-3 text-card-foreground shadow-card outline-none',
-  {
-    variants: {
-      variant: {
-        error: 'border-destructive/25',
-        info: 'border-info/25',
-        success: 'border-success/25',
-        warning: 'border-warning/25',
-      } satisfies Record<FlashVariant, string>,
-    },
-    defaultVariants: {
-      variant: 'info',
-    },
-  },
-)
-
-const iconClass: Record<FlashVariant, string> = {
-  error: 'text-destructive',
-  info: 'text-info',
-  success: 'text-success',
-  warning: 'text-warning',
-}
-
+const FlashItemContext = createContext<FlashItem | null>(null)
 const labelKeys: Record<FlashVariant, MessageKey> = {
   error: 'alert.error',
   info: 'alert.info',
   success: 'alert.success',
   warning: 'alert.warning',
 }
-
 const icons = {
   error: CircleAlert,
   info: Info,
@@ -73,134 +20,83 @@ const icons = {
   warning: TriangleAlert,
 } as const
 
-let idSeq = 0
-function nextId() {
-  idSeq += 1
-  return `flash-${idSeq}`
-}
-
 export function FlashProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<FlashItem[]>([])
-
-  const dismiss = useCallback((id: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== id))
-  }, [])
-
-  const clear = useCallback(() => setItems([]), [])
-
+  const [item, setItem] = useState<FlashItem | null>(null)
+  const idSeq = useRef(0)
   const show = useCallback((input: FlashInput) => {
-    const variant = input.variant ?? 'info'
-    const id = nextId()
-    const item: FlashItem = {
-      id,
-      message: input.message,
-      title: input.title,
-      variant,
-      duration: input.duration ?? DEFAULT_DURATION[variant],
-    }
-    setItems((prev) => [...prev, item].slice(-5))
+    const id = `flash-${++idSeq.current}`
+    setItem({ ...input, id, variant: input.variant ?? 'info' })
     return id
   }, [])
+  const dismiss = useCallback((id: string) => {
+    setItem((current) => current?.id === id ? null : current)
+  }, [])
+  const clear = useCallback(() => setItem(null), [])
 
-  const api = useMemo<FlashApi>(
-    () => ({
-      show,
-      dismiss,
-      clear,
-      success: (message, opts) => show({ ...opts, message, variant: 'success' }),
-      error: (message, opts) => show({ ...opts, message, variant: 'error' }),
-      info: (message, opts) => show({ ...opts, message, variant: 'info' }),
-      warning: (message, opts) => show({ ...opts, message, variant: 'warning' }),
-    }),
-    [show, dismiss, clear],
-  )
+  const api = useMemo<FlashApi>(() => ({
+    show,
+    dismiss,
+    clear,
+    success: (message, opts) => show({ ...opts, message, variant: 'success' }),
+    error: (message, opts) => show({ ...opts, message, variant: 'error' }),
+    info: (message, opts) => show({ ...opts, message, variant: 'info' }),
+    warning: (message, opts) => show({ ...opts, message, variant: 'warning' }),
+  }), [show, dismiss, clear])
 
-  return (
-    <FlashContext.Provider value={api}>
-      {children}
-      <FlashViewport items={items} onDismiss={dismiss} />
-    </FlashContext.Provider>
-  )
+  return <FlashContext.Provider value={api}>
+    <FlashItemContext.Provider value={item}>{children}</FlashItemContext.Provider>
+  </FlashContext.Provider>
 }
 
-function FlashViewport({
-  items,
-  onDismiss,
-}: {
-  items: FlashItem[]
-  onDismiss: (id: string) => void
-}) {
-  if (typeof document === 'undefined') return null
-
-  return createPortal(
-    <div
-      className="pointer-events-none fixed top-4 right-4 z-[80] flex flex-col items-end gap-2"
-      aria-live="polite"
-      aria-relevant="additions text"
-    >
-      {items.map((item) => (
-        <FlashToast key={item.id} item={item} onDismiss={onDismiss} />
-      ))}
-    </div>,
-    document.body,
-  )
-}
-
-function FlashToast({
-  item,
-  onDismiss,
-}: {
-  item: FlashItem
-  onDismiss: (id: string) => void
-}) {
+/** Mounted once in the workbench footer. The live region stays mounted when empty. */
+export function FlashViewport() {
   const t = useT()
-  const Icon = icons[item.variant]
-  const leavingRef = useRef(false)
-  const [leaving, setLeaving] = useState(false)
-
-  const close = useCallback(() => {
-    if (leavingRef.current) return
-    leavingRef.current = true
-    setLeaving(true)
-    window.setTimeout(() => onDismiss(item.id), 150)
-  }, [item.id, onDismiss])
+  const item = useContext(FlashItemContext)
+  const dismiss = useContext(FlashContext)?.dismiss
+  const region = useRef<HTMLDivElement>(null)
+  const message = useRef<HTMLDivElement>(null)
+  const [interacting, setInteracting] = useState(false)
 
   useEffect(() => {
-    if (item.duration <= 0) return
-    const timer = window.setTimeout(close, item.duration)
+    if (!item?.duration || item.duration < 0 || interacting) return
+    const timer = window.setTimeout(() => dismiss?.(item.id), item.duration)
     return () => window.clearTimeout(timer)
-  }, [item.duration, close])
+  }, [item, dismiss, interacting])
 
-  return (
+  const Icon = item ? icons[item.variant] : null
+  const label = item ? item.title ?? t(labelKeys[item.variant]) : null
+
+  return <div
+    ref={region}
+    tabIndex={-1}
+    className="flex h-full min-w-0 items-center focus:outline-none"
+    data-slot={item ? 'flash' : undefined}
+    onFocus={() => setInteracting(true)}
+    onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setInteracting(false)
+    }}
+  >
     <div
+      ref={message}
       role="status"
-      data-slot="flash"
-      className={cn(
-        flashVariants({ variant: item.variant }),
-        leaving
-          ? 'animate-out fade-out-0 slide-out-to-right-2 fill-mode-forwards duration-150'
-          : 'animate-in fade-in-0 slide-in-from-right-2 duration-200',
-      )}
+      aria-atomic="true"
+      tabIndex={item ? 0 : undefined}
+      title={item && label ? `${label}: ${item.message}` : undefined}
+      className="min-w-0 overflow-x-auto whitespace-nowrap [scrollbar-width:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
     >
-      <Icon className={cn('mt-0.5 size-4 shrink-0', iconClass[item.variant])} aria-hidden />
-      <div className="min-w-0 flex-1">
-        <div className="text-[0.84rem] font-semibold leading-snug">
-          {item.title ?? t(labelKeys[item.variant])}
-        </div>
-        <div className="mt-0.5 text-[0.9rem] leading-snug text-muted-foreground">{item.message}</div>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="size-7 shrink-0 text-muted-foreground"
-        onClick={close}
-        aria-label={t('common.close')}
-      >
-        <X className="size-3.5" />
-      </Button>
+      {item && Icon && <span key={item.id} className="inline-flex items-center gap-1.5" ref={(element) => {
+        if (element && message.current) message.current.scrollLeft = 0
+      }}>
+        <Icon className="size-3.5 shrink-0" aria-hidden />
+        <strong className="max-[640px]:sr-only">{label}:</strong>
+        <span>{item.message}</span>
+      </span>}
     </div>
-  )
+    {item && <button type="button" className="workbench-status-action shrink-0 underline underline-offset-2" onClick={() => {
+      region.current?.focus()
+      dismiss?.(item.id)
+    }}>
+      {t('flash.clear')}
+    </button>}
+  </div>
 }
-
-export type { FlashApi, FlashInput, FlashVariant, FlashItem }

@@ -220,12 +220,16 @@ try {
   await closeRegistration()
   await text('待绑定收件人', first).waitFor()
   await button('获取绑定口令', first).click()
-  await text('binding_helper_unavailable', first).waitFor()
+  const flash = page.getByRole('contentinfo').locator('[data-slot="flash"]')
+  await flash.getByText(/\(binding_helper_unavailable\)$/).waitFor()
+  assert.equal(await first.getByText(/binding_helper_unavailable/).count(), 0)
   assert.equal(await text(fixtureCode).count(), 0)
 
   await page.setViewportSize({ width: 390, height: 844 })
   await first.scrollIntoViewIfNeeded()
   await screenshot(page, 'rinto25-mobile-binding-helper-390x844')
+  await button('清除', flash).click()
+  await flash.waitFor({ state: 'detached' })
   helperUnavailable = false
   await button('获取绑定口令', first).click()
   await text(fixtureCode, first).waitFor()

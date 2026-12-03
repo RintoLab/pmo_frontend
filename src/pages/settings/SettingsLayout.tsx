@@ -24,7 +24,7 @@ export function SettingsLayout() {
   const section = t('nav.settings')
 
   return <>
-    {current && <WorkbenchLocation title={section} ancestors={[{ label: section, to: '/settings' }]}
+    {current && <WorkbenchLocation ancestors={[{ label: section, to: '/settings' }]}
       current={t(current.labelKey)} />}
     <WorkbenchPanel>
       <nav className="flex flex-col gap-0.5 p-2" aria-label={section}>

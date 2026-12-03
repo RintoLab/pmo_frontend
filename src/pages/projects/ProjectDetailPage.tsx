@@ -81,7 +81,7 @@ export function ProjectDetailPage() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {workbench && !nestedMenu && <WorkbenchLocation title={project.name} depth={1} ancestors={[
+      {workbench && !nestedMenu && <WorkbenchLocation ancestors={[
         { label: t('nav.projects'), onSelect: workbench.openProjectPicker },
         { label: project.name, to: `/projects/${project.slug}` },
       ]} current={t(currentLabel)} />}

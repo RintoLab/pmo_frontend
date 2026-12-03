@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { DocumentClassification, DocumentRequirement } from './DocumentClassification'
+import { FlashProvider } from '@/components/ui/flash'
 import { I18nContext } from '@/i18n/context'
 import { translate } from '@/i18n'
 import type { Document } from '@/types/docs'
@@ -11,7 +12,9 @@ function render(overrides: Partial<Document> = {}, readOnly = false) {
   const document = { id: 'doc-1', kind: 'spec', ...overrides } as Document
   return renderToStaticMarkup(
     <I18nContext.Provider value={{ locale: 'en-US', setLocale: () => undefined, t: (key, params) => translate('en-US', key, params) }}>
-      <DocumentClassification document={document} readOnly={readOnly} onUpdated={async () => undefined} />
+      <FlashProvider>
+        <DocumentClassification document={document} readOnly={readOnly} onUpdated={async () => undefined} />
+      </FlashProvider>
     </I18nContext.Provider>,
   )
 }

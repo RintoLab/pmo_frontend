@@ -41,23 +41,25 @@ function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; docume
 
   async function toggleStatus() {
     if (!workset || busy || workset.archived_at) return
-    setBusy(true); setError('')
+    setBusy(true)
     try {
       await updateWorkset(worksetId, { status: workset.status === 'completed' ? 'open' : 'completed' })
       await query.reload()
-    } catch (err) { setError(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
+    } catch (err) { flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
     finally { setBusy(false) }
   }
 
   async function archive() {
-    setBusy(true); setError('')
+    setBusy(true)
     try {
       if (workset?.archived_at) await restoreWorkset(worksetId)
       else await archiveWorkset(worksetId)
       setArchiving(false)
       await query.reload()
-    } catch (err) { setError(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
-    finally { setBusy(false) }
+    } catch (err) {
+      setArchiving(false)
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    } finally { setBusy(false) }
   }
 
   if (!workset) return query.error
@@ -71,7 +73,7 @@ function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; docume
   }
 
   return <div className="flex flex-col gap-5">
-    <WorkbenchLocation title={workset.title} depth={1} ancestors={[
+    <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: '/worksets' },
       { label: workset.title, to: worksetPath },
     ]} current={documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')} />
@@ -106,7 +108,7 @@ function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; docume
         <Button disabled={busy} onClick={() => workset.archived_at ? void archive() : setArchiving(true)}>{workset.archived_at ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(workset.archived_at ? 'worksets.restore' : 'worksets.archive')}</Button>
       </div>
     </header>
-    {error || query.error ? <Alert variant="error">{error || query.error?.summary}</Alert> : null}
+    {query.error ? <Alert variant="error">{query.error.summary}</Alert> : null}
     {workset.archived_at ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
     <WorkbenchPanel>
       <div className="flex flex-col gap-1 p-2">

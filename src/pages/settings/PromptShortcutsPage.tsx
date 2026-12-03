@@ -184,11 +184,11 @@ export function PromptShortcutsPage() {
         flash.success(t('promptShortcuts.updated'))
       }
     } catch (caught) {
-      setFormError(
-        caught instanceof ApiError
-          ? caught
-          : new ApiError({ status: 0, code: 'unknown', message: t('common.saveFailed') }),
-      )
+      if (caught instanceof ApiError && (caught.isValidation || Object.keys(caught.fieldErrors).length > 0)) {
+        setFormError(caught)
+      } else {
+        flash.error(caught instanceof ApiError ? caught.summary : t('common.saveFailed'))
+      }
     } finally {
       setSubmitting(false)
     }

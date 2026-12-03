@@ -768,6 +768,7 @@ const dict: Record<MessageKey, string> = {
   // Alert
   'alert.error': 'Error',
   'alert.info': 'Info',
+  'flash.clear': 'Clear',
   'alert.success': 'Success',
   'alert.warning': 'Warning',
 

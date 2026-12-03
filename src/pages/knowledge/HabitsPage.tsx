@@ -61,7 +61,7 @@ function HabitList() {
 
   return (
     <div className="space-y-5">
-      <WorkbenchLocation title={t('knowledge.habits')} ancestors={[]} current={t('knowledge.habits')} />
+      <WorkbenchLocation ancestors={[]} current={t('knowledge.habits')} />
       <LibraryPanel>
         <div className="grid gap-3 border-t border-border px-3 py-4">
           <Field label={t('knowledge.confirmationFilter')}>
@@ -144,7 +144,7 @@ function HabitRecord({ id }: { id: string }) {
   return (
     <div className="max-w-4xl space-y-5">
       <LibraryPanel />
-      <WorkbenchLocation title={t('knowledge.habit.detail')} depth={1} ancestors={[{ label: t('knowledge.habits'), to: back }]} current={habit?.body.split('\n')[0].slice(0, 60) || t('knowledge.habit.detail')} />
+      <WorkbenchLocation ancestors={[{ label: t('knowledge.habits'), to: back }]} current={habit?.body.split('\n')[0].slice(0, 60) || t('knowledge.habit.detail')} />
       <BackLink to={back} />
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} back={back} />}
@@ -223,7 +223,7 @@ function SkillList() {
   return (
     <div className="space-y-5">
       <LibraryPanel />
-      <WorkbenchLocation title={t('knowledge.skills')} depth={1} ancestors={[{ label: t('knowledge.habits'), to: '/habits' }]} current={t('knowledge.skills')} />
+      <WorkbenchLocation ancestors={[{ label: t('knowledge.habits'), to: '/habits' }]} current={t('knowledge.skills')} />
       <PageHeader title={t('knowledge.skills')} />
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} />}
@@ -260,7 +260,7 @@ function SkillRecord({ id }: { id: string }) {
   return (
     <div className="max-w-4xl space-y-5">
       <LibraryPanel />
-      <WorkbenchLocation title={query.data?.name ?? t('knowledge.skills')} depth={2} ancestors={[
+      <WorkbenchLocation ancestors={[
         { label: t('knowledge.habits'), to: '/habits' },
         { label: t('knowledge.skills'), to: '/skills' },
       ]} current={query.data?.name ?? id} />

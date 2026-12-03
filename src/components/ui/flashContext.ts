@@ -6,7 +6,7 @@ export type FlashInput = {
   message: string
   title?: string
   variant?: FlashVariant
-  /** 自动关闭毫秒数；0 表示不自动关闭。默认 success/info 3200，error/warning 5000 */
+  /** 自动关闭毫秒数；默认保留至清除或下一条提示。 */
   duration?: number
 }
 

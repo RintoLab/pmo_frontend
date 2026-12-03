@@ -14,7 +14,7 @@ import { WorksetPage } from '/src/pages/worksets/WorksetPage.tsx';
 import { LegacyWorksetRedirect } from '/src/pages/worksets/LegacyWorksetRedirect.tsx';
 import { I18nContext } from '/src/i18n/context.ts';
 import { translate } from '/src/i18n/index.ts';
-import { FlashProvider } from '/src/components/ui/flash.tsx';
+import { FlashProvider, FlashViewport } from '/src/components/ui/flash.tsx';
 import { DocReaderSettingsProvider } from '/src/hooks/useDocReaderSettings.tsx';
 import { ThemeProvider } from '/src/theme/ThemeProvider.tsx';
 import '/src/index.css';
@@ -27,7 +27,7 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
       h(Route, {path: '/worksets/:worksetId', element: h(WorksetPage)}),
       h(Route, {path: '/worksets/:worksetId/documents/:documentId', element: h(WorksetPage)}),
       h(Route, {path: '/reviews/*', element: h(LegacyWorksetRedirect)})
-    ))))))));
+    )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))))));
 </script></body></html>`
 
 const server = await createServer({

@@ -9,52 +9,153 @@ import { preview } from 'vite'
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const screenshotDir = process.env.WORKBENCH_SCREENSHOTS
-const viewports = [[1440, 900], [641, 844], [640, 844], [390, 844], [1440, 900]]
+const rule = { id: 'demo', name: 'Publication alert', events: ['document.published'], target_ids: ['hook'], enabled: false }
+const failure = 'unavailable'
+const validation = 'Choose another display name.'
+const worksetTitle = 'Quarterly planning workspace with a very long title for a narrow screen'
+const documentTitle = 'Review notes for week four and additional follow-up material'
+const worksetDocument = { id: 'notes', title: documentTitle, markdown: 'Example notes', version: 1, updated_at: '2026-11-30T12:00:00Z' }
+const workset = { id: 'quarter', title: worksetTitle, status: 'open', description: 'Example workspace', documents: [worksetDocument] }
 let browser
 
 try {
+  if (screenshotDir) await mkdir(screenshotDir, { recursive: true })
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US', colorScheme: 'light' })
+  page.setDefaultTimeout(8000)
+  const errors = []
+  const writes = []
+  page.on('pageerror', error => errors.push(error.message))
   await page.routeWebSocket('**/socket/**', () => {})
-  await page.route('**/*', route => {
+  await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
-    if (url.pathname === '/config.json') return route.fulfill({ json: { resourceLinkAllowedHosts: [] } })
-    if (url.pathname.startsWith('/api/v1/')) return route.fulfill({ json: { data: [] } })
-    return route.continue()
+    const send = (json, status = 200) => route.fulfill({ json, status })
+    switch (url.pathname) {
+      case '/config.json': return send({ resourceLinkAllowedHosts: [] })
+      case '/api/v1/notifications/events': return send({ events: [{ source: 'pmo', type: 'document.published' }] })
+      case '/api/v1/notifications/targets': return send({ targets: [{ id: 'hook', channel: 'webhook', name: 'Example webhook', ready: true }] })
+      case '/api/v1/notifications/rules': return send({ rules: [rule] })
+      case '/api/v1/notifications/rules/demo': {
+        assert.equal(route.request().method(), 'PATCH')
+        writes.push(route.request().postDataJSON())
+        if (writes.length === 2) return send({ error: { code: failure } }, 503)
+        rule.enabled = writes.at(-1).enabled
+        return send(rule)
+      }
+      case '/api/v1/actors': return route.request().method() === 'POST'
+        ? send({ error: 'validation_error', errors: { name: [validation] } }, 422)
+        : send({ data: [] })
+      case '/api/v1/worksets/quarter': return send({ data: workset })
+      case '/api/v1/worksets/quarter/documents/notes': return send({ data: worksetDocument })
+      default: return url.pathname.startsWith('/api/v1/') ? send({ data: [] }) : route.continue()
+    }
   })
-  await page.goto(`${origin}/settings/profile`)
-  await page.getByRole('heading', { name: 'Profile', exact: true }).waitFor()
+  await page.goto(`${origin}/settings/notifications`)
+  const main = page.getByRole('main')
+  const topbar = page.locator('header.workbench-topbar')
+  const trail = topbar.getByRole('navigation', { name: 'Workbench path' })
+  const current = trail.locator('[aria-current="page"]')
+  const footer = page.getByRole('contentinfo')
+  const flash = footer.locator('[data-slot="flash"]')
+  const clear = flash.getByRole('button', { name: 'Clear', exact: true })
   const home = page.locator('.workbench-activity').getByRole('link', { name: 'Home', exact: true })
   const badge = home.getByText('PM', { exact: true })
-  const title = page.locator('.workbench-short-path:visible').getByText('Settings', { exact: true })
-  const topbar = page.locator('.workbench-topbar').filter({ has: title })
+  const ruleSwitch = page.getByRole('article', { name: rule.name }).getByRole('switch')
   const bounds = async locator => {
     const box = await locator.boundingBox()
     assert.ok(box, `Expected ${locator} to be visible`)
     return box
   }
-  const measurements = []
-
-  if (screenshotDir) await mkdir(screenshotDir, { recursive: true })
-  for (const [width, height] of viewports) {
-    await page.setViewportSize({ width, height })
-    const [left, right, pm, settings] = await Promise.all([home, topbar, badge, title].map(bounds))
-    measurements.push({ width, height, rowHeight: right.height,
-      leftBottom: left.y + left.height, rightBottom: right.y + right.height,
-      pmCenter: pm.y + pm.height / 2, settingsCenter: settings.y + settings.height / 2 })
-    if (screenshotDir && (width === 390 || width === 1440)) {
-      await page.screenshot({ path: join(screenshotDir, `settings-topbar-${width}.png`), animations: 'disabled' })
-    }
+  const shot = name => screenshotDir && page.screenshot({ path: join(screenshotDir, `${name}.png`), animations: 'disabled' })
+  const pageFits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width)
+  const bodyLayout = () => Promise.all([main, main.getByRole('searchbox'), footer].map(bounds))
+  const readFlash = async message => {
+    await flash.getByRole('status').getByText(message, { exact: true }).waitFor()
+    assert.equal(await page.getByText(message, { exact: true }).count(), 1)
+  }
+  const clearWithKeyboard = async key => {
+    // The message is focusable for keyboard scrolling; Clear is next in the tab order.
+    await flash.getByRole('status').focus()
+    await page.keyboard.press('Tab')
+    assert.equal(await clear.evaluate(el => el === document.activeElement), true)
+    await page.keyboard.press(key)
+    await flash.waitFor({ state: 'detached' })
+    await page.keyboard.press('Tab')
+    assert.equal(await footer.getByRole('button', { name: 'Topics', exact: true }).evaluate(el => el === document.activeElement), true)
   }
 
-  console.table(measurements)
-  for (const { width, rowHeight, leftBottom, rightBottom, pmCenter, settingsCenter } of measurements) {
-    assert.equal(leftBottom, rightBottom, `${width}px: left and right dividers must align`)
-    assert.equal(pmCenter, settingsCenter, `${width}px: PM and Settings must have the same vertical center`)
-    assert.equal(rowHeight, width <= 640 ? 44 : 36, `${width}px: top bar must retain its responsive height`)
+  await main.getByRole('heading', { name: 'Notification system', exact: true }).waitFor()
+  await current.getByText('Notification system', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('navigation', { name: 'Workbench path' }).count(), 1)
+  assert.equal(await footer.getByRole('navigation').count(), 0)
+  for (const width of [1440, 641, 640, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const [left, right, pm, location] = await Promise.all([home, topbar, badge, trail].map(bounds))
+    assert.equal(left.y + left.height, right.y + right.height, `${width}px: left and right dividers must align`)
+    assert.equal(pm.y + pm.height / 2, location.y + location.height / 2, `${width}px: PM and trail must align`)
+    assert.equal(right.height, width <= 640 ? 44 : 36)
+    assert.ok(location.x >= left.x + left.width)
+    await pageFits()
   }
-  console.log('Settings top bars stay aligned across a wide–narrow–wide resize.')
+
+  const desktopLayout = await bodyLayout()
+  await ruleSwitch.click()
+  await readFlash('Saved.')
+  await ruleSwitch.and(page.getByRole('switch', { checked: true })).waitFor()
+  assert.deepEqual(await bodyLayout(), desktopLayout, 'Success must not reposition the page or footer')
+  await shot('rinto-83-1440-notifications-success')
+  await clearWithKeyboard('Enter')
+  assert.equal(await ruleSwitch.getAttribute('aria-checked'), 'true', 'Clearing feedback must not undo the action')
+  assert.equal(writes.length, 1)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileLayout = await bodyLayout()
+  await ruleSwitch.click()
+  await readFlash(failure)
+  assert.equal(await ruleSwitch.getAttribute('aria-checked'), 'true', 'Rejected requests must not change the switch')
+  assert.deepEqual(await bodyLayout(), mobileLayout, 'An error must not reposition the page or footer')
+  assert.ok((await bounds(clear)).height >= 44)
+  await pageFits()
+  await shot('rinto-83-390-notifications-failure')
+  await clearWithKeyboard('Space')
+  await ruleSwitch.click()
+  await readFlash('Saved.')
+  await ruleSwitch.and(page.getByRole('switch', { checked: false })).waitFor()
+  await clearWithKeyboard('Enter')
+  assert.deepEqual(writes, [{ enabled: true }, { enabled: false }, { enabled: false }])
+
+  await trail.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
+  await page.waitForURL('**/settings/profile')
+  await current.getByText('Profile', { exact: true }).waitFor()
+  await main.getByRole('textbox', { name: 'Display name', exact: true }).fill('Fixture')
+  await main.getByRole('button', { name: 'Save', exact: true }).click()
+  await main.locator('label').getByText(validation, { exact: true }).waitFor()
+  assert.equal(await flash.count(), 0, 'Field validation must remain with the field')
+  await trail.getByRole('link', { name: 'Workspace', exact: true }).click()
+  await page.waitForURL(`${origin}/`)
+  await current.getByText('Home', { exact: true }).waitFor()
+
+  await page.goto(`${origin}/worksets/quarter/documents/notes`)
+  await current.getByText(documentTitle, { exact: true }).waitFor()
+  await pageFits()
+  if (screenshotDir) {
+    const { y, height } = await bounds(topbar)
+    await page.screenshot({ path: join(screenshotDir, 'rinto-83-390-long-breadcrumb.png'), clip: {
+      x: 0, y, width: 390, height,
+    }, animations: 'disabled' })
+  }
+  await page.setViewportSize({ width: 320, height: 780 })
+  await pageFits()
+  const parentWorkset = trail.getByRole('link', { name: worksetTitle, exact: true })
+  await parentWorkset.press('Enter')
+  await page.waitForURL('**/worksets/quarter')
+  await current.getByText('Overview', { exact: true }).waitFor()
+  await trail.getByRole('link', { name: 'Worksets', exact: true }).click()
+  await page.waitForURL('**/worksets')
+  await current.getByText('Worksets', { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+  console.log('Workbench topbar and footer passed: 320–1440px, route updates, ancestor links, success/failure, unchanged body geometry, and keyboard clearing.')
 } finally {
   await browser?.close()
   await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()))

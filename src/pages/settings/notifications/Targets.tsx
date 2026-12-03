@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Plus, Trash2, Webhook } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
+import { useFlash } from '@/components/ui/flashContext'
 import { Input } from '@/components/ui/input'
 import { formatDateTime } from '@/lib/format'
 import { useI18n, useT } from '@/i18n/context'
@@ -116,17 +117,16 @@ function HookEditor({
 }
 
 function HookTest({ target, stale, reload }: { target: Target; stale: boolean; reload: () => void }) {
-  const { t, locale } = useI18n(),
-    [busy, working] = useState(false),
-    [error, fail] = useState('')
+  const { t, locale } = useI18n()
+  const flash = useFlash()
+  const [busy, working] = useState(false)
   async function test() {
     working(true)
-    fail('')
     try {
       await notifications.testHook(target.id)
       reload()
     } catch (e) {
-      fail(notifyErrorCode(e))
+      flash.error(notifyErrorCode(e))
     } finally {
       working(false)
     }
@@ -148,11 +148,6 @@ function HookTest({ target, stale, reload }: { target: Target; stale: boolean; r
       <Button size="sm" disabled={stale || !target.ready} loading={busy} onClick={() => void test()}>
         {t('notifications.testHook')}
       </Button>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
     </div>
   )
 }
@@ -174,7 +169,7 @@ export function Targets({
   const [dialog, setDialog] = useState<'bot' | 'webhook' | null>(null),
     [editing, edit] = useState<Target>()
   const [candidate, setCandidate] = useState<NotifyBot | null>(null)
-  const [notice, setNotice] = useState('')
+  const flash = useFlash()
   const addBot = useRef<HTMLButtonElement>(null)
   const opener = useRef<HTMLElement | null>(null)
   const selectedTargets = new Set(
@@ -201,11 +196,6 @@ export function Targets({
         }
       >
         <p className={small}>{t('notifications.independent')}</p>
-        {notice && (
-          <p role="status" className="text-success">
-            {notice}
-          </p>
-        )}
         {bots.error && (
           <div>
             <NotifyError code={bots.error} />
@@ -231,7 +221,6 @@ export function Targets({
                     aria-label={t('notifications.deleteBotNamed', { name: bot.name })}
                     onClick={(e) => {
                       opener.current = e.currentTarget
-                      setNotice('')
                       setCandidate(bot)
                     }}
                   >
@@ -286,7 +275,7 @@ export function Targets({
           }}
           onRemoved={(gone) => {
             setCandidate(null)
-            setNotice(
+            flash.success(
               t(gone ? 'notifications.deleteBotGone' : 'notifications.deleteBotDone', {
                 name: candidate.name,
               }),
@@ -318,6 +307,7 @@ export function Targets({
               <div className="space-y-2">
                 <NotifyBotCard
                   idPrefix="register-bot"
+                  inDialog
                   bot={b}
                   stale={!!bots.error}
                   onRefresh={bots.refresh}
