@@ -75,31 +75,12 @@ export type FactDetail = Fact & {
   history: FactRevision[]
 }
 
-export type FactMatch = {
-  fact_id: string
-  revision_id: string
-  subject: string
-  statement: string
-  applies_to: string | null
-  evidence: { fact_id: string; revision_id: string }
-}
-
-function factsPath(projectId: string) {
-  return `/projects/${encodeURIComponent(projectId)}/facts`
-}
-
 function invalidResponse(): never {
   throw new ApiError({
     status: 200,
     code: 'invalid_response',
     message: translate(getActiveLocale(), 'knowledge.invalidResponse'),
   })
-}
-
-async function readList<T>(path: string, signal?: AbortSignal) {
-  const data = await api.get<T[]>(path, signal)
-  if (!Array.isArray(data)) invalidResponse()
-  return data
 }
 
 function isTimestampOrNull(value: unknown) {
@@ -169,17 +150,6 @@ function canDisplayDetail(tab: LibraryTab, detail: LibraryDetail[LibraryTab]) {
 
 function isVersion(seq: number) {
   return Number.isSafeInteger(seq) && seq > 0
-}
-
-// Compatibility for bookmarked project-scoped lists and searches only. Detail reads use the library projection.
-export function listFacts(projectId: string, pending: boolean, signal?: AbortSignal) {
-  const query = pending ? '?state=pending&archived=false' : ''
-  return readList<Fact>(`${factsPath(projectId)}${query}`, signal)
-}
-
-export function searchFacts(projectId: string, q: string, signal?: AbortSignal) {
-  const query = new URLSearchParams({ q })
-  return readList<FactMatch>(`${factsPath(projectId)}/search?${query}`, signal)
 }
 
 export type ConfirmationStatus = 'confirmed' | 'already_confirmed'

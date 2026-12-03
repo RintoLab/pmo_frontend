@@ -93,16 +93,7 @@ const server = createServer(async (req, res) => {
         (!archived || archived === String(Boolean(record.archived_at)))
       )) })
     }
-    if (path === '/api/v1/projects/sandbox') return send(200, { data: { id: 'p1', slug: 'sandbox', name: 'Sandbox' } })
-    if (path === '/api/v1/projects/p1/facts') return send(200, [parallel])
-    if (path === '/api/v1/projects/p1/facts/search') {
-      const q = url.searchParams.get('q')
-      if (q === 'index') return send(503, { error: 'fact_index_updating' })
-      if (q === 'offline') return send(503, { error: 'ai_unavailable' })
-      const match = { fact_id: parallel.id, revision_id: parallel.current.id }
-      return send(200, q === 'Parallel' ? [{ ...match, subject: parallel.subject, statement: parallel.current.statement, evidence: match }] : [])
-    }
-    if (/^\/api\/v1\/(habits|skills|facts|labels|projects\/[^/]+\/facts)(\/|$)/.test(path)) {
+    if (/^\/api\/v1\/(habits|skills|facts|labels|projects\/sandbox|projects\/[^/]+\/facts)(\/|$)/.test(path)) {
       throw new Error(`Unexpected legacy knowledge route: ${path}`)
     }
     return send(200, { data: [] }) // Other shell data is not part of the fixture.
@@ -191,7 +182,7 @@ try {
   await saved(page)
   assert.deepEqual(posts.at(-1), ['fact', first.id, { revision_id: 'F', expected_current_revision_id: null }])
 
-  await other.goto(`${origin}/projects/missing?tab=facts&fact=parallel&evidence=H`)
+  await other.goto(`${origin}/facts?fact=parallel&evidence=H`)
   await other.locator('details[open]').getByRole('link', { name: 'https://example.test/H' }).waitFor()
   const candidatePicker = other.getByLabel('Candidate revision to compare')
   await candidatePicker.press('Enter')
@@ -201,7 +192,7 @@ try {
   const currentBox = await main(other).getByText('Statement A', { exact: true }).first().boundingBox()
   const candidateBox = await main(other).getByText('Statement C', { exact: true }).first().boundingBox()
   assert(currentBox && candidateBox && candidateBox.y >= currentBox.y + currentBox.height)
-  await page.goto(`${origin}/facts?project_id=wrong&fact=parallel&evidence=B`)
+  await page.goto(`${origin}/facts?fact=parallel&evidence=B`)
   await checkText(main(page), 'Statement B')
   await confirm(page, 'fact').click()
   await saved(page)
@@ -217,21 +208,30 @@ try {
     ['fact', 'parallel', { revision_id: 'C', expected_current_revision_id: 'A' }]])
   assert.equal(await main(other).getByRole('button', { name: 'Archive this fact' }).count(), 0)
   assert(requests.some(path => path === 'GET /api/v1/knowledge-library?tab=fact&id=parallel'))
-  assert(!requests.some(path => path.includes('/projects/missing')))
   await page.goto(`${origin}/facts?label_id=invalid`)
   await checkText(main(page), 'HTTP 422 · validation_error')
   await pick(page, 'Filter by label', 'All')
   await checkText(main(page), archived.subject)
 
-  await page.goto(`${origin}/facts?project=sandbox&facts=search&factQuery=Parallel`)
-  await page.getByRole('link', { name: 'View matched evidence' }).click()
-  await checkText(main(page), 'Statement B')
-  await main(page).getByRole('link', { name: 'Back to list' }).click()
-  for (const [query, result] of [['none', 'No facts matched your search'], ['index', 'Search index is updating'], ['offline', 'Search service is temporarily unavailable']]) {
-    await page.getByLabel('Question to look up').fill(query)
-    await page.locator('form button[type="submit"]').click()
-    await checkText(main(page), result)
+  const beforeRetired = requests.length
+  for (const oldPath of [
+    '/facts?project=sandbox',
+    '/facts?project=sandbox&facts=search&factQuery=Parallel',
+    '/facts?project_id=sandbox&fact=parallel',
+  ]) {
+    await page.goto(origin + oldPath)
+    await checkText(main(page), 'Project-scoped Fact links have been retired')
+    assert.equal(await main(page).getByText(parallel.subject, { exact: true }).count(), 0)
   }
+  await capture(page, 'fact-project-entry-retired')
+  await page.goto(`${origin}/projects/sandbox?tab=facts&facts=search&factQuery=Parallel`)
+  await page.waitForURL(url => url.pathname === '/' && url.search === '')
+  assert(!requests.slice(beforeRetired).some(path => /\/api\/v1\/(knowledge-library|projects\/sandbox)/.test(path)))
+
+  await page.goto(`${origin}/facts?project=sandbox&facts=search&factQuery=Parallel`)
+  await main(page).getByRole('link', { name: 'Open Facts library' }).click()
+  await page.waitForURL(url => url.pathname === '/facts' && url.search === '')
+  await checkText(main(page), archived.subject)
 
   await page.goto(`${origin}/skills/legacy`)
   await main(page).getByText(/This legacy artifact is unverified/).waitFor()

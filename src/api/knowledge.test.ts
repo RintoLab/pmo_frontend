@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadRuntimeConfig } from '@/config'
-import { confirmFact, confirmHabit, confirmSkill, getKnowledge, listFacts, listKnowledge, searchFacts } from '@/api/knowledge'
+import { confirmFact, confirmHabit, confirmSkill, getKnowledge, listKnowledge } from '@/api/knowledge'
 
 function stubFetch(body: unknown, status = 200) {
   const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(body, { status }))
@@ -19,16 +19,6 @@ describe('knowledge API', () => {
     expect(mock.mock.calls.map(([path, init]) => [path, init?.signal])).toEqual([
       [`/api/v1/knowledge-library?tab=${tab}`, signal],
       [`/api/v1/knowledge-library?tab=${tab}&label_id=label%2Fid&confirmed=false&archived=true`, signal],
-    ])
-  })
-
-  it('keeps bookmarked project list/search endpoints separate from management reads', async () => {
-    const mock = stubFetch([])
-    await listFacts('old/project', true)
-    await searchFacts('old/project', 'old query')
-    expect(mock.mock.calls.map(([path]) => path)).toEqual([
-      '/api/v1/projects/old%2Fproject/facts?state=pending&archived=false',
-      '/api/v1/projects/old%2Fproject/facts/search?q=old+query',
     ])
   })
 

@@ -102,7 +102,7 @@ services:
 
 知识库列表和详情只读 `GET /api/v1/knowledge-library`，Habit 和 Fact 共享普通标签、是否已确认和是否归档筛选。前端默认显示未确认、归档不限；Fact 有当前修订和待审更正时仍归入已确认。确认按钮只提交当前展示的代次或候选和预期当前修订。Web 不再提供知识归档或标签写入；常规管理使用原生 MCP。
 
-`/habits/:id`、`/skills/:id`、`/facts?fact=…&evidence=…` 及旧项目详情书签继续可读，Fact 详情不依赖项目。**仍依赖的旧知识路由**：带 `project=<slug>` 且不带 `fact` 的旧 Fact 列表/检索书签，使用 `GET /api/v1/projects/:id/facts`、`GET /api/v1/projects/:id/facts/search`，先调用 `GET /api/v1/projects/:slug` 解析旧项目。停旧路由前需给这类书签提供替代路径或明确退役；普通知识库与详情不走这些路由。
+`/habits/:id`、`/skills/:id`、`/facts?fact=…&evidence=…` 按资源 ID 读取。旧项目级 Fact 列表、检索及项目书签不再支持，不转换为标签或全库查询。Web 不再调用旧知识 REST。
 
 - 浏览器回归（仅假 HTTP 数据）：`pnpm build && node scripts/check-knowledge-confirmation.mjs`。
 - 实服务联调：用 [pmo_backend PR #37](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/37) 的隔离 pgvector 实例。运行 `node scripts/check-knowledge-live.mjs`，设置 `KNOWLEDGE_SANDBOX=1`、回环 `API_PROXY_TARGET=http://127.0.0.1:<port>`、沙箱 `API_TOKEN` 和具备所需知识工具 grant 的沙箱 agent `KNOWLEDGE_MCP_TOKEN`。MCP 凭据不进入浏览器。脚本会创建测试数据，完成后销毁测试库。两套脚本可设置 `CHROME_PATH` 和 `WORKBENCH_SCREENSHOTS`。

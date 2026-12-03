@@ -12,16 +12,10 @@ import { useI18n, useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { ConfirmationActionState } from './useConfirmationAction'
 
-export function KnowledgeError({ error, retry, back, title }: { error: ApiError; retry?: () => void; back?: string; title?: string }) {
+export function KnowledgeError({ error, retry, back }: { error: ApiError; retry?: () => void; back?: string }) {
   const t = useT()
-  const searchTitle = error.code === 'fact_index_updating'
-    ? t('knowledge.fact.indexUpdating')
-    : error.code === 'ai_unavailable'
-      ? t('knowledge.fact.aiUnavailable')
-      : undefined
-
   return (
-    <Alert variant="error" title={title ?? searchTitle}>
+    <Alert variant="error">
       <p className="m-0">{error.summary}</p>
       <p className="m-0 font-mono text-xs">{error.status > 0 ? `HTTP ${error.status} · ` : ''}{error.code}</p>
       {error.status === 401 && <p className="m-0">{t('knowledge.authenticate')}</p>}
