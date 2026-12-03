@@ -8,7 +8,7 @@ import { useResource } from './useResource'
 import { ReadState } from './shared'
 import { notifications } from '@/api/notifications'
 import { feishuNotify, notifyErrorCode } from '@/api/feishuNotify'
-import { sourceName, eventKey, eventName, type EventKey, type RuleInput, type Target } from './model'
+import { eventKey, eventName, eventScope, eventScopeKey, giteaSource, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
 import { modalClass, small, Status } from './shared'
 
 function Choices({
@@ -55,6 +55,7 @@ export function RuleEditor({
   initial,
   editing,
   events,
+  sources,
   targets,
   save,
   close,
@@ -64,6 +65,7 @@ export function RuleEditor({
   initial: RuleInput
   editing: boolean
   events: EventKey[]
+  sources: InboundSource[]
   targets: Target[]
   save: (input: RuleInput) => Promise<void>
   close: () => void
@@ -116,8 +118,14 @@ export function RuleEditor({
       setBusy(false)
     }
   }
-  // Keep old, no-longer-available selections visible and removable, never silently drop them.
-  const options = [...events, ...draft.events.filter((v) => !events.some((e) => eventKey(v) === eventKey(e)))]
+  const options = ruleOptions(events, sources, original.events)
+  const groups = new Map<string, EventKey[]>()
+  for (const option of options) {
+    const key = eventScopeKey(option)
+    const group = groups.get(key)
+    if (group) group.push(option)
+    else groups.set(key, [option])
+  }
   const choices = [
     ...available,
     ...draft.targetIds
@@ -128,7 +136,7 @@ export function RuleEditor({
     <Modal
       open
       title={t(editing ? 'notifications.edit' : 'notifications.new')}
-      headerExtra={<p className={small}>{t('notifications.editorIntro')}</p>}
+      headerExtra={<p className={small}>{t('notifications.summary')}</p>}
       className={modalClass}
       bodyClassName="space-y-4 border-y border-border py-4"
       onClose={() => guard(close)}
@@ -188,32 +196,33 @@ export function RuleEditor({
               hint={t('notifications.inputsHint')}
               error={checked && !selected.length ? t('notifications.requiredInputs') : undefined}
             >
-              {[...new Set(options.map((e) => e.source))].map((source) => (
-                <div key={source}>
-                  <strong className={small}>{sourceName(source)}</strong>
-                  {options
-                    .filter((e) => e.source === source)
-                    .map((e) => (
-                      <label key={eventKey(e)} className="flex items-start gap-2 py-2">
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(eventKey(e))}
-                          onChange={(v) =>
-                            set({
-                              ...draft,
-                              events: v.target.checked
-                                ? [...draft.events, e]
-                                : draft.events.filter((x) => eventKey(x) !== eventKey(e)),
-                            })
-                          }
-                        />
-                        <span className="break-all">
-                          {eventName(e, t)}
-                          <small className="block text-muted-foreground">{e.type}</small>
-                        </span>
-                      </label>
-                    ))}
-                </div>
+              {!sources.length && events.some((e) => e.source === giteaSource) && (
+                <p className={small}>{t('notifications.noSourcesRuleHint')}</p>
+              )}
+              {[...groups].map(([key, group]) => (
+                <fieldset key={key} className="min-w-0 rounded-md border border-border px-2 pb-1">
+                  <legend className="max-w-full px-1 text-xs font-medium [overflow-wrap:anywhere]">
+                    {eventScope(group[0], sources, t) || t('notifications.sourceUnavailable')}
+                  </legend>
+                  {group.map((e) => (
+                    <label key={eventKey(e)} title={e.type} className="flex items-start gap-2 py-1.5">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 shrink-0"
+                        checked={selected.includes(eventKey(e))}
+                        onChange={(v) =>
+                          set({
+                            ...draft,
+                            events: v.target.checked
+                              ? [...draft.events, e]
+                              : draft.events.filter((x) => eventKey(x) !== eventKey(e)),
+                          })
+                        }
+                      />
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{eventName(e, t)}</span>
+                    </label>
+                  ))}
+                </fieldset>
               ))}
               {!options.length && t('notifications.noEvents')}
             </Choices>
@@ -259,9 +268,9 @@ export function RuleEditor({
             </Choices>
           </div>
           <div className="rounded-md border border-primary/25 bg-primary/5 p-3" aria-live="polite">
-            {t('notifications.summary')}
-            <p className={`${small} break-words`}>
-              {draft.events.map((e) => eventName(e, t)).join(' · ') || '—'} →{' '}
+            {t('notifications.rulePreview')}
+            <p className={`${small} [overflow-wrap:anywhere]`}>
+              {draft.events.map((e) => [eventScope(e, sources, t), eventName(e, t)].filter(Boolean).join(' / ')).join(' · ') || '—'} →{' '}
               {draft.targetIds.map((id) => choices.find((x) => x.id === id)?.name ?? id).join(' · ') || '—'}
             </p>
           </div>

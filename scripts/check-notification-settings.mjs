@@ -18,6 +18,8 @@ const events = [
   { source: 'external/multica', type: 'conversation.stage_completed' },
   ...gitea.map(({ type }) => ({ source: 'external/gitea', type })),
 ]
+const inbound = []
+let failSource = true
 const targets = [
   { id: 'a', channel: 'feishu', bot_id: 'A', binding_version: 1, name: '运维群', ready: true, enabled: true },
   { id: 'w', channel: 'webhook', name: '工单系统', host: 'hooks.example.test', ready: true, enabled: true },
@@ -89,6 +91,20 @@ try {
     if (!u.pathname.startsWith('/api/')) return route.continue()
     const path = u.pathname.replace('/api/v1', '')
     if (path === '/notifications/events') return send({ events })
+    if (path === '/notifications/inbound-webhooks' && method === 'GET') return send({ inbound_webhooks: inbound })
+    if (path === '/notifications/inbound-webhooks' && method === 'POST') {
+      const { source, name } = req.postDataJSON()
+      assert.equal(source, 'gitea')
+      if (failSource) {
+        failSource = false
+        return send({ error: { code: 'invalid_fields' } }, 422)
+      }
+      const id = `fixture-${inbound.length + 1}`
+      const path = `/webhooks/${id}`
+      const row = { source, name, id, path, url: `https://sender-visible.example.test${path}`, supported_events: gitea.map((x) => x.type) }
+      inbound.push(row)
+      return send(row, 201)
+    }
     if (path === '/notifications/targets' && method === 'GET') return send({ targets })
     if (path === '/notifications/rules' && method === 'GET') return send({ rules })
     if (path === '/notifications/rules' && method === 'POST') {
@@ -101,10 +117,11 @@ try {
       ruleWrites++
       return send(row, 201)
     }
-    if (path === '/notifications/rules/two' && (method === 'PATCH' || method === 'PUT')) {
-      Object.assign(rules[1], req.postDataJSON())
+    if (path.startsWith('/notifications/rules/') && (method === 'PATCH' || method === 'PUT')) {
+      const row = rules.find((r) => r.id === path.split('/').at(-1))
+      Object.assign(row, req.postDataJSON())
       ruleWrites++
-      return send(rules[1])
+      return send(row)
     }
     // Another rule matched the same event/target. Its delivery is a different server record.
     if (path === '/notifications/rules/new/history')
@@ -199,7 +216,7 @@ try {
   assert.equal(await name.inputValue(), '双输入通知')
   await button('保存规则', dialog).click()
   await dialog.waitFor({ state: 'hidden' })
-  assert.equal(rules[2].events.length, 2)
+  assert.deepEqual(rules[2].inputs, [{ source_id: null, type: events[0].type }, { source_id: null, type: events[1].type }])
   assert.deepEqual(rules[2].target_ids, ['a'])
   await two.getByRole('switch').click()
   await two.getByText('已停用', { exact: true }).waitFor()
@@ -217,8 +234,9 @@ try {
   await page.getByText('1 / 1 个目标成功').waitFor()
   assert.equal(await button('仅重试此目标').count(), 0)
   await button('输入来源').click()
-  await page.getByText('conversation.stage_completed', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('textbox').count(), 0)
+  await page.getByText('阶段性对话完成', { exact: true }).waitFor()
+  await page.getByText('还没有 Webhook 接收来源', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('checkbox').count(), 0)
   await button('输出目标 2').click()
   await button('添加飞书 Bot').click()
   await dialog.getByRole('textbox', { name: 'Bot 名称' }).fill('产品群')
@@ -265,43 +283,107 @@ try {
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
   await shot('mobile-dark')
 
-  // Each catalog event can be subscribed to on its own; the mock stores the actual POST body.
   await page.emulateMedia({ colorScheme: 'light' })
   await page.setViewportSize({ width: 1440, height: 1000 })
-  const workflowChoice = (label) => dialog.getByRole('checkbox', { name: new RegExp(`^${label}`) })
-  for (const event of gitea) {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await button('输入来源').click()
+  const sources = ['前端仓库 CI', '后端仓库 CI']
+  const copy = async (sourceName) => {
+    const card = page.getByRole('article', { name: sourceName, exact: true })
+    await button(`复制地址：${sourceName}`, card).click()
+    await card.getByText('已复制接收地址。').waitFor()
+    return page.evaluate(() => navigator.clipboard.readText())
+  }
+  const newSource = button('新建来源')
+  await newSource.click()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert(await newSource.evaluate((el) => document.activeElement === el))
+  assert.equal(inbound.length, 0)
+  const copied = []
+  for (const source of sources) {
+    await newSource.click()
+    const sourceName = dialog.getByRole('textbox', { name: '来源名称' })
+    await sourceName.fill(source)
+    await button('创建来源', dialog).click()
+    if (!copied.length) {
+      await dialog.getByRole('alert').waitFor()
+      assert.equal(await sourceName.inputValue(), source)
+      await button('创建来源', dialog).click()
+    }
+    await dialog.waitFor({ state: 'hidden' })
+    copied.push(await copy(source))
+  }
+  assert.deepEqual(copied, inbound.map((s) => s.url))
+  assert.notEqual(copied[0], copied[1])
+  await shot('gitea-sources-zh')
+  await page.reload()
+  for (const [i, source] of sources.entries()) assert.equal(await copy(source), copied[i])
+  assert.equal(inbound.length, 2)
+  await page.context().clearPermissions()
+  await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', { value: () => Promise.reject(new Error('test denied')) }))
+  const aCard = page.getByRole('article', { name: sources[0], exact: true })
+  await button(`复制地址：${sources[0]}`, aCard).click()
+  await aCard.getByText(/请手动复制/).waitFor()
+  const address = aCard.getByRole('group', { name: 'Webhook 接收地址' })
+  assert.equal(await address.evaluate((el) => el.isContentEditable), false)
+  assert.equal(await aCard.getByRole('textbox').count(), 0)
+  assert.equal(await page.evaluate(() => window.getSelection()?.toString()), copied[0])
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert(await page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await shot('gitea-sources-mobile')
+  await page.keyboard.insertText('address cannot change')
+  assert.equal(await address.textContent(), copied[0])
+  assert.equal(inbound[0].url, copied[0])
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  rules.push({ id: 'legacy', name: '旧规则', events: [gitea[0].type], target_ids: ['a'], enabled: false })
+  await page.reload()
+  await button('通知规则 4').click()
+  const workflowChoice = (scope, label) => dialog.getByRole('group', { name: scope, exact: true }).getByRole('checkbox', { name: label, exact: true })
+  for (const [i, event] of gitea.entries()) {
     await create.click()
-    await dialog.getByText('Gitea', { exact: true }).waitFor()
     await name.fill(event.rule)
-    await workflowChoice(event.zh).check()
-    assert(!(await workflowChoice(gitea.find((other) => other !== event).zh).isChecked()))
+    assert.equal(await dialog.getByRole('group', { name: /旧订阅/ }).count(), 0)
+    await workflowChoice(`${sources[0]} · Gitea`, event.zh).check()
+    assert(!(await workflowChoice(`${sources[1]} · Gitea`, event.zh).isChecked()))
+    if (i === 1) await workflowChoice(`${sources[1]} · Gitea`, gitea[0].zh).check()
     await dialog.getByRole('checkbox', { name: /运维群/ }).check()
+    if (i === 1) await dialog.getByRole('checkbox', { name: /工单系统/ }).check()
     await button('保存规则', dialog).click()
     await dialog.waitFor({ state: 'hidden' })
-    assert.deepEqual(rules.find((r) => r.name === event.rule).events, [event.type])
+    const row = rules.find((r) => r.name === event.rule)
+    assert.deepEqual(row.inputs, [
+      { source_id: inbound[0].id, type: event.type },
+      ...(i === 1 ? [{ source_id: inbound[1].id, type: gitea[0].type }] : []),
+    ])
+    assert.deepEqual(row.target_ids, i === 1 ? ['a', 'w'] : ['a'])
   }
+  await button('编辑规则 · 旧规则').click()
+  assert(await workflowChoice('Gitea（旧订阅 · 所有 Gitea 来源）', gitea[0].zh).isChecked())
+  assert(!(await workflowChoice(`${sources[0]} · Gitea`, gitea[0].zh).isChecked()))
+  await name.fill('旧规则（已改名）')
+  await button('保存规则', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(rules.find((r) => r.id === 'legacy').inputs, [{ source_id: null, type: gitea[0].type }])
   assert.deepEqual(rules[0].events, ['conversation.stage_completed'])
 
   await page.reload()
-  await search.fill('Gitea')
+  await search.fill(sources[0])
   for (const { language, editLabel } of [
     { language: 'zh', editLabel: '编辑规则' },
     { language: 'en', editLabel: 'Edit rule' },
   ]) {
     for (const event of gitea) {
-      await page.getByRole('article', { name: event.rule }).getByText(`Gitea · ${event[language]}`, { exact: true }).waitFor()
+      await page.getByRole('article', { name: event.rule }).getByText(`${sources[0]} · Gitea · ${event[language]}`, { exact: true }).waitFor()
     }
     await shot(`gitea-rules-${language}`)
-    for (const event of gitea) {
-      await button(`${editLabel} · ${event.rule}`).click()
-      await dialog.getByText('Gitea', { exact: true }).waitFor()
-      for (const candidate of gitea) {
-        assert.equal(await workflowChoice(candidate[language]).isChecked(), candidate === event)
-      }
-      if (event === gitea[1]) await shot(`gitea-editor-${language}`)
-      await page.keyboard.press('Escape')
-      await dialog.waitFor({ state: 'hidden' })
-    }
+    await button(`${editLabel} · ${gitea[1].rule}`).click()
+    assert(await workflowChoice(`${sources[0]} · Gitea`, gitea[1][language]).isChecked())
+    assert(await workflowChoice(`${sources[1]} · Gitea`, gitea[0][language]).isChecked())
+    assert(!(await workflowChoice(`${sources[1]} · Gitea`, gitea[1][language]).isChecked()))
+    await shot(`gitea-editor-${language}`)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
     if (language === 'zh') {
       await button('切换语言，当前：简体中文').click()
       await page.getByRole('menuitemradio', { name: 'English' }).click()
@@ -309,7 +391,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: rule/target/history regressions, desktop + 390px, independent Gitea subscriptions with original keys and zh-CN/en-US labels after reopening (isolated HTTP fixtures)',
+    'PASS: rule/target/history regressions, desktop + 390px, stable copied Gitea URLs, instance and legacy subscriptions after reopening in zh-CN/en-US (isolated HTTP fixtures)',
   )
 } finally {
   await browser?.close()

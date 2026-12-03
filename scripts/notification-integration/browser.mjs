@@ -56,7 +56,82 @@ try {
     await card(name).waitFor()
   }
   await page.goto(`${origin}/settings/notifications`)
-  if (phase === 'configure') {
+  if (phase === 'gitea-configure') {
+    const sourceNames = ['前端仓库 CI', '后端仓库 CI']
+    const choices = dialog.getByRole('group', { name: `${sourceNames[0]} · Gitea`, exact: true })
+    const otherChoices = dialog.getByRole('group', { name: `${sourceNames[1]} · Gitea`, exact: true })
+    const eventChoice = (group, name) => group.getByRole('checkbox', { name, exact: true })
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await btn('输入来源').click()
+    const copy = async (name) => {
+      await btn(`复制地址：${name}`, card(name)).click()
+      await card(name).getByText('已复制接收地址。').waitFor()
+      return page.evaluate(() => navigator.clipboard.readText())
+    }
+    const urls = []
+    for (const name of sourceNames) {
+      await btn('新建来源').click()
+      await dialog.getByRole('textbox', { name: '来源名称' }).fill(name)
+      await btn('创建来源', dialog).click()
+      await dialog.waitFor({ state: 'hidden' })
+      urls.push(await copy(name))
+    }
+    assert.notEqual(urls[0], urls[1])
+    await shot('gitea-sources')
+    await page.reload()
+    for (const [i, name] of sourceNames.entries()) assert.equal(await copy(name), urls[i])
+    await page.getByRole('button', { name: /输出目标/ }).click()
+    for (const [name, path] of [['研发接收器', 'dev'], ['测试接收器', 'qa']]) {
+      await btn('添加 Webhook').click()
+      await dialog.getByRole('textbox', { name: '目标名称' }).fill(name)
+      await dialog.getByRole('textbox', { name: 'Webhook 地址' }).fill(`${receiver}/${path}`)
+      await btn('保存目标', dialog).click()
+      await dialog.waitFor({ state: 'hidden' })
+      await page.getByRole('heading', { name, exact: true }).waitFor()
+    }
+    await page.getByRole('button', { name: /通知规则/ }).click()
+    const routing = [
+      ['A 开始 → 研发', '工作流开始', ['研发接收器']],
+      ['A 结束 → 研发和测试', '工作流结束', ['研发接收器', '测试接收器']],
+    ]
+    for (const [name, event, targetNames] of routing) {
+      await btn('新建规则').click()
+      await dialog.getByRole('textbox', { name: '规则名称' }).fill(name)
+      await eventChoice(choices, event).check()
+      for (const targetName of targetNames) await dialog.getByRole('checkbox', { name: new RegExp(targetName) }).check()
+      await btn('保存规则', dialog).click()
+      await dialog.waitFor({ state: 'hidden' })
+      await card(name).waitFor()
+    }
+    await page.reload()
+    for (const [i, [name, event, targetNames]] of routing.entries()) {
+      await btn(`编辑规则 · ${name}`).click()
+      assert(await eventChoice(choices, event).isChecked())
+      assert(!(await eventChoice(choices, routing[1 - i][1]).isChecked()))
+      assert(!(await eventChoice(otherChoices, event).isChecked()))
+      for (const targetName of targetNames) assert(await dialog.getByRole('checkbox', { name: new RegExp(targetName) }).isChecked())
+      if (i === 1) await shot('gitea-editor')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
+    console.log(`GITEA_COPY ${JSON.stringify(urls)}`)
+  } else if (phase === 'gitea-history') {
+    for (const [name, count, event] of [
+      ['A 开始 → 研发', 1, '工作流开始'],
+      ['A 结束 → 研发和测试', 2, '工作流结束'],
+    ]) {
+      await btn('查看发送历史 ›', card(name)).click()
+      await page.getByText(`${count} / ${count} 个目标成功`).first().waitFor()
+      const trigger = page.locator('details')
+      assert.equal(await trigger.count(), 1)
+      await trigger.getByText(event, { exact: true }).waitFor()
+      await trigger.locator('summary').click()
+      await trigger.getByText('研发接收器', { exact: true }).waitFor()
+      assert.equal(await trigger.getByText('测试接收器', { exact: true }).count(), count === 1 ? 0 : 1)
+      if (count === 2) await shot('gitea-history')
+      await btn('← 返回通知规则').click()
+    }
+  } else if (phase === 'configure') {
     await page.getByRole('button', { name: /输出目标/ }).click()
     await btn('添加 Webhook').click()
     await dialog.getByRole('textbox', { name: '目标名称' }).fill('工单接收器')

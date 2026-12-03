@@ -3,6 +3,7 @@ import { ApiError } from './errors'
 import type {
   Attempt,
   EventKey,
+  InboundSource,
   Rule,
   RuleInput,
   Target,
@@ -33,11 +34,23 @@ interface TriggerDTO extends SummaryDTO {
     attempt_log: Attempt[]
   }[]
 }
+interface RuleInputDTO {
+  source_id: string | null
+  type: string
+}
+interface InboundSourceDTO {
+  id: string
+  source: string
+  name: string
+  url: string | null
+  supported_events: string[]
+}
 interface RuleDTO {
   id: string
   name: string
   enabled: boolean
   events: string[]
+  inputs?: RuleInputDTO[]
   target_ids: string[]
   latest: SummaryDTO | null
 }
@@ -58,7 +71,36 @@ const summary = (row: SummaryDTO): TriggerSummary => ({
   total: row.total,
   state: row.state === 'partial_failure' ? 'partial' : row.state === 'processing' ? 'pending' : row.state,
 })
+const validInput = (input: RuleInputDTO) =>
+  input && typeof input.type === 'string' && !!input.type &&
+  (input.source_id === null || (typeof input.source_id === 'string' && !!input.source_id))
+
+function receivingUrl(value: string | null): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
+      ? value
+      : null
+  } catch {
+    return null
+  }
+}
+
 export const notifications = {
+  async sources(signal: AbortSignal): Promise<InboundSource[]> {
+    const { inbound_webhooks: rows } = await api.get<{ inbound_webhooks: InboundSourceDTO[] }>(`${root}/inbound-webhooks`, signal)
+    return rows.map((x) => ({
+      id: x.id,
+      name: x.name,
+      source: `external/${x.source}`,
+      url: receivingUrl(x.url),
+      events: x.supported_events,
+    }))
+  },
+  async createSource(name: string) {
+    await api.post(`${root}/inbound-webhooks`, { source: 'gitea', name })
+  },
   async events(signal: AbortSignal) {
     return (await api.get<{ events: EventKey[] }>(`${root}/events`, signal)).events
   },
@@ -82,7 +124,10 @@ export const notifications = {
       !Array.isArray(rules) ||
       rules.some(
         (x) =>
-          !x?.id || typeof x.name !== 'string' || !Array.isArray(x.events) || !Array.isArray(x.target_ids),
+          !x?.id || typeof x.name !== 'string' || !Array.isArray(x.target_ids) ||
+          (x.inputs === undefined
+            ? !Array.isArray(x.events) || x.events.some((type) => typeof type !== 'string')
+            : !Array.isArray(x.inputs) || !x.inputs.length || !x.inputs.every(validInput)),
       )
     )
       throw new ApiError({ status: 200, code: 'unsupported_rule_format', message: 'Unsupported rule format' })
@@ -90,7 +135,10 @@ export const notifications = {
       id: x.id,
       name: x.name,
       enabled: x.enabled,
-      events: x.events.map((type) => catalog.find((e) => e.type === type) ?? { source: '', type }),
+      events: (x.inputs ?? x.events.map((type) => ({ source_id: null, type }))).map(({ source_id, type }) => {
+        const event = catalog.find((e) => e.type === type) ?? { source: '', type }
+        return source_id ? { ...event, sourceId: source_id } : event
+      }),
       targetIds: x.target_ids,
       latest: x.latest ? summary(x.latest) : undefined,
     }))
@@ -99,7 +147,7 @@ export const notifications = {
     const body = {
       name: input.name,
       enabled: input.enabled,
-      events: input.events.map((e) => e.type),
+      inputs: input.events.map((e) => ({ source_id: e.sourceId ?? null, type: e.type })),
       target_ids: input.targetIds,
     }
     if (id) await api.put(`${root}/rules/${segment(id)}`, body)

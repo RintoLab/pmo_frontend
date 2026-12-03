@@ -1,7 +1,9 @@
 import type { MessageKey } from '@/i18n'
 
-import type { EventKey, RuleInput } from '@/types/notifications'
-export type { EventKey, Target, RuleInput, Rule, Trigger, Delivery } from '@/types/notifications'
+import type { EventKey, InboundSource, RuleInput } from '@/types/notifications'
+export type { EventKey, InboundSource, Target, RuleInput, Rule, Trigger, Delivery } from '@/types/notifications'
+
+export const giteaSource = 'external/gitea'
 
 export function sourceName(source: string) {
   switch (source) {
@@ -9,13 +11,41 @@ export function sourceName(source: string) {
       return 'PMO'
     case 'external/multica':
       return 'Multica'
-    case 'external/gitea':
+    case giteaSource:
       return 'Gitea'
     default:
       return source
   }
 }
-export const eventKey = (e: EventKey) => JSON.stringify([e.source, e.type])
+export const eventScopeKey = (e: EventKey) => JSON.stringify(e.sourceId ? ['instance', e.sourceId] : ['type', e.source])
+export const eventKey = (e: EventKey) => JSON.stringify([eventScopeKey(e), e.type])
+
+export function inboundSourceName(source: InboundSource, sources: InboundSource[]) {
+  return sources.some((other) => other.id !== source.id && other.name === source.name)
+    ? `${source.name} · ${source.id}`
+    : source.name
+}
+
+export function eventScope(e: EventKey, sources: InboundSource[], t: (key: MessageKey) => string) {
+  if (e.sourceId) {
+    const source = sources.find((x) => x.id === e.sourceId)
+    return source
+      ? `${inboundSourceName(source, sources)} · ${sourceName(source.source)}`
+      : `${t('notifications.sourceUnavailable')} · ${e.sourceId}`
+  }
+  if (e.source === giteaSource) return t('notifications.giteaLegacy')
+  return sourceName(e.source)
+}
+
+export function ruleOptions(catalog: EventKey[], sources: InboundSource[], original: EventKey[]) {
+  const options = [
+    ...sources.flatMap(({ id, source, events }) => events.map((type) => ({ source, type, sourceId: id }))),
+    ...catalog.filter((e) => e.source !== giteaSource),
+  ]
+  const keys = new Set(options.map(eventKey))
+  // A no-longer-available selection or a saved type-level Gitea input remains visible and removable.
+  return [...options, ...original.filter((e) => !keys.has(eventKey(e)))]
+}
 export function eventName(e: EventKey, t: (key: MessageKey) => string) {
   const keys: Record<string, MessageKey> = {
     'document.created': 'notifications.created',

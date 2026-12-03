@@ -11,7 +11,7 @@ Ecto.Adapters.SQL.Sandbox.mode(RintoPMO.Repo, :manual)
 defmodule NotificationBrowserTest do
   use RintoPMOWeb.ConnCase, async: false
   alias RintoPMO.{Notify, Repo}
-  alias RintoPMO.Notify.{Bot, Vault}
+  alias RintoPMO.Notify.Bot
 
   defp listen(plug, id) do
     pid =
@@ -27,12 +27,11 @@ defmodule NotificationBrowserTest do
   end
 
   defp bot(name) do
-    {:ok, secret} = Vault.seal("fixture", name)
-
     Repo.insert!(%Bot{
       name: name,
       app_id: name,
-      secret: secret,
+      secret: "fixture",
+      secret_plaintext: true,
       open_id: name,
       brand: "feishu",
       state: "ready",
@@ -49,20 +48,82 @@ defmodule NotificationBrowserTest do
       )
 
     assert status == 0, out
-    IO.puts(out)
+
+    out
+    |> String.split("\n")
+    |> Enum.reject(&String.starts_with?(&1, "GITEA_COPY "))
+    |> Enum.join("\n")
+    |> IO.write()
+
+    out
   end
 
-  @tag :tmp_dir
-  test "browser configures rules, retries one delivery, and safely removes a bot", %{tmp_dir: dir} do
-    key = Path.join(dir, "key")
-    File.write!(key, Base.encode64(:crypto.strong_rand_bytes(32)))
-    File.chmod!(key, 0o600)
+  test "named Gitea sources keep their copied URLs and route isolated samples by instance" do
+    endpoint = listen(RintoPMOWeb.Endpoint, :gitea_endpoint)
+    origin_key = :inbound_webhook_origin
+    previous_origin = Application.fetch_env(:rinto_pmo_web, origin_key)
+    Application.put_env(:rinto_pmo_web, origin_key, endpoint)
 
-    Application.put_env(:rinto_pmo, Notify,
-      enabled: true,
-      key_file: key,
-      req_options: [plug: {Req.Test, __MODULE__}]
-    )
+    on_exit(fn ->
+      case previous_origin do
+        {:ok, value} -> Application.put_env(:rinto_pmo_web, origin_key, value)
+        :error -> Application.delete_env(:rinto_pmo_web, origin_key)
+      end
+    end)
+
+    parent = self()
+
+    receiver =
+      listen(
+        fn conn, _opts ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(parent, {:gitea_delivery, conn.request_path, Jason.decode!(body)["type"]})
+          Plug.Conn.send_resp(conn, 204, "")
+        end,
+        :gitea_receiver
+      )
+
+    output = browser("gitea-configure", endpoint, receiver)
+    [_, copied] = Regex.run(~r/^GITEA_COPY (.*)$/m, output)
+    [a, b] = Jason.decode!(copied)
+
+    for url <- [a, b] do
+      assert String.starts_with?(url, endpoint <> "/webhooks/")
+    end
+
+    sample =
+      "apps/rinto_pmo_web/test/fixtures/gitea_workflow_run.json"
+      |> File.read!()
+      |> Jason.decode!()
+
+    finished =
+      sample
+      |> Map.put("action", "completed")
+      |> put_in(["workflow_run", "status"], "completed")
+      |> put_in(["workflow_run", "conclusion"], "success")
+
+    for {body, type, paths} <- [
+          {sample, "gitea.workflow_run.started", ["/dev"]},
+          {finished, "gitea.workflow_run.completed", ["/dev", "/qa"]}
+        ] do
+      headers = [{"x-gitea-event", "workflow_run"}]
+      assert %{status: 202} = Req.post!(a, json: body, headers: headers)
+      Oban.drain_queue(queue: :default, with_recursion: true)
+      for path <- paths, do: assert_receive({:gitea_delivery, ^path, ^type})
+      refute_received {:gitea_delivery, _, _}
+
+      assert %{status: 202} = Req.post!(b, json: body, headers: headers)
+      Oban.drain_queue(queue: :default, with_recursion: true)
+      refute_received {:gitea_delivery, _, _}
+    end
+
+    browser("gitea-history", endpoint, receiver)
+  end
+
+  test "browser configures rules, retries one delivery, and safely removes a bot" do
+    notify_config = Application.get_env(:rinto_pmo, Notify, [])
+    Application.put_env(:rinto_pmo, Notify, req_options: [plug: {Req.Test, __MODULE__}])
+    on_exit(fn -> Application.put_env(:rinto_pmo, Notify, notify_config) end)
 
     Application.put_env(:rinto_pmo, :event_links, %{"issue" => "https://multica.example/issue/"})
     pid = self()

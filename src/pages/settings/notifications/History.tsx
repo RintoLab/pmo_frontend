@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { notifications } from '@/api/notifications'
-import { eventName, type Rule, type Trigger, type Delivery, type Target } from './model'
+import { eventName, type InboundSource, type Rule, type Trigger, type Delivery, type Target } from './model'
 import { ReadState, Status, small } from './shared'
 import { useResource } from './useResource'
 import { RuleFlow } from './Rules'
@@ -115,11 +115,13 @@ function TargetResult({
 export function History({
   rule,
   targets,
+  sources,
   targetsKnown,
   back,
 }: {
   rule: Rule
   targets: Target[]
+  sources: InboundSource[]
   targetsKnown: boolean
   back: () => void
 }) {
@@ -144,7 +146,7 @@ export function History({
       <h2 className="m-0 break-all text-base">
         {rule.name} · {t('notifications.historyTitle')}
       </h2>
-      <RuleFlow rule={rule} targets={targets} />
+      <RuleFlow rule={rule} targets={targets} sources={sources} />
       <p className={small}>{t('notifications.historyHint')}</p>
       <div className="flex gap-2">
         <select

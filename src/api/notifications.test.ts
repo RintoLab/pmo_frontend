@@ -24,7 +24,7 @@ describe('independent rule identities', () => {
     expect(post.mock.calls).toEqual([
       [
         '/notifications/rules',
-        { name: 'Both', enabled: true, events: events.map((e) => e.type), target_ids: ['bot-a', 'hook'] },
+        { name: 'Both', enabled: true, inputs: events.map(({ type }) => ({ source_id: null, type })), target_ids: ['bot-a', 'hook'] },
       ],
     ])
   })
@@ -42,9 +42,43 @@ describe('wire contracts', () => {
     expect(put).toHaveBeenCalledWith('/notifications/rules/rule-a', {
       name: 'Updated',
       enabled: false,
-      events: ['document.published'],
+      inputs: [{ source_id: null, type: 'document.published' }],
       target_ids: ['target-a'],
     })
+  })
+  it('treats inputs as authoritative and round-trips both instance and legacy scopes', async () => {
+    const type = 'gitea.workflow_run.started'
+    const inputs = [{ source_id: 'a', type }, { source_id: 'b', type }, { source_id: null, type }]
+    vi.spyOn(api, 'get').mockResolvedValue({
+      rules: [{ id: 'rule', name: 'Mixed', enabled: true, inputs, events: [type], target_ids: ['t'] }],
+    })
+    const put = vi.spyOn(api, 'put').mockResolvedValue({})
+    const [rule] = await notifications.rules(signal, [{ source: 'external/gitea', type }])
+    expect(rule.events.map((e) => e.sourceId)).toEqual(['a', 'b', undefined])
+    await notifications.save(rule.id, rule)
+    expect(put).toHaveBeenCalledWith('/notifications/rules/rule', {
+      name: 'Mixed', enabled: true, inputs, target_ids: ['t'],
+    })
+  })
+  it('does not fall back to events when an instance input is malformed', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      rules: [{ id: 'a', name: 'Broken', events: ['document.created'], target_ids: ['t'], inputs: [{ type: 'document.created' }] }],
+    })
+    await expect(notifications.rules(signal)).rejects.toMatchObject({ code: 'unsupported_rule_format' })
+  })
+  it('uses the server-provided receiving URL, not the path or browser origin', async () => {
+    const base = '/notifications/inbound-webhooks'
+    const path = '/webhooks/fixture-a'
+    const url = `https://sender-visible.example.test${path}`
+    const type = 'gitea.workflow_run.started'
+    const get = vi.spyOn(api, 'get').mockResolvedValue({
+      inbound_webhooks: [{ id: 'a', source: 'gitea', name: 'CI', path, url, supported_events: [type] }],
+    })
+    const post = vi.spyOn(api, 'post').mockResolvedValue({})
+    expect(await notifications.sources(signal)).toEqual([{ id: 'a', source: 'external/gitea', name: 'CI', url, events: [type] }])
+    expect(get).toHaveBeenCalledWith(base, signal)
+    await notifications.createSource('CI')
+    expect(post).toHaveBeenCalledWith(base, { source: 'gitea', name: 'CI' })
   })
   it('rejects a different bot binding registered while the editor was open', async () => {
     vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', ready: true, binding_version: 2 })
