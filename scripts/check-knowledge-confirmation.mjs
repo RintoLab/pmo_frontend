@@ -13,6 +13,8 @@ const habit = { id: 'h1', body: 'Preserve verification evidence', reference: 'SC
   archived_at: timestamp, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null,
   skills: [{ id: 's1', name: 'Recorded skill', artifact_ref: 'https://example.test/skill' }] }
 const project = { id: 'p1', slug: 'sandbox', name: 'Test project', status: 'active', description: '' }
+const secondProject = { ...project, id: 'p2', slug: 'another', name: 'Another project' }
+const archivedProject = { ...project, id: 'p3', slug: 'retired', name: 'Retired project', status: 'archived' }
 const revision = (id, base, confirmed = false) => ({
   id, base_revision_id: base, statement: `Statement ${id}`, evidence: `https://example.test/${id}`,
   proposed_at: timestamp, proposed_via: source, state: confirmed ? 'current' : 'pending', confirmed_at: confirmed ? timestamp : null, confirmed_by: confirmed ? 'human-1' : null,
@@ -25,6 +27,11 @@ const first = fact('first', 'First registration example', null, [revision('F', n
 const concurrent = fact('parallel', 'Parallel correction example', revision('A', null, true), [revision('B', 'A'), revision('C', 'A')])
 concurrent.history.push({ ...revision('H', null, true), state: 'historical' })
 const facts = [first, concurrent]
+const second = { ...fact('parallel', 'Parallel fact in another project', revision('Other', null, true), [revision('Other-pending', 'Other')]),
+  project_id: secondProject.id }
+const archived = { ...fact('parallel', 'Parallel fact in retired project', revision('Retired', null, true), []),
+  project_id: archivedProject.id, history: [{ ...revision('Retired-history', null, true), state: 'historical' }] }
+const factsByProject = { p1: facts, p2: [second], p3: [archived] }
 const actions = []
 const sessionRequests = []
 let rejectHabit = true
@@ -113,7 +120,9 @@ const server = createServer(async (req, res) => {
       }
     }
     if (path === '/projects/sandbox') return data(project)
-    if (path === '/projects') return data([project])
+    if (path === '/projects/retired') return data(archivedProject)
+    if (path === '/projects') return data([project, secondProject])
+    if (path.startsWith('/projects/') && !path.includes('/facts')) return fail(404, 'not_found')
     if (path === '/habits') {
       const confirmed = url.searchParams.get('confirmed')
       const archived = url.searchParams.get('archived')
@@ -124,20 +133,24 @@ const server = createServer(async (req, res) => {
     if (path === '/habits/h1') return send(200, habit)
     if (path === '/skills') return send(200, habit.skills)
     if (path === '/skills/s1') return send(200, { ...habit.skills[0], habits: [habit] })
-    if (path === '/projects/p1/facts/search') {
-      const q = url.searchParams.get('q')
-      if (q === 'index') return fail(503, 'fact_index_updating')
-      if (q === 'offline') return fail(503, 'ai_unavailable')
-      return send(200, facts.filter((item) => item.current && !item.archived_at && item.subject.includes(q))
-        .map((item) => ({
-          fact_id: item.id, revision_id: item.current.id, subject: item.subject,
-          statement: item.current.statement, applies_to: item.applies_to,
-          evidence: { fact_id: item.id, revision_id: item.current.id },
-        })))
-    }
-    if (path === '/projects/p1/facts') return send(200, url.searchParams.has('state') ? facts.filter((item) => item.pending.length) : facts)
-    if (path.startsWith('/projects/p1/facts/')) {
-      const record = facts.find((item) => path.endsWith('/' + item.id))
+    const factRoute = /^\/projects\/([^/]+)\/facts(?:\/([^/]+))?$/.exec(path)
+    if (factRoute) {
+      const [, projectId, target] = factRoute
+      const scoped = factsByProject[projectId]
+      if (!scoped) return fail(404, 'not_found')
+      if (!target) return send(200, url.searchParams.has('state') ? scoped.filter((item) => item.pending.length) : scoped)
+      if (target === 'search') {
+        const q = url.searchParams.get('q')
+        if (q === 'index') return fail(503, 'fact_index_updating')
+        if (q === 'offline') return fail(503, 'ai_unavailable')
+        return send(200, scoped.filter((item) => item.current && !item.archived_at && item.subject.includes(q))
+          .map((item) => ({
+            fact_id: item.id, revision_id: item.current.id, subject: item.subject,
+            statement: item.current.statement, applies_to: item.applies_to,
+            evidence: { fact_id: item.id, revision_id: item.current.id },
+          })))
+      }
+      const record = scoped.find(item => item.id === target)
       return record ? send(200, record) : fail(404, 'not_found')
     }
     return data([])
@@ -164,6 +177,13 @@ try {
   const archive = (tab) => tab.getByRole('button', { name: 'Archive this fact', exact: true })
   const icons = page.getByRole('navigation', { name: 'Main navigation' })
   const panel = page.getByRole('complementary', { name: 'Context panel' })
+  const library = (tab) => tab.getByRole('navigation', { name: 'Knowledge library', exact: true })
+  const factViews = page.getByRole('navigation', { name: 'Fact views' })
+  const projectPicker = page.getByLabel('Select a project')
+  const pickProject = async (name) => {
+    await projectPicker.click()
+    await page.getByRole('menuitemradio', { name, exact: true }).click()
+  }
   const trail = page.getByRole('navigation', { name: 'Workbench path' })
   const capture = (tab, name) => process.env.WORKBENCH_SCREENSHOTS && tab.screenshot({
     path: resolve(process.env.WORKBENCH_SCREENSHOTS, `${name}.png`), animations: 'disabled',
@@ -177,7 +197,7 @@ try {
   }
   const habitConfirm = page.locator('[data-action-id="habit.confirm"]')
   await page.goto(origin + '/skills')
-  await icons.getByRole('link', { name: 'Habits', exact: true }).click()
+  await icons.getByRole('link', { name: 'Knowledge library', exact: true }).click()
   await panel.getByRole('link', { name: 'Recorded skills' }).waitFor()
   await page.getByRole('link', { name: habit.body }).waitFor()
   await page.getByRole('link', { name: habit.body }).click()
@@ -207,9 +227,111 @@ try {
   await checkText(page, 'SCENE-42')
   console.log('PASS habit confirmation without a session; 401 is not success; archive state and historical actor remain')
 
-  await panel.getByRole('link', { name: 'Project facts' }).click()
-  await page.getByLabel('Select a project').click()
-  await page.getByRole('menuitemradio', { name: 'Test project' }).click()
+  const factRequests = []
+  page.on('request', request => {
+    const { pathname, search } = new URL(request.url())
+    if (pathname.startsWith('/api/v1/') && /\/facts(?:\/|$)/.test(pathname)) factRequests.push(pathname + search)
+  })
+  const libraryLink = (name) => library(page).getByRole('link', { name, exact: true })
+  const checkLibrary = async (current) => {
+    await libraryLink(current).and(page.locator('[aria-current="page"]')).waitFor()
+    assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Recorded skills', 'Project facts'])
+  }
+
+  await checkLibrary('Habits')
+  await libraryLink('Project facts').click()
+  await projectPicker.waitFor()
+  await checkLibrary('Project facts')
+  assert.equal(await factViews.count(), 0)
+  assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/facts')
+  await capture(page, 'facts-no-project-desktop')
+  await libraryLink('Recorded skills').click()
+  await checkLibrary('Recorded skills')
+  await libraryLink('Habits').click()
+  await checkLibrary('Habits')
+  await libraryLink('Recorded skills').click()
+  await libraryLink('Project facts').click()
+  await projectPicker.waitFor()
+  await libraryLink('Habits').click()
+  await checkLibrary('Habits')
+  await page.goto(origin + '/facts?facts=search&factQuery=Parallel')
+  await projectPicker.waitFor()
+  assert.equal(await page.getByLabel('Question to look up').count(), 0)
+  await page.goto(origin + '/facts?project=missing&fact=parallel')
+  await checkText(page, 'HTTP 404 · not_found')
+  await checkLibrary('Project facts')
+  assert.deepEqual(factRequests, [])
+
+  await page.goto(origin + '/facts?project=sandbox')
+  await checkText(page, concurrent.subject)
+  assert.equal(await projectPicker.textContent(), project.name)
+  await checkLibrary('Project facts')
+  assert.equal(await panel.getByRole('link', { name: 'All facts' }).count(), 0)
+  await capture(page, 'facts-pending-desktop')
+  const allFactsResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/projects/p1/facts' && !new URL(response.url()).search)
+  await factViews.getByRole('link', { name: 'All facts' }).click()
+  assert.equal((await allFactsResponse).ok(), true)
+  await checkText(page, concurrent.subject)
+  await factViews.getByRole('link', { name: 'Search' }).click()
+  await page.getByLabel('Question to look up').fill('Parallel')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByRole('link', { name: 'View matched evidence' }).waitFor()
+  assert.equal(factRequests.at(-1), '/api/v1/projects/p1/facts/search?q=Parallel')
+
+  const beforeSwitch = factRequests.length
+  await pickProject(secondProject.name)
+  await checkText(page, second.subject)
+  assert.equal(await page.getByText(concurrent.subject, { exact: true }).count(), 0)
+  assert.equal(new URL(page.url()).search, '?project=another')
+  await factViews.getByRole('link', { name: 'Search' }).click()
+  const searchInput = page.getByLabel('Question to look up')
+  assert.equal(await searchInput.inputValue(), '')
+  await searchInput.fill('Parallel')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await checkText(page, second.subject)
+  assert.equal(await page.getByText(concurrent.subject, { exact: true }).count(), 0)
+  assert.deepEqual(factRequests.slice(beforeSwitch), [
+    '/api/v1/projects/p2/facts?state=pending&archived=false', '/api/v1/projects/p2/facts/search?q=Parallel',
+  ])
+  await libraryLink('Habits').click()
+  await checkLibrary('Habits')
+
+  const detailSuffix = 'facts=search&factQuery=Parallel&fact=parallel&evidence='
+  for (const [path, expectedProject, record, revisionId] of [
+    ['/facts?project=sandbox&', project, concurrent, 'H'],
+    ['/projects/retired?tab=facts&', archivedProject, archived, 'Retired-history'],
+  ]) {
+    await page.goto(origin + path + detailSuffix + revisionId)
+    await checkLibrary('Project facts')
+    await page.getByRole('heading', { name: record.subject }).waitFor()
+    const evidence = page.locator('details[open]').getByRole('link', { name: `https://example.test/${revisionId}` })
+    await evidence.waitFor()
+    assert.equal(new URL(page.url()).pathname, '/facts')
+    assert.equal(await projectPicker.textContent(), expectedProject.name)
+    await page.getByRole('link', { name: 'Back to list' }).click()
+    await checkText(page, record.subject)
+    assert.equal(await searchInput.inputValue(), 'Parallel')
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), {
+      project: expectedProject.slug, facts: 'search', factQuery: 'Parallel',
+    })
+  }
+
+  await page.goto(origin + '/facts?project=sandbox&' + detailSuffix + 'H')
+  await page.getByRole('heading', { name: concurrent.subject }).waitFor()
+  await capture(page, 'facts-detail-desktop')
+  await pickProject(secondProject.name)
+  await checkText(page, second.subject)
+  assert.equal(new URL(page.url()).search, '?project=another')
+  assert.equal(await page.getByRole('heading', { name: concurrent.subject }).count(), 0)
+  await page.getByRole('link', { name: new RegExp(second.subject) }).click()
+  await page.getByRole('heading', { name: second.subject }).waitFor()
+  assert.equal(factRequests.at(-1), '/api/v1/projects/p2/facts/parallel')
+  await libraryLink('Recorded skills').click()
+  await checkLibrary('Recorded skills')
+  console.log('PASS peer navigation, explicit and missing project scope, isolated listing/search, and canonical/legacy evidence links')
+
+  await libraryLink('Project facts').click()
+  await pickProject(project.name)
   await trail.getByText('Pending confirmation', { exact: true }).waitFor()
   await checkText(page, 'First registration')
   await checkText(page, 'Correction pending')
@@ -232,8 +354,11 @@ try {
   await other.setViewportSize({ width: 390, height: 844 })
   const mobileMenu = other.getByRole('button', { name: 'Context panel', exact: true })
   await mobileMenu.click()
-  await other.getByRole('complementary', { name: 'Context panel' }).getByRole('link', { name: 'All facts' }).waitFor()
-  await other.getByRole('complementary', { name: 'Context panel' }).getByRole('link', { name: 'All facts' }).press('Escape')
+  const mobileFacts = library(other).getByRole('link', { name: 'Project facts' })
+  await mobileFacts.waitFor()
+  assert.equal(await mobileFacts.getAttribute('aria-current'), 'page')
+  await capture(other, 'facts-mobile-navigation')
+  await mobileFacts.press('Escape')
   await other.getByRole('complementary', { name: 'Context panel' }).waitFor({ state: 'hidden' })
   assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'false')
   await capture(other, 'fact-mobile')
@@ -264,7 +389,7 @@ try {
   assert.equal(anonymous.status(), 401)
   assert.equal(concurrent.archived_at, null)
   await page.getByRole('link', { name: 'Back to list' }).click()
-  await panel.getByRole('link', { name: 'Search', exact: true }).click()
+  await factViews.getByRole('link', { name: 'Search', exact: true }).click()
   await page.getByLabel('Question to look up').fill('Parallel')
   await page.locator('form button[type="submit"]').click()
   await page.getByRole('link', { name: 'View matched evidence' }).click()
@@ -331,6 +456,15 @@ try {
   assert.equal(actions.at(-1)?.[0], 'archive-conflict')
   assert.deepEqual(sessionRequests, [])
   console.log('PASS synthetic archive HTTP 409 blocks writes until reread; reread never replays POST')
+
+  await mobileMenu.press('Enter')
+  await library(other).getByRole('link', { name: 'Habits', exact: true }).press('Enter')
+  await other.waitForURL('**/habits')
+  await library(other).waitFor({ state: 'hidden' })
+  assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'false')
+  assert.equal(await other.evaluate(() => document.querySelector('main').scrollWidth),
+    await other.evaluate(() => document.querySelector('main').clientWidth))
+  console.log('PASS mobile keyboard navigation from Facts to Habits closes the panel')
 } finally {
   await browser?.close()
   await new Promise((done) => server.close(done))

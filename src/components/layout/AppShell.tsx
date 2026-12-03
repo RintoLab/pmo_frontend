@@ -19,7 +19,7 @@ import { useI18n } from '@/i18n/context'
 const destinations = [
   { to: '/worksets', label: 'worksets.title', icon: Layers },
   { to: '/documents', label: 'nav.documents', icon: Files },
-  { to: '/habits', label: 'knowledge.habits', icon: BookOpen },
+  { to: '/habits', label: 'knowledge.library', icon: BookOpen },
   { to: '/planning', label: 'nav.planning', icon: PanelsTopLeft },
   { to: '/calendar', label: 'nav.calendar', icon: CalendarDays },
   { to: '/conversations', label: 'nav.sessions', icon: MessagesSquare },
@@ -40,16 +40,16 @@ export function AppShell() {
   }, [])
   const { t } = useI18n()
   const { pathname } = useLocation()
-  const skillsRoute = pathname === '/skills' || pathname.startsWith('/skills/')
-  const destination = skillsRoute ? destinations.find(({ to }) => to === '/habits') : destinations.find(({ to }) => pathname === to || pathname.startsWith(to + '/'))
+  const librarySibling = /^\/(skills|facts)(\/|$)/i.test(pathname)
+  const destination = destinations.find(({ to }) => librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
   const isSettings = pathname.startsWith('/settings')
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
   const isPlanning = pathname === '/planning'
   const isFullBleed = pathname === '/' || isDocumentWorkspacePath(pathname) || pathname === '/conversations'
-  const label = t(pathname === '/facts' ? 'knowledge.facts' : isSettings ? 'nav.settings' : destination?.label
+  const label = t(isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const [desktopPanel, setDesktopPanel] = useState<boolean | null>(null)
-  const hasRouteMenu = destination?.to === '/habits' || pathname === '/facts' || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
+  const hasRouteMenu = destination?.to === '/habits' || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
   const desktopOpen = hasRouteMenu && desktopPanel !== false
   const [mobilePanelPath, setMobilePanelPath] = useState<string | null>(null)
   const mobileOpen = mobilePanelPath === pathname
@@ -117,7 +117,7 @@ export function AppShell() {
                     </NavLink>
                     <nav aria-label={t('nav.main')} className="flex flex-col py-1">
                       {destinations.map(({ to, label, icon: Icon }) => (
-                        <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className={cn('workbench-activity-item', skillsRoute && to === '/habits' && 'is-current')}>
+                        <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className={cn('workbench-activity-item', librarySibling && to === '/habits' && 'is-current')}>
                           <Icon aria-hidden />
                         </NavLink>
                       ))}

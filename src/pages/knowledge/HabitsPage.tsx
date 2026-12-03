@@ -1,9 +1,7 @@
-import { useContext, type ReactNode } from 'react'
-import { Link, NavLink, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, BookOpen, ChevronLeft, Layers, ScrollText, Stamp } from 'lucide-react'
 import { confirmHabit, getHabit, getSkill, listHabits, listSkills, type Habit } from '@/api/knowledge'
-import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
-import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
+import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -16,6 +14,7 @@ import {
   AuditEvent, ConfirmationFeedback, KnowledgeError, KnowledgeLoading, RecordSection, RecordText, SourceDetails,
 } from './KnowledgeUI'
 import { HabitLabelFilter, HabitLabels } from './HabitLabels'
+import { LibraryPanel } from './LibraryPanel'
 import { useConfirmationAction } from './useConfirmationAction'
 
 function HabitStatuses({ habit }: { habit: Habit }) {
@@ -31,19 +30,6 @@ function HabitStatuses({ habit }: { habit: Habit }) {
       </Badge>
     </div>
   )
-}
-
-function LibraryPanel({ children }: { children?: ReactNode }) {
-  const t = useT()
-  const workbench = useContext(WorkbenchContext)
-  return <WorkbenchPanel>
-    <nav aria-label={t('knowledge.habits')} className="flex flex-col gap-0.5 p-2">
-      <NavLink className="workbench-filter" to="/habits" onClick={workbench?.dismissMobilePanel}><ScrollText aria-hidden />{t('knowledge.habits')}</NavLink>
-      <NavLink className="workbench-filter" to="/skills" onClick={workbench?.dismissMobilePanel}><Layers aria-hidden />{t('knowledge.skills')}</NavLink>
-      <NavLink className="workbench-filter" to="/facts" onClick={workbench?.dismissMobilePanel}><BookOpen aria-hidden />{t('knowledge.facts')}</NavLink>
-    </nav>
-    {children}
-  </WorkbenchPanel>
 }
 
 function HabitList() {
@@ -229,7 +215,7 @@ function SkillList() {
   return (
     <div className="space-y-5">
       <LibraryPanel />
-      <WorkbenchLocation ancestors={[{ label: t('knowledge.habits'), to: '/habits' }]} current={t('knowledge.skills')} />
+      <WorkbenchLocation ancestors={[]} current={t('knowledge.skills')} />
       <PageHeader title={t('knowledge.skills')} />
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} />}
@@ -266,10 +252,7 @@ function SkillRecord({ id }: { id: string }) {
   return (
     <div className="max-w-4xl space-y-5">
       <LibraryPanel />
-      <WorkbenchLocation ancestors={[
-        { label: t('knowledge.habits'), to: '/habits' },
-        { label: t('knowledge.skills'), to: '/skills' },
-      ]} current={query.data?.name ?? id} />
+      <WorkbenchLocation ancestors={[{ label: t('knowledge.skills'), to: '/skills' }]} current={query.data?.name ?? id} />
       <BackLink to="/skills" />
       {query.status === 'loading' && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} back="/skills" />}
