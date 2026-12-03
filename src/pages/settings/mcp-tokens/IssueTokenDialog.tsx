@@ -131,6 +131,7 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
                       return (
                         <label key={entry.id} className="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
                           <input type="radio" name="actor" required value={entry.id} checked={actor === entry.id}
+                            className="size-4 shrink-0 accent-primary"
                             ref={entry === (actorGroups[0].entries[0] ?? actorGroups[1].entries[0]) ? firstField : undefined}
                             onChange={() => setActor(entry.id)} />
                           <ActorAvatar kind={kind} url={profile?.avatar_url} className="size-7" />
