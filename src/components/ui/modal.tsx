@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { ModalFlashViewport } from '@/components/ui/flash'
 import {
   Dialog,
   DialogBody,
@@ -24,6 +25,7 @@ export function Modal({
   onOpenAutoFocus,
   onEscapeKeyDown,
   alongsideChat = false,
+  workbenchFlash = false,
   footer,
   wide = false,
   zoomed = false,
@@ -46,6 +48,8 @@ export function Modal({
   onEscapeKeyDown?: (event: KeyboardEvent) => void
   /** Keep this card open while the floating chat receives focus and input. */
   alongsideChat?: boolean
+  /** Keep the bottom flash reachable without releasing the modal's focus trap. */
+  workbenchFlash?: boolean
   footer?: ReactNode
   wide?: boolean
   /** 放大阅读：用更宽的版心铺开整张卡片 */
@@ -67,6 +71,7 @@ export function Modal({
     >
       <DialogContent
         alongsideChat={alongsideChat}
+        viewportAnchored={workbenchFlash}
         onInteractOutside={alongsideChat ? (event) => event.preventDefault() : undefined}
         showClose={!hideClose}
         onCloseAutoFocus={onCloseAutoFocus}
@@ -99,6 +104,7 @@ export function Modal({
         </DialogHeader>
         <DialogBody className={bodyClassName}>{children}</DialogBody>
         {footer ? <DialogFooter className={footerClassName}>{footer}</DialogFooter> : null}
+        {workbenchFlash ? <ModalFlashViewport /> : null}
       </DialogContent>
     </Dialog>
   )

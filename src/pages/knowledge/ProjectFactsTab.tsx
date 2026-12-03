@@ -49,7 +49,7 @@ function FactNavigation({ project, params, record }: { project: Project; params:
     return `?${next}`
   }
   return <>
-    {workbench && <WorkbenchLocation title={record ?? t('knowledge.facts')} depth={record ? 3 : 2} ancestors={[
+    {workbench && <WorkbenchLocation ancestors={[
       { label: t('nav.projects'), onSelect: workbench.openProjectPicker },
       { label: project.name, to: projectPath },
       { label: t('knowledge.facts'), to: listUrl('pending') },

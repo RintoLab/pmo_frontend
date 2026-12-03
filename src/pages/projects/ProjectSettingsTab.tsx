@@ -57,7 +57,9 @@ export function ProjectSettingsTab({
       await onProjectReload()
       flash.success(t('project.updated'))
     } catch (error) {
-      setDetailsError(asApiError(error, t('project.updateFailed')))
+      const problem = asApiError(error, t('project.updateFailed'))
+      if (problem.isValidation || Object.keys(problem.fieldErrors).length > 0) setDetailsError(problem)
+      else flash.error(problem.summary)
     } finally {
       setDetailsSubmitting(false)
     }

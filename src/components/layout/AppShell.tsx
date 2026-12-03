@@ -9,7 +9,8 @@ import { ConversationLauncherContext, ConversationOpenContext } from '@/hooks/Co
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { ProjectsMenu } from '@/components/layout/ProjectsMenu'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
-import { WorkbenchShortPath, WorkbenchTrail } from '@/components/layout/WorkbenchNavigation'
+import { WorkbenchTrail } from '@/components/layout/WorkbenchNavigation'
+import { FlashViewport } from '@/components/ui/flash'
 import { SettingsMenu } from '@/components/SettingsMenu'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
@@ -67,7 +68,6 @@ export function AppShell() {
   const contextPanel = useRef<HTMLElement>(null)
   const [panel, setPanel] = useState<HTMLDivElement | null>(null)
   const [status, setStatus] = useState<HTMLDivElement | null>(null)
-  const [title, setTitle] = useState<HTMLDivElement | null>(null)
   const [trail, setTrail] = useState<HTMLDivElement | null>(null)
   const [chatActions, setChatActions] = useState<HTMLDivElement | null>(null)
 
@@ -132,7 +132,7 @@ export function AppShell() {
       <ConversationLauncherContext value={openConversation}>
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
-            <WorkbenchContext value={{ panel, status, title, trail, chatActions, dismissMobilePanel, openProjectPicker }}>
+            <WorkbenchContext value={{ panel, status, trail, chatActions, dismissMobilePanel, openProjectPicker }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
@@ -153,10 +153,10 @@ export function AppShell() {
                     <div className="mt-auto hidden flex-col py-1 min-[641px]:flex"><SettingsMenu variant="activity" /></div>
                   </aside>
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                    <div className="workbench-topbar flex shrink-0 items-center justify-between border-b border-border bg-muted px-2">
-                      <div className="min-w-0">
-                        <div ref={setTitle} className={cn('workbench-location-slot min-w-0', projectPicker && 'hidden')} />
-                        <div className="workbench-location-fallback min-w-0"><WorkbenchShortPath label={label} /></div>
+                    <header className="workbench-topbar flex shrink-0 items-center gap-1 border-b border-border bg-muted px-2">
+                      <div className="min-w-0 flex-1">
+                        <div ref={setTrail} className={cn('workbench-location-slot', projectPicker && 'hidden')} />
+                        <div className="workbench-location-fallback"><WorkbenchTrail current={label} /></div>
                       </div>
                       {showPanelToggle && <div className="flex shrink-0">
                         <button ref={desktopToggle} type="button" className="workbench-icon max-[640px]:hidden" aria-expanded={desktopOpen}
@@ -168,7 +168,7 @@ export function AppShell() {
                           {isWorksetList && !projectPicker ? <Filter aria-hidden /> : <PanelLeft aria-hidden />}
                         </button>
                       </div>}
-                    </div>
+                    </header>
                     <div className="relative flex min-h-0 min-w-0 flex-1">
                       {mobileOpen && <div aria-hidden className="absolute inset-0 z-19 bg-black/30 min-[641px]:hidden" onClick={dismissMobilePanel} />}
                       <aside ref={contextPanel} id="workbench-context" aria-label={t('nav.context')}
@@ -202,8 +202,7 @@ export function AppShell() {
                   </div>
                 </div>
                 <footer className="workbench-status flex shrink-0 items-center gap-2 pl-2">
-                  <div ref={setTrail} className={cn('workbench-location-slot min-w-0', projectPicker && 'hidden')} />
-                  <div className="workbench-location-fallback min-w-0"><WorkbenchTrail current={label} /></div>
+                  <FlashViewport />
                   <div ref={setStatus} className={cn('hidden shrink-0 font-mono', !projectPicker && 'min-[641px]:block')} />
                   <div className="workbench-status-tools ml-auto flex shrink-0 items-center">
                     <div ref={setChatActions} className="flex h-full items-center" />

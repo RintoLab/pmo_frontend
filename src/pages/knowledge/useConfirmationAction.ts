@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import { ApiError } from '@/api/errors'
+import { useFlash } from '@/components/ui/flashContext'
+import { useT } from '@/i18n/context'
 
 type ConfirmationAction = {
   id: 'habit.confirm' | 'fact.confirm' | 'fact.archive'
@@ -7,12 +9,13 @@ type ConfirmationAction = {
 }
 
 type Feedback =
-  | { kind: 'success' }
   | { kind: 'unknown'; error: ApiError | null }
   | { kind: 'error'; error: ApiError }
   | { kind: 'conflict'; error: ApiError; actionId: ConfirmationAction['id'] }
 
 export function useConfirmationAction(reload: () => Promise<void>) {
+  const flash = useFlash()
+  const t = useT()
   const running = useRef(false)
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
@@ -29,7 +32,7 @@ export function useConfirmationAction(reload: () => Promise<void>) {
     try {
       await action.run()
       await reload()
-      setFeedback({ kind: 'success' })
+      flash.success(t('knowledge.action.saved'))
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 409) {

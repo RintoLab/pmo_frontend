@@ -4,8 +4,8 @@ import { RequirementCard } from './RequirementCard'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { Modal } from '@/components/ui/modal'
 
-const { openConversation, close, setState } = vi.hoisted(() => ({
-  openConversation: vi.fn(), close: vi.fn(), setState: vi.fn(),
+const { openConversation, close, setState, flashError } = vi.hoisted(() => ({
+  openConversation: vi.fn(), close: vi.fn(), setState: vi.fn(), flashError: vi.fn(),
 }))
 vi.mock('react', async (original) => ({
   ...await original<typeof import('react')>(),
@@ -13,7 +13,7 @@ vi.mock('react', async (original) => ({
   useRef: vi.fn((initial: unknown) => ({ current: initial })),
   useEffect: vi.fn(),
 }))
-vi.mock('@/components/ui/flashContext', () => ({ useFlash: () => ({ success: vi.fn(), error: vi.fn() }) }))
+vi.mock('@/components/ui/flashContext', () => ({ useFlash: () => ({ success: vi.fn(), error: flashError }) }))
 vi.mock('@/hooks/RequirementCardsContext', () => ({
   useRequirementCards: () => ({ prioritization: { entries: [] }, close }),
 }))
@@ -90,7 +90,7 @@ describe('RequirementCard workflow chat', () => {
   it('keeps the card open and reports launch failures', async () => {
     openConversation.mockRejectedValueOnce(new Error('Unavailable'))
     findWorkflow(RequirementCard({ target: { slug: 'project', id: 'req-123' } }))!('Generate plan')
-    await vi.waitFor(() => expect(setState).toHaveBeenCalledWith('common.unknownError'))
+    await vi.waitFor(() => expect(flashError).toHaveBeenCalledExactlyOnceWith('common.unknownError'))
     expect(close).not.toHaveBeenCalled()
   })
 

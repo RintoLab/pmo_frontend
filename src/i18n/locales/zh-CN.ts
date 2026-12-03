@@ -744,6 +744,7 @@ export default {
   // Alert
   'alert.error': '错误',
   'alert.info': '提示',
+  'flash.clear': '清除',
   'alert.success': '成功',
   'alert.warning': '注意',
 

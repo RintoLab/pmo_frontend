@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
@@ -26,9 +27,8 @@ function TargetResult({
   busy: boolean
 }) {
   const { t, locale } = useI18n()
-  const [working, setWorking] = useState(false),
-    [error, fail] = useState(''),
-    [notice, setNotice] = useState(false)
+  const flash = useFlash()
+  const [working, setWorking] = useState(false)
   const channelName =
     row.channel === 'feishu'
       ? t('notifications.bot')
@@ -39,15 +39,13 @@ function TargetResult({
   const missingBot = targetsKnown && row.channel === 'feishu' && !target
   async function retry() {
     setWorking(true)
-    fail('')
-    setNotice(false)
     try {
       await notifications.retry(ruleId, row.id)
-      setNotice(true)
+      flash.success(t('notifications.queued'))
       reload()
     } catch (e) {
       const code = notifyErrorCode(e)
-      fail(code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
+      flash.error(code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
       reload() // A conflicting retry may have been accepted from another session.
     } finally {
       setWorking(false)
@@ -111,16 +109,6 @@ function TargetResult({
           </li>
         ))}
       </ol>
-      {notice && (
-        <p role="status" className={small}>
-          {t('notifications.queued')}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
     </li>
   )
 }

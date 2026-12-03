@@ -5,6 +5,7 @@ import { assertLegacyPublicationRetired } from './legacyPublication'
 import { FileText, Plus } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
+import { useFlash } from '@/components/ui/flashContext'
 import { notifications } from '@/api/notifications'
 import { useT } from '@/i18n/context'
 import { RuleEditor } from './RuleEditor'
@@ -17,12 +18,12 @@ import { useResource } from './useResource'
 
 export function NotificationsPage() {
   const t = useT()
+  const flash = useFlash()
   const [params, setParams] = useSearchParams()
   const view = params.get('tab')
   const tab = view === 'sources' || view === 'targets' ? view : 'rules'
   const [history, showHistory] = useState<Rule | null>(null),
     [editor, setEditor] = useState<Rule | 'new' | null>(null)
-  const [notice, setNotice] = useState('')
   const opener = useRef<HTMLElement | null>(null)
   const events = useResource(notifications.events)
   const readRules = useCallback(
@@ -35,13 +36,11 @@ export function NotificationsPage() {
     !!events.data && !!targets.data && !targets.error && !events.error && !events.loading && !targets.loading
   const open = (rule: Rule | 'new', el: HTMLElement) => {
     opener.current = el
-    setNotice('')
     setEditor(rule)
   }
   const select = (value: typeof tab) => {
     setParams(value === 'rules' ? {} : { tab: value }, { replace: true })
     showHistory(null)
-    setNotice('')
     if (value === 'rules' || value === 'targets') targets.reload()
   }
   return (
@@ -81,11 +80,6 @@ export function NotificationsPage() {
           </button>
         ))}
       </nav>
-      {notice && (
-        <p role="status" className="text-success">
-          {notice}
-        </p>
-      )}
       {tab === 'rules' &&
         (history ? (
           <History
@@ -108,15 +102,12 @@ export function NotificationsPage() {
                 targets={targets.data ?? []}
                 stale={!catalogReady || rules.loading || !!rules.error}
                 edit={open}
-                history={(r) => {
-                  setNotice('')
-                  showHistory(r)
-                }}
+                history={showHistory}
                 toggle={async (r) => {
                   await assertLegacyPublicationRetired(!r.enabled, r.events, r.targetIds, targets.data ?? [])
                   await notifications.toggle(r)
                   rules.reload()
-                  setNotice(t('notifications.saved'))
+                  flash.success(t('notifications.saved'))
                 }}
               />
             )}
@@ -185,7 +176,7 @@ export function NotificationsPage() {
             await notifications.save(editor === 'new' ? undefined : editor.id, draft)
             rules.reload()
             targets.reload()
-            setNotice(t('notifications.saved'))
+            flash.success(t('notifications.saved'))
           }}
         />
       )}

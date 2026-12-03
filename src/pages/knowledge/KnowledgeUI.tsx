@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronRight, CircleCheck, Clock3 } from 'lucide-react'
+import { ChevronRight, Clock3 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import type { SourceAudit } from '@/api/knowledge'
 import { Alert } from '@/components/ui/alert'
@@ -157,11 +157,6 @@ export function ConfirmationFeedback({ state, back }: { state: ConfirmationActio
             </Button>
           </Alert>
         </>
-      )}
-      {state.feedback?.kind === 'success' && (
-        <p role="status" className="m-0 flex items-center gap-2 rounded-md border border-success/25 bg-success-soft px-3.5 py-3 text-success">
-          <CircleCheck aria-hidden className="size-4 shrink-0" />{t('knowledge.action.saved')}
-        </p>
       )}
       {state.feedback?.kind === 'unknown' && (
         <>

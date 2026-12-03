@@ -4,6 +4,7 @@ import { ArrowRight, Bell, Bot, FileText, Pencil, Search, Webhook } from 'lucide
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
@@ -61,15 +62,14 @@ function RuleCard({
   stale,
 }: RuleActions & { rule: Rule; targets: Target[] }) {
   const { t, locale } = useI18n()
+  const flash = useFlash()
   const [busy, working] = useState(false)
-  const [error, fail] = useState('')
   async function change() {
     working(true)
-    fail('')
     try {
       await toggle(rule)
     } catch (e) {
-      fail(e instanceof LegacyPublicationError ? t(e.messageKey) : notifyErrorCode(e))
+      flash.error(e instanceof LegacyPublicationError ? t(e.messageKey) : notifyErrorCode(e))
     } finally {
       working(false)
     }
@@ -117,11 +117,6 @@ function RuleCard({
           {t('notifications.history')} ›
         </Button>
       </div>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
     </article>
   )
 }

@@ -110,7 +110,6 @@ export function TaskCardDetail({
   const flash = useFlash()
   const openConversation = useConversationLauncher()
   const [busy, setBusy] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [optimistic, setOptimistic] = useState('')
   const [likely, setLikely] = useState('')
   const [pessimistic, setPessimistic] = useState('')
@@ -157,7 +156,6 @@ export function TaskCardDetail({
     setPessimistic(hourInputFromHours(currentCard.estimatePessimistic, filled))
     setActualMinutesInput(String(currentCard.actualMinutes ?? ''))
     setPlannedDate(currentCard.plannedStartOn ?? '')
-    setActionError(null)
   }, [estimateSignature])
 
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -192,7 +190,6 @@ export function TaskCardDetail({
 
   async function run(key: string, action: () => Promise<unknown>) {
     setBusy(key)
-    setActionError(null)
     try {
       await action()
       await onMutated?.()
@@ -209,7 +206,6 @@ export function TaskCardDetail({
         apiError,
         (id) => cardsById.get(id)?.title,
       )
-      setActionError(message)
       flash.error(message)
       await onMutated?.()
     } finally {
@@ -274,7 +270,6 @@ export function TaskCardDetail({
 
   async function confirmDelete() {
     setBusy('delete')
-    setActionError(null)
     try {
       await deleteTask(current.id)
       setDeleteOpen(false)
@@ -289,7 +284,6 @@ export function TaskCardDetail({
               code: 'unknown',
               message: t('common.unknownError'),
             })
-      setActionError(apiError.summary)
       flash.error(apiError.summary)
     } finally {
       setBusy(null)
@@ -300,6 +294,7 @@ export function TaskCardDetail({
     <>
       <Modal
         open
+        workbenchFlash
         zoomed={zoomed}
         className={cn(
           'overflow-hidden',
@@ -475,10 +470,6 @@ export function TaskCardDetail({
       >
         <div className="grid flex-1 shrink-0 md:grid-cols-[minmax(0,1fr)_300px]">
           <div className="flex min-w-0 flex-col gap-7 p-5 [overflow-wrap:anywhere] md:min-h-[420px] md:p-7">
-            {actionError ? (
-              <Alert variant="error">{actionError}</Alert>
-            ) : null}
-
             <section className="flex flex-col gap-1.5">
               <SectionLabel>{t('board.detail.body')}</SectionLabel>
               {current.body ? (
@@ -821,6 +812,7 @@ export function TaskCardDetail({
       </Modal>
       <ConfirmDialog
         open={deleteOpen}
+        workbenchFlash
         title={t('board.detail.delete')}
         confirmLabel={t('common.delete')}
         loading={busy === 'delete'}

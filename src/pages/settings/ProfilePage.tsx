@@ -82,11 +82,11 @@ export function ProfilePage() {
       flash.success(t('profile.updated'))
       await reload()
     } catch (err) {
-      setFormError(
-        err instanceof ApiError
-          ? err
-          : new ApiError({ status: 0, code: 'unknown', message: t('common.saveFailed') }),
-      )
+      if (err instanceof ApiError && (err.isValidation || Object.keys(err.fieldErrors).length > 0)) {
+        setFormError(err)
+      } else {
+        flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+      }
     } finally {
       setSubmitting(false)
     }

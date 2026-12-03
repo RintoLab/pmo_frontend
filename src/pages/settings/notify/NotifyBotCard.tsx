@@ -3,25 +3,29 @@ import { Bot, Copy } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { feishuNotify, notifyErrorCode, type NotifyBot, type NotifyChallenge } from '@/api/feishuNotify'
 import { NotifyError } from './NotifyError'
-import { useExpired } from './notifyPresentation'
+import { notifyErrorKey, useExpired } from './notifyPresentation'
 
 type Action = 'binding' | 'test'
 type Confirmation = { action: Exclude<Action, 'binding'>; bot: NotifyBot }
 const tone = { needs_binding: 'warning', testing: 'accent', blocked: 'danger', ready: 'success' } as const
 
-function BindingCode({ issued }: { issued: NotifyChallenge }) {
+function BindingCode({ issued, inDialog }: { issued: NotifyChallenge; inDialog: boolean }) {
   const { t, locale } = useI18n()
+  const flash = useFlash()
   const [copyState, setCopyState] = useState<'copied' | 'failed' | null>(null)
   async function copy() {
     try {
       await navigator.clipboard.writeText(issued.code)
-      setCopyState('copied')
+      if (inDialog) setCopyState('copied')
+      else flash.success(t('feishuNotify.binding.copied'))
     } catch {
-      setCopyState('failed')
+      if (inDialog) setCopyState('failed')
+      else flash.error(t('feishuNotify.binding.failed'))
     }
   }
   return (
@@ -42,15 +46,17 @@ function BindingCode({ issued }: { issued: NotifyChallenge }) {
 }
 
 export function NotifyBotCard({
-  bot, stale, onRefresh, idPrefix = 'notify-bot', actions,
+  bot, stale, onRefresh, idPrefix = 'notify-bot', actions, inDialog = false,
 }: {
   bot: NotifyBot
   stale: boolean
   idPrefix?: string
   actions?: ReactNode
+  inDialog?: boolean
   onRefresh: (updated?: NotifyBot) => void
 }) {
   const { t, locale } = useI18n()
+  const flash = useFlash()
   const headingId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const [working, setWorking] = useState<Action | null>(null)
@@ -68,6 +74,15 @@ export function NotifyBotCard({
   useEffect(() => {
     if (issued && !activeCode) setIssued(null)
   }, [issued, activeCode])
+
+  function reportError(code: string) {
+    // The registration modal traps focus; action feedback inside it must remain reachable.
+    if (inDialog) setError(code)
+    else {
+      const message = t(notifyErrorKey(code))
+      flash.error(code === 'unknown' ? message : `${message} (${code})`)
+    }
+  }
 
   async function run(action: Action, target = bot) {
     if (request.current || stale) return
@@ -87,7 +102,7 @@ export function NotifyBotCard({
       }
     } catch (err) {
       if (!controller.signal.aborted) {
-        setError(notifyErrorCode(err))
+        reportError(notifyErrorCode(err))
         onRefresh()
       }
     } finally {
@@ -131,7 +146,7 @@ export function NotifyBotCard({
 
       {error && <NotifyError code={error} />}
 
-      {activeCode && <BindingCode key={activeCode.expires_at} issued={activeCode} />}
+      {activeCode && <BindingCode key={activeCode.expires_at} issued={activeCode} inDialog={inDialog} />}
       {bindingActive && !activeCode && (
         <p role="status" className="text-sm text-muted-foreground">
           {t('feishuNotify.binding.alreadyIssued', { time: formatDateTime(pendingExpiry, locale) })}
@@ -169,7 +184,7 @@ export function NotifyBotCard({
           onConfirm={() => {
             if (!confirmAvailable || confirmation.bot.binding_version !== bot.binding_version || stale) {
               setConfirmation(null)
-              setError('stale_binding')
+              reportError('stale_binding')
               onRefresh()
             } else {
               void run(confirmation.action, confirmation.bot)
