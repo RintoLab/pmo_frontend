@@ -20,6 +20,7 @@ type ArchiveAudit = {
 
 export type Habit = ConfirmationAudit & ArchiveAudit & {
   id: string
+  content_seq: number
   body: string
   reference: string | null
   registered_at: string
@@ -31,10 +32,24 @@ export type Skill = {
   name: string
   artifact_ref: string
   recorded_at: string
+  content_seq: number
+  approved: boolean
+  approved_at: string | null
 }
 
 export type HabitDetail = Habit & { skills: Skill[] }
-export type SkillDetail = Skill & { habits: Habit[] }
+export type SkillDetail = Skill & {
+  body: string | null
+  approved_by: string | null
+  recorded_via: SourceAudit
+  sources: {
+    habit_id: string
+    content_seq: number | null
+    fully_covered: boolean
+    latest_content_seq: number
+    review_needed: boolean
+  }[]
+}
 
 export type FactRevision = ConfirmationAudit & {
   id: string
@@ -48,7 +63,6 @@ export type FactRevision = ConfirmationAudit & {
 
 export type Fact = ArchiveAudit & {
   id: string
-  project_id: string
   subject: string
   applies_to: string | null
   current_revision_id: string | null
@@ -70,16 +84,8 @@ export type FactMatch = {
   evidence: { fact_id: string; revision_id: string }
 }
 
-type HabitFilters = { confirmed?: boolean; archived?: boolean; labelId?: string }
-export type HabitLabel = { id: string; name: string; value: string }
-export type LabelSelector = { label_id: string; name?: never; value?: never } | { name: string; value: string; label_id?: never }
-
 function factsPath(projectId: string) {
   return `/projects/${encodeURIComponent(projectId)}/facts`
-}
-
-function factPath(projectId: string, id: string) {
-  return `${factsPath(projectId)}/${encodeURIComponent(id)}`
 }
 
 function invalidResponse(): never {
@@ -100,87 +106,75 @@ function isTimestampOrNull(value: unknown) {
   return value === null || typeof value === 'string'
 }
 
-export function listHabits(filters: HabitFilters, signal?: AbortSignal) {
-  const query = new URLSearchParams()
+type LibraryRecord = { habit: Habit; fact: FactDetail; skill: Skill }
+type LibraryDetail = { habit: HabitDetail; fact: FactDetail; skill: SkillDetail }
+type LibraryTab = keyof LibraryRecord
+export type LibraryFilters = { confirmed?: boolean; archived?: boolean; labelId?: string }
+export type LibraryLabel = { id: string; name: string; value: string }
+export type KnowledgeChange = {
+  action: string
+  version: { content_seq?: number; revision_id?: string }
+  performed_at: string
+  operator_id: string | null
+  channel: string
+  channel_subject: string | null
+}
+
+function isLabels(labels: unknown): labels is LibraryLabel[] {
+  return Array.isArray(labels) && labels.every(label =>
+    typeof label?.id === 'string' && typeof label.name === 'string' && typeof label.value === 'string')
+}
+
+export async function listKnowledge<T extends LibraryTab>(tab: T, filters: LibraryFilters, signal?: AbortSignal) {
+  const query = new URLSearchParams({ tab })
+  if (filters.labelId) query.set('label_id', filters.labelId)
   if (filters.confirmed !== undefined) query.set('confirmed', String(filters.confirmed))
   if (filters.archived !== undefined) query.set('archived', String(filters.archived))
-  if (filters.labelId) query.set('label_id', filters.labelId)
-  return readList<Habit>(query.size ? `/habits?${query}` : '/habits', signal)
-}
 
-export async function getHabit(id: string, signal?: AbortSignal) {
-  const data = await api.get<HabitDetail>(`/habits/${encodeURIComponent(id)}`, signal)
-  if (
-    data?.id !== id || typeof data.body !== 'string' ||
-    !isTimestampOrNull(data.confirmed_at) || !isTimestampOrNull(data.archived_at) ||
-    !Array.isArray(data.skills)
-  ) invalidResponse()
+  const data = await api.get<{ tab: T; records: LibraryRecord[T][]; labels: LibraryLabel[] }>(
+    `/knowledge-library?${query}`, signal,
+  )
+  if (data?.tab !== tab || !Array.isArray(data.records) || !isLabels(data.labels)) invalidResponse()
   return data
 }
 
-function labelsPath(habitId: string) {
-  return `/habits/${encodeURIComponent(habitId)}/labels`
-}
-
-function isLabel(label: unknown): label is HabitLabel {
-  return typeof label === 'object' && label !== null && 'id' in label && typeof label.id === 'string' &&
-    'name' in label && typeof label.name === 'string' && 'value' in label && typeof label.value === 'string'
-}
-
-async function readLabels(path: string, signal?: AbortSignal) {
-  const data = await readList<unknown>(path, signal)
-  if (!data.every(isLabel)) invalidResponse()
+export async function getKnowledge<T extends LibraryTab>(tab: T, id: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ tab, id })
+  const data = await api.get<{ tab: T; detail: LibraryDetail[T]; labels: LibraryLabel[]; changes: KnowledgeChange[] }>(
+    `/knowledge-library?${query}`, signal,
+  )
+  if (data?.tab !== tab || data.detail?.id !== id || !isLabels(data.labels) ||
+    !Array.isArray(data.changes) || !canDisplayDetail(tab, data.detail)) invalidResponse()
   return data
 }
 
-export const listLabels = (signal?: AbortSignal) => readLabels('/labels', signal)
-export const listHabitLabels = (id: string, signal?: AbortSignal) => readLabels(labelsPath(id), signal)
-
-export async function bindHabitLabel(id: string, selector: LabelSelector, signal?: AbortSignal) {
-  const label = await api.post<unknown>(labelsPath(id), selector, signal)
-  if (!isLabel(label)) invalidResponse()
-  return label
+function canDisplayDetail(tab: LibraryTab, detail: LibraryDetail[LibraryTab]) {
+  if (tab === 'habit' && 'skills' in detail) {
+    return typeof detail.body === 'string' && isVersion(detail.content_seq) &&
+      isTimestampOrNull(detail.confirmed_at) && isTimestampOrNull(detail.archived_at) && Array.isArray(detail.skills)
+  }
+  if (tab === 'skill' && 'sources' in detail) {
+    return isVersion(detail.content_seq) && typeof detail.approved === 'boolean' &&
+      (detail.body === null || typeof detail.body === 'string') && Array.isArray(detail.sources)
+  }
+  if (tab !== 'fact' || !('pending' in detail)) return false
+  const fact = detail
+  return isTimestampOrNull(fact.archived_at) &&
+    (fact.current_revision_id === null ? fact.current === null :
+      typeof fact.current_revision_id === 'string' && fact.current?.id === fact.current_revision_id) &&
+    Array.isArray(fact.pending) && Array.isArray(fact.history) &&
+    fact.pending.every(revision => typeof revision?.id === 'string' && typeof revision.statement === 'string' &&
+      revision.state === 'pending' && revision.confirmed_at === null && revision.base_revision_id === fact.current_revision_id)
 }
 
-export async function unbindHabitLabel(id: string, labelId: string, signal?: AbortSignal) {
-  const result = await api.deleteJson<{ unbound: boolean }>(`${labelsPath(id)}/${encodeURIComponent(labelId)}`, signal)
-  if (typeof result?.unbound !== 'boolean') invalidResponse()
-  return result
+function isVersion(seq: number) {
+  return Number.isSafeInteger(seq) && seq > 0
 }
 
-export function listSkills(signal?: AbortSignal) {
-  return readList<Skill>('/skills', signal)
-}
-
-export async function getSkill(id: string, signal?: AbortSignal) {
-  const data = await api.get<SkillDetail>(`/skills/${encodeURIComponent(id)}`, signal)
-  if (data?.id !== id || !Array.isArray(data.habits)) invalidResponse()
-  return data
-}
-
-export function listLibraryFacts(labelId: string, signal?: AbortSignal) {
-  const query = labelId ? `?${new URLSearchParams({ label_id: labelId })}` : ''
-  return readList<Fact>(`/facts${query}`, signal)
-}
-
+// Compatibility for bookmarked project-scoped lists and searches only. Detail reads use the library projection.
 export function listFacts(projectId: string, pending: boolean, signal?: AbortSignal) {
   const query = pending ? '?state=pending&archived=false' : ''
   return readList<Fact>(`${factsPath(projectId)}${query}`, signal)
-}
-
-export async function getFact(projectId: string, id: string, signal?: AbortSignal) {
-  const data = await api.get<FactDetail>(factPath(projectId, id), signal)
-  if (
-    data?.id !== id || data.project_id !== projectId || !isTimestampOrNull(data.archived_at) ||
-    (data.current_revision_id !== null && typeof data.current_revision_id !== 'string') ||
-    (data.current_revision_id === null ? data.current !== null : data.current?.id !== data.current_revision_id) ||
-    !Array.isArray(data.pending) || !Array.isArray(data.history) ||
-    data.pending.some((revision) =>
-      typeof revision?.id !== 'string' || typeof revision.statement !== 'string' ||
-      revision.state !== 'pending' || revision.confirmed_at !== null || revision.base_revision_id !== data.current_revision_id
-    )
-  ) invalidResponse()
-  return data
 }
 
 export function searchFacts(projectId: string, q: string, signal?: AbortSignal) {
@@ -188,22 +182,27 @@ export function searchFacts(projectId: string, q: string, signal?: AbortSignal) 
   return readList<FactMatch>(`${factsPath(projectId)}/search?${query}`, signal)
 }
 
-export function confirmHabit(id: string) {
-  return api.post(`/habits/${encodeURIComponent(id)}/confirm`, {})
-}
+export type ConfirmationStatus = 'confirmed' | 'already_confirmed'
 
-export function confirmFact(
-  projectId: string,
-  id: string,
-  revisionId: string,
-  expectedCurrentRevisionId: string | null,
-) {
-  return api.post(
-    `${factPath(projectId, id)}/revisions/${encodeURIComponent(revisionId)}/confirm`,
-    { expected_current_revision_id: expectedCurrentRevisionId },
+async function confirm(tab: LibraryTab, id: string, body: object, version: number | string): Promise<ConfirmationStatus> {
+  const data = await api.post<Record<string, unknown>>(
+    `/${tab}s/${encodeURIComponent(id)}/confirm`, body,
   )
+  const idField = tab === 'habit' ? 'id' : `${tab}_id`
+  const versionField = tab === 'fact' ? 'current_revision_id' : 'content_seq'
+  if (data?.[idField] !== id || data[versionField] !== version ||
+    (data.status !== 'confirmed' && data.status !== 'already_confirmed')) invalidResponse()
+  return data.status
 }
 
-export function archiveFact(projectId: string, id: string) {
-  return api.post(`${factsPath(projectId)}/archive`, { ids: [id] })
+export function confirmHabit(id: string, expectedContentSeq: number) {
+  return confirm('habit', id, { expected_content_seq: expectedContentSeq }, expectedContentSeq)
+}
+
+export function confirmSkill(id: string, expectedContentSeq: number) {
+  return confirm('skill', id, { expected_content_seq: expectedContentSeq }, expectedContentSeq)
+}
+
+export function confirmFact(id: string, revisionId: string, expectedCurrentRevisionId: string | null) {
+  return confirm('fact', id, { revision_id: revisionId, expected_current_revision_id: expectedCurrentRevisionId }, revisionId)
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadRuntimeConfig } from '@/config'
-import { archiveFact, bindHabitLabel, confirmFact, confirmHabit, getFact, listHabitLabels, listHabits, listLabels, listLibraryFacts, unbindHabitLabel } from '@/api/knowledge'
+import { confirmFact, confirmHabit, confirmSkill, getKnowledge, listFacts, listKnowledge, searchFacts } from '@/api/knowledge'
 
 function stubFetch(body: unknown, status = 200) {
   const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(body, { status }))
@@ -11,97 +11,82 @@ function stubFetch(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('knowledge API', () => {
-  it('keeps the habit confirmation and archive filters independent', async () => {
-    const fetchMock = stubFetch([])
-    await listHabits({ confirmed: false })
-    await listHabits({ confirmed: false, archived: true })
-
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-      '/api/v1/habits?confirmed=false',
-      '/api/v1/habits?confirmed=false&archived=true',
+  it.each(['habit', 'fact'] as const)('applies independent filters to the %s projection', async tab => {
+    const mock = stubFetch({ tab, records: [], labels: [] })
+    const { signal } = new AbortController()
+    await listKnowledge(tab, {}, signal)
+    await listKnowledge(tab, { confirmed: false, archived: true, labelId: 'label/id' }, signal)
+    expect(mock.mock.calls.map(([path, init]) => [path, init?.signal])).toEqual([
+      [`/api/v1/knowledge-library?tab=${tab}`, signal],
+      [`/api/v1/knowledge-library?tab=${tab}&label_id=label%2Fid&confirmed=false&archived=true`, signal],
     ])
   })
 
-  it('uses the global Facts endpoint and only sends a label when selected', async () => {
-    const fetchMock = stubFetch([])
-    const controller = new AbortController()
-    await listLibraryFacts('', controller.signal)
-    await listLibraryFacts('label/id', controller.signal)
-
-    expect(fetchMock.mock.calls.map(([path, init]) => [path, init?.signal])).toEqual([
-      ['/api/v1/facts', controller.signal],
-      ['/api/v1/facts?label_id=label%2Fid', controller.signal],
+  it('keeps bookmarked project list/search endpoints separate from management reads', async () => {
+    const mock = stubFetch([])
+    await listFacts('old/project', true)
+    await searchFacts('old/project', 'old query')
+    expect(mock.mock.calls.map(([path]) => path)).toEqual([
+      '/api/v1/projects/old%2Fproject/facts?state=pending&archived=false',
+      '/api/v1/projects/old%2Fproject/facts/search?q=old+query',
     ])
   })
 
-  it('rejects malformed label responses instead of treating them as saved or empty', async () => {
-    const bad = { id: 'uuid', name: 'topic' }
-    stubFetch([bad])
-    for (const result of [() => listLabels(), () => listHabitLabels('h')]) {
-      await expect(result()).rejects.toMatchObject({ code: 'invalid_response' })
-    }
-    stubFetch(bad)
-    await expect(bindHabitLabel('h', { name: 'topic', value: 'docs' })).rejects.toMatchObject({ code: 'invalid_response' })
-    await expect(unbindHabitLabel('h', 'uuid')).rejects.toMatchObject({ code: 'invalid_response' })
-    stubFetch({ unbound: false })
-    await expect(unbindHabitLabel('h', 'uuid')).resolves.toEqual({ unbound: false })
+  it('reads a fact detail by ID only and rejects a contradictory candidate snapshot', async () => {
+    const detail = { id: 'some/fact', current_revision_id: 'A', archived_at: null, current: { id: 'A' }, history: [],
+      pending: [{ id: 'B', statement: 'correction', state: 'pending', confirmed_at: null, base_revision_id: 'A' }] }
+    const view = { tab: 'fact', detail, labels: [], changes: [] }
+    const mock = stubFetch(view)
+    await expect(getKnowledge('fact', detail.id)).resolves.toEqual(view)
+    expect(mock).toHaveBeenCalledExactlyOnceWith('/api/v1/knowledge-library?tab=fact&id=some%2Ffact', expect.anything())
+    stubFetch({ ...view, detail: { ...detail, current: { id: 'old' } } })
+    await expect(getKnowledge('fact', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
+    stubFetch({ ...view, detail: { ...detail, current_revision_id: null, current: null } })
+    await expect(getKnowledge('fact', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
-  it('propagates a cleaned selection and authorization errors without replaying a write', async () => {
-    const missing = stubFetch({ error: 'not_found' }, 404)
-    await expect(bindHabitLabel('h', { label_id: 'gone' })).rejects.toMatchObject({ status: 404 })
-    expect(missing).toHaveBeenCalledTimes(1)
-    const unauthorized = stubFetch({ error: 'unauthorized' }, 401)
-    await expect(unbindHabitLabel('h', 'id')).rejects.toMatchObject({ status: 401 })
-    expect(unauthorized).toHaveBeenCalledTimes(1)
+  it('rejects malformed labels and unusable sequence values instead of authorizing a write', async () => {
+    stubFetch({ tab: 'skill', records: [], labels: [{ id: 'uuid', name: 'topic' }] })
+    await expect(listKnowledge('skill', {})).rejects.toMatchObject({ code: 'invalid_response' })
+    stubFetch({ tab: 'habit', detail: { id: 'h', body: 'body', content_seq: 0, skills: [], confirmed_at: null, archived_at: null },
+      labels: [], changes: [] })
+    await expect(getKnowledge('habit', 'h')).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
   const actions = [
-    ['confirm a habit', () => confirmHabit('habit/one'), '/habits/habit%2Fone/confirm', {}],
-    ['confirm a first revision', () => confirmFact('project/one', 'fact/one', 'candidate/one', null),
-      '/projects/project%2Fone/facts/fact%2Fone/revisions/candidate%2Fone/confirm', { expected_current_revision_id: null }],
-    ['confirm a correction', () => confirmFact('project', 'fact', 'seen-candidate', 'seen-current'),
-      '/projects/project/facts/fact/revisions/seen-candidate/confirm', { expected_current_revision_id: 'seen-current' }],
-    ['archive just the selected fact', () => archiveFact('project', 'fact'),
-      '/projects/project/facts/archive', { ids: ['fact'] }],
+    ['confirm a habit', () => confirmHabit('habit/one', 7), '/habits/habit%2Fone/confirm',
+      { expected_content_seq: 7 }, { id: 'habit/one', content_seq: 7 }],
+    ['confirm a first revision', () => confirmFact('fact/one', 'candidate/one', null), '/facts/fact%2Fone/confirm',
+      { revision_id: 'candidate/one', expected_current_revision_id: null }, { fact_id: 'fact/one', current_revision_id: 'candidate/one' }],
+    ['confirm a correction', () => confirmFact('fact', 'seen-candidate', 'seen-current'), '/facts/fact/confirm',
+      { revision_id: 'seen-candidate', expected_current_revision_id: 'seen-current' }, { fact_id: 'fact', current_revision_id: 'seen-candidate' }],
+    ['confirm a skill', () => confirmSkill('skill', 8), '/skills/skill/confirm',
+      { expected_content_seq: 8 }, { skill_id: 'skill', content_seq: 8 }],
   ] as const
 
-  it.each(actions)('can %s with ordinary API authentication only', async (_name, invoke, path, body) => {
+  it.each(actions)('can %s with the rendered version and ordinary API authentication', async (_name, invoke, path, body, result) => {
     await loadRuntimeConfig(async () => Response.json({ apiToken: 'ordinary-test-token', resourceLinkAllowedHosts: [] }))
     vi.stubGlobal('location', new URL('http://localhost/habits'))
-    const response = { id: 'fixture' }
-    const fetchMock = stubFetch(response)
-
-    await expect(invoke()).resolves.toEqual(response)
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/api/v1${path}`, expect.objectContaining({
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ordinary-test-token',
-      },
+    const mock = stubFetch({ ...result, status: 'confirmed' })
+    await expect(invoke()).resolves.toBe('confirmed')
+    expect(mock).toHaveBeenCalledExactlyOnceWith(`/api/v1${path}`, expect.objectContaining({
+      method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: 'Bearer ordinary-test-token' },
       body: JSON.stringify(body),
     }))
+    stubFetch({ ...result, status: 'already_confirmed' })
+    await expect(invoke()).resolves.toBe('already_confirmed')
   })
 
-  it.each(actions)('propagates ordinary authentication failure when trying to %s', async (_name, invoke) => {
-    const fetchMock = stubFetch({ error: 'unauthorized' }, 401)
-    await expect(invoke()).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+  it.each(actions)('does not retry a rejected attempt to %s', async (_name, invoke) => {
+    for (const status of [401, 409]) {
+      const fetchMock = stubFetch({ error: status === 401 ? 'unauthorized' : 'conflict' }, status)
+      await expect(invoke()).rejects.toMatchObject({ status })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    }
   })
 
-  it('propagates a version conflict without retrying the mutation', async () => {
-    const fetchMock = stubFetch({ error: 'fact_revision_conflict' }, 409)
-    await expect(confirmFact('project', 'fact', 'seen-candidate', 'seen-current'))
-      .rejects.toMatchObject({ status: 409, code: 'fact_revision_conflict' })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('refuses to enable confirmation for an inconsistent fact snapshot', async () => {
-    stubFetch({
-      id: 'fact', project_id: 'project', current_revision_id: 'current', archived_at: null,
-      current: { id: 'old' }, pending: [], history: [],
-    })
-    await expect(getFact('project', 'fact')).rejects.toMatchObject({ code: 'invalid_response' })
+  it('does not turn a mismatched response into success on another version', async () => {
+    stubFetch({ id: 'h', content_seq: 9, status: 'confirmed' })
+    await expect(confirmHabit('h', 8)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 })
