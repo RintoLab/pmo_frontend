@@ -70,7 +70,9 @@ export type FactMatch = {
   evidence: { fact_id: string; revision_id: string }
 }
 
-type HabitFilters = { confirmed?: boolean; archived?: boolean }
+type HabitFilters = { confirmed?: boolean; archived?: boolean; labelId?: string }
+export type HabitLabel = { id: string; name: string; value: string }
+export type LabelSelector = { label_id: string; name?: never; value?: never } | { name: string; value: string; label_id?: never }
 
 function factsPath(projectId: string) {
   return `/projects/${encodeURIComponent(projectId)}/facts`
@@ -102,6 +104,7 @@ export function listHabits(filters: HabitFilters, signal?: AbortSignal) {
   const query = new URLSearchParams()
   if (filters.confirmed !== undefined) query.set('confirmed', String(filters.confirmed))
   if (filters.archived !== undefined) query.set('archived', String(filters.archived))
+  if (filters.labelId) query.set('label_id', filters.labelId)
   return readList<Habit>(query.size ? `/habits?${query}` : '/habits', signal)
 }
 
@@ -113,6 +116,36 @@ export async function getHabit(id: string, signal?: AbortSignal) {
     !Array.isArray(data.skills)
   ) invalidResponse()
   return data
+}
+
+function labelsPath(habitId: string) {
+  return `/habits/${encodeURIComponent(habitId)}/labels`
+}
+
+function isLabel(label: unknown): label is HabitLabel {
+  return typeof label === 'object' && label !== null && 'id' in label && typeof label.id === 'string' &&
+    'name' in label && typeof label.name === 'string' && 'value' in label && typeof label.value === 'string'
+}
+
+async function readLabels(path: string, signal?: AbortSignal) {
+  const data = await readList<unknown>(path, signal)
+  if (!data.every(isLabel)) invalidResponse()
+  return data
+}
+
+export const listLabels = (signal?: AbortSignal) => readLabels('/labels', signal)
+export const listHabitLabels = (id: string, signal?: AbortSignal) => readLabels(labelsPath(id), signal)
+
+export async function bindHabitLabel(id: string, selector: LabelSelector, signal?: AbortSignal) {
+  const label = await api.post<unknown>(labelsPath(id), selector, signal)
+  if (!isLabel(label)) invalidResponse()
+  return label
+}
+
+export async function unbindHabitLabel(id: string, labelId: string, signal?: AbortSignal) {
+  const result = await api.deleteJson<{ unbound: boolean }>(`${labelsPath(id)}/${encodeURIComponent(labelId)}`, signal)
+  if (typeof result?.unbound !== 'boolean') invalidResponse()
+  return result
 }
 
 export function listSkills(signal?: AbortSignal) {

@@ -56,6 +56,7 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
 </script></body></html>`
 
 const server = await createServer({
+  mode: 'test',
   server: { host: '127.0.0.1', port: 0, open: false },
   plugins: [{
     name: 'requirement-references-check',
@@ -101,7 +102,7 @@ try {
     if (id === 'empty') reference.project_slug = ''
     if (id === 'untitled') Object.assign(reference, { title: null, subtitle: null, excerpt: null })
     if (id === 'invalid' || !id) reference.state = 'invalid'
-    if (type === 'future') reference.state = 'unknown_type'
+    if (type === 'future' || type === 'conversation') reference.state = 'unknown_type'
     return reference
   }
   async function pageWithMocks(query = '') {
@@ -169,9 +170,13 @@ try {
     }
   }
   assert.equal(await page.locator('#document a').filter({ hasText: 'untitled' }).count(), 1)
-  const routes = { project: '/projects/target', document: '/documents/target', block: '/documents/parent-doc?block=target',
+  for (const name of ['project label', 'conversation label']) {
+    await page.getByText(name, { exact: true }).waitFor()
+    assert.equal(await page.getByRole('link', { name, exact: true }).count(), 0)
+  }
+  const routes = { document: '/documents/target', block: '/documents/parent-doc?block=target',
     annotation: '/documents/parent-doc?annotation=target', proposal: '/documents/parent-doc/proposals/target',
-    task: '/planning?task=target', conversation: '/conversations' }
+    task: '/planning?task=target' }
   for (const [type, route] of Object.entries(routes)) {
     assert.equal(await page.getByRole('link', { name: `${type} label`, exact: true }).getAttribute('href'), route)
   }

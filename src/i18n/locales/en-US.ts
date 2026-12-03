@@ -1870,6 +1870,16 @@ const dict: Record<MessageKey, string> = {
 
   // Sessions management page
 
+  'knowledge.labels': 'Labels',
+  'knowledge.labels.filter': 'Filter by label',
+  'knowledge.labels.empty': 'No labels bound',
+  'knowledge.labels.existing': 'Existing label',
+  'knowledge.labels.choose': 'Choose a label',
+  'knowledge.labels.bind': 'Bind',
+  'knowledge.labels.unbind': 'Unbind',
+  'knowledge.labels.name': 'Label name',
+  'knowledge.labels.value': 'Label value',
+  'knowledge.labels.createBind': 'Create and bind',
   'knowledge.habits': 'Habits',
   'knowledge.skills': 'Recorded skills',
   'knowledge.facts': 'Project facts',

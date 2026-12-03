@@ -7,7 +7,7 @@ import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
 import { HomePage } from '@/pages/HomePage'
 import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
-import { ProjectDetailPage } from '@/pages/projects/ProjectDetailPage'
+import { FactsPage } from '@/pages/knowledge/FactsPage'
 import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
 import { NotificationsPage } from '@/pages/settings/notifications/NotificationsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
@@ -26,6 +26,9 @@ export default function App() {
       {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
       <Route path="requirements" element={<RequirementsRedirect />} />
       <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />
+      <Route path="projects" element={<Navigate to="/" replace />} />
+      <Route path="projects/:slug" element={<LegacyProjectRedirect />} />
+      <Route path="projects/:slug/documents/:docId" element={<LegacyDocumentRedirect />} />
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
         {/* 临时：批注能力体验页（本地 mock，不持久化） */}
@@ -45,14 +48,11 @@ export default function App() {
           element={<ProposalReferencePage />}
         />
         <Route path="documents/:docId/review" element={<DocumentPage reviewMode />} />
-        <Route path="projects" element={<Navigate to="/" replace />} />
-        <Route path="projects/:slug" element={<ProjectDetailPage />} />
+        <Route path="facts" element={<FactsPage />} />
         <Route path="planning" element={<PlanningRoute />} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="conversations" element={<ConversationsPage />} />
         <Route path="sessions" element={<Navigate to="/conversations" replace />} />
-        {/* 旧路径兼容：项目下的文档阅读 → 顶层文档 */}
-        <Route path="projects/:slug/documents/:docId" element={<LegacyDocumentRedirect />} />
         <Route path="settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="/settings/profile" replace />} />
           <Route path="profile" element={<ProfilePage />} />
@@ -68,6 +68,16 @@ export default function App() {
   )
 }
 
+// Project pages are retired. Keep saved fact links scoped to the original project.
+function LegacyProjectRedirect() {
+  const { slug = '' } = useParams()
+  const params = new URLSearchParams(useLocation().search)
+  if (params.get('tab') !== 'facts') return <Navigate to="/" replace />
+  params.delete('tab')
+  params.set('project', slug)
+  return <Navigate to={`/facts?${params}`} replace />
+}
+
 function PlanningRoute() {
   const { search } = useLocation()
   const legacyTab = new URLSearchParams(search).get('tab')
@@ -78,5 +88,6 @@ function PlanningRoute() {
 
 function LegacyDocumentRedirect() {
   const { docId = '' } = useParams()
-  return <Navigate to={`/documents/${docId}`} replace />
+  const { search, hash } = useLocation()
+  return <Navigate to={{ pathname: `/documents/${encodeURIComponent(docId)}`, search, hash }} replace />
 }

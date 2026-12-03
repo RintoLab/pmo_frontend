@@ -337,7 +337,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       const slug = projectId
         ? (projectsQuery.data ?? []).find((p) => p.id === projectId)?.slug
         : null
-      if (slug) navigate(`/projects/${slug}?tab=tasks`)
+      if (slug) navigate(`/planning?${new URLSearchParams({ project: slug })}`)
     } catch (err) {
       if (!(err instanceof ApiError)) {
         flash.error(t('docs.file.failed'))
@@ -1419,13 +1419,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   <DocumentRequirement document={doc} project={project} />
                 </div>
               ) : (
-                <Link
-                  to={`/projects/${project.slug}`}
-                  className="inline-flex items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
+                <span className="inline-flex items-center gap-1.5 border-l border-border pl-3 text-muted-foreground">
                   <Folder className="size-3.5" aria-hidden="true" />
                   {project.name}
-                </Link>
+                </span>
               ) : null}
               {!isDemo && !project ? (
                 <span className="inline-flex items-center gap-1.5 border-l border-border pl-3">

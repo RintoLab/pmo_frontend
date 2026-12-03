@@ -13,13 +13,6 @@ export type ChatWindowHandle = {
 
 function mentionContextForPath(pathname: string): ResourceMentionContext {
   if (pathname === '/') return { kind: 'home' }
-  const projectMatch = pathname.match(/^\/projects\/([^/]+)$/)
-  if (projectMatch) {
-    return {
-      kind: 'project',
-      projectSlug: decodeURIComponent(projectMatch[1]!),
-    }
-  }
   return { kind: 'global' }
 }
 
@@ -103,11 +96,6 @@ export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>,
         className="rounded-[4px] bg-background"
         showFooterNewAction={false}
         mentionContext={mentionContext}
-        pageResources={mentionContext.kind === 'project' ? [{
-          key: `project:${mentionContext.projectSlug}`, type: 'project', id: mentionContext.projectSlug,
-          title: mentionContext.projectSlug,
-          ref: { type: 'project', slug: mentionContext.projectSlug },
-        }] : []}
         expanded={expanded}
         onToggleExpanded={() => setExpanded((value) => !value)}
         onClosePanel={() => setPanelOpen(false)}
