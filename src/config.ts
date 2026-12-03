@@ -16,5 +16,6 @@ export const config = {
   apiBaseUrl: '/api/v1',
   socketUrl: '/socket',
   get resourceLinkAllowedHosts() { return current?.resourceLinkAllowedHosts ?? [] },
+  get sketchbookOrigin() { return current?.sketchbookOrigin },
   get apiToken() { return current?.apiToken ?? '' },
 } as const

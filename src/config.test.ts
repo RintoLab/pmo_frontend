@@ -9,6 +9,15 @@ describe('public config contract', () => {
     })
   })
 
+  it('reads the optional preview origin only from the explicit public setting', async () => {
+    const data = configFromEnv({ SKETCHBOOK_PREVIEW_ORIGIN: 'https://sketch.example.net', PMO_ORIGIN: 'private', RINTO_TOKEN: 'private' })
+    expect(data).toEqual({ sketchbookOrigin: 'https://sketch.example.net', resourceLinkAllowedHosts: [], apiToken: '' })
+    await loadRuntimeConfig(async () => Response.json(data))
+    expect(config.sketchbookOrigin).toBe('https://sketch.example.net')
+    await loadRuntimeConfig(async () => Response.json({ resourceLinkAllowedHosts: [] }))
+    expect(config.sketchbookOrigin).toBeUndefined()
+  })
+
   it('normalizes and deduplicates exact hosts; keeps the existing frontend credential as data', () => {
     const apiToken = 'public-fixture-"<>'
     expect(configFromEnv({ RESOURCE_LINK_ALLOWED_HOSTS: ' A.test, ,a.test.,localhost,[::1],127.0.0.1 ', API_TOKEN: apiToken }))

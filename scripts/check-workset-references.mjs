@@ -118,7 +118,7 @@ try {
   await page.getByRole('heading', { name: 'Investigation', exact: true }).waitFor()
   await page.goBack()
   await page.locator('#markdown').getByRole('link', { name: 'Past', exact: true }).click()
-  await page.getByText('This workset is archived.', { exact: false }).waitFor()
+  await page.getByText('This draft book is archived.', { exact: false }).waitFor()
   assert.equal(new URL(page.url()).pathname, `/worksets/${archived}`)
   assert.deepEqual(errors, [])
   console.log('Workset references passed: Markdown, autolinks, bare links, user/AI chat, previews, archived targets, unavailable links, code exclusion, preserved mention chips and internal navigation.')

@@ -172,9 +172,9 @@ try {
   await parentWorkset.press('Enter')
   await page.waitForURL('**/worksets/quarter')
   await current.getByText('Overview', { exact: true }).waitFor()
-  await trail.getByRole('link', { name: 'Worksets', exact: true }).click()
+  await trail.getByRole('link', { name: 'Draft Books', exact: true }).click()
   await page.waitForURL('**/worksets')
-  await current.getByText('Worksets', { exact: true }).waitFor()
+  await current.getByText('Draft Books', { exact: true }).waitFor()
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(`${origin}/?project=alpha&requirement=example&view=requirements`)
