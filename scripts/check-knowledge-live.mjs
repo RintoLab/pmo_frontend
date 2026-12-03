@@ -1,4 +1,4 @@
-// After pnpm build, use a fresh local pgvector DB and v4.2 PMO only.
+// After pnpm build, use a fresh local pgvector DB and PMO with the fact_list effective view.
 // KNOWLEDGE_SANDBOX=1 API_PROXY_TARGET=http://127.0.0.1:<port> API_TOKEN=<sandbox web token>
 // KNOWLEDGE_MCP_TOKEN=<sandbox agent credential> node scripts/check-knowledge-live.mjs
 // The agent token never goes to the browser. Fixtures persist in the disposable DB.
@@ -85,8 +85,10 @@ try {
   assert.equal((await submit(page, 'fact', fact, { revision_id: r1, expected_current_revision_id: null }, 200)).status, 'confirmed')
   const { revision_id: r2 } = await mcp('fact_propose_correction', { id: fact, base_revision_id: r1,
     statement: 'R2 candidate not yet effective', evidence: 'Sandbox evidence supporting the correction', request_id: stamp })
-  const { markdown } = await mcp('fact_skill_read', { label_id: label })
-  assert(markdown.includes('R1 confirmed evidence') && !markdown.includes('R2 candidate'))
+  const { records } = await mcp('fact_list', { view: 'effective', label_id: label })
+  assert.deepEqual(records, [{
+    id: fact, revision_id: r1, subject: factSubject, applies_to: null, statement: 'R1 confirmed evidence',
+  }], 'While R2 is pending, the effective view exposes only R1 and no candidate or audit fields')
   await page.goto(`${origin}/facts?label_id=${label}&confirmed=false&archived=false`)
   await visible(page, 'No matching facts')
   await page.goto(`${origin}/facts?label_id=${label}&confirmed=true&archived=false`)
