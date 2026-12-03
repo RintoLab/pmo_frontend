@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { LegacyPublication } from './LegacyPublication'
 import { assertLegacyPublicationRetired } from './legacyPublication'
-import { FileText, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { useFlash } from '@/components/ui/flashContext'
@@ -12,8 +12,9 @@ import { RuleEditor } from './RuleEditor'
 import { History } from './History'
 import { Rules } from './Rules'
 import { Targets } from './Targets'
-import { sourceName, blankRule, eventKey, eventName, type Rule } from './model'
-import { ReadState, panel, small } from './shared'
+import { SourceEditor, Sources } from './Sources'
+import { blankRule, type Rule } from './model'
+import { ReadState } from './shared'
 import { useResource } from './useResource'
 
 export function NotificationsPage() {
@@ -24,16 +25,17 @@ export function NotificationsPage() {
   const tab = view === 'sources' || view === 'targets' ? view : 'rules'
   const [history, showHistory] = useState<Rule | null>(null),
     [editor, setEditor] = useState<Rule | 'new' | null>(null)
+  const [creatingSource, setCreatingSource] = useState(false)
   const opener = useRef<HTMLElement | null>(null)
   const events = useResource(notifications.events)
+  const sources = useResource(notifications.sources)
   const readRules = useCallback(
     (signal: AbortSignal) => notifications.rules(signal, events.data),
     [events.data],
   )
   const rules = useResource(readRules),
     targets = useResource(notifications.targets)
-  const catalogReady =
-    !!events.data && !!targets.data && !targets.error && !events.error && !events.loading && !targets.loading
+  const catalogReady = [events, targets, sources].every((r) => r.data && !r.error && !r.loading)
   const open = (rule: Rule | 'new', el: HTMLElement) => {
     opener.current = el
     setEditor(rule)
@@ -53,7 +55,7 @@ export function NotificationsPage() {
           !history && (
             <Button
               variant="primary"
-              disabled={!catalogReady || !!rules.error || !rules.data}
+              disabled={!catalogReady || rules.loading || !!rules.error || !rules.data}
               onClick={(e) => open('new', e.currentTarget)}
             >
               <Plus />
@@ -86,6 +88,7 @@ export function NotificationsPage() {
             key={history.id}
             rule={rules.data?.find((r) => r.id === history.id) ?? history}
             targets={targets.data ?? []}
+            sources={sources.data ?? []}
             targetsKnown={!!targets.data && !targets.loading && !targets.error}
             back={() => {
               showHistory(null)
@@ -95,11 +98,14 @@ export function NotificationsPage() {
         ) : (
           <>
             <ReadState state={rules} />
-            {targets.error && <ReadState state={targets} />} {events.error && <ReadState state={events} />}{' '}
+            {targets.error && <ReadState state={targets} />}
+            {events.error && <ReadState state={events} />}
+            <ReadState state={sources} />
             {rules.data && (
               <Rules
                 rules={rules.data}
                 targets={targets.data ?? []}
+                sources={sources.data ?? []}
                 stale={!catalogReady || rules.loading || !!rules.error}
                 edit={open}
                 history={showHistory}
@@ -115,30 +121,17 @@ export function NotificationsPage() {
         ))}
       {tab === 'sources' && (
         <>
-          <p className={small}>{t('notifications.sourceHint')}</p>
           <ReadState state={events} />
-          {events.data && !events.data.length && <p>{t('notifications.noEvents')}</p>}
-          {[...new Set(events.data?.map((x) => x.source))].map((source) => (
-            <section key={source} className={panel}>
-              <h2 className="mb-2 text-sm">
-                {sourceName(source)}{' '}
-                <span className={small}>
-                  {t(source === 'pmo' ? 'notifications.internal' : 'notifications.external')}
-                </span>
-              </h2>
-              <ul className="divide-y divide-border">
-                {events.data
-                  ?.filter((x) => x.source === source)
-                  .map((e) => (
-                    <li className="flex flex-wrap items-center gap-2 py-2" key={eventKey(e)}>
-                      <FileText className="size-4 text-muted-foreground" />
-                      {eventName(e, t)}
-                      <code className={`${small} break-all`}>{e.type}</code>
-                    </li>
-                  ))}
-              </ul>
-            </section>
-          ))}
+          <ReadState state={sources} />
+          <Sources
+            sources={sources.data}
+            catalog={events.data}
+            ready={!!sources.data && !sources.error}
+            add={(e) => {
+              opener.current = e.currentTarget
+              setCreatingSource(true)
+            }}
+          />
         </>
       )}
       {tab === 'targets' && (
@@ -154,11 +147,23 @@ export function NotificationsPage() {
           />
         </>
       )}
+      {tab === 'sources' && creatingSource && (
+        <SourceEditor
+          opener={opener.current}
+          close={() => setCreatingSource(false)}
+          save={async (name) => {
+            await notifications.createSource(name)
+            sources.reload()
+            flash.success(t('notifications.sourceCreated'))
+          }}
+        />
+      )}
       {editor && (
         <RuleEditor
           initial={editor === 'new' ? blankRule() : editor}
           editing={editor !== 'new'}
           events={events.data ?? []}
+          sources={sources.data ?? []}
           targets={targets.data ?? []}
           opener={opener.current}
           close={() => setEditor(null)}

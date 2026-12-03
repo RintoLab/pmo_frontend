@@ -49,7 +49,65 @@ defmodule NotificationBrowserTest do
       )
 
     assert status == 0, out
-    IO.puts(out)
+
+    out
+    |> String.split("\n")
+    |> Enum.reject(&String.starts_with?(&1, "GITEA_COPY "))
+    |> Enum.join("\n")
+    |> IO.write()
+
+    out
+  end
+
+  test "named Gitea sources keep their copied URLs and route isolated samples by instance" do
+    endpoint = listen(RintoPMOWeb.Endpoint, :gitea_endpoint)
+    parent = self()
+
+    receiver =
+      listen(
+        fn conn, _opts ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(parent, {:gitea_delivery, conn.request_path, Jason.decode!(body)["type"]})
+          Plug.Conn.send_resp(conn, 204, "")
+        end,
+        :gitea_receiver
+      )
+
+    output = browser("gitea-configure", endpoint, receiver)
+    [_, copied] = Regex.run(~r/^GITEA_COPY (.*)$/m, output)
+    [a, b] = Jason.decode!(copied)
+
+    for url <- [a, b] do
+      assert String.starts_with?(url, endpoint <> "/webhooks/")
+    end
+
+    sample =
+      "apps/rinto_pmo_web/test/fixtures/gitea_workflow_run.json"
+      |> File.read!()
+      |> Jason.decode!()
+
+    finished =
+      sample
+      |> Map.put("action", "completed")
+      |> put_in(["workflow_run", "status"], "completed")
+      |> put_in(["workflow_run", "conclusion"], "success")
+
+    for {body, type, paths} <- [
+          {sample, "gitea.workflow_run.started", ["/dev"]},
+          {finished, "gitea.workflow_run.completed", ["/dev", "/qa"]}
+        ] do
+      headers = [{"x-gitea-event", "workflow_run"}]
+      assert %{status: 202} = Req.post!(a, json: body, headers: headers)
+      Oban.drain_queue(queue: :default, with_recursion: true)
+      for path <- paths, do: assert_receive({:gitea_delivery, ^path, ^type})
+      refute_received {:gitea_delivery, _, _}
+
+      assert %{status: 202} = Req.post!(b, json: body, headers: headers)
+      Oban.drain_queue(queue: :default, with_recursion: true)
+      refute_received {:gitea_delivery, _, _}
+    end
+
+    browser("gitea-history", endpoint, receiver)
   end
 
   @tag :tmp_dir

@@ -1,7 +1,15 @@
-// A rule selects event identities, not individual inbound receipt IDs.
+// No sourceId means a type-level subscription, not an individual inbound endpoint.
 export interface EventKey {
   source: string
   type: string
+  sourceId?: string
+}
+export interface InboundSource {
+  id: string
+  source: string
+  name: string
+  url: string | null
+  events: string[]
 }
 export interface Target {
   id: string

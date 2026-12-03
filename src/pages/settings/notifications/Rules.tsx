@@ -8,10 +8,10 @@ import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
-import { sourceName, eventKey, eventName, type Rule, type Target } from './model'
+import { eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
 import { small, Status } from './shared'
 
-export function RuleFlow({ rule, targets }: { rule: Rule; targets: Target[] }) {
+export function RuleFlow({ rule, targets, sources }: { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
   const t = useI18n().t
   const box = 'min-w-0 space-y-2 rounded-md border border-border bg-muted p-3'
   const chip =
@@ -24,7 +24,7 @@ export function RuleFlow({ rule, targets }: { rule: Rule; targets: Target[] }) {
           {rule.events.map((e) => (
             <span key={eventKey(e)} className={chip}>
               <FileText />
-              {e.source && `${sourceName(e.source)} · `} {eventName(e, t)}
+              {[eventScope(e, sources, t), eventName(e, t)].filter(Boolean).join(' · ')}
             </span>
           ))}
         </div>
@@ -56,11 +56,12 @@ export function RuleFlow({ rule, targets }: { rule: Rule; targets: Target[] }) {
 function RuleCard({
   rule,
   targets,
+  sources,
   edit,
   history,
   toggle,
   stale,
-}: RuleActions & { rule: Rule; targets: Target[] }) {
+}: RuleActions & { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
   const { t, locale } = useI18n()
   const flash = useFlash()
   const [busy, working] = useState(false)
@@ -104,7 +105,7 @@ function RuleCard({
           </Button>
         </div>
       </div>
-      <RuleFlow rule={rule} targets={targets} />
+      <RuleFlow rule={rule} targets={targets} sources={sources} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className={small}>
           {t('notifications.latest')}：
@@ -126,7 +127,7 @@ interface RuleActions {
   toggle: (rule: Rule) => Promise<void>
   stale: boolean
 }
-export function Rules({ rules, targets, ...actions }: RuleActions & { rules: Rule[]; targets: Target[] }) {
+export function Rules({ rules, targets, sources, ...actions }: RuleActions & { rules: Rule[]; targets: Target[]; sources: InboundSource[] }) {
   const t = useI18n().t
   const [query, setQuery] = useState(''),
     [state, filter] = useState('all'),
@@ -138,7 +139,7 @@ export function Rules({ rules, targets, ...actions }: RuleActions & { rules: Rul
         (state === 'all' || r.enabled === (state === 'enabled')) &&
         [
           r.name,
-          ...r.events.flatMap((e) => [e.source, e.type, eventName(e, t)]),
+          ...r.events.flatMap((e) => [e.source, e.type, eventScope(e, sources, t), eventName(e, t)]),
           ...r.targetIds.map((id) => targets.find((x) => x.id === id)?.name ?? id),
         ].some((s) => s.toLowerCase().includes(q)),
     )
@@ -186,7 +187,7 @@ export function Rules({ rules, targets, ...actions }: RuleActions & { rules: Rul
       {rows.length ? (
         <div className="divide-y divide-border rounded-lg border border-border">
           {rows.map((r) => (
-            <RuleCard key={r.id} rule={r} targets={targets} {...actions} />
+            <RuleCard key={r.id} rule={r} targets={targets} sources={sources} {...actions} />
           ))}
         </div>
       ) : (
