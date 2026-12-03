@@ -1,8 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Archive, ChevronLeft, ChevronRight, FileText, GitCompareArrows, History, Inbox, Search, Stamp } from 'lucide-react'
-import { getProject, listProjects } from '@/api/projects'
-import { archiveFact, confirmFact, getFact, listFacts, searchFacts, type FactRevision } from '@/api/knowledge'
+import { Archive, ChevronLeft, ChevronRight, GitCompareArrows, History, Search, Stamp } from 'lucide-react'
+import { getProject } from '@/api/projects'
+import { archiveFact, confirmFact, getFact, listFacts, listLibraryFacts, searchFacts, type Fact, type FactRevision } from '@/api/knowledge'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
@@ -15,78 +15,83 @@ import { Input } from '@/components/ui/input'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
-import type { Project } from '@/types/api'
 import {
   AuditEvent, ConfirmationFeedback, Disclosure, KnowledgeError, KnowledgeLoading, RecordSection, RecordText,
   RevisionId, SourceDetails, TimeStamp,
 } from './KnowledgeUI'
+import { LabelFilter } from './LabelFilter'
 import { LibraryPanel } from './LibraryPanel'
 import { useConfirmationAction } from './useConfirmationAction'
 
-type FactsView = 'pending' | 'all' | 'search'
-
-const factViews = [
-  { id: 'pending', key: 'knowledge.pending', icon: Inbox },
-  { id: 'all', key: 'knowledge.fact.all', icon: FileText },
-  { id: 'search', key: 'knowledge.fact.search', icon: Search },
-] as const
-
-function factView(params: URLSearchParams): FactsView {
-  const view = params.get('facts')
-  return view === 'search' || view === 'all' ? view : 'pending'
+function factsUrl(params: URLSearchParams) {
+  return params.size ? `/facts?${params}` : '/facts'
 }
 
-function factListParams(params: URLSearchParams) {
+function factListUrl(params: URLSearchParams) {
   const next = new URLSearchParams(params)
   next.delete('fact')
   next.delete('evidence')
-  return next
+  next.delete('project_id')
+  return factsUrl(next)
 }
 
-function factListUrl(params: URLSearchParams, view: FactsView) {
-  const next = factListParams(params)
-  if (view === 'pending') next.delete('facts')
-  else next.set('facts', view)
-  return `?${next}`
-}
+const factListClass = 'm-0 divide-y divide-border rounded border border-border bg-card p-0'
 
-function FactLocation({ params, record }: { params: URLSearchParams; record?: string }) {
+function FactListRow({ fact, to, pending = false }: { fact: Fact; to: string; pending?: boolean }) {
   const t = useT()
-  const view = factView(params)
-  const selected = factViews.find(({ id }) => id === view) ?? factViews[0]
-  return <WorkbenchLocation ancestors={[
-    { label: t('knowledge.facts'), to: factListUrl(params, 'pending') },
-    ...(record ? [{ label: t(selected.key), to: `?${factListParams(params)}` }] : []),
-  ]} current={record ?? t(selected.key)} />
-}
-
-function FactViews({ params }: { params: URLSearchParams }) {
-  const t = useT()
-  const view = factView(params)
   return (
-    <nav aria-label={t('knowledge.fact.views')} className="flex flex-wrap gap-1 border-b border-border pb-2">
-      {factViews.map(({ id, key, icon: Icon }) => (
-        <Link key={id} to={factListUrl(params, id)} aria-current={id === view ? 'page' : undefined}
-          className="workbench-filter w-auto no-underline hover:no-underline">
-          <Icon aria-hidden />{t(key)}
-        </Link>
-      ))}
-    </nav>
+    <li>
+      <Link to={to} className="flex flex-col gap-1 px-3 py-2 text-inherit no-underline hover:bg-muted/60 hover:no-underline">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 font-semibold text-heading [overflow-wrap:anywhere]">{fact.subject}</span>
+          {(pending || fact.archived_at) && (
+            <span className="ml-auto flex flex-wrap items-center gap-1.5">
+              {pending && (
+                <Badge variant={fact.current_revision_id ? 'warning' : 'accent'}>
+                  {t(fact.current_revision_id ? 'knowledge.fact.correction' : 'knowledge.fact.first')}
+                </Badge>
+              )}
+              {fact.archived_at && (
+                <Badge variant="muted" className="gap-1"><Archive aria-hidden className="size-3" />{t('knowledge.archived')}</Badge>
+              )}
+            </span>
+          )}
+        </div>
+        <p className="m-0 text-sm text-muted-foreground">{fact.applies_to || t('knowledge.unspecified')}</p>
+      </Link>
+    </li>
   )
 }
 
-function FactsList({ project, params }: { project: Project; params: URLSearchParams }) {
+function LibraryFactList({ labelId }: { labelId: string }) {
+  const t = useT()
+  const entries = useAsync(signal => listLibraryFacts(labelId, signal), [labelId])
+  if (entries.status === 'error') return <KnowledgeError error={entries.error} retry={entries.reload} />
+  if (entries.status !== 'success') return <KnowledgeLoading />
+  if (!entries.data.length) return <EmptyState title={t('knowledge.fact.empty')} />
+
+  return <ul className={factListClass}>
+    {entries.data.map(fact => {
+      const detail = new URLSearchParams({ project_id: fact.project_id, fact: fact.id })
+      if (labelId) detail.set('label_id', labelId)
+      return <FactListRow key={fact.id} fact={fact} to={factsUrl(detail)} />
+    })}
+  </ul>
+}
+
+// Keep saved project-scoped list and search URLs working without making them library filters.
+function LegacyFactList({ projectId, params }: { projectId: string; params: URLSearchParams }) {
   const t = useT()
   const [, setParams] = useSearchParams()
-  const view = factView(params)
+  const view = params.get('facts')
   const search = view === 'search'
-  const pending = view === 'pending'
+  const pending = !search && view !== 'all'
   const q = params.get('factQuery') ?? ''
   const [queryText, setQueryText] = useState(q)
   const entries = useAsync(async (signal) => {
-    if (!search) return { facts: await listFacts(project.id, pending, signal), matches: [] }
-    return { facts: [], matches: q ? await searchFacts(project.id, q, signal) : [] }
-  }, [view, q, project.id])
+    if (!search) return { facts: await listFacts(projectId, pending, signal), matches: [] }
+    return { facts: [], matches: q ? await searchFacts(projectId, q, signal) : [] }
+  }, [search, pending, q, projectId])
 
   function openFact(id: string, revisionId?: string) {
     const next = new URLSearchParams(params)
@@ -109,7 +114,8 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
 
   return (
     <div className="space-y-3">
-      <FactLocation params={params} />
+      <WorkbenchLocation ancestors={[{ label: t('knowledge.facts'), to: '/facts' }]}
+        current={t(search ? 'knowledge.fact.search' : pending ? 'knowledge.pending' : 'knowledge.fact.all')} />
       {search && (
         <form className="flex max-w-xl flex-wrap items-end gap-2" onSubmit={submitSearch}>
           <label className="min-w-48 flex-1 space-y-1.5">
@@ -125,30 +131,8 @@ function FactsList({ project, params }: { project: Project; params: URLSearchPar
         entries.data.facts.length === 0 && entries.data.matches.length === 0
           ? <EmptyState title={t(search ? 'knowledge.fact.noMatches' : 'knowledge.fact.empty')} />
           : (
-            <ul className="m-0 divide-y divide-border rounded border border-border bg-card p-0">
-              {entries.data.facts.map((fact) => (
-                <li key={fact.id}>
-                  <Link
-                    to={openFact(fact.id)}
-                    className="flex flex-col gap-1 px-3 py-2 text-inherit no-underline hover:bg-muted/60 hover:no-underline"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="min-w-0 font-semibold text-heading [overflow-wrap:anywhere]">{fact.subject}</span>
-                      <span className="ml-auto flex flex-wrap items-center gap-1.5">
-                        {pending && (
-                          <Badge variant={fact.current_revision_id ? 'warning' : 'accent'}>
-                            {t(fact.current_revision_id ? 'knowledge.fact.correction' : 'knowledge.fact.first')}
-                          </Badge>
-                        )}
-                        {fact.archived_at && (
-                          <Badge variant="muted" className="gap-1"><Archive aria-hidden className="size-3" />{t('knowledge.archived')}</Badge>
-                        )}
-                      </span>
-                    </div>
-                    <p className="m-0 text-sm text-muted-foreground">{fact.applies_to || t('knowledge.unspecified')}</p>
-                  </Link>
-                </li>
-              ))}
+            <ul className={factListClass}>
+              {entries.data.facts.map(fact => <FactListRow key={fact.id} fact={fact} to={openFact(fact.id)} pending={pending} />)}
               {entries.data.matches.map((match) => (
                 <li key={match.fact_id} className="flex flex-col gap-1.5 px-3 py-2">
                   <Link to={openFact(match.fact_id)} className="w-fit font-semibold [overflow-wrap:anywhere]">{match.subject}</Link>
@@ -263,11 +247,10 @@ function Comparison({ current, candidate }: { current: FactRevision | null; cand
   )
 }
 
-function FactRecord({ project, id, evidence, back }: { project: Project; id: string; evidence: string | null; back: string }) {
+function FactRecord({ projectId, id, evidence, back }: { projectId: string; id: string; evidence: string | null; back: string }) {
   const t = useT()
-  const query = useAsync((signal) => getFact(project.id, id, signal), [project.id, id])
+  const query = useAsync((signal) => getFact(projectId, id, signal), [projectId, id])
   const action = useConfirmationAction(query.reload)
-  const [params] = useSearchParams()
   const [candidateId, setCandidateId] = useState<string | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const archiveButton = useRef<HTMLButtonElement>(null)
@@ -277,7 +260,7 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
 
   return (
     <div className="min-w-0 max-w-5xl space-y-4">
-      <FactLocation params={params} record={fact?.subject ?? id} />
+      <WorkbenchLocation ancestors={[{ label: t('knowledge.facts'), to: back }]} current={fact?.subject ?? id} />
       <Link
         to={back}
         className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground no-underline transition-colors hover:text-primary hover:no-underline"
@@ -296,10 +279,6 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
               )}
             </div>
             <dl className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-              <div className="flex flex-wrap items-baseline gap-x-1.5">
-                <dt className="text-muted-foreground">{t('knowledge.fact.project')}</dt>
-                <dd className="m-0 font-medium text-card-foreground">{project.name}</dd>
-              </div>
               <div className="flex flex-wrap items-baseline gap-x-1.5">
                 <dt className="text-muted-foreground">{t('knowledge.fact.appliesTo')}</dt>
                 <dd className="m-0 font-medium text-card-foreground">{fact.applies_to || t('knowledge.unspecified')}</dd>
@@ -347,7 +326,7 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
                 loading={action.busy}
                 onClick={() => void action.submit({
                   id: 'fact.confirm',
-                  run: () => confirmFact(project.id, fact.id, candidate.id, fact.current_revision_id),
+                  run: () => confirmFact(projectId, fact.id, candidate.id, fact.current_revision_id),
                 })}
               >
                 {t('knowledge.fact.confirm')}
@@ -427,7 +406,7 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
             onConfirm={() => {
               setArchiveOpen(false)
               void action.submit({
-                id: 'fact.archive', run: () => archiveFact(project.id, fact.id),
+                id: 'fact.archive', run: () => archiveFact(projectId, fact.id),
               })
             }}
           >
@@ -439,78 +418,47 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
   )
 }
 
-// Facts still belong to projects; never broaden a missing project to an unscoped search.
+function LegacyFacts({ slug, params }: { slug: string; params: URLSearchParams }) {
+  const t = useT()
+  const project = useAsync(signal => getProject(slug, signal), [slug])
+  if (project.status !== 'success') return <>
+    <WorkbenchLocation ancestors={[]} current={t('knowledge.facts')} />
+    {project.status === 'error'
+      ? <KnowledgeError error={project.error} back="/facts" retry={project.reload} />
+      : <KnowledgeLoading />}
+  </>
+
+  const projectId = project.data.data.id
+  const id = params.get('fact')
+  if (!id) return <LegacyFactList key={params.get('factQuery') ?? ''} projectId={projectId} params={params} />
+  return <FactRecord key={id} projectId={projectId} id={id} evidence={params.get('evidence')} back={factListUrl(params)} />
+}
+
 export function FactsPage() {
   const t = useT()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const slug = params.get('project')
-  const projects = useAsync(listProjects)
-  const activeProject = projects.data?.data.find(item => item.slug === slug)
-  // The catalogue lists active projects only. Saved fact links may point to archived ones.
-  const uncataloguedSlug = slug && !activeProject ? slug : null
+  const projectId = params.get('project_id')
+  const id = params.get('fact')
+  const labelId = params.get('label_id') ?? ''
 
   return (
     <div className="space-y-4">
       <LibraryPanel />
       <PageHeader title={t('knowledge.facts')} />
-      {projects.status === 'success' ? (
-        <FactsWorkspace key={uncataloguedSlug ?? ''} projects={projects.data.data} activeProject={activeProject}
-          uncataloguedSlug={uncataloguedSlug} />
-      ) : (
-        <>
-          <WorkbenchLocation ancestors={[]} current={t('knowledge.facts')} />
-          {projects.status === 'error'
-            ? <KnowledgeError error={projects.error} retry={projects.reload} />
-            : <KnowledgeLoading />}
-        </>
-      )}
+      {slug ? <LegacyFacts key={slug} slug={slug} params={params} />
+        : projectId && id ? (
+          <FactRecord key={`${projectId}/${id}`} projectId={projectId} id={id} evidence={params.get('evidence')}
+            back={factListUrl(params)} />
+        ) : (
+          <>
+            <WorkbenchLocation ancestors={[]} current={t('knowledge.facts')} />
+            <div className="max-w-xs">
+              <LabelFilter value={labelId} onChange={id => setParams(id ? { label_id: id } : {})} />
+            </div>
+            <LibraryFactList key={labelId} labelId={labelId} />
+          </>
+        )}
     </div>
   )
-}
-
-function FactsWorkspace({ projects, activeProject, uncataloguedSlug }: {
-  projects: Project[]
-  activeProject: Project | undefined
-  uncataloguedSlug: string | null
-}) {
-  const t = useT()
-  const [params, setParams] = useSearchParams()
-  const fallback = useAsync(async signal => uncataloguedSlug ? (await getProject(uncataloguedSlug, signal)).data : null,
-    [uncataloguedSlug])
-  const linkedProject = fallback.status === 'success' ? fallback.data : null
-  const project = activeProject ?? linkedProject
-  const options = linkedProject ? [...projects, linkedProject] : projects
-
-  return (
-    <>
-      <div className="max-w-xs">
-        <Field label={t('knowledge.fact.project')}>
-          <Select aria-label={t('requirements.list.selectProject')} value={project?.slug ?? ''}
-            placeholder={t('requirements.list.selectProject')} onValueChange={slug => setParams({ project: slug })}
-            options={options.map(item => ({ value: item.slug, label: item.name }))} />
-        </Field>
-      </div>
-      {project ? (
-        <>
-          <FactViews params={params} />
-          <ScopedFacts key={project.id} project={project} params={params} />
-        </>
-      ) : (
-        <>
-          <WorkbenchLocation ancestors={[]} current={t('knowledge.facts')} />
-          {uncataloguedSlug && (fallback.status === 'error'
-            ? <KnowledgeError error={fallback.error} back="/facts" retry={fallback.reload} />
-            : <KnowledgeLoading />)}
-        </>
-      )}
-    </>
-  )
-}
-
-function ScopedFacts({ project, params }: { project: Project; params: URLSearchParams }) {
-  const id = params.get('fact')
-  const evidence = params.get('evidence')
-  if (!id) return <FactsList key={params.get('factQuery') ?? ''} project={project} params={params} />
-
-  return <FactRecord key={id} project={project} id={id} evidence={evidence} back={`?${factListParams(params)}`} />
 }

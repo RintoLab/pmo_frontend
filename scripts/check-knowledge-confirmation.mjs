@@ -27,11 +27,16 @@ const first = fact('first', 'First registration example', null, [revision('F', n
 const concurrent = fact('parallel', 'Parallel correction example', revision('A', null, true), [revision('B', 'A'), revision('C', 'A')])
 concurrent.history.push({ ...revision('H', null, true), state: 'historical' })
 const facts = [first, concurrent]
-const second = { ...fact('parallel', 'Parallel fact in another project', revision('Other', null, true), [revision('Other-pending', 'Other')]),
+const second = { ...fact('second', 'Parallel fact in another project', revision('Other', null, true), [revision('Other-pending', 'Other')]),
   project_id: secondProject.id }
-const archived = { ...fact('parallel', 'Parallel fact in retired project', revision('Retired', null, true), []),
-  project_id: archivedProject.id, history: [{ ...revision('Retired-history', null, true), state: 'historical' }] }
+const archived = { ...fact('retired-fact', 'Historical reference', revision('Retired', null, true), []),
+  project_id: archivedProject.id, archived_at: timestamp, history: [{ ...revision('Retired-history', null, true), state: 'historical' }] }
 const factsByProject = { p1: facts, p2: [second], p3: [archived] }
+const projectLabel = { id: '6adbc679-3e4f-4132-93d3-9f6abbb242ab', name: 'project', value: 'sandbox' }
+const topicLabel = { id: 'd5bd141a-14b1-4fac-9247-ac3c58ca8f6a', name: 'topic', value: 'verification' }
+const unusedLabel = { id: 'fb1bb797-ee0b-48c2-9b83-46f7c7263300', name: 'topic', value: 'unused' }
+const labels = [projectLabel, topicLabel, unusedLabel]
+const bindings = { [projectLabel.id]: [second.id], [topicLabel.id]: [first.id, archived.id] }
 const actions = []
 const sessionRequests = []
 let rejectHabit = true
@@ -122,6 +127,14 @@ const server = createServer(async (req, res) => {
     if (path === '/projects/sandbox') return data(project)
     if (path === '/projects/retired') return data(archivedProject)
     if (path === '/projects') return data([project, secondProject])
+    if (path === '/facts') {
+      if (req.headers.authorization !== 'Bearer fixture-shared-token') return fail(401, 'unauthorized')
+      const labelId = url.searchParams.get('label_id')
+      assert(Array.from(url.searchParams.keys()).every(key => key === 'label_id'))
+      if (labelId !== null && !/^[a-f\d-]{36}$/i.test(labelId)) return fail(422, 'validation_error')
+      const all = Object.values(factsByProject).flat()
+      return send(200, labelId === null ? all : all.filter(item => bindings[labelId]?.includes(item.id)))
+    }
     if (path.startsWith('/projects/') && !path.includes('/facts')) return fail(404, 'not_found')
     if (path === '/habits') {
       const confirmed = url.searchParams.get('confirmed')
@@ -129,7 +142,8 @@ const server = createServer(async (req, res) => {
       return send(200, [habit].filter((item) => (confirmed === null || confirmed === Boolean(item.confirmed_at).toString()) &&
         (archived === null || archived === Boolean(item.archived_at).toString())))
     }
-    if (path === '/labels' || path === '/habits/h1/labels') return send(200, [])
+    if (path === '/labels') return send(200, labels)
+    if (path === '/habits/h1/labels') return send(200, [])
     if (path === '/habits/h1') return send(200, habit)
     if (path === '/skills') return send(200, habit.skills)
     if (path === '/skills/s1') return send(200, { ...habit.skills[0], habits: [habit] })
@@ -178,11 +192,10 @@ try {
   const icons = page.getByRole('navigation', { name: 'Main navigation' })
   const panel = page.getByRole('complementary', { name: 'Context panel' })
   const library = (tab) => tab.getByRole('navigation', { name: 'Knowledge library', exact: true })
-  const factViews = page.getByRole('navigation', { name: 'Fact views' })
-  const projectPicker = page.getByLabel('Select a project')
-  const pickProject = async (name) => {
-    await projectPicker.click()
-    await page.getByRole('menuitemradio', { name, exact: true }).click()
+  const labelPicker = page.getByRole('button', { name: 'Filter by label' })
+  const pickLabel = async (name) => {
+    await labelPicker.press('Enter')
+    await page.getByRole('menuitemradio', { name, exact: true }).press('Enter')
   }
   const trail = page.getByRole('navigation', { name: 'Workbench path' })
   const capture = (tab, name) => process.env.WORKBENCH_SCREENSHOTS && tab.screenshot({
@@ -227,114 +240,111 @@ try {
   await checkText(page, 'SCENE-42')
   console.log('PASS habit confirmation without a session; 401 is not success; archive state and historical actor remain')
 
-  const factRequests = []
+  const knowledgeRequests = []
   page.on('request', request => {
     const { pathname, search } = new URL(request.url())
-    if (pathname.startsWith('/api/v1/') && /\/facts(?:\/|$)/.test(pathname)) factRequests.push(pathname + search)
+    if (/^\/api\/v1\/(facts|labels|projects)(\/|$)/.test(pathname)) knowledgeRequests.push(pathname + search)
   })
   const libraryLink = (name) => library(page).getByRole('link', { name, exact: true })
   const checkLibrary = async (current) => {
     await libraryLink(current).and(page.locator('[aria-current="page"]')).waitFor()
-    assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Recorded skills', 'Project facts'])
+    assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Recorded skills', 'Facts'])
   }
+  const main = page.getByRole('main')
+  const factRows = () => main.getByRole('list').getByRole('link')
+  const backToList = page.getByRole('link', { name: 'Back to list', exact: true })
 
   await checkLibrary('Habits')
-  await libraryLink('Project facts').click()
-  await projectPicker.waitFor()
-  await checkLibrary('Project facts')
-  assert.equal(await factViews.count(), 0)
-  assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/facts')
-  await capture(page, 'facts-no-project-desktop')
+  await libraryLink('Facts').click()
+  await checkLibrary('Facts')
+  await checkText(main, archived.subject)
+  await page.waitForFunction(() => document.querySelector('main [data-slot="select"]').textContent === 'All')
+  assert.equal(await factRows().count(), 4)
+  await checkText(main, 'Archived')
+  assert.equal(await main.getByLabel('Select a project').count(), 0)
+  assert.equal(await main.getByLabel('Question to look up').count(), 0)
+  assert.equal(await main.getByRole('link', { name: 'Pending confirmation' }).count(), 0)
+  assert.equal(new URL(page.url()).search, '')
+  assert.deepEqual(knowledgeRequests.sort(), ['/api/v1/facts', '/api/v1/labels'])
+  await capture(page, 'facts-library-desktop')
+
+  await pickLabel('project=sandbox')
+  await page.waitForURL(`**/facts?label_id=${projectLabel.id}`)
+  await main.getByRole('link', { name: new RegExp(first.subject) }).waitFor({ state: 'hidden' })
+  await main.getByRole('link', { name: new RegExp(second.subject) }).waitFor()
+  assert.equal(await factRows().count(), 1)
+  assert.equal(new URL(page.url()).search, `?label_id=${projectLabel.id}`)
+  assert.equal(knowledgeRequests.at(-1), `/api/v1/facts?label_id=${projectLabel.id}`)
+  await factRows().first().click()
+  await main.getByRole('heading', { name: second.subject }).waitFor()
+  await checkLibrary('Facts')
+  assert.equal(knowledgeRequests.at(-1), `/api/v1/projects/p2/facts/${second.id}`)
+  await backToList.click()
+  await main.getByRole('link', { name: new RegExp(second.subject) }).waitFor()
+  assert.equal(new URL(page.url()).search, `?label_id=${projectLabel.id}`)
+  assert.equal(await factRows().count(), 1)
+
+  await pickLabel('topic=verification')
+  await checkText(main, first.subject)
+  await checkText(main, archived.subject)
+  assert.equal(await factRows().count(), 2)
+  await capture(page, 'facts-label-desktop')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await capture(page, 'facts-label-mobile')
+  assert.equal(await main.evaluate(node => node.scrollWidth), await main.evaluate(node => node.clientWidth))
+  await page.setViewportSize(desktop)
+  await pickLabel('topic=unused')
+  await checkText(main, 'No matching facts')
+  assert.equal(knowledgeRequests.at(-1), `/api/v1/facts?label_id=${unusedLabel.id}`)
+  await capture(page, 'facts-empty-desktop')
+  await pickLabel('All')
+  await checkText(main, second.subject)
+  assert.equal(await factRows().count(), 4)
+  assert.equal(new URL(page.url()).search, '')
+  assert(!knowledgeRequests.some(path => /^\/api\/v1\/projects(?:\?|$)/.test(path)))
+
   await libraryLink('Recorded skills').click()
   await checkLibrary('Recorded skills')
   await libraryLink('Habits').click()
   await checkLibrary('Habits')
   await libraryLink('Recorded skills').click()
-  await libraryLink('Project facts').click()
-  await projectPicker.waitFor()
+  await libraryLink('Facts').click()
   await libraryLink('Habits').click()
   await checkLibrary('Habits')
-  await page.goto(origin + '/facts?facts=search&factQuery=Parallel')
-  await projectPicker.waitFor()
-  assert.equal(await page.getByLabel('Question to look up').count(), 0)
+
+  await page.goto(origin + '/facts?label_id=invalid')
+  await checkText(main, 'HTTP 422 · validation_error')
+  await pickLabel('All')
+  await checkText(main, second.subject)
+
   await page.goto(origin + '/facts?project=missing&fact=parallel')
-  await checkText(page, 'HTTP 404 · not_found')
-  await checkLibrary('Project facts')
-  assert.deepEqual(factRequests, [])
+  await checkText(main, 'HTTP 404 · not_found')
+  await checkLibrary('Facts')
+  assert.equal(await factRows().count(), 0)
 
-  await page.goto(origin + '/facts?project=sandbox')
-  await checkText(page, concurrent.subject)
-  assert.equal(await projectPicker.textContent(), project.name)
-  await checkLibrary('Project facts')
-  assert.equal(await panel.getByRole('link', { name: 'All facts' }).count(), 0)
-  await capture(page, 'facts-pending-desktop')
-  const allFactsResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/projects/p1/facts' && !new URL(response.url()).search)
-  await factViews.getByRole('link', { name: 'All facts' }).click()
-  assert.equal((await allFactsResponse).ok(), true)
-  await checkText(page, concurrent.subject)
-  await factViews.getByRole('link', { name: 'Search' }).click()
-  await page.getByLabel('Question to look up').fill('Parallel')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('link', { name: 'View matched evidence' }).waitFor()
-  assert.equal(factRequests.at(-1), '/api/v1/projects/p1/facts/search?q=Parallel')
+  await page.goto(origin + `/facts?project=sandbox&facts=search&factQuery=Parallel&fact=${concurrent.id}&evidence=H`)
+  await main.getByRole('heading', { name: concurrent.subject }).waitFor()
+  await checkLibrary('Facts')
+  assert.equal(await main.getByLabel('Select a project').count(), 0)
+  await page.locator('details[open]').getByRole('link', { name: 'https://example.test/H' }).waitFor()
+  await backToList.click()
+  await checkText(main, concurrent.subject)
+  assert.equal(await page.getByLabel('Question to look up').inputValue(), 'Parallel')
+  assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { project: 'sandbox', facts: 'search', factQuery: 'Parallel' })
+  assert.equal(await main.getByText(second.subject, { exact: true }).count(), 0)
 
-  const beforeSwitch = factRequests.length
-  await pickProject(secondProject.name)
-  await checkText(page, second.subject)
-  assert.equal(await page.getByText(concurrent.subject, { exact: true }).count(), 0)
-  assert.equal(new URL(page.url()).search, '?project=another')
-  await factViews.getByRole('link', { name: 'Search' }).click()
-  const searchInput = page.getByLabel('Question to look up')
-  assert.equal(await searchInput.inputValue(), '')
-  await searchInput.fill('Parallel')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await checkText(page, second.subject)
-  assert.equal(await page.getByText(concurrent.subject, { exact: true }).count(), 0)
-  assert.deepEqual(factRequests.slice(beforeSwitch), [
-    '/api/v1/projects/p2/facts?state=pending&archived=false', '/api/v1/projects/p2/facts/search?q=Parallel',
-  ])
-  await libraryLink('Habits').click()
-  await checkLibrary('Habits')
-
-  const detailSuffix = 'facts=search&factQuery=Parallel&fact=parallel&evidence='
-  for (const [path, expectedProject, record, revisionId] of [
-    ['/facts?project=sandbox&', project, concurrent, 'H'],
-    ['/projects/retired?tab=facts&', archivedProject, archived, 'Retired-history'],
-  ]) {
-    await page.goto(origin + path + detailSuffix + revisionId)
-    await checkLibrary('Project facts')
-    await page.getByRole('heading', { name: record.subject }).waitFor()
-    const evidence = page.locator('details[open]').getByRole('link', { name: `https://example.test/${revisionId}` })
-    await evidence.waitFor()
-    assert.equal(new URL(page.url()).pathname, '/facts')
-    assert.equal(await projectPicker.textContent(), expectedProject.name)
-    await page.getByRole('link', { name: 'Back to list' }).click()
-    await checkText(page, record.subject)
-    assert.equal(await searchInput.inputValue(), 'Parallel')
-    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), {
-      project: expectedProject.slug, facts: 'search', factQuery: 'Parallel',
-    })
-  }
-
-  await page.goto(origin + '/facts?project=sandbox&' + detailSuffix + 'H')
-  await page.getByRole('heading', { name: concurrent.subject }).waitFor()
-  await capture(page, 'facts-detail-desktop')
-  await pickProject(secondProject.name)
-  await checkText(page, second.subject)
-  assert.equal(new URL(page.url()).search, '?project=another')
-  assert.equal(await page.getByRole('heading', { name: concurrent.subject }).count(), 0)
-  await page.getByRole('link', { name: new RegExp(second.subject) }).click()
-  await page.getByRole('heading', { name: second.subject }).waitFor()
-  assert.equal(factRequests.at(-1), '/api/v1/projects/p2/facts/parallel')
+  await page.goto(origin + `/projects/retired?tab=facts&facts=all&fact=${archived.id}&evidence=Retired-history`)
+  await page.locator('details[open]').getByRole('link', { name: 'https://example.test/Retired-history' }).waitFor()
+  assert.equal(new URL(page.url()).pathname, '/facts')
+  await backToList.click()
+  await main.getByRole('link', { name: new RegExp(archived.subject) }).waitFor()
+  assert.equal(await factRows().count(), 1)
+  assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { project: 'retired', facts: 'all' })
   await libraryLink('Recorded skills').click()
   await checkLibrary('Recorded skills')
-  console.log('PASS peer navigation, explicit and missing project scope, isolated listing/search, and canonical/legacy evidence links')
+  console.log('PASS peer navigation, cross-project total, direct ordinary-label filtering, clear/empty/error, and legacy evidence links')
 
-  await libraryLink('Project facts').click()
-  await pickProject(project.name)
-  await trail.getByText('Pending confirmation', { exact: true }).waitFor()
-  await checkText(page, 'First registration')
-  await checkText(page, 'Correction pending')
+  await libraryLink('Facts').click()
   await page.getByRole('link', { name: first.subject }).click()
   await checkText(page, 'No current statement')
   await confirm(page).click()
@@ -354,7 +364,7 @@ try {
   await other.setViewportSize({ width: 390, height: 844 })
   const mobileMenu = other.getByRole('button', { name: 'Context panel', exact: true })
   await mobileMenu.click()
-  const mobileFacts = library(other).getByRole('link', { name: 'Project facts' })
+  const mobileFacts = library(other).getByRole('link', { name: 'Facts', exact: true })
   await mobileFacts.waitFor()
   assert.equal(await mobileFacts.getAttribute('aria-current'), 'page')
   await capture(other, 'facts-mobile-navigation')
@@ -388,8 +398,7 @@ try {
   })
   assert.equal(anonymous.status(), 401)
   assert.equal(concurrent.archived_at, null)
-  await page.getByRole('link', { name: 'Back to list' }).click()
-  await factViews.getByRole('link', { name: 'Search', exact: true }).click()
+  await page.goto(origin + '/facts?project=sandbox&facts=search')
   await page.getByLabel('Question to look up').fill('Parallel')
   await page.locator('form button[type="submit"]').click()
   await page.getByRole('link', { name: 'View matched evidence' }).click()

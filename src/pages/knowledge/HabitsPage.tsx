@@ -13,7 +13,8 @@ import { useT } from '@/i18n/context'
 import {
   AuditEvent, ConfirmationFeedback, KnowledgeError, KnowledgeLoading, RecordSection, RecordText, SourceDetails,
 } from './KnowledgeUI'
-import { HabitLabelFilter, HabitLabels } from './HabitLabels'
+import { HabitLabels } from './HabitLabels'
+import { LabelFilter } from './LabelFilter'
 import { LibraryPanel } from './LibraryPanel'
 import { useConfirmationAction } from './useConfirmationAction'
 
@@ -54,7 +55,7 @@ function HabitList() {
       <WorkbenchLocation ancestors={[]} current={t('knowledge.habits')} />
       <LibraryPanel>
         <div className="grid gap-3 border-t border-border px-3 py-4">
-          <HabitLabelFilter value={labelId} onChange={value => filter('label_id', value)} />
+          <LabelFilter value={labelId} onChange={value => filter('label_id', value)} />
           <Field label={t('knowledge.confirmationFilter')}>
             <Select
               className="w-full"

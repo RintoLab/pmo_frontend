@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadRuntimeConfig } from '@/config'
-import { archiveFact, bindHabitLabel, confirmFact, confirmHabit, getFact, listHabitLabels, listHabits, listLabels, unbindHabitLabel } from '@/api/knowledge'
+import { archiveFact, bindHabitLabel, confirmFact, confirmHabit, getFact, listHabitLabels, listHabits, listLabels, listLibraryFacts, unbindHabitLabel } from '@/api/knowledge'
 
 function stubFetch(body: unknown, status = 200) {
   const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(body, { status }))
@@ -19,6 +19,18 @@ describe('knowledge API', () => {
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
       '/api/v1/habits?confirmed=false',
       '/api/v1/habits?confirmed=false&archived=true',
+    ])
+  })
+
+  it('uses the global Facts endpoint and only sends a label when selected', async () => {
+    const fetchMock = stubFetch([])
+    const controller = new AbortController()
+    await listLibraryFacts('', controller.signal)
+    await listLibraryFacts('label/id', controller.signal)
+
+    expect(fetchMock.mock.calls.map(([path, init]) => [path, init?.signal])).toEqual([
+      ['/api/v1/facts', controller.signal],
+      ['/api/v1/facts?label_id=label%2Fid', controller.signal],
     ])
   })
 

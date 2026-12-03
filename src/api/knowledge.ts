@@ -158,6 +158,11 @@ export async function getSkill(id: string, signal?: AbortSignal) {
   return data
 }
 
+export function listLibraryFacts(labelId: string, signal?: AbortSignal) {
+  const query = labelId ? `?${new URLSearchParams({ label_id: labelId })}` : ''
+  return readList<Fact>(`/facts${query}`, signal)
+}
+
 export function listFacts(projectId: string, pending: boolean, signal?: AbortSignal) {
   const query = pending ? '?state=pending&archived=false' : ''
   return readList<Fact>(`${factsPath(projectId)}${query}`, signal)
