@@ -8,7 +8,7 @@ import { useResource } from './useResource'
 import { ReadState } from './shared'
 import { notifications } from '@/api/notifications'
 import { feishuNotify, notifyErrorCode } from '@/api/feishuNotify'
-import { eventKey, eventName, eventScope, eventScopeKey, giteaSource, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
+import { eventKey, eventName, eventScope, eventScopeKey, inboundSourceName, giteaSource, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
 import { modalClass, small, Status } from './shared'
 
 function Choices({
@@ -16,6 +16,7 @@ function Choices({
   hint,
   count,
   error,
+  disabled,
   children,
   id,
 }: {
@@ -24,12 +25,14 @@ function Choices({
   count: number
   id: string
   error?: string
+  disabled?: boolean
   children: ReactNode
 }) {
   const t = useT()
   return (
     <fieldset
       className="min-w-0 overflow-hidden rounded-md border border-border"
+      disabled={disabled}
       aria-describedby={error ? `${id}-error` : undefined}
     >
       <legend className="sr-only">{title}</legend>
@@ -75,6 +78,9 @@ export function RuleEditor({
   const t = useT()
   const [original] = useState(initial)
   const [draft, set] = useState(original)
+  const [scopes, setScopes] = useState(() => [...new Set(initial.events.map(eventScopeKey))])
+  const missingEvents = scopes.some((scope) => !draft.events.some((event) => eventScopeKey(event) === scope))
+  const inputsReady = scopes.length > 0 && !missingEvents
   const [checked, validate] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -101,7 +107,7 @@ export function RuleEditor({
   }
   async function submit() {
     validate(true)
-    if (busy || !draft.name.trim() || !selected.length || !draft.targetIds.length) return
+    if (busy || !draft.name.trim() || !inputsReady || !draft.targetIds.length) return
     setBusy(true)
     setError('')
     try {
@@ -188,18 +194,39 @@ export function RuleEditor({
               {t('notifications.requiredName')}
             </p>
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Choices
-              id="inputs"
-              title={t('notifications.chooseInputs')}
-              count={selected.length}
-              hint={t('notifications.inputsHint')}
-              error={checked && !selected.length ? t('notifications.requiredInputs') : undefined}
+          <div className="space-y-3">
+            <Choices id="sources" title={t('notifications.chooseSources')} count={scopes.length}
+              hint={t('notifications.sourcesHint')}
+              error={checked && !scopes.length ? t('notifications.requiredSources') : undefined}
             >
+              {[...groups].map(([key, [event]]) => {
+                const source = sources.find((s) => s.id === event.sourceId)
+                return (
+                  <label key={key} className="flex items-center gap-2 py-1">
+                    <input type="checkbox" checked={scopes.includes(key)} onChange={(v) => {
+                      if (v.target.checked) setScopes([...scopes, key])
+                      else {
+                        setScopes(scopes.filter((s) => s !== key))
+                        set({ ...draft, events: draft.events.filter((e) => eventScopeKey(e) !== key) })
+                      }
+                    }} />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{source ? inboundSourceName(source, sources) : eventScope(event, sources, t)}</span>
+                  </label>
+                )
+              })}
               {!sources.length && events.some((e) => e.source === giteaSource) && (
                 <p className={small}>{t('notifications.noSourcesRuleHint')}</p>
               )}
-              {[...groups].map(([key, group]) => (
+            </Choices>
+            <Choices
+              id="inputs"
+              disabled={!scopes.length}
+              title={t('notifications.chooseInputs')}
+              count={selected.length}
+              hint={t('notifications.inputsHint')}
+              error={checked && missingEvents ? t('notifications.requiredInputs') : undefined}
+            >
+              {[...groups].filter(([key]) => scopes.includes(key)).map(([key, group]) => (
                 <fieldset key={key} className="min-w-0 rounded-md border border-border px-2 pb-1">
                   <legend className="max-w-full px-1 text-xs font-medium [overflow-wrap:anywhere]">
                     {eventScope(group[0], sources, t) || t('notifications.sourceUnavailable')}
@@ -228,10 +255,11 @@ export function RuleEditor({
             </Choices>
             <Choices
               id="outputs"
+              disabled={!inputsReady}
               title={t('notifications.chooseTargets')}
               count={draft.targetIds.length}
               hint={t('notifications.targetsHint')}
-              error={checked && !draft.targetIds.length ? t('notifications.requiredTargets') : undefined}
+              error={checked && inputsReady && !draft.targetIds.length ? t('notifications.requiredTargets') : undefined}
             >
               <ReadState state={bots} />
               {(['bot', 'webhook'] as const).map((kind) => (
