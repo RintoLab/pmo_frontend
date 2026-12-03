@@ -15,6 +15,7 @@ import { useT } from '@/i18n/context'
 import {
   AuditEvent, ConfirmationFeedback, KnowledgeError, KnowledgeLoading, RecordSection, RecordText, SourceDetails,
 } from './KnowledgeUI'
+import { HabitLabelFilter, HabitLabels } from './HabitLabels'
 import { useConfirmationAction } from './useConfirmationAction'
 
 function HabitStatuses({ habit }: { habit: Habit }) {
@@ -39,6 +40,7 @@ function LibraryPanel({ children }: { children?: ReactNode }) {
     <nav aria-label={t('knowledge.habits')} className="flex flex-col gap-0.5 p-2">
       <NavLink className="workbench-filter" to="/habits" onClick={workbench?.dismissMobilePanel}><ScrollText aria-hidden />{t('knowledge.habits')}</NavLink>
       <NavLink className="workbench-filter" to="/skills" onClick={workbench?.dismissMobilePanel}><Layers aria-hidden />{t('knowledge.skills')}</NavLink>
+      <NavLink className="workbench-filter" to="/facts" onClick={workbench?.dismissMobilePanel}><BookOpen aria-hidden />{t('knowledge.facts')}</NavLink>
     </nav>
     {children}
   </WorkbenchPanel>
@@ -51,11 +53,13 @@ function HabitList() {
   const archive = params.get('archived') ?? 'all'
   const confirmed = confirmation === 'all' ? undefined : confirmation === 'true'
   const archived = archive === 'all' ? undefined : archive === 'true'
-  const query = useAsync((signal) => listHabits({ confirmed, archived }, signal), [confirmed, archived])
+  const labelId = params.get('label_id') ?? ''
+  const query = useAsync((signal) => listHabits({ confirmed, archived, labelId }, signal), [confirmed, archived, labelId])
 
-  function filter(key: 'confirmed' | 'archived', value: string) {
+  function filter(key: 'confirmed' | 'archived' | 'label_id', value: string) {
     const next = new URLSearchParams(params)
-    next.set(key, value)
+    if (value) next.set(key, value)
+    else next.delete(key)
     setParams(next)
   }
 
@@ -64,6 +68,7 @@ function HabitList() {
       <WorkbenchLocation ancestors={[]} current={t('knowledge.habits')} />
       <LibraryPanel>
         <div className="grid gap-3 border-t border-border px-3 py-4">
+          <HabitLabelFilter value={labelId} onChange={value => filter('label_id', value)} />
           <Field label={t('knowledge.confirmationFilter')}>
             <Select
               className="w-full"
@@ -170,6 +175,7 @@ function HabitRecord({ id }: { id: string }) {
               <SourceDetails source={habit.registered_via} />
             </div>
           </RecordSection>
+          <HabitLabels habitId={habit.id} />
           <RecordSection title={t('knowledge.habit.relatedSkills')} icon={<Layers aria-hidden />}>
             {habit.skills.length === 0 ? <RecordText text={null} /> : (
               <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">

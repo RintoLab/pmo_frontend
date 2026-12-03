@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { BookOpen, CalendarDays, Files, Filter, FolderKanban, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
+import { BookOpen, CalendarDays, Files, Filter, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
 import { ConversationLauncherContext, ConversationOpenContext } from '@/hooks/ConversationLauncherContext'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
-import { ProjectsMenu } from '@/components/layout/ProjectsMenu'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchTrail } from '@/components/layout/WorkbenchNavigation'
 import { FlashViewport } from '@/components/ui/flash'
@@ -16,8 +15,6 @@ import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
 import { RequirementCardsProvider } from '@/pages/requirements/RequirementCardsProvider'
 import { useI18n } from '@/i18n/context'
-import { useAsync } from '@/hooks/useAsync'
-import { listProjects } from '@/api/projects'
 
 const destinations = [
   { to: '/worksets', label: 'worksets.title', icon: Layers },
@@ -42,28 +39,22 @@ export function AppShell() {
     return await chatRef.current?.openWithReference(resource, prompt) ?? false
   }, [])
   const { t } = useI18n()
-  const { pathname, key: locationKey } = useLocation()
+  const { pathname } = useLocation()
   const skillsRoute = pathname === '/skills' || pathname.startsWith('/skills/')
   const destination = skillsRoute ? destinations.find(({ to }) => to === '/habits') : destinations.find(({ to }) => pathname === to || pathname.startsWith(to + '/'))
-  const isProject = pathname.startsWith('/projects/')
   const isSettings = pathname.startsWith('/settings')
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
   const isPlanning = pathname === '/planning'
   const isFullBleed = pathname === '/' || isDocumentWorkspacePath(pathname) || pathname === '/conversations'
-  const projectsQuery = useAsync(async (signal) => (await listProjects(signal)).data, [])
-  const [projectPickerKey, setProjectPickerKey] = useState<string | null>(null)
-  const projectPicker = projectPickerKey === locationKey
-  const label = t(projectPicker || isProject ? 'nav.projects' : isSettings ? 'nav.settings' : destination?.label
+  const label = t(pathname === '/facts' ? 'knowledge.facts' : isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const [desktopPanel, setDesktopPanel] = useState<boolean | null>(null)
-  const hasRouteMenu = destination?.to === '/habits' || isProject || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
-  const showPanelToggle = hasRouteMenu || projectPicker
-  const desktopOpen = projectPicker || (hasRouteMenu && desktopPanel !== false)
+  const hasRouteMenu = destination?.to === '/habits' || pathname === '/facts' || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
+  const desktopOpen = hasRouteMenu && desktopPanel !== false
   const [mobilePanelPath, setMobilePanelPath] = useState<string | null>(null)
   const mobileOpen = mobilePanelPath === pathname
   const mobileToggle = useRef<HTMLButtonElement>(null)
   const desktopToggle = useRef<HTMLButtonElement>(null)
-  const projectsTrigger = useRef<HTMLButtonElement>(null)
   const panelHeading = useRef<HTMLHeadingElement>(null)
   const contextPanel = useRef<HTMLElement>(null)
   const [panel, setPanel] = useState<HTMLDivElement | null>(null)
@@ -74,7 +65,6 @@ export function AppShell() {
   const dismissMobilePanel = useCallback(() => {
     if (mobilePanelPath === null || !window.matchMedia('(max-width: 640px)').matches) return
     setMobilePanelPath(null)
-    setProjectPickerKey(null)
     const toggle = mobileToggle.current
     // Let the selected control finish its native activation before returning focus.
     requestAnimationFrame(() => {
@@ -86,42 +76,28 @@ export function AppShell() {
     })
   }, [mobilePanelPath])
 
-  function openProjectPicker() {
-    setProjectPickerKey(locationKey)
-    if (window.matchMedia('(max-width: 640px)').matches) setMobilePanelPath(pathname)
-    void projectsQuery.reload()
-  }
-
   function toggleDesktopPanel() {
-    if (desktopOpen) setProjectPickerKey(null)
     setDesktopPanel(!desktopOpen)
     desktopToggle.current?.focus()
   }
-
-  useEffect(() => {
-    setProjectPickerKey(null)
-  }, [locationKey])
 
   useEffect(() => {
     setMobilePanelPath(null)
   }, [pathname])
 
   useEffect(() => {
-    if (!mobileOpen && !projectPicker) return
+    if (!mobileOpen) return
     panelHeading.current?.focus()
     function onEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       if (!(event.target instanceof Node) || !contextPanel.current?.contains(event.target)) return
-      if (window.matchMedia('(max-width: 640px)').matches) dismissMobilePanel()
-      else if (projectPicker) {
-        setProjectPickerKey(null)
-        projectsTrigger.current?.focus()
-      } else return
+      if (!window.matchMedia('(max-width: 640px)').matches) return
+      dismissMobilePanel()
       event.preventDefault()
     }
     window.addEventListener('keydown', onEscape)
     return () => window.removeEventListener('keydown', onEscape)
-  }, [mobileOpen, projectPicker, dismissMobilePanel])
+  }, [mobileOpen, dismissMobilePanel])
 
   useEffect(() => {
     if (desktopPanel && document.activeElement === desktopToggle.current) panelHeading.current?.focus()
@@ -132,7 +108,7 @@ export function AppShell() {
       <ConversationLauncherContext value={openConversation}>
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
-            <WorkbenchContext value={{ panel, status, trail, chatActions, dismissMobilePanel, openProjectPicker }}>
+            <WorkbenchContext value={{ panel, status, trail, chatActions, dismissMobilePanel }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
@@ -140,10 +116,6 @@ export function AppShell() {
                       <span className="rounded-[4px] border border-input bg-card p-1 font-mono text-[10px] font-semibold text-heading">PM</span>
                     </NavLink>
                     <nav aria-label={t('nav.main')} className="flex flex-col py-1">
-                      <button ref={projectsTrigger} type="button" aria-label={t('nav.projects')} title={t('nav.projects')}
-                        aria-expanded={projectPicker} aria-controls="workbench-context"
-                        className={cn('workbench-activity-item', (projectPicker || isProject) && 'is-current')}
-                        onClick={openProjectPicker}><FolderKanban aria-hidden /></button>
                       {destinations.map(({ to, label, icon: Icon }) => (
                         <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className={cn('workbench-activity-item', skillsRoute && to === '/habits' && 'is-current')}>
                           <Icon aria-hidden />
@@ -155,17 +127,17 @@ export function AppShell() {
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                     <header className="workbench-topbar flex shrink-0 items-center gap-1 border-b border-border bg-muted px-2">
                       <div className="min-w-0 flex-1">
-                        <div ref={setTrail} className={cn('workbench-location-slot', projectPicker && 'hidden')} />
+                        <div ref={setTrail} className="workbench-location-slot" />
                         <div className="workbench-location-fallback"><WorkbenchTrail current={label} /></div>
                       </div>
-                      {showPanelToggle && <div className="flex shrink-0">
+                      {hasRouteMenu && <div className="flex shrink-0">
                         <button ref={desktopToggle} type="button" className="workbench-icon max-[640px]:hidden" aria-expanded={desktopOpen}
                           title={t(desktopOpen ? 'nav.context.hide' : 'nav.context.show')} aria-label={t(desktopOpen ? 'nav.context.hide' : 'nav.context.show')}
                           aria-controls="workbench-context" onClick={toggleDesktopPanel}><PanelLeft aria-hidden /></button>
                         <button ref={mobileToggle} type="button" className="workbench-icon min-[641px]:hidden" aria-expanded={mobileOpen}
-                          title={t(isWorksetList && !projectPicker ? 'nav.filters' : 'nav.context')} aria-label={t(isWorksetList && !projectPicker ? 'nav.filters' : 'nav.context')}
+                          title={t(isWorksetList ? 'nav.filters' : 'nav.context')} aria-label={t(isWorksetList ? 'nav.filters' : 'nav.context')}
                           aria-controls="workbench-context" onClick={() => mobileOpen ? dismissMobilePanel() : setMobilePanelPath(pathname)}>
-                          {isWorksetList && !projectPicker ? <Filter aria-hidden /> : <PanelLeft aria-hidden />}
+                          {isWorksetList ? <Filter aria-hidden /> : <PanelLeft aria-hidden />}
                         </button>
                       </div>}
                     </header>
@@ -183,13 +155,7 @@ export function AppShell() {
                               else toggleDesktopPanel()
                             }}><PanelLeftClose aria-hidden /></button>
                         </div>
-                        {projectPicker && <ProjectsMenu projectsQuery={projectsQuery} onChoose={() => {
-                          setProjectPickerKey(null)
-                          setDesktopPanel(true)
-                          dismissMobilePanel()
-                          if (!window.matchMedia('(max-width: 640px)').matches) panelHeading.current?.focus()
-                        }} />}
-                        <div ref={setPanel} hidden={projectPicker} />
+                        <div ref={setPanel} />
                       </aside>
                       <main className={cn('min-h-0 min-w-0 flex-1', isFullBleed ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
                         {isFullBleed || isWorksetList ? <Outlet /> : (
@@ -203,7 +169,7 @@ export function AppShell() {
                 </div>
                 <footer className="workbench-status flex shrink-0 items-center gap-2 pl-2">
                   <FlashViewport />
-                  <div ref={setStatus} className={cn('hidden shrink-0 font-mono', !projectPicker && 'min-[641px]:block')} />
+                  <div ref={setStatus} className="hidden shrink-0 font-mono min-[641px]:block" />
                   <div className="workbench-status-tools ml-auto flex shrink-0 items-center">
                     <div ref={setChatActions} className="flex h-full items-center" />
                     <LanguageSwitcher />

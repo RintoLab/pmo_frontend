@@ -1,6 +1,7 @@
 import { useContext, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Archive, ChevronLeft, ChevronRight, FileText, GitCompareArrows, History, Inbox, Search, Stamp } from 'lucide-react'
+import { getProject, listProjects } from '@/api/projects'
 import { archiveFact, confirmFact, getFact, listFacts, searchFacts, type FactRevision } from '@/api/knowledge'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
@@ -37,7 +38,6 @@ function factView(params: URLSearchParams): FactsView {
 function FactNavigation({ project, params, record }: { project: Project; params: URLSearchParams; record?: string }) {
   const t = useT()
   const workbench = useContext(WorkbenchContext)
-  const projectPath = `/projects/${encodeURIComponent(project.slug)}`
   const view = factView(params)
   const selected = factViews.find(({ id }) => id === view) ?? factViews[0]
   function listUrl(target: FactsView) {
@@ -50,14 +50,13 @@ function FactNavigation({ project, params, record }: { project: Project; params:
   }
   return <>
     {workbench && <WorkbenchLocation ancestors={[
-      { label: t('nav.projects'), onSelect: workbench.openProjectPicker },
-      { label: project.name, to: projectPath },
+      { label: project.name, to: listUrl('pending') },
       { label: t('knowledge.facts'), to: listUrl('pending') },
       ...(record ? [{ label: t(selected.key), to: listUrl(view) }] : []),
     ]} current={record ?? t(selected.key)} />}
     <WorkbenchPanel>
       <nav aria-label={t('knowledge.facts')} className="flex flex-col gap-0.5 p-2">
-        <Link to={projectPath} className="workbench-filter" onClick={workbench?.dismissMobilePanel}><ChevronLeft aria-hidden />{project.name}</Link>
+        <Link to="/habits" className="workbench-filter" onClick={workbench?.dismissMobilePanel}><ChevronLeft aria-hidden />{t('knowledge.habits')}</Link>
         {factViews.map(({ id, key, icon: Icon }) => <Link key={id} to={listUrl(id)}
           aria-current={id === view ? 'page' : undefined} className="workbench-filter" onClick={workbench?.dismissMobilePanel}>
           <Icon aria-hidden />{t(key)}
@@ -432,7 +431,36 @@ function FactRecord({ project, id, evidence, back }: { project: Project; id: str
   )
 }
 
-export function ProjectFactsTab({ project }: { project: Project }) {
+// Facts still belong to projects; never broaden a missing project to an unscoped search.
+export function FactsPage() {
+  const t = useT()
+  const [params, setParams] = useSearchParams()
+  const slug = params.get('project')
+  const projects = useAsync(async signal => {
+    const { data } = await listProjects(signal)
+    // The catalogue lists active projects only. Saved fact links may point to archived ones.
+    if (!slug || data.some(item => item.slug === slug)) return data
+    return [...data, (await getProject(slug, signal)).data]
+  }, [slug])
+  if (projects.status === 'error') return <KnowledgeError error={projects.error} back="/facts" retry={projects.reload} />
+  if (projects.status !== 'success') return <KnowledgeLoading />
+  const project = projects.data.find(item => item.slug === slug)
+  return <>
+    {!project && <>
+      <WorkbenchLocation ancestors={[]} current={t('knowledge.facts')} />
+      <WorkbenchPanel><Link className="workbench-filter" to="/habits"><ChevronLeft aria-hidden />{t('knowledge.habits')}</Link></WorkbenchPanel>
+      <h1>{t('knowledge.facts')}</h1>
+    </>}
+    <Field label={t('requirements.list.selectProject')}>
+      <Select aria-label={t('requirements.list.selectProject')} value={project?.slug ?? ''}
+        placeholder={t('requirements.list.selectProject')} onValueChange={slug => setParams({ project: slug })}
+        options={projects.data.map(item => ({ value: item.slug, label: item.name }))} />
+    </Field>
+    {project && <ScopedFacts key={project.id} project={project} />}
+  </>
+}
+
+function ScopedFacts({ project }: { project: Project }) {
   const [params] = useSearchParams()
   const id = params.get('fact')
   const evidence = params.get('evidence')

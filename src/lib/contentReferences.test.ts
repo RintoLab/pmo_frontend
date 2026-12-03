@@ -91,9 +91,7 @@ describe('reference routes', () => {
     expect(referenceRoute(resolved('document', 'rinto://document/doc-1'))).toBe(
       '/documents/doc-1',
     )
-    expect(referenceRoute(resolved('project', 'rinto://project/my project'))).toBe(
-      '/projects/my%20project',
-    )
+    expect(referenceRoute(resolved('project', 'rinto://project/my project'))).toBeNull()
     expect(referenceRoute(resolved('task', 'rinto://task/task-1'))).toBe(
       '/planning?task=task-1',
     )

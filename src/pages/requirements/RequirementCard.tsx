@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { Archive, ArrowLeft, CalendarPlus, Check, Clock, Ellipsis, Folder, GitBranch, Loader2, Pencil, Sparkles, X } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { getProject } from '@/api/projects'
@@ -293,7 +292,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             <dl className="space-y-4 text-[0.82rem]">
               <div className="space-y-1.5">
                 <dt className="flex items-center gap-2 text-muted-foreground"><Folder aria-hidden className="size-3.5" />{t('requirements.meta.project')}</dt>
-                <dd className="pl-5.5"><Link to={`/projects/${encodeURIComponent(slug)}`} onClick={close} className="break-words text-foreground hover:text-primary">{project.name}</Link></dd>
+                <dd className="break-words pl-5.5">{project.name}</dd>
               </div>
               <div className="space-y-1.5">
                 <dt className="flex items-center gap-2 text-muted-foreground"><GitBranch aria-hidden className="size-3.5" />{t('requirements.meta.parent')}</dt>

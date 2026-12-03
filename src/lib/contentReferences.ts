@@ -67,8 +67,6 @@ export function referenceRoute(reference: ResolvedReference): string | null {
       return reference.document_id && key
         ? `/documents/${encodeURIComponent(reference.document_id)}/proposals/${encodeURIComponent(key)}`
         : null
-    case 'project':
-      return key ? `/projects/${encodeURIComponent(key)}` : null
     case 'task':
       return key ? `/planning?task=${encodeURIComponent(key)}` : null
     case 'attachment':

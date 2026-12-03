@@ -79,7 +79,6 @@ function projectResource(project: ProjectSummary): ComposerResourceRef {
     id: project.slug,
     title: project.name,
     subtitle: project.slug,
-    href: `/projects/${encodeURIComponent(project.slug)}`,
     ref: { type: 'project', slug: project.slug },
   }
 }

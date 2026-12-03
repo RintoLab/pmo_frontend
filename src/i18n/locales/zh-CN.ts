@@ -1791,6 +1791,16 @@ export default {
 
   // 会话管理页
 
+  'knowledge.labels': '标签',
+  'knowledge.labels.filter': '按标签筛选',
+  'knowledge.labels.empty': '尚未绑定标签',
+  'knowledge.labels.existing': '已有标签',
+  'knowledge.labels.choose': '选择标签',
+  'knowledge.labels.bind': '绑定',
+  'knowledge.labels.unbind': '解绑',
+  'knowledge.labels.name': '标签名',
+  'knowledge.labels.value': '标签值',
+  'knowledge.labels.createBind': '创建并绑定',
   'knowledge.habits': '习惯',
   'knowledge.skills': '正式 skill',
   'knowledge.facts': '项目事实',

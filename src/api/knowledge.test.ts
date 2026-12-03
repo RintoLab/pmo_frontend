@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadRuntimeConfig } from '@/config'
-import { archiveFact, confirmFact, confirmHabit, getFact, listHabits } from '@/api/knowledge'
+import { archiveFact, bindHabitLabel, confirmFact, confirmHabit, getFact, listHabitLabels, listHabits, listLabels, unbindHabitLabel } from '@/api/knowledge'
 
 function stubFetch(body: unknown, status = 200) {
   const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(body, { status }))
@@ -20,6 +20,28 @@ describe('knowledge API', () => {
       '/api/v1/habits?confirmed=false',
       '/api/v1/habits?confirmed=false&archived=true',
     ])
+  })
+
+  it('rejects malformed label responses instead of treating them as saved or empty', async () => {
+    const bad = { id: 'uuid', name: 'topic' }
+    stubFetch([bad])
+    for (const result of [() => listLabels(), () => listHabitLabels('h')]) {
+      await expect(result()).rejects.toMatchObject({ code: 'invalid_response' })
+    }
+    stubFetch(bad)
+    await expect(bindHabitLabel('h', { name: 'topic', value: 'docs' })).rejects.toMatchObject({ code: 'invalid_response' })
+    await expect(unbindHabitLabel('h', 'uuid')).rejects.toMatchObject({ code: 'invalid_response' })
+    stubFetch({ unbound: false })
+    await expect(unbindHabitLabel('h', 'uuid')).resolves.toEqual({ unbound: false })
+  })
+
+  it('propagates a cleaned selection and authorization errors without replaying a write', async () => {
+    const missing = stubFetch({ error: 'not_found' }, 404)
+    await expect(bindHabitLabel('h', { label_id: 'gone' })).rejects.toMatchObject({ status: 404 })
+    expect(missing).toHaveBeenCalledTimes(1)
+    const unauthorized = stubFetch({ error: 'unauthorized' }, 401)
+    await expect(unbindHabitLabel('h', 'id')).rejects.toMatchObject({ status: 401 })
+    expect(unauthorized).toHaveBeenCalledTimes(1)
   })
 
   const actions = [

@@ -120,6 +120,7 @@ const server = createServer(async (req, res) => {
       return send(200, [habit].filter((item) => (confirmed === null || confirmed === Boolean(item.confirmed_at).toString()) &&
         (archived === null || archived === Boolean(item.archived_at).toString())))
     }
+    if (path === '/labels' || path === '/habits/h1/labels') return send(200, [])
     if (path === '/habits/h1') return send(200, habit)
     if (path === '/skills') return send(200, habit.skills)
     if (path === '/skills/s1') return send(200, { ...habit.skills[0], habits: [habit] })
@@ -206,9 +207,9 @@ try {
   await checkText(page, 'SCENE-42')
   console.log('PASS habit confirmation without a session; 401 is not success; archive state and historical actor remain')
 
-  await icons.getByRole('button', { name: 'Projects', exact: true }).click()
-  await panel.getByRole('link', { name: /Test project/ }).click()
-  await panel.getByRole('tab', { name: 'Project facts' }).click()
+  await panel.getByRole('link', { name: 'Project facts' }).click()
+  await page.getByLabel('Select a project').click()
+  await page.getByRole('menuitemradio', { name: 'Test project' }).click()
   await trail.getByText('Pending confirmation', { exact: true }).waitFor()
   await checkText(page, 'First registration')
   await checkText(page, 'Correction pending')
@@ -225,13 +226,15 @@ try {
   await other.goto(factUrl('parallel'))
   await other.getByLabel('Candidate revision to compare').press('Enter')
   await other.getByRole('menuitemradio', { name: /^C/ }).press('Enter')
+  // Wait for Radix to release its dismiss layer before testing Escape on the mobile panel.
+  await other.locator('[role="menu"]').waitFor({ state: 'detached' })
   await capture(other, 'fact-comparison')
   await other.setViewportSize({ width: 390, height: 844 })
   const mobileMenu = other.getByRole('button', { name: 'Context panel', exact: true })
   await mobileMenu.click()
   await other.getByRole('complementary', { name: 'Context panel' }).getByRole('link', { name: 'All facts' }).waitFor()
-  await other.keyboard.press('Escape')
-  await mobileMenu.waitFor()
+  await other.getByRole('complementary', { name: 'Context panel' }).getByRole('link', { name: 'All facts' }).press('Escape')
+  await other.getByRole('complementary', { name: 'Context panel' }).waitFor({ state: 'hidden' })
   assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'false')
   await capture(other, 'fact-mobile')
   const currentBox = await other.getByText('Statement A', { exact: true }).boundingBox()
