@@ -27,14 +27,16 @@ function normalizeHost(value) {
 
 export function parseRuntimeConfig(data) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.resourceLinkAllowedHosts) ||
-      Object.keys(data).some(k => k !== 'apiToken' && k !== 'resourceLinkAllowedHosts')) {
+      Object.keys(data).some(k => k !== 'apiToken' && k !== 'resourceLinkAllowedHosts' && k !== 'sketchbookOrigin')) {
     throw new Error('Invalid browser config')
   }
   const apiToken = data.apiToken ?? ''
   if (typeof apiToken !== 'string' || /[^\x21-\x7e]/.test(apiToken) || data.apiToken === null) {
     throw new Error('Invalid browser API_TOKEN')
   }
-  return { resourceLinkAllowedHosts: [...new Set(data.resourceLinkAllowedHosts.map(normalizeHost))], apiToken }
+  const preview = typeof data.sketchbookOrigin === 'string' && data.sketchbookOrigin
+    ? { sketchbookOrigin: data.sketchbookOrigin } : {}
+  return { ...preview, resourceLinkAllowedHosts: [...new Set(data.resourceLinkAllowedHosts.map(normalizeHost))], apiToken }
 }
 
 export function configFromEnv(env) {
@@ -43,5 +45,6 @@ export function configFromEnv(env) {
     resourceLinkAllowedHosts: hosts.trim() ? hosts.split(',').filter(host => host.trim()) : [],
     // Only the existing, explicitly browser-readable FRONTEND credential.
     apiToken: env.API_TOKEN || '',
+    sketchbookOrigin: env.SKETCHBOOK_PREVIEW_ORIGIN,
   })
 }

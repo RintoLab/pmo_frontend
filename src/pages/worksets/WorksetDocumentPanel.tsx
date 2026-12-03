@@ -15,6 +15,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { WorksetDocument, WorksetRevision } from '@/types/worksets'
+import { SketchbookDocument } from './SketchbookDocument'
 import { documentDraft, readWorksetDraft, storeWorksetDraft } from './worksetDraft'
 
 export function WorksetDocumentPanel(props: { worksetId: string; documentId: string; archived: boolean; onSaved: () => Promise<void> }) {
@@ -97,7 +98,7 @@ function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: 
       {preview ? <div className="min-h-80 rounded-lg border border-border p-4"><MarkdownContent text={draft.markdown} /></div>
         : <TextArea aria-label={t('worksets.markdown')} className="min-h-[48vh] resize-y font-mono text-sm leading-relaxed" value={draft.markdown} rows={20} disabled={busy} spellCheck={false} onChange={(e) => setDraft({ ...draft, markdown: e.target.value })} />}
       <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{t('worksets.saveHint')}</p><div className="flex gap-2"><Button disabled={busy} onClick={() => dirty ? setDiscarding(true) : discard()}>{t('common.cancel')}</Button>{conflict ? <Button variant="primary" loading={busy} disabled={!latest || !draft.title.trim()} onClick={() => { if (latest) void save(latest.version) }}>{t('worksets.saveMerged')}</Button> : <Button type="submit" variant="primary" loading={busy} disabled={!draft.title.trim()}><Save className="size-4" />{t('common.save')}</Button>}</div></div>
-    </form> : current.markdown ? <MarkdownContent text={current.markdown} /> : <p className="py-12 text-center text-muted-foreground">{t('worksets.emptyDocument')}</p>}
+    </form> : current.markdown ? <SketchbookDocument key={`${current.id}:${current.version}`} markdown={current.markdown} /> : <p className="py-12 text-center text-muted-foreground">{t('worksets.emptyDocument')}</p>}
     {history ? <WorksetHistory worksetId={worksetId} documentId={current.id} archived={archived} onClose={() => setHistory(false)} onRestore={(revision) => {
       setDraft({ title: revision.title, markdown: revision.markdown, base_version: current.version }); setEditing(true); setHistory(false); setPreview(false)
     }} /> : null}
