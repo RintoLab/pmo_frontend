@@ -33,13 +33,15 @@ function optionalString(raw: unknown): string | null | undefined {
 
 function agent(raw: unknown): ChatAgent | undefined {
   const row = asRecord(raw)
-  if (!row || typeof row.id !== 'string' || typeof row.name !== 'string') return
+  if (!row || row.kind !== 'agent' || row.source !== 'multica' ||
+    typeof row.id !== 'string' || typeof row.name !== 'string') return
+  const description = optionalString(row.description)
+  const avatar_url = optionalString(row.avatar_url)
+  const archived_at = optionalString(row.archived_at)
+  if (description === undefined || avatar_url === undefined || archived_at === undefined) return
   return {
-    id: row.id,
-    name: row.name,
-    description: optionalString(row.description),
-    avatar_url: optionalString(row.avatar_url),
-    archived_at: optionalString(row.archived_at),
+    id: row.id, name: row.name, kind: row.kind, source: row.source,
+    description, avatar_url, archived_at,
   }
 }
 

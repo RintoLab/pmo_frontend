@@ -1,4 +1,3 @@
-import type { Actor } from '@/types/api'
 import type { ConversationListItem, ConversationUiStatus, MessageRef, MessageRefInput } from '@/types/conversations'
 
 export function conversationDisplayStatus(status: ConversationUiStatus | 'ready') {
@@ -83,75 +82,4 @@ export function attachmentIdsFromRefs(refs: readonly MessageRef[]): string[] {
       return typeof ref.payload?.id === 'string' ? [ref.payload.id] : []
     }),
   )
-}
-
-// ── actors ────────────────────────────────────────────────────────────
-
-/** 可实际运行模型的 AI；系统默认署名 actor 不属于 assistant 候选。 */
-export function selectableAiActors(actors: readonly Actor[]): Actor[] {
-  return actors.filter((actor) => actor.kind === 'ai' && !actor.default)
-}
-
-/** 选默认 human / AI actor：优先 enabled，其次按更新时间。 */
-export function pickDefaultActors(actors: Actor[]): {
-  human: Actor | null
-  assistant: Actor | null
-} {
-  const humans = actors.filter((a) => a.kind === 'human')
-  const ais = selectableAiActors(actors)
-  const pick = (list: Actor[]) => {
-    const enabled = list.filter((a) => a.enabled)
-    const pool = enabled.length > 0 ? enabled : list
-    return (
-      [...pool].sort((a, b) =>
-        (b.updated_at ?? '').localeCompare(a.updated_at ?? ''),
-      )[0] ?? null
-    )
-  }
-  return { human: pick(humans), assistant: pick(ais) }
-}
-
-const ACTOR_PREFS_KEY = 'pmo-default-actors'
-
-export type ActorPrefs = {
-  humanId?: string
-  assistantId?: string
-}
-
-export function loadActorPrefs(): ActorPrefs {
-  try {
-    const raw = localStorage.getItem(ACTOR_PREFS_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as ActorPrefs
-    return {
-      humanId: typeof parsed.humanId === 'string' ? parsed.humanId : undefined,
-      assistantId: typeof parsed.assistantId === 'string' ? parsed.assistantId : undefined,
-    }
-  } catch {
-    return {}
-  }
-}
-
-export function saveActorPrefs(prefs: ActorPrefs): void {
-  try {
-    localStorage.setItem(ACTOR_PREFS_KEY, JSON.stringify(prefs))
-  } catch {
-    /* ignore */
-  }
-}
-
-export function resolveActors(actors: Actor[]): {
-  human: Actor | null
-  assistant: Actor | null
-} {
-  const prefs = loadActorPrefs()
-  const ais = selectableAiActors(actors)
-  const human =
-    (prefs.humanId && actors.find((a) => a.id === prefs.humanId && a.kind === 'human')) ||
-    pickDefaultActors(actors).human
-  const assistant =
-    (prefs.assistantId &&
-      ais.find((a) => a.id === prefs.assistantId)) ||
-    pickDefaultActors(actors).assistant
-  return { human: human ?? null, assistant: assistant ?? null }
 }

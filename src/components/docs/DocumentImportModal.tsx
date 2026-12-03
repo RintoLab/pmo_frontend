@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Upload } from 'lucide-react'
-import { listActors } from '@/api/actors'
+import { findHumanProfile, listActors } from '@/api/actors'
 import { createDocument } from '@/api/documents'
 import { ApiError } from '@/api/errors'
 import { Alert } from '@/components/ui/alert'
@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Field, Select, TextInput } from '@/components/ui/field'
 import { Modal } from '@/components/ui/modal'
 import { useI18n } from '@/i18n/context'
-import { resolveActors } from '@/lib/conversations'
 import {
   isSupportedImportFile,
   parseImportDocument,
@@ -89,7 +88,7 @@ export function DocumentImportModal({
     setError(null)
     try {
       const actors = (await listActors()).data
-      const actor = resolveActors(actors).human
+      const actor = findHumanProfile(actors)
       if (!actor) {
         setError(t('docs.import.profileRequired'))
         return

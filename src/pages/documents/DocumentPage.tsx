@@ -25,7 +25,7 @@ import {
   replyAnnotation,
   unconfirmAnnotation,
 } from '@/api/annotations'
-import { listActors } from '@/api/actors'
+import { findHumanProfile, listActors } from '@/api/actors'
 import {
   fileBreakdownDocument,
   formalizeDocument,
@@ -95,7 +95,7 @@ import {
   type TextMarkSpec,
 } from '@/lib/annotations'
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
-import { resolveActors, uniqueIds } from '@/lib/conversations'
+import { uniqueIds } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
 import { formatDateTime } from '@/lib/format'
 import {
@@ -500,10 +500,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     () => sortByDocumentOrder(annotationsQuery.data ?? [], orderedBlockIds),
     [annotationsQuery.data, orderedBlockIds],
   )
-  const defaultActors = useMemo(
-    () => resolveActors((actorsQuery.data ?? []).filter((a) => a.enabled)),
-    [actorsQuery.data],
-  )
+  const human = findHumanProfile(actorsQuery.data ?? [])
   const contextAnnIdSet = useMemo(() => new Set(contextAnnotationIds), [contextAnnotationIds])
   const project = useMemo(() => {
     if (!doc?.project_id) return null
@@ -802,8 +799,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   }
 
   async function requireHumanActorId(): Promise<string | null> {
-    const human = defaultActors.human
-    if (!human) {
+    if (!human?.enabled) {
       flash.error(t('conv.needActors'))
       return null
     }

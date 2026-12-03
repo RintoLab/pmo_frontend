@@ -60,7 +60,7 @@ describe('proposal API', () => {
   it('submits a proposal against a document revision without a topic', async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
-    const input = { input: { kind: 'title' as const, content: 'New title', base_revision_id: 'r1' } }
+    const input = { agent_id: 'author', input: { kind: 'title' as const, content: 'New title', base_revision_id: 'r1' } }
     await proposeBlock('doc/1', input)
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/documents/doc%2F1/proposals',
       expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }))

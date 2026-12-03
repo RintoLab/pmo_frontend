@@ -1,80 +1,30 @@
-export type ActorKind = 'human' | 'ai'
-/** 由 /ai_models 返回的候选值驱动；不同模型支持的集合不同。 */
-export type ThinkingLevel =
-  | 'off'
-  | 'minimal'
-  | 'low'
-  | 'medium'
-  | 'high'
-  | 'xhigh'
-  | 'max'
-  | (string & {})
 export type ProjectStatus = 'active' | 'archived'
 
-export interface AiModelInfo {
-  name: string
-  model: string
-  context_window: number
-  images: boolean
-  max_output: number
-  thinking: boolean
-  thinking_levels: ThinkingLevel[]
-}
+type ActorIdentity =
+  | { kind: 'human'; source: 'human' }
+  | { kind: 'agent'; source: 'multica' }
 
-export interface AiProviderModels {
-  provider: string
-  models: AiModelInfo[]
-}
-
-export interface Actor {
+export type Actor = ActorIdentity & {
   id: string
-  kind: ActorKind
-  /** 系统自动维护的 AI 署名身份；不能用作可执行 assistant。 */
-  default: boolean
   name: string
   description: string | null
+  avatar_url: string | null
   enabled: boolean
-  provider: string | null
-  model: string | null
-  thinking_level: ThinkingLevel | null
-  system_prompt: string | null
-  injection_profile: Record<string, unknown> | null
+  /** Deprecated by the API; not an identity or selection rule. */
+  default: boolean
   inserted_at: string | null
   updated_at: string | null
 }
 
-export type HumanActorCreateInput = {
+export type ActorCreateInput = {
   kind: 'human'
   name: string
   description?: string | null
+  avatar_url?: string | null
   enabled?: boolean
 }
 
-export type AIActorCreateInput = {
-  kind: 'ai'
-  name: string
-  description?: string | null
-  enabled?: boolean
-  provider: string
-  model: string
-  thinking_level: ThinkingLevel
-  system_prompt?: string | null
-  injection_profile?: Record<string, unknown> | null
-}
-
-export type ActorCreateInput = HumanActorCreateInput | AIActorCreateInput
-
-export type ActorUpdateInput = {
-  kind?: ActorKind
-  name?: string
-  description?: string | null
-  enabled?: boolean
-  provider?: string
-  model?: string
-  thinking_level?: ThinkingLevel
-  system_prompt?: string | null
-  injection_profile?: Record<string, unknown> | null
-}
+export type ActorUpdateInput = Partial<ActorCreateInput>
 
 export interface ProjectSummary {
   id: string

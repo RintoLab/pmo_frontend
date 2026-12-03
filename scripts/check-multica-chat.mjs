@@ -46,7 +46,7 @@ const agents = [
   { id: 'agent-broken-photo', name: 'Test Analyst', description: 'Checks project requirements.', avatar_url: `${avatarBase}broken.svg` },
   { id: 'agent-empty', name: 'Test Observer', description: '  ' },
   { id: 'agent-z', name: 'Archived Agent', archived_at: stamp, description: 'No longer available for new chats.' },
-]
+].map((row) => ({ kind: 'agent', source: 'multica', archived_at: null, avatar_url: null, ...row }))
 const session = { id: 'session-a', agent_id: agents[0].id, status: 'active', title: 'Release handoff', created_at: stamp, updated_at: stamp }
 const archived = { ...session, id: 'archived', agent_id: 'agent-z', status: 'archived', title: 'Archived elsewhere' }
 const sampleSessions = agents.slice(1, 4).map((agent) => ({ ...session, id: `sample-${agent.id}`, agent_id: agent.id, title: `Sample: ${agent.name}` }))
@@ -69,6 +69,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message))
   // Controlled directory images: distinct artwork, plus a failed request and an absent URL.
   const portraits = {
+    'owner.svg': '<circle cx="32" cy="32" r="20" fill="#148"/>',
     'mei.svg': '<rect width="64" height="64" fill="#d5e5fa"/><path fill="#253954" d="M12 41V27a20 20 0 0 1 40 0v14z"/><circle cx="32" cy="28" r="13" fill="#f3c6a2"/><path fill="#253954" d="M17 27q1-18 15-18 16 0 16 17-7-2-11-9-7 9-20 10"/><path fill="#3f6294" d="M6 64q5-21 26-21t26 21"/>',
     'yuan.svg': '<rect width="64" height="64" fill="#f7dfc8"/><circle cx="32" cy="28" r="14" fill="#ab6c49"/><path fill="#5a3231" d="M16 27q-2-7 3-12 0-6 8-6 5-7 13-1 9-1 9 7 5 5 0 13l-5-8-26 4z"/><path fill="#38736d" d="M4 64q7-21 28-21t28 21"/>',
   }
@@ -112,7 +113,9 @@ try {
     if (path === '/references/resolve') return data(route.request().postDataJSON().uris.map((uri) => ({
       uri, type: 'document', state: 'ok', title: uri.endsWith('page-a') ? 'Plan A' : 'Plan B',
     })))
-    if (['/prompt_shortcuts', '/actors'].includes(path)) return data([])
+    if (path === '/actors') return data([{ id: 'owner', kind: 'human', source: 'human', name: 'Owner',
+      enabled: true, default: false, description: null, avatar_url: `${avatarBase}owner.svg`, inserted_at: stamp, updated_at: stamp }])
+    if (path === '/prompt_shortcuts') return data([])
     errors.push(`Unexpected request: ${method} ${path}`)
     return error('unexpected', 500)
   })
@@ -262,8 +265,8 @@ try {
   await tip.waitFor({ state: 'hidden' })
   await expectPortrait(assistantBubble, agents[0].avatar_url) // persisted message after reconciliation
   const userBubbles = page.locator('[data-message-role="user"]')
-  assert.equal(await userBubbles.locator('svg.lucide-user').count(), 2)
-  assert.equal(await userBubbles.locator('img').count(), 0)
+  assert.equal(await userBubbles.count(), 2)
+  for (const bubble of await userBubbles.all()) await expectPortrait(bubble, `${avatarBase}owner.svg`)
   await shot('rinto45-session-390.png')
   await duty(composerShell).tap()
   await tip.waitFor()

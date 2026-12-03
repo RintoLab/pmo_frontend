@@ -3,9 +3,11 @@ import type { MessageRefInput } from '@/types/conversations'
 export type ChatAgent = {
   id: string
   name: string
-  description?: string | null
-  avatar_url?: string | null
-  archived_at?: string | null
+  kind: 'agent'
+  source: 'multica'
+  description: string | null
+  avatar_url: string | null
+  archived_at: string | null
 }
 
 export type ChatSession = {

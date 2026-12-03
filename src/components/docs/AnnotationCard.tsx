@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react'
 import {
-  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -9,8 +8,8 @@ import {
   MessageSquareReply,
   RotateCcw,
   Trash2,
-  User,
 } from 'lucide-react'
+import { ActorAvatar } from '@/components/ActorAvatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -158,10 +157,8 @@ export function AnnotationCard({
               <GripVertical className="size-3.5" />
             </span>
             <span className="ml-auto flex items-center gap-1 text-[0.75rem] text-muted-foreground">
-              {annotation.actor_kind === 'ai' ? (
-                <Bot className="size-3.5" />
-              ) : (
-                <User className="size-3.5" />
+              {annotation.actor_kind && (
+                <ActorAvatar kind={annotation.actor_kind} url={annotation.actor_avatar_url} className="size-4" />
               )}
               {annotation.actor_name}
             </span>
@@ -267,7 +264,7 @@ export function AnnotationCard({
                       key={r.id}
                       className={cn(
                         'group/reply rounded-md border px-2 py-1.5 text-[0.84rem] leading-snug',
-                        r.actor_kind === 'ai'
+                        r.actor_kind === 'agent'
                           ? 'border-info/20 bg-info-soft/25'
                           : 'border-border/70 bg-muted/35',
                       )}
@@ -275,11 +272,7 @@ export function AnnotationCard({
                       <div className="flex items-start gap-1">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1 text-[0.72rem] text-muted-foreground">
-                            {r.actor_kind === 'ai' ? (
-                              <Bot className="size-3" />
-                            ) : (
-                              <User className="size-3" />
-                            )}
+                            {r.actor_kind && <ActorAvatar kind={r.actor_kind} url={r.actor_avatar_url} className="size-4" />}
                             <span className="font-medium text-heading/80">
                               {r.actor_name}
                             </span>

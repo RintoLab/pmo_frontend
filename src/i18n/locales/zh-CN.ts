@@ -227,8 +227,7 @@ export default {
   'error.code.invalid_actual': '实际耗时不合法',
   'error.code.nothing_to_estimate': '没有还没填的任务可估',
   'error.code.no_annotation_actor': '还没指定谁来回复批注，请先在设置里选定',
-  'error.code.default_assistant_missing':
-    '系统默认 AI 署名不存在，请管理员运行 mix rinto.actors.setup_human 完成部署初始化',
+  'error.code.invalid_proposal_agent': '提案必须指定可用的 Multica agent 作为作者',
   'error.code.no_documents': '整体评审至少要选一篇文档',
   'error.code.too_many_documents': '一次整体评审最多 {limit} 篇文档',
   'error.code.duplicate_document': '同一篇文档在一次提交里出现了两次',
@@ -1489,7 +1488,7 @@ export default {
   'conv.connectingHint': '正在接入话题频道…',
   'conv.cool': '转冷',
   'conv.replayPending': '正在恢复上下文',
-  'conv.needActors': '请先在设置里完善个人资料，并创建一个可用的 AI persona',
+  'conv.needActors': '请先在设置里完善个人资料',
   'conv.notConnected': '话题频道未连接，请返回列表后重新打开',
   'conv.channelError': '频道错误：{reason}',
   'conv.err.assistantRequired': '话题未绑定 AI 人格，无法发送',
@@ -1575,7 +1574,9 @@ export default {
 
   // 个人资料
   'profile.title': '个人资料',
-  'profile.desc': '你在对话与注释中显示的名称与简介。当前假设只有一个用户。',
+  'profile.desc': '设置你在对话与批注中使用的名字、简介和头像。',
+  'profile.avatarUrl': '头像网址',
+  'profile.avatarHint': '使用不含登录凭据的 HTTP 或 HTTPS 图片网址；留空并保存即可移除头像。',
   'profile.displayName': '显示名',
   'profile.displayNamePlaceholder': '你的名字',
   'profile.bio': '简介',

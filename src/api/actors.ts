@@ -7,6 +7,11 @@ import type {
   ListResponse,
 } from '@/types/api'
 
+/** The installation has at most one human; legacy bylines are not profiles. */
+export function findHumanProfile(actors: readonly Actor[]) {
+  return actors.find((actor) => actor.kind === 'human' && actor.source === 'human')
+}
+
 export function listActors(signal?: AbortSignal) {
   return api.get<ListResponse<Actor>>('/actors', signal)
 }

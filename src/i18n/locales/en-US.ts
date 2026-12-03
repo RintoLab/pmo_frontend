@@ -242,8 +242,7 @@ const dict: Record<MessageKey, string> = {
   'error.code.nothing_to_estimate': 'There is nothing left to estimate',
   'error.code.no_annotation_actor':
     'No one is assigned to reply to annotations — pick one in Settings',
-  'error.code.default_assistant_missing':
-    'The system default AI byline is missing; ask an administrator to run mix rinto.actors.setup_human',
+  'error.code.invalid_proposal_agent': 'A proposal must name an available Multica agent as its author',
   'error.code.no_documents': 'A review needs at least one document',
   'error.code.too_many_documents':
     'A single review takes at most {limit} documents',
@@ -1554,7 +1553,7 @@ const dict: Record<MessageKey, string> = {
   'conv.connectingHint': 'Joining the topic channel…',
   'conv.cool': 'Cool down',
   'conv.replayPending': 'Restoring context',
-  'conv.needActors': 'Set up your profile and create an enabled AI persona in Settings first',
+  'conv.needActors': 'Set up your profile in Settings first',
   'conv.notConnected': 'Topic channel is not connected; go back and reopen',
   'conv.channelError': 'Channel error: {reason}',
   'conv.err.assistantRequired': 'This topic has no AI persona bound',
@@ -1643,7 +1642,9 @@ const dict: Record<MessageKey, string> = {
   // Profile
   'profile.title': 'Profile',
   'profile.desc':
-    'How you appear in conversations and annotations. Currently assumes a single user.',
+    'Set your name, bio, and avatar for conversations and annotations.',
+  'profile.avatarUrl': 'Avatar URL',
+  'profile.avatarHint': 'Use an HTTP or HTTPS image URL without credentials. Leave blank and save to remove your avatar.',
   'profile.displayName': 'Display name',
   'profile.displayNamePlaceholder': 'Your name',
   'profile.bio': 'Bio',

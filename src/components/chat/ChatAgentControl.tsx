@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useI18n } from '@/i18n/context'
 
-import { AgentAvatar } from './AgentAvatar'
+import { ActorAvatar } from '@/components/ActorAvatar'
 import { AgentDescription } from './AgentDescription'
 import type { ChatAgentControlState } from './chatAgentChoice'
 
@@ -26,7 +26,7 @@ export function ChatAgentControl({ state, disabled }: {
   if (state.kind === 'session') {
     return (
       <div className={rowClass}>
-        <AgentAvatar url={state.agent?.avatar_url} className="size-6" />
+        <ActorAvatar kind="agent" url={state.agent?.avatar_url} className="size-6" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="min-w-0 text-xs font-medium break-words text-heading">
@@ -78,7 +78,7 @@ export function ChatAgentControl({ state, disabled }: {
               aria-describedby={selected?.description?.trim() ? descriptionId : undefined}
               className="-ml-1.5 h-7 max-w-[calc(100%+0.375rem)] justify-start px-1.5 text-xs"
             >
-              <AgentAvatar url={selected?.avatar_url} className="size-5" />
+              <ActorAvatar kind="agent" url={selected?.avatar_url} className="size-5" />
               <span className="truncate">{selected?.name ?? t('chat.agent.choose')}</span>
               <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             </Button>
@@ -92,7 +92,7 @@ export function ChatAgentControl({ state, disabled }: {
                 <DropdownMenuRadioItem key={agent.id} value={agent.id} textValue={agent.name} className="items-start py-2"
                   onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setFocusedChoice(agent.id) }}
                   onBlur={() => setFocusedChoice(null)}>
-                  <AgentAvatar url={agent.avatar_url} className="size-7 self-start" />
+                  <ActorAvatar kind="agent" url={agent.avatar_url} className="size-7 self-start" />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium break-words">{agent.name}</span>
                     <AgentDescription description={agent.description} inMenu rowFocused={focusedChoice === agent.id} />

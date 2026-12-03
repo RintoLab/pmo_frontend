@@ -6,8 +6,9 @@ import { translate } from '@/i18n'
 import { I18nContext } from '@/i18n/context'
 
 const noop = () => undefined
-const active = { id: 'agent-a', name: 'Agent A', description: 'Reviews frontend behavior' }
-const archived = { id: 'agent-z', name: 'Agent Z', description: 'Investigates regressions', archived_at: '2026-12-01T00:00:00Z' }
+const agent = { source: 'multica', kind: 'agent', avatar_url: null, archived_at: null } as const
+const active = { ...agent, id: 'agent-a', name: 'Agent A', description: 'Reviews frontend behavior' }
+const archived = { ...agent, id: 'agent-z', name: 'Agent Z', description: 'Investigates regressions', archived_at: '2026-12-01T00:00:00Z' }
 const draft: Extract<ChatAgentControlState, { kind: 'draft' }> = {
   kind: 'draft', agents: [active, archived], selectedId: active.id, onSelect: noop,
 }

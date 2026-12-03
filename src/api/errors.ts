@@ -37,7 +37,7 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   invalid_actual: 'error.code.invalid_actual',
   nothing_to_estimate: 'error.code.nothing_to_estimate',
   no_annotation_actor: 'error.code.no_annotation_actor',
-  default_assistant_missing: 'error.code.default_assistant_missing',
+  invalid_proposal_agent: 'error.code.invalid_proposal_agent',
   no_documents: 'error.code.no_documents',
   too_many_documents: 'error.code.too_many_documents',
   duplicate_document: 'error.code.duplicate_document',
@@ -103,6 +103,7 @@ export class ApiError extends Error {
 
 const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
   name: 'error.field.name',
+  avatar_url: 'profile.avatarUrl',
   slug: 'error.field.slug',
   description: 'error.field.description',
   kind: 'error.field.kind',
