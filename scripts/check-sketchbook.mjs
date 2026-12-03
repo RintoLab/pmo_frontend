@@ -76,6 +76,10 @@ try {
   await frame.getByText('已完成 0 / 2').waitFor()
   await snapshot('A-reset')
   assert.equal(page.url(), origin + path)
+  // A renders before its mounted acknowledgement is accepted. Keep it open past the 10 s watchdog.
+  await page.waitForTimeout(11_000)
+  assert.equal(await sketchbook.getByRole('alert').count(), 0, 'A healthy preview must not time out')
+  assert.equal(await sketchbook.locator('iframe').count(), 1, 'The acknowledged preview must stay mounted')
   await sketchbook.getByRole('button', { name: 'Close' }).click()
   assert.equal(await sketchbook.locator('iframe').count(), 0)
   assert.equal(headers.length, 3)
