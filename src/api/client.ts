@@ -12,6 +12,7 @@ export type RequestOptions = {
   headers?: Record<string, string>
   credentials?: RequestCredentials
   redirect?: RequestRedirect
+  cache?: RequestCache
   /** Skip JSON parse for 204 etc. */
   expectEmpty?: boolean
 }
@@ -33,14 +34,14 @@ function buildHeaders(hasJsonBody: boolean, accept = 'application/json'): Record
   return headers
 }
 
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+/** Shared authenticated transport for endpoints that need their own response decoding. */
+export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
   const method = options.method ?? 'GET'
   const hasBody = options.body !== undefined && options.body !== null
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
 
-  let response: Response
   try {
-    response = await fetch(buildUrl(path), {
+    return await fetch(buildUrl(path), {
       method,
       headers: { ...buildHeaders(hasBody && !isFormData), ...options.headers },
       body: hasBody
@@ -51,6 +52,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       signal: options.signal,
       credentials: options.credentials,
       redirect: options.redirect,
+      cache: options.cache,
     })
   } catch (err) {
     const message =
@@ -59,7 +61,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
         : translate(getActiveLocale(), 'error.network.unreachable')
     throw new ApiError({ status: 0, code: 'network_error', message })
   }
+}
 
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await apiResponse(path, options)
   if (response.status === 204 || options.expectEmpty) {
     if (!response.ok) {
       throw await parseApiError(response)
