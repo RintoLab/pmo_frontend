@@ -1,0 +1,302 @@
+// Run after pnpm build. An optional loopback backend must be an empty disposable
+// sandbox with an enabled owner and Multica agent, and the existing web Bearer.
+// Run without MCP_TEST_BACKEND to cover injected failure paths.
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+import { preview } from 'vite'
+
+const backend = process.env.MCP_TEST_BACKEND
+const webBearer = process.env.MCP_TEST_WEB_BEARER || 'fixture-web-bearer'
+if (backend && (!/^http:\/\/127\.0\.0\.1:\d+$/.test(backend) || !process.env.MCP_TEST_WEB_BEARER)) {
+  throw new Error('Live check requires an isolated loopback sandbox and sandbox web Bearer')
+}
+const screenshotDir = process.env.SCREENSHOT_DIR
+if (screenshotDir) mkdirSync(screenshotDir, { recursive: true })
+const server = await preview({
+  configFile: false,
+  preview: { host: '127.0.0.1', port: 0, proxy: backend ? { '/api': { target: backend, changeOrigin: true } } : {} },
+})
+const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+const path = '/api/v1/mcp-tokens'
+const directory = {
+  actors: [
+    { id: 'fixture-human', name: '联调本人', kind: 'human' },
+    { id: 'fixture-agent', name: '联调 Agent', kind: 'agent' },
+  ],
+  tools: [
+    { key: 'tool:project_list', kind: 'tool', name: 'project_list', description: 'List projects', aliases: [] },
+    { key: 'tool:workset_list', kind: 'tool', name: 'workset_list', description: 'List worksets', aliases: ['review_list'] },
+  ],
+  resources: [], resource_templates: [],
+}
+// The real-mode browser-issued secrets are used only in memory, against the loopback MCP endpoint.
+async function invoke(token, method, params = {}) {
+  const version = '2026-07-28'
+  const response = await fetch(`${backend}/mcp/all`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json, text/event-stream',
+      'Content-Type': 'application/json',
+      'Mcp-Protocol-Version': version,
+      'Mcp-Method': method,
+      ...(params.name ? { 'Mcp-Name': params.name } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: randomUUID(), method, params: {
+      ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {} },
+    } }),
+    signal: AbortSignal.timeout(5000),
+    redirect: 'error',
+  })
+  if (response.status !== 200) {
+    await response.body?.cancel()
+    return { status: response.status }
+  }
+  const body = await response.text()
+  const data = response.headers.get('content-type')?.includes('text/event-stream')
+    ? body.split('\n').find((line) => line.startsWith('data: '))?.slice(6) : body
+  return { status: response.status, ...JSON.parse(data) }
+}
+
+async function verifyGrants(token, allowed, denied, tools) {
+  const list = await invoke(token, 'tools/list')
+  assert.equal(list.status, 200)
+  assert.deepEqual(list.result?.tools.map(({ name }) => name).sort(), tools)
+  const accepted = await invoke(token, 'tools/call', { name: allowed, arguments: {} })
+  assert.ok(accepted.status === 200 && accepted.result?.content && !accepted.result.isError, `${allowed} should succeed`)
+  const deniedCall = await invoke(token, 'tools/call', { name: denied, arguments: {} })
+  assert.ok(deniedCall.error && !deniedCall.result, `${denied} must be denied`)
+}
+
+let writes = 0, deletes = 0, fixtureRows = [], failIssue = true, failRevoke = true, managementError
+let expectedIssue
+let browser
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+  const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] })
+  const page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  const consoleMessages = []
+  const pageErrors = []
+  page.on('console', (msg) => consoleMessages.push(msg.text()))
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  const secrets = []
+  const expectAbsent = async () => {
+    assert.equal(await page.getByLabel('Token 明文', { exact: true }).count(), 0)
+    const snapshot = JSON.stringify([await context.storageState({ indexedDB: true }), await page.evaluate(() => [location.href, Object.entries(sessionStorage), document.body.innerText]), consoleMessages, pageErrors])
+    assert.ok(secrets.every((secret) => !snapshot.includes(secret)), 'Plaintext persisted outside the reveal')
+  }
+  const screenshot = async (name, mask = []) => {
+    if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `${name}.png`), animations: 'disabled', mask, maskColor: '#475569' })
+  }
+  await page.route('**/*', async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    if (url.origin !== origin) return route.abort()
+    if (url.pathname.startsWith('/@')) return route.abort()
+    if (url.pathname === '/config.json') {
+      return route.fulfill({ json: { apiToken: webBearer, resourceLinkAllowedHosts: [] }, headers: { 'Cache-Control': 'no-store' } })
+    }
+    if (!url.pathname.startsWith('/api/')) return route.continue()
+    if (!url.pathname.startsWith(path)) return backend ? route.continue() : route.fulfill({ json: { data: [] } })
+    assert.ok(req.headers().authorization === `Bearer ${webBearer}`, 'Expected the existing web Bearer')
+    const method = req.method()
+    if (method === 'POST') {
+      writes++
+      assert.deepEqual(req.postDataJSON(), expectedIssue)
+    }
+    if (method === 'DELETE') deletes++
+    if (backend) return route.continue()
+    const send = (json, status = 200) => route.fulfill({ json, status, headers: { 'Cache-Control': 'no-store' } })
+    if (managementError) return send({ error: managementError === 401 ? 'unauthorized' : 'not_found' }, managementError)
+    if (url.pathname === `${path}/catalog`) return send(directory)
+    if (method === 'GET') return send({ tokens: fixtureRows })
+    if (method === 'POST') {
+      if (failIssue) {
+        failIssue = false
+        return route.abort('failed')
+      }
+      const { actor_id, capability_keys } = req.postDataJSON()
+      const { id, name } = directory.actors.find((actor) => actor.id === actor_id)
+      const newRow = { actor: { id, name }, capability_keys, id: `fixture-public-id-${writes}`,
+        status: 'active', issued_at: '2026-12-03T10:00:00Z', revoked_at: null }
+      fixtureRows.unshift(newRow)
+      return send({ credential: newRow, token: randomUUID() }, 201)
+    }
+    if (failRevoke) {
+      failRevoke = false
+      return send({ error: 'mcp_token_store_unavailable' }, 503)
+    }
+    fixtureRows = fixtureRows.map((item) => url.pathname === `${path}/${item.id}`
+      ? { ...item, status: 'revoked', revoked_at: '2026-12-03T10:01:00Z' }
+      : item)
+    return route.fulfill({ status: 204 })
+  })
+
+  await page.goto(`${origin}/settings/profile`)
+  await page.getByRole('link', { name: 'MCP Token', exact: true }).click()
+  await page.getByText('尚无凭据', { exact: true }).waitFor()
+  const issue = page.getByRole('button', { name: '签发 Token', exact: true })
+  const dialog = page.getByRole('dialog')
+  const search = dialog.getByRole('searchbox')
+  const openForm = async (kind, withGrant = true) => {
+    await issue.click()
+    const select = dialog.getByRole('combobox', { name: '归属 Actor' })
+    assert.ok(await select.evaluate((node) => node === document.activeElement), 'Initial focus should be on the Actor selector')
+    assert.ok(await dialog.getByRole('button', { name: '签发 Token' }).isDisabled())
+    assert.match(await select.locator('optgroup[label="本人"] option').first().textContent(), /^我（.+）$/)
+    const option = select.locator(`optgroup[label="${kind === 'human' ? '本人' : 'Multica Agent'}"] option`).first()
+    const actorId = await option.getAttribute('value')
+    assert.ok(actorId)
+    await select.selectOption(actorId)
+    assert.equal(await dialog.locator('input:checked').count(), 0)
+    const name = kind === 'human' ? 'project_list' : 'workset_list'
+    const query = kind === 'human' ? name : 'review_list'
+    await search.fill(query)
+    const grant = dialog.getByRole('checkbox', { name, exact: true })
+    await grant.waitFor()
+    assert.equal(await dialog.getByRole('checkbox', { name: 'review_list', exact: true }).count(), 0)
+    assert.equal(await dialog.getByText('服务端未注册此类能力。', { exact: true }).count(), 2)
+    if (withGrant) await grant.check()
+    await search.fill('does not exist')
+    await dialog.getByText(`已选择 ${withGrant ? 1 : 0} 项`, { exact: true }).waitFor()
+    await search.fill(query)
+    assert.equal(await grant.isChecked(), withGrant)
+    expectedIssue = { actor_id: actorId, capability_keys: withGrant ? [`tool:${name}`] : [] }
+    return actorId
+  }
+  if (!backend) {
+    await openForm('agent')
+    await dialog.getByRole('button', { name: '签发 Token' }).click()
+    await dialog.getByText(/未收到有效的签发结果/).waitFor()
+    assert.equal(writes, 1)
+    assert.ok(await dialog.getByRole('button', { name: '签发 Token' }).isDisabled())
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+  }
+
+  const agentId = await openForm('agent')
+  const beforeSearch = writes
+  await search.press('Enter')
+  assert.equal(writes, beforeSearch)
+  await screenshot('01-issue-desktop')
+  const success = page.waitForResponse((response) => response.url().endsWith(path) && response.request().method() === 'POST' && response.status() === 201)
+  await dialog.getByRole('button', { name: '签发 Token' }).click()
+  const reply = await success
+  assert.match(reply.headers()['cache-control'] ?? '', /\bno-store\b/)
+  const { credential: agentCredential, token: agentToken } = await reply.json()
+  assert.equal(agentCredential.actor.id, agentId)
+  assert.deepEqual(agentCredential.capability_keys, ['tool:workset_list'])
+  secrets.push(agentToken)
+  const plaintext = dialog.getByLabel('Token 明文', { exact: true })
+  await plaintext.waitFor()
+  assert.ok(agentToken.length > 0 && (await plaintext.inputValue()) === agentToken, 'The one-time field should match the server result')
+  await dialog.getByRole('button', { name: '复制 Token' }).click()
+  await dialog.getByRole('status').getByText('已复制到剪贴板。').waitFor()
+  assert.ok(await page.evaluate(async (expected) => (await navigator.clipboard.readText()) === expected, agentToken), 'Copy must use the current issuance')
+  await page.evaluate(() => navigator.clipboard.writeText(''))
+  await screenshot('02-reveal-masked', [plaintext])
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expectAbsent()
+  await page.getByText(agentCredential.id, { exact: true }).waitFor()
+  await page.getByText('已授予 1 项能力', { exact: true }).click()
+  await page.getByText('tool:workset_list', { exact: true }).waitFor()
+
+  // Drop the owner's reveal by reloading while it is still open.
+  const humanId = await openForm('human')
+  await screenshot('03-owner-desktop')
+  const humanPost = page.waitForResponse((response) => response.url().endsWith(path) && response.request().method() === 'POST' && response.status() === 201)
+  await dialog.getByRole('button', { name: '签发 Token' }).click()
+  const { credential: humanCredential, token: humanToken } = await (await humanPost).json()
+  assert.equal(humanCredential.actor.id, humanId)
+  assert.notEqual(humanId, agentId)
+  assert.deepEqual(humanCredential.capability_keys, ['tool:project_list'])
+  secrets.push(humanToken)
+  await plaintext.waitFor()
+  assert.ok((await plaintext.inputValue()) === humanToken)
+  await page.reload()
+  await page.getByText(humanCredential.id, { exact: true }).waitFor()
+  await expectAbsent()
+
+  if (backend) {
+    await verifyGrants(humanToken, 'project_list', 'workset_list', ['project_list'])
+    await verifyGrants(agentToken, 'workset_list', 'project_list', ['review_list', 'workset_list'])
+    for (const [method, suffix, body] of [
+      ['GET', '/catalog'], ['GET', ''],
+      ['POST', '', { actor_id: humanId, capability_keys: [] }],
+      ['DELETE', `/${encodeURIComponent(agentCredential.id)}`],
+    ]) {
+      const response = await fetch(`${backend}${path}${suffix}`, {
+        method, headers: { Authorization: `Bearer ${humanToken}`, 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+        redirect: 'error', signal: AbortSignal.timeout(5000),
+      })
+      assert.equal(response.status, 401)
+      await response.body?.cancel()
+    }
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const revoke = page.getByRole('button', { name: `撤销 ${humanCredential.actor.name} 的 Token（${humanCredential.id}）` })
+  await revoke.click()
+  await dialog.getByText(humanCredential.id, { exact: true }).waitFor()
+  await dialog.getByText(humanCredential.actor.name, { exact: true }).waitFor()
+  await dialog.getByText('tool:project_list', { exact: true }).waitFor()
+  assert.ok(await dialog.getByRole('button', { name: '取消' }).evaluate((node) => node === document.activeElement), 'Revocation should focus cancel')
+  await screenshot('04-revoke-mobile')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  assert.equal(deletes, 0)
+  if (!backend) {
+    await revoke.click()
+    await dialog.getByRole('button', { name: '撤销', exact: true }).click()
+    await dialog.getByText('凭据存储暂不可用。请稍后刷新清单。').waitFor()
+    assert.equal(deletes, 1)
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  }
+  await revoke.click()
+  await dialog.getByRole('button', { name: '撤销', exact: true }).click()
+  await page.getByText('已撤销', { exact: true }).waitFor()
+  assert.equal(await revoke.count(), 0)
+  await page.getByRole('button', { name: `撤销 ${agentCredential.actor.name} 的 Token（${agentCredential.id}）` }).waitFor()
+  await screenshot('05-list-mobile')
+  if (!backend) {
+    await openForm('human', false)
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async () => { throw new Error('Clipboard permission denied') }
+    })
+    await dialog.getByRole('button', { name: '签发 Token' }).click()
+    await plaintext.waitFor()
+    secrets.push(await plaintext.inputValue())
+    assert.deepEqual(fixtureRows[0].capability_keys, [])
+    await dialog.getByRole('button', { name: '复制 Token' }).click()
+    await dialog.getByRole('status').getByText('无法自动复制。请手动复制所选内容。').waitFor()
+    assert.ok(await plaintext.evaluate((input) => input.selectionStart === 0 && input.selectionEnd === input.value.length))
+    await page.goto(`${origin}/settings/profile`)
+    await page.goBack()
+    await page.getByRole('heading', { name: 'MCP Token', exact: true }).waitFor()
+    await expectAbsent()
+    for (const [status, message] of [
+      [404, '未找到 MCP Token 管理接口。请检查前后端版本是否匹配。'],
+      [401, '需要有效的 PMO 网页凭据。业务 MCP Token 不能用于管理。'],
+    ]) {
+      managementError = status
+      await page.getByRole('button', { name: '刷新清单与目录' }).click()
+      await page.getByText(message).waitFor()
+      assert.ok(await issue.isDisabled())
+      assert.equal(await page.getByRole('heading', { name: '凭据清单' }).count(), 0)
+    }
+  } else {
+    assert.equal((await invoke(humanToken, 'tools/list')).status, 401)
+    await verifyGrants(agentToken, 'workset_list', 'project_list', ['review_list', 'workset_list'])
+    const response = await fetch(`${backend}${path}/${encodeURIComponent(agentCredential.id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${webBearer}` }, redirect: 'error', signal: AbortSignal.timeout(5000) })
+    assert.equal(response.status, 204)
+  }
+  assert.equal(pageErrors.length, 0, 'Browser emitted uncaught exceptions')
+  console.log(`MCP Token browser check passed (${backend ? 'isolated HTTP' : 'fixture errors and lifecycle'}).`)
+} finally {
+  await browser?.close()
+  await new Promise((resolve) => server.httpServer.close(resolve))
+}

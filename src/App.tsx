@@ -9,6 +9,7 @@ import { HomePage } from '@/pages/HomePage'
 import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
 import { FactsPage } from '@/pages/knowledge/FactsPage'
 import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
+import { McpTokensPage } from '@/pages/settings/mcp-tokens/McpTokensPage'
 import { NotificationsPage } from '@/pages/settings/notifications/NotificationsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
@@ -60,6 +61,7 @@ export default function App() {
           <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
           <Route path="publish-webhooks" element={<Navigate to="/settings/notifications?tab=targets" replace />} />
           <Route path="notifications" element={<NotificationsPage />} />
+          <Route path="mcp-tokens" element={<McpTokensPage />} />
           <Route path="feishu-notify" element={<Navigate to="/settings/notifications?tab=targets" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
