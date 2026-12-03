@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { BookOpen, CalendarDays, Files, Filter, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
+import { Bell, BookOpen, CalendarDays, Files, Filter, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
@@ -23,6 +23,7 @@ const destinations = [
   { to: '/planning', label: 'nav.planning', icon: PanelsTopLeft },
   { to: '/calendar', label: 'nav.calendar', icon: CalendarDays },
   { to: '/conversations', label: 'nav.sessions', icon: MessagesSquare },
+  { to: '/notifications', label: 'nav.notifications', icon: Bell },
 ] as const
 
 function isDocumentWorkspacePath(pathname: string): boolean {

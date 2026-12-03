@@ -4,7 +4,29 @@ import { notifications } from './notifications'
 
 const signal = new AbortController().signal
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('notification resource deletion', () => {
+  it.each([
+    ['deleteRule', 'rules'],
+    ['deleteSource', 'inbound-webhooks'],
+    ['deleteTarget', 'targets'],
+  ] as const)('uses the %s resource endpoint and expects no content', async (method, collection) => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(notifications[method]('example/id')).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(`\\/notifications\\/${collection}\\/example%2Fid$`),
+      expect.objectContaining({ method: 'DELETE', body: undefined }))
+  })
+
+  it('does not treat an HTML fallback as a successful deletion', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 200 })))
+    await expect(notifications.deleteRule('rule')).rejects.toMatchObject({ status: 200 })
+  })
+})
 
 describe('independent rule identities', () => {
   it('does not turn an old source/type replacement set into editable rules', async () => {

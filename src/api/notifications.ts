@@ -1,5 +1,5 @@
-import { api } from './client'
-import { ApiError } from './errors'
+import { api, apiResponse } from './client'
+import { ApiError, parseApiError } from './errors'
 import type {
   Attempt,
   EventKey,
@@ -86,7 +86,15 @@ function receivingUrl(value: string | null): string | null {
   }
 }
 
+async function removeResource(collection: string, id: string) {
+  const response = await apiResponse(`${root}/${collection}/${segment(id)}`, { method: 'DELETE' })
+  if (response.status !== 204) throw await parseApiError(response)
+}
+
 export const notifications = {
+  deleteRule: (id: string) => removeResource('rules', id),
+  deleteSource: (id: string) => removeResource('inbound-webhooks', id),
+  deleteTarget: (id: string) => removeResource('targets', id),
   async sources(signal: AbortSignal): Promise<InboundSource[]> {
     const { inbound_webhooks: rows } = await api.get<{ inbound_webhooks: InboundSourceDTO[] }>(`${root}/inbound-webhooks`, signal)
     return rows.map((x) => ({

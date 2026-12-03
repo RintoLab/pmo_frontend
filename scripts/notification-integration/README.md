@@ -1,4 +1,6 @@
-# Notification settings: browser / backend check
+# Notifications: browser / backend check
+
+For RINTO-99, use `node scripts/check-notification-deletion.mjs` after building to test navigation, legacy links, and deletion interactions with browser HTTP fixtures. Fixtures are not API acceptance. With a backend checkout containing the RINTO-98 DELETE APIs, set `VERIFY_NOTIFICATION_DELETION=1` when running the sandbox below to additionally test real DELETE responses and list refreshes, disabled references, retained history, and the removed source URL. Never use production for these checks.
 
 Use a `pmo_backend` checkout containing the RINTO-88 inbound-source / rule `inputs` APIs and migrations. For the UI-only suite run `pnpm build && node scripts/check-notification-settings.mjs` at the frontend root. It uses HTTP fixtures for source creation, copy/refresh and manual copy fallback, instance and legacy rule edits, and the existing QR, keyboard and viewport checks. `SCREENSHOT_DIR` enables screenshots; `CHROME_PATH` overrides Playwright's Chromium executable.
 

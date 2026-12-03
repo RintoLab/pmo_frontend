@@ -10,7 +10,7 @@ import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
 import { FactsPage } from '@/pages/knowledge/FactsPage'
 import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
 import { McpTokensPage } from '@/pages/settings/mcp-tokens/McpTokensPage'
-import { NotificationsPage } from '@/pages/settings/notifications/NotificationsPage'
+import { NotificationsPage } from '@/pages/notifications/NotificationsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
@@ -54,20 +54,29 @@ export default function App() {
         <Route path="calendar" element={<CalendarPage />} />
         <Route path="conversations" element={<ConversationsPage />} />
         <Route path="sessions" element={<Navigate to="/conversations" replace />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="settings/notifications" element={<LegacyNotificationsRedirect />} />
+        <Route path="settings/publish-webhooks" element={<LegacyNotificationsRedirect section="publish-webhooks" />} />
+        <Route path="settings/feishu-notify" element={<LegacyNotificationsRedirect section="feishu-notify" />} />
         <Route path="settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="/settings/profile" replace />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="actors" element={<Navigate to="/settings/profile" replace />} />
           <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
-          <Route path="publish-webhooks" element={<Navigate to="/settings/notifications?tab=targets" replace />} />
-          <Route path="notifications" element={<NotificationsPage />} />
           <Route path="mcp-tokens" element={<McpTokensPage />} />
-          <Route path="feishu-notify" element={<Navigate to="/settings/notifications?tab=targets" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   )
+}
+
+function LegacyNotificationsRedirect({ section }: { section?: 'feishu-notify' | 'publish-webhooks' }) {
+  const { search, hash } = useLocation()
+  if (!section) return <Navigate to={{ pathname: '/notifications', search, hash }} replace />
+  const params = new URLSearchParams(search)
+  params.set('tab', 'targets')
+  return <Navigate to={{ pathname: '/notifications', search: `?${params}`, hash: hash || `#${section}` }} replace />
 }
 
 // Project pages are retired. Keep saved fact links scoped to the original project.

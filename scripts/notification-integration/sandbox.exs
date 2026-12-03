@@ -120,6 +120,72 @@ defmodule NotificationBrowserTest do
     browser("gitea-history", endpoint, receiver)
   end
 
+  if System.get_env("VERIFY_NOTIFICATION_DELETION") == "1" do
+    test "browser verifies notification resource deletion against the real API" do
+      endpoint = listen(RintoPMOWeb.Endpoint, :deletion_endpoint)
+
+      receiver =
+        listen(fn conn, _opts -> Plug.Conn.send_resp(conn, 204, "") end, :deletion_receiver)
+
+      auth = [authorization: "Bearer #{RintoPMO.Actors.configured_token()}"]
+      base = endpoint <> "/api/v1/notifications"
+      type = "gitea.workflow_run.started"
+
+      create = fn resource, attrs ->
+        assert %{status: 201, body: %{"id" => id}} =
+                 Req.post!(base <> "/" <> resource, headers: auth, json: attrs)
+
+        id
+      end
+
+      used_source = create.("inbound-webhooks", %{name: "构建来源"})
+      free_source = create.("inbound-webhooks", %{name: "备用来源"})
+
+      hook = fn name ->
+        create.("targets", %{
+          channel: "webhook",
+          name: name,
+          destination_url: receiver <> "/events"
+        })
+      end
+
+      used_target = hook.("构建接收器")
+      hook.("备用接收器")
+
+      rule = %{
+        name: "已停用的构建规则",
+        enabled: true,
+        inputs: [%{source_id: used_source, type: type}],
+        target_ids: [used_target]
+      }
+
+      used_rule = create.("rules", rule)
+
+      sample =
+        "apps/rinto_pmo_web/test/fixtures/gitea_workflow_run.json"
+        |> File.read!()
+        |> Jason.decode!()
+
+      trigger = fn id ->
+        Req.post!(endpoint <> "/webhooks/" <> id,
+          json: sample,
+          headers: [{"x-gitea-event", "workflow_run"}]
+        )
+      end
+
+      assert %{status: 202} = trigger.(used_source)
+      Oban.drain_queue(queue: :default, with_recursion: true)
+
+      assert %{status: 200} =
+               Req.patch!(base <> "/rules/" <> used_rule, headers: auth, json: %{enabled: false})
+
+      create.("rules", %{rule | name: "无历史的规则", enabled: false})
+
+      browser("delete-resources", endpoint, receiver)
+      assert %{status: 404} = trigger.(free_source)
+    end
+  end
+
   test "browser configures rules, retries one delivery, and safely removes a bot" do
     notify_config = Application.get_env(:rinto_pmo, Notify, [])
     Application.put_env(:rinto_pmo, Notify, req_options: [plug: {Req.Test, __MODULE__}])

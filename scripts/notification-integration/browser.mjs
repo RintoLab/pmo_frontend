@@ -56,8 +56,46 @@ try {
     await dialog.waitFor({ state: 'hidden' })
     await card(name).waitFor()
   }
-  await page.goto(`${origin}/settings/notifications`)
-  if (phase === 'gitea-configure') {
+  await page.goto(`${origin}/notifications`)
+  if (phase === 'delete-resources') {
+    const deleteButton = (kind, name) => btn(`删除${kind}：${name}`)
+    const checkDelete = async (kind, collection, name, status) => {
+      const opener = deleteButton(kind, name)
+      await opener.click()
+      await dialog.getByRole('heading', { name: `删除${kind}：${name}`, exact: true }).waitFor()
+      await btn('取消', dialog).click()
+      await dialog.waitFor({ state: 'hidden' })
+      await opener.click()
+      const response = page.waitForResponse(res => res.request().method() === 'DELETE' &&
+        new URL(res.url()).pathname.startsWith(`/api/v1/notifications/${collection}/`))
+      await btn(`删除${kind}`, dialog).click()
+      const result = await response
+      assert.equal(result.status(), status)
+      if (status === 204) {
+        await dialog.waitFor({ state: 'hidden' })
+        await opener.waitFor({ state: 'detached' })
+      } else {
+        const { error } = await result.json()
+        assert.equal(typeof error.message, 'string')
+        await dialog.getByRole('alert').getByText(error.message, { exact: true }).waitFor()
+        await shot(`delete-${collection}-conflict`)
+        await btn('取消', dialog).click()
+        await dialog.waitFor({ state: 'hidden' })
+        await opener.waitFor()
+      }
+    }
+    await checkDelete('规则', 'rules', '无历史的规则', 204)
+    await checkDelete('规则', 'rules', '已停用的构建规则', 409)
+    await btn('查看发送历史 ›', card('已停用的构建规则')).click()
+    await page.getByText('1 / 1 个目标成功', { exact: true }).waitFor()
+    await btn('← 返回通知规则').click()
+    await btn('输入来源').click()
+    await checkDelete('来源', 'inbound-webhooks', '备用来源', 204)
+    await checkDelete('来源', 'inbound-webhooks', '构建来源', 409)
+    await page.getByRole('button', { name: /输出目标/ }).click()
+    await checkDelete('目标', 'targets', '备用接收器', 204)
+    await checkDelete('目标', 'targets', '构建接收器', 409)
+  } else if (phase === 'gitea-configure') {
     const sourceNames = ['前端仓库 CI', '后端仓库 CI']
     const choices = dialog.getByRole('group', { name: `${sourceNames[0]} · Gitea`, exact: true })
     const otherChoices = dialog.getByRole('group', { name: `${sourceNames[1]} · Gitea`, exact: true })

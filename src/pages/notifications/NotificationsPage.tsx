@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { LegacyPublication } from './LegacyPublication'
 import { assertLegacyPublicationRetired } from './legacyPublication'
 import { Plus } from 'lucide-react'
@@ -9,6 +9,7 @@ import { useFlash } from '@/components/ui/flashContext'
 import { notifications } from '@/api/notifications'
 import { useT } from '@/i18n/context'
 import { RuleEditor } from './RuleEditor'
+import { DeleteResourceDialog, type DeleteRequest } from './DeleteResourceDialog'
 import { History } from './History'
 import { Rules } from './Rules'
 import { Targets } from './Targets'
@@ -21,11 +22,18 @@ export function NotificationsPage() {
   const t = useT()
   const flash = useFlash()
   const [params, setParams] = useSearchParams()
+  const { hash } = useLocation()
   const view = params.get('tab')
   const tab = view === 'sources' || view === 'targets' ? view : 'rules'
   const [history, showHistory] = useState<Rule | null>(null),
     [editor, setEditor] = useState<Rule | 'new' | null>(null)
   const [creatingSource, setCreatingSource] = useState(false)
+  const [deletion, setDeletion] = useState<DeleteRequest | null>(null)
+  const tabControl = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (tab === 'targets' && (hash === '#feishu-notify' || hash === '#publish-webhooks'))
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [hash, tab])
   const opener = useRef<HTMLElement | null>(null)
   const events = useResource(notifications.events)
   const sources = useResource(notifications.sources)
@@ -69,6 +77,7 @@ export function NotificationsPage() {
           <button
             type="button"
             key={k}
+            ref={tab === k ? tabControl : undefined}
             aria-current={tab === k ? 'page' : undefined}
             onClick={() => select(k)}
             className={`flex items-center gap-1 border-b-2 py-2.5 ${tab === k ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'}`}
@@ -108,6 +117,7 @@ export function NotificationsPage() {
                 sources={sources.data ?? []}
                 stale={!catalogReady || rules.loading || !!rules.error}
                 edit={open}
+                onDelete={setDeletion}
                 history={showHistory}
                 toggle={async (r) => {
                   await assertLegacyPublicationRetired(!r.enabled, r.events, r.targetIds, targets.data ?? [])
@@ -127,6 +137,7 @@ export function NotificationsPage() {
             sources={sources.data}
             catalog={events.data}
             ready={!!sources.data && !sources.error}
+            onDelete={setDeletion}
             add={(e) => {
               opener.current = e.currentTarget
               setCreatingSource(true)
@@ -136,7 +147,7 @@ export function NotificationsPage() {
       )}
       {tab === 'targets' && (
         <>
-          <LegacyPublication />
+          <div id="publish-webhooks"><LegacyPublication /></div>
           <ReadState state={targets} />
           <Targets
             targets={targets.data ?? []}
@@ -144,8 +155,28 @@ export function NotificationsPage() {
             refreshRules={rules.reload}
             reload={targets.reload}
             stale={targets.loading || !!targets.error}
+            onDelete={setDeletion}
           />
         </>
+      )}
+      {deletion && (
+        <DeleteResourceDialog
+          request={deletion}
+          close={() => setDeletion(null)}
+          onDeleted={() => {
+            if (deletion.kind === 'source') sources.reload()
+            else {
+              if (deletion.kind === 'rule') rules.reload()
+              targets.reload()
+            }
+            flash.success(t('notifications.resourceDeleted', { name: deletion.name }))
+            setDeletion(null)
+          }}
+          restoreFocus={(removed) => {
+            if (!removed && deletion.opener.isConnected) deletion.opener.focus()
+            else tabControl.current?.focus()
+          }}
+        />
       )}
       {tab === 'sources' && creatingSource && (
         <SourceEditor

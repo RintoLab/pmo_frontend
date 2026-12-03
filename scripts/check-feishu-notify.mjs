@@ -9,7 +9,7 @@ import { preview } from 'vite'
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const legacyPath = '/settings/feishu-notify'
-const targetsPath = '/settings/notifications?tab=targets'
+const targetsPath = '/notifications?tab=targets#feishu-notify'
 const stamp = () => new Date(Date.now() + 300_000).toISOString()
 const fixtureCode = 'binding-fixture-not-a-real-code'
 const fixtureToken = 'fixture-actor-only'
@@ -66,6 +66,7 @@ try {
         json: { apiToken: fixtureToken, resourceLinkAllowedHosts: [] },
       })
       if (!pathname.startsWith('/api/')) return route.continue()
+      if (pathname === '/api/v1/notifications/inbound-webhooks') return route.fulfill({ json: { inbound_webhooks: [] } })
       const catalog = pathname.match(/^\/api\/v1\/notifications\/(events|rules|targets)$/)
       if (catalog) return route.fulfill({ json: { [catalog[1]]: [] } })
       if (!pathname.startsWith('/api/v1/notify/')) return route.fulfill({ json: { data: [] } })
