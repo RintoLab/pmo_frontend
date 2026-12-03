@@ -150,7 +150,21 @@ defmodule NotificationBrowserTest do
       end
 
       used_target = hook.("构建接收器")
-      hook.("备用接收器")
+      free_target = hook.("备用接收器")
+
+      assert %{status: 200} =
+               Req.post!(base <> "/targets/" <> used_target <> "/test", headers: auth)
+
+      assert %{status: 200, body: %{"id" => ^free_target, "version_id" => version_id}} =
+               Req.put!(base <> "/targets/" <> free_target,
+                 headers: auth,
+                 json: %{name: "备用接收器", destination_url: receiver <> "/rotated"}
+               )
+
+      refute version_id == free_target
+
+      binding = bot("飞书示例")
+      create.("targets", %{channel: "feishu", bot_id: binding.id})
 
       rule = %{
         name: "已停用的构建规则",
@@ -183,6 +197,7 @@ defmodule NotificationBrowserTest do
 
       browser("delete-resources", endpoint, receiver)
       assert %{status: 404} = trigger.(free_source)
+      assert {:ok, %{state: "ready"}} = Notify.bot(binding.id)
     end
   end
 

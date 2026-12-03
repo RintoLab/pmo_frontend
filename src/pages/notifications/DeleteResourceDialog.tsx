@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { notifications } from '@/api/notifications'
+import { notificationDeleteBlockers, notifications, type DeleteBlocker } from '@/api/notifications'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
@@ -15,6 +15,7 @@ const deleteResource = {
 type Kind = keyof typeof deleteResource
 type Resource = { id: string; name: string }
 export type DeleteRequest = Resource & { kind: Kind; opener: HTMLElement }
+type DeleteError = { kind: 'conflict'; blockers: DeleteBlocker[] } | { kind: 'notFound' | 'failed' }
 
 export function DeleteResourceButton({ kind, resource, disabled, onDelete }: {
   kind: Kind
@@ -42,7 +43,7 @@ export function DeleteResourceDialog({ request, close, onDeleted, restoreFocus }
 }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<DeleteError | null>(null)
   const pending = useRef(false)
   const removed = useRef(false)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -52,19 +53,16 @@ export function DeleteResourceDialog({ request, close, onDeleted, restoreFocus }
     if (pending.current) return
     pending.current = true
     setBusy(true)
-    setError('')
+    setError(null)
     try {
       await deleteResource[kind](id)
       removed.current = true
       onDeleted()
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        // The notification API only returns display-safe prose in this error envelope.
-        const message = (e.body as { error?: { message?: unknown } } | null)?.error?.message
-        setError(typeof message === 'string' && message.trim() ? message : t('notifications.deleteConflict'))
+        setError({ kind: 'conflict', blockers: notificationDeleteBlockers(e) })
       } else {
-        setError(t(e instanceof ApiError && e.status === 404
-          ? 'notifications.deleteNotFound' : 'notifications.deleteFailed'))
+        setError({ kind: e instanceof ApiError && e.status === 404 ? 'notFound' : 'failed' })
       }
     } finally {
       pending.current = false
@@ -92,7 +90,19 @@ export function DeleteResourceDialog({ request, close, onDeleted, restoreFocus }
       </>}
     >
       <p>{t(`notifications.deleteConfirm.${kind}`)}</p>
-      {error && <p role="alert" className="mt-3 break-words text-destructive">{error}</p>}
+      {error && (
+        <div role="alert" className="mt-3 space-y-1 text-destructive">
+          <p>{t(error.kind === 'conflict' ? 'notifications.deleteConflict'
+            : error.kind === 'notFound' ? 'notifications.deleteNotFound' : 'notifications.deleteFailed')}</p>
+          {error.kind === 'conflict' && error.blockers.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-5">
+              {error.blockers.map(({ kind, count }) => (
+                <li key={kind}>{t(`notifications.deleteBlocker.${kind}`, { n: count })}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </Modal>
   )
 }

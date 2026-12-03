@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from './client'
-import { notifications } from './notifications'
+import { ApiError } from './errors'
+import { notificationDeleteBlockers, notifications } from './notifications'
 
 const signal = new AbortController().signal
 
@@ -20,6 +21,22 @@ describe('notification resource deletion', () => {
     await expect(notifications[method]('example/id')).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledWith(expect.stringMatching(`\\/notifications\\/${collection}\\/example%2Fid$`),
       expect.objectContaining({ method: 'DELETE', body: undefined }))
+  })
+
+  it('reads only positive, known counts from notification deletion conflicts', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      error: {
+        code: 'notification_in_use',
+        message: 'Not user-facing copy',
+        details: { blockers: { rule_selections: 3, receipts: 0, deliveries: '2', tests: 1, other: 5 } },
+      },
+    }, { status: 409 })))
+    const error: unknown = await notifications.deleteTarget('target').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(notificationDeleteBlockers(error as ApiError)).toEqual([
+      { kind: 'rule_selections', count: 3 },
+      { kind: 'tests', count: 1 },
+    ])
   })
 
   it('does not treat an HTML fallback as a successful deletion', async () => {

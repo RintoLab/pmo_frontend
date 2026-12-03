@@ -27,9 +27,9 @@ const rows = {
 const writes = []
 const errors = []
 const blockers = {
-  disabled: '此规则仍有 1 条发送历史。',
-  'used-source': '此来源仍被 1 条已停用的规则引用。',
-  'used-hook': '此目标仍被 1 条已停用的规则引用。',
+  disabled: { counts: { deliveries: 1 }, labels: ['在途或历史投递：1'] },
+  'used-source': { counts: { rule_selections: 1, receipts: 0 }, labels: ['规则选择引用（含已停用规则）：1'] },
+  'used-hook': { counts: { rule_selections: 1, deliveries: 0, tests: 0 }, labels: ['规则选择引用（含已停用规则）：1'] },
 }
 let browser
 try {
@@ -66,7 +66,9 @@ try {
       return send({}, 404)
     }
     if (Object.hasOwn(blockers, id))
-      return send({ error: { code: 'notification_resource_in_use', message: blockers[id] } }, 409)
+      return send({ error: {
+        code: 'notification_in_use', message: 'Not user-facing copy', details: { blockers: blockers[id].counts },
+      } }, 409)
     list.splice(index, 1)
     return route.fulfill({ status: 204 })
   })
@@ -112,7 +114,10 @@ try {
   const blocked = async (kind, name, id, screenshot) => {
     const opener = await openDeletion(kind, name)
     await button(`删除${kind}`, dialog).click()
-    await dialog.getByRole('alert').getByText(blockers[id], { exact: true }).waitFor()
+    const alert = dialog.getByRole('alert')
+    await alert.getByText('此对象仍有引用或历史记录，无法删除。', { exact: true }).waitFor()
+    assert.deepEqual(await alert.getByRole('listitem').allTextContents(), blockers[id].labels)
+    assert.equal(await alert.getByText('Not user-facing copy').count(), 0)
     if (screenshot) await shot(screenshot)
     await button('取消', dialog).click()
     await dialog.waitFor({ state: 'hidden' })
