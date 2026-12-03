@@ -11,7 +11,7 @@ Ecto.Adapters.SQL.Sandbox.mode(RintoPMO.Repo, :manual)
 defmodule NotificationBrowserTest do
   use RintoPMOWeb.ConnCase, async: false
   alias RintoPMO.{Notify, Repo}
-  alias RintoPMO.Notify.{Bot, Vault}
+  alias RintoPMO.Notify.Bot
 
   defp listen(plug, id) do
     pid =
@@ -27,12 +27,11 @@ defmodule NotificationBrowserTest do
   end
 
   defp bot(name) do
-    {:ok, secret} = Vault.seal("fixture", name)
-
     Repo.insert!(%Bot{
       name: name,
       app_id: name,
-      secret: secret,
+      secret: "fixture",
+      secret_plaintext: true,
       open_id: name,
       brand: "feishu",
       state: "ready",
@@ -61,6 +60,17 @@ defmodule NotificationBrowserTest do
 
   test "named Gitea sources keep their copied URLs and route isolated samples by instance" do
     endpoint = listen(RintoPMOWeb.Endpoint, :gitea_endpoint)
+    origin_key = :inbound_webhook_origin
+    previous_origin = Application.fetch_env(:rinto_pmo_web, origin_key)
+    Application.put_env(:rinto_pmo_web, origin_key, endpoint)
+
+    on_exit(fn ->
+      case previous_origin do
+        {:ok, value} -> Application.put_env(:rinto_pmo_web, origin_key, value)
+        :error -> Application.delete_env(:rinto_pmo_web, origin_key)
+      end
+    end)
+
     parent = self()
 
     receiver =
@@ -110,17 +120,10 @@ defmodule NotificationBrowserTest do
     browser("gitea-history", endpoint, receiver)
   end
 
-  @tag :tmp_dir
-  test "browser configures rules, retries one delivery, and safely removes a bot", %{tmp_dir: dir} do
-    key = Path.join(dir, "key")
-    File.write!(key, Base.encode64(:crypto.strong_rand_bytes(32)))
-    File.chmod!(key, 0o600)
-
-    Application.put_env(:rinto_pmo, Notify,
-      enabled: true,
-      key_file: key,
-      req_options: [plug: {Req.Test, __MODULE__}]
-    )
+  test "browser configures rules, retries one delivery, and safely removes a bot" do
+    notify_config = Application.get_env(:rinto_pmo, Notify, [])
+    Application.put_env(:rinto_pmo, Notify, req_options: [plug: {Req.Test, __MODULE__}])
+    on_exit(fn -> Application.put_env(:rinto_pmo, Notify, notify_config) end)
 
     Application.put_env(:rinto_pmo, :event_links, %{"issue" => "https://multica.example/issue/"})
     pid = self()

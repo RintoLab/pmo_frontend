@@ -4,7 +4,7 @@ Use a `pmo_backend` checkout containing the RINTO-88 inbound-source / rule `inpu
 
 The paired check runs Chromium against the **built frontend**, a real loopback Phoenix endpoint, a disposable PostgreSQL/pgvector database and a separate loopback webhook listener. No management response or delivery history is mocked. Only unrelated shell counters and the external Feishu service are substituted. A and B are seeded ready bindings; scanning/registration is covered separately by the browser fixtures, not a real Feishu account.
 
-1. Check out the RINTO-88 backend revision and prepare a **dedicated** disposable PostgreSQL/pgvector instance. Never reuse a shared or production database. Point `DB_HOST`, `DB_USER`, `DB_PASSWORD` at that instance. Verify its identity and connectivity; the backend test configuration uses port 5432. Use its supported Elixir/OTP versions.
+1. Check out `pmo_backend` at the RINTO-88 merge commit (`304845df7e54e5090b843b224dcea4acf9a62c54`, tested with pgvector/pg17) and prepare a **dedicated** disposable PostgreSQL/pgvector instance. Never reuse a shared or production database. Point `DB_HOST`, `DB_USER`, `DB_PASSWORD` at that instance. Verify its identity and connectivity; the backend test configuration uses port 5432. Use its supported Elixir/OTP versions.
 2. Build the frontend (`pnpm install --frozen-lockfile && pnpm build`); install Playwright Chromium if not already present.
 3. From the backend umbrella root:
 
