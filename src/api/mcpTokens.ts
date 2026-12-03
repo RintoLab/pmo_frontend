@@ -2,7 +2,8 @@ import { apiResponse, type RequestOptions } from './client'
 import { ApiError, mapErrorCode } from './errors'
 import { getActiveLocale, translate } from '@/i18n'
 
-export interface McpAgent { id: string; name: string }
+export interface McpActorRef { id: string; name: string }
+export interface McpCatalogActor extends McpActorRef { kind: 'human' | 'agent' }
 export interface McpCapability {
   key: string
   kind: 'tool' | 'resource' | 'resource_template'
@@ -11,14 +12,14 @@ export interface McpCapability {
   aliases: string[]
 }
 export interface McpTokenCatalog {
-  agents: McpAgent[]
+  actors: McpCatalogActor[]
   tools: McpCapability[]
   resources: McpCapability[]
   resource_templates: McpCapability[]
 }
 export interface McpCredential {
   id: string
-  actor: McpAgent
+  actor: McpActorRef
   status: 'active' | 'actor_unavailable' | 'revoked'
   capability_keys: string[]
   issued_at: string
@@ -57,9 +58,14 @@ async function request(suffix: string, status: number, options: RequestOptions):
   return res.json().catch(() => invalid(status))
 }
 
-function agent(x: unknown, status: number): McpAgent {
+function actorRef(x: unknown, status: number): McpActorRef {
   if (!record(x) || typeof x.id !== 'string' || typeof x.name !== 'string') return invalid(status)
   return { id: x.id, name: x.name }
+}
+
+function catalogActor(x: unknown): McpCatalogActor {
+  if (!record(x) || (x.kind !== 'human' && x.kind !== 'agent')) return invalid(200)
+  return { ...actorRef(x, 200), kind: x.kind }
 }
 
 function capabilities(xs: unknown, kind: McpCapability['kind']): McpCapability[] {
@@ -76,15 +82,15 @@ function credential(x: unknown, status: number): McpCredential {
       !(x.revoked_at === null || typeof x.revoked_at === 'string') ||
       !(x.status === 'active' || x.status === 'revoked' || x.status === 'actor_unavailable')) return invalid(status)
   // Project only public fields, including when this object came from the one-time response.
-  return { id: x.id, actor: agent(x.actor, status), status: x.status, capability_keys: x.capability_keys, issued_at: x.issued_at, revoked_at: x.revoked_at }
+  return { id: x.id, actor: actorRef(x.actor, status), status: x.status, capability_keys: x.capability_keys, issued_at: x.issued_at, revoked_at: x.revoked_at }
 }
 
 export const mcpTokens = {
   async catalog(signal?: AbortSignal): Promise<McpTokenCatalog> {
     const data = await request('/catalog', 200, { signal })
-    if (!record(data) || !Array.isArray(data.agents)) return invalid(200)
+    if (!record(data) || !Array.isArray(data.actors)) return invalid(200)
     return {
-      agents: data.agents.map(x => agent(x, 200)),
+      actors: data.actors.map(catalogActor),
       tools: capabilities(data.tools, 'tool'),
       resources: capabilities(data.resources, 'resource'),
       resource_templates: capabilities(data.resource_templates, 'resource_template'),

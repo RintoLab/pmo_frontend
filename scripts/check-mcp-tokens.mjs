@@ -27,7 +27,7 @@ const row = {
   issued_at: '2026-12-03T10:00:00Z', revoked_at: null,
 }
 const directory = {
-  agents: [actor],
+  actors: [{ ...actor, kind: 'agent' }],
   tools: [
     { key: 'tool:project_list', kind: 'tool', name: 'project_list', description: 'List projects', aliases: [] },
     { key: 'tool:workset_list', kind: 'tool', name: 'workset_list', description: 'List worksets', aliases: ['review_list'] },

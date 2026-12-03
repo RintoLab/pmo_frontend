@@ -31,7 +31,7 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
   const secretInput = useRef<HTMLTextAreaElement>(null)
   const revealHeading = useRef<HTMLHeadingElement>(null)
   const nameCounts = new Map<string, number>()
-  for (const agent of catalog.agents) nameCounts.set(agent.name, (nameCounts.get(agent.name) ?? 0) + 1)
+  for (const agent of catalog.actors) nameCounts.set(agent.name, (nameCounts.get(agent.name) ?? 0) + 1)
 
   useEffect(() => {
     // A document restored from the back/forward cache must not reopen the reveal.
@@ -115,7 +115,7 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
               <select ref={firstField} required value={actor} onChange={(event) => setActor(event.target.value)}
                 className="block min-h-9 w-full rounded-md border border-input bg-card px-2 py-1 text-[13px] font-normal text-card-foreground focus-visible:ring-2 focus-visible:ring-ring">
                 <option value="" disabled>{t('mcpTokens.chooseAgent')}</option>
-                {catalog.agents.map((agent) => (
+                {catalog.actors.map((agent) => (
                   <option key={agent.id} value={agent.id}>
                     {(nameCounts.get(agent.name) ?? 0) > 1 ? `${agent.name} (${agent.id})` : agent.name}
                   </option>

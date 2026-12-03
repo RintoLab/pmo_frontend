@@ -32,7 +32,7 @@ export function McpTokensPage() {
   const loading = catalog.status === 'loading' || list.status === 'loading'
   const error = catalog.error ?? list.error
   const unavailable = error && (error.status === 401 || error.status === 404)
-  const canIssue = !loading && !error && !!catalog.data?.agents.length
+  const canIssue = !loading && !error && !!catalog.data?.actors.length
 
   return (
     <div className="min-w-0 space-y-5 text-[13px]">
@@ -49,7 +49,7 @@ export function McpTokensPage() {
       )} />
       {loading && !list.data && <Spinner />}
       {error && <Alert variant="error">{t(tokenError(error, 'read'))}</Alert>}
-      {!loading && !catalog.error && catalog.data?.agents.length === 0 && <Alert>{t('mcpTokens.noAgents')}</Alert>}
+      {!loading && !catalog.error && catalog.data?.actors.length === 0 && <Alert>{t('mcpTokens.noAgents')}</Alert>}
       {list.data && !unavailable && (
         <section className="space-y-3" aria-labelledby="mcp-token-list-heading" aria-busy={list.status === 'loading'}>
           <h2 id="mcp-token-list-heading" className="font-sans text-sm font-semibold">{t('mcpTokens.list')}</h2>

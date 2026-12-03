@@ -17,11 +17,22 @@ afterEach(() => vi.unstubAllGlobals())
 describe('trusted webpage MCP credentials', () => {
   it('loads the live catalog with aliases and empty resource families unchanged', async () => {
     const tool = { key: 'tool:workset_list', kind: 'tool', name: 'workset_list', description: 'Worksets', aliases: ['review_list'] }
-    const catalog = { agents: [actor], tools: [tool], resources: [], resource_templates: [] }
+    const actors = [{ id: 'owner', name: 'Owner', kind: 'human' }, { ...actor, kind: 'agent' }]
+    const catalog = { actors, tools: [tool], resources: [], resource_templates: [] }
     const fetcher = serve(json(catalog))
     const signal = new AbortController().signal
     await expect(mcpTokens.catalog(signal)).resolves.toEqual(catalog)
     expect(fetcher).toHaveBeenCalledWith(root + '/catalog', expect.objectContaining({ method: 'GET', signal, headers: expect.objectContaining({ Authorization: 'Bearer browser-fixture' }), cache: 'no-store' }))
+  })
+
+  it.each([
+    { agents: [actor] }, // v3 is not an A1 catalog
+    { actors: [actor] },
+    { actors: [{ ...actor, kind: 'other' }] },
+    { actors: [{ name: 'Owner', kind: 'human' }] },
+  ])('rejects an incompatible actor directory', async directory => {
+    serve(json({ ...directory, tools: [], resources: [], resource_templates: [] }))
+    await expect(mcpTokens.catalog()).rejects.toMatchObject({ status: 200, code: 'invalid_response' })
   })
 
   it('lists only public fields, including unavailable and revoked entries', async () => {
