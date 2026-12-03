@@ -98,6 +98,15 @@ services:
 
 镜像隔离复验：安装前端依赖并准备本地前后端 release 镜像、项目 smoke 使用的 pgvector 镜像和 Playwright Chromium，运行 `node scripts/check-image-config.mjs <前端镜像> <后端镜像>`（可设 `CHROME_PATH`）。脚本新建临时库、凭据和回环端口，同一浏览器切换 A/B 域名后核对文档引用、REST/WS、缓存和失败状态，结束时移除专用栈和卷。不传部署 env。
 
+## 知识库 v4.2 联调（RINTO-106）
+
+知识库列表和详情只读 `GET /api/v1/knowledge-library`，Habit 和 Fact 共享普通标签、是否已确认和是否归档筛选。前端默认显示未确认、归档不限；Fact 有当前修订和待审更正时仍归入已确认。确认按钮只提交当前展示的代次或候选和预期当前修订。Web 不再提供知识归档或标签写入；常规管理使用原生 MCP。
+
+`/habits/:id`、`/skills/:id`、`/facts?fact=…&evidence=…` 按资源 ID 读取。旧项目级 Fact 列表、检索及项目书签不再支持，不转换为标签或全库查询。Web 不再调用旧知识 REST。
+
+- 浏览器回归（仅假 HTTP 数据）：`pnpm build && node scripts/check-knowledge-confirmation.mjs`。
+- 实服务联调：用 [pmo_backend PR #37](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/37) 的隔离 pgvector 实例。运行 `node scripts/check-knowledge-live.mjs`，设置 `KNOWLEDGE_SANDBOX=1`、回环 `API_PROXY_TARGET=http://127.0.0.1:<port>`、沙箱 `API_TOKEN` 和具备所需知识工具 grant 的沙箱 agent `KNOWLEDGE_MCP_TOKEN`。MCP 凭据不进入浏览器。脚本会创建测试数据，完成后销毁测试库。两套脚本可设置 `CHROME_PATH` 和 `WORKBENCH_SCREENSHOTS`。
+
 ## 飞书通知联调
 
 RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a4f9a89`），接入后端 [PR #8](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/8) 的 `bd6ecf6e161fc8e980ecfde987f1f5d00ebf6127`。

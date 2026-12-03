@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
+import type { ConfirmationStatus } from '@/api/knowledge'
 import { ApiError } from '@/api/errors'
 import { useFlash } from '@/components/ui/flashContext'
 import { useT } from '@/i18n/context'
 
 type ConfirmationAction = {
-  id: 'habit.confirm' | 'fact.confirm' | 'fact.archive'
-  run: () => Promise<unknown>
+  id: 'habit.confirm' | 'fact.confirm' | 'skill.confirm'
+  run: () => Promise<ConfirmationStatus>
 }
 
 type Feedback =
@@ -30,9 +31,9 @@ export function useConfirmationAction(reload: () => Promise<void>) {
     running.current = true
     setBusy(true)
     try {
-      await action.run()
+      const status = await action.run()
+      flash.success(t(status === 'already_confirmed' ? 'knowledge.action.alreadyConfirmed' : 'knowledge.action.confirmed'))
       await reload()
-      flash.success(t('knowledge.action.saved'))
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 409) {

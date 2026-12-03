@@ -28,7 +28,7 @@ export default function App() {
       <Route path="requirements" element={<RequirementsRedirect />} />
       <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />
       <Route path="projects" element={<Navigate to="/" replace />} />
-      <Route path="projects/:slug" element={<LegacyProjectRedirect />} />
+      <Route path="projects/:slug" element={<Navigate to="/" replace />} />
       <Route path="projects/:slug/documents/:docId" element={<LegacyDocumentRedirect />} />
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
@@ -77,16 +77,6 @@ function LegacyNotificationsRedirect({ section }: { section?: 'feishu-notify' | 
   const params = new URLSearchParams(search)
   params.set('tab', 'targets')
   return <Navigate to={{ pathname: '/notifications', search: `?${params}`, hash: hash || `#${section}` }} replace />
-}
-
-// Project pages are retired. Keep saved fact links scoped to the original project.
-function LegacyProjectRedirect() {
-  const { slug = '' } = useParams()
-  const params = new URLSearchParams(useLocation().search)
-  if (params.get('tab') !== 'facts') return <Navigate to="/" replace />
-  params.delete('tab')
-  params.set('project', slug)
-  return <Navigate to={`/facts?${params}`} replace />
 }
 
 function PlanningRoute() {

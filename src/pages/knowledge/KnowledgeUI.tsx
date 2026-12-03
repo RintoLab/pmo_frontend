@@ -2,24 +2,20 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, Clock3 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import type { SourceAudit } from '@/api/knowledge'
+import type { KnowledgeChange, LibraryLabel, SourceAudit } from '@/api/knowledge'
 import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import type { MessageKey } from '@/i18n'
 import { useI18n, useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { ConfirmationActionState } from './useConfirmationAction'
 
-export function KnowledgeError({ error, retry, back, title }: { error: ApiError; retry?: () => void; back?: string; title?: string }) {
+export function KnowledgeError({ error, retry, back }: { error: ApiError; retry?: () => void; back?: string }) {
   const t = useT()
-  const searchTitle = error.code === 'fact_index_updating'
-    ? t('knowledge.fact.indexUpdating')
-    : error.code === 'ai_unavailable'
-      ? t('knowledge.fact.aiUnavailable')
-      : undefined
-
   return (
-    <Alert variant="error" title={title ?? searchTitle}>
+    <Alert variant="error">
       <p className="m-0">{error.summary}</p>
       <p className="m-0 font-mono text-xs">{error.status > 0 ? `HTTP ${error.status} · ` : ''}{error.code}</p>
       {error.status === 401 && <p className="m-0">{t('knowledge.authenticate')}</p>}
@@ -143,20 +139,69 @@ export function Disclosure({
   )
 }
 
+export function RecordLabels({ labels }: { labels: LibraryLabel[] }) {
+  const t = useT()
+  return (
+    <RecordSection title={t('knowledge.labels')}>
+      {labels.length ? (
+        <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+          {labels.map(label => (
+            <li key={label.id} className="min-w-0"><Badge variant="muted" className="whitespace-normal">{label.name} = {label.value}</Badge></li>
+          ))}
+        </ul>
+      ) : <p className="m-0 text-sm text-muted-foreground">{t('knowledge.labels.empty')}</p>}
+    </RecordSection>
+  )
+}
+
+const auditLabels = new Map<string, MessageKey>([
+  ['created', 'knowledge.change.created'],
+  ['edited', 'knowledge.change.edited'],
+  ['corrected', 'knowledge.change.corrected'],
+  ['confirmed', 'knowledge.change.confirmed'],
+  ['archived', 'knowledge.change.archived'],
+  ['label_bound', 'knowledge.change.label_bound'],
+  ['label_unbound', 'knowledge.change.label_unbound'],
+  ['source_reviewed', 'knowledge.change.source_reviewed'],
+])
+
+export function RecordChanges({ changes }: { changes: KnowledgeChange[] }) {
+  const t = useT()
+  return (
+    <RecordSection title={t('knowledge.changes')}>
+      {changes.length === 0 ? <RecordText text={null} /> : (
+        <ul className="m-0 list-none divide-y divide-border p-0">
+          {changes.map((change, index) => (
+            <li key={index} className="space-y-1 py-2">
+              <AuditEvent label={t(auditLabels.get(change.action) ?? 'knowledge.change.other', { action: change.action })}
+                actor={change.operator_id} timestamp={change.performed_at} />
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <span>{change.channel}{change.channel_subject ? ` · ${change.channel_subject}` : ''}</span>
+                {change.version.content_seq != null && (
+                  <Badge variant="muted">{t('knowledge.version', { version: change.version.content_seq })}</Badge>
+                )}
+                {change.version.revision_id && <RevisionId id={change.version.revision_id} />}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </RecordSection>
+  )
+}
+
 export function ConfirmationFeedback({ state, back }: { state: ConfirmationActionState; back: string }) {
   const t = useT()
   return (
     <div className="space-y-2" aria-live="polite">
       {state.feedback?.kind === 'error' && <KnowledgeError error={state.feedback.error} back={back} />}
       {state.feedback?.kind === 'conflict' && (
-        <>
-          <KnowledgeError error={state.feedback.error} />
-          <Alert variant="warning" title={t(state.feedback.actionId === 'fact.confirm' ? 'knowledge.fact.conflict' : 'knowledge.action.conflict')}>
-            <Button size="sm" loading={state.busy} onClick={() => void state.reread()}>
-              {t(state.feedback.actionId === 'fact.confirm' ? 'knowledge.fact.compareAgain' : 'knowledge.action.reload')}
-            </Button>
-          </Alert>
-        </>
+        <Alert variant="warning" title={t(state.feedback.actionId === 'fact.confirm' ? 'knowledge.fact.conflict' : 'knowledge.action.conflict')}>
+          <p className="m-0 font-mono text-xs [overflow-wrap:anywhere]">HTTP 409 · {state.feedback.error.code}</p>
+          <Button className="mt-2" size="sm" loading={state.busy} onClick={() => void state.reread()}>
+            {t(state.feedback.actionId === 'fact.confirm' ? 'knowledge.fact.compareAgain' : 'knowledge.action.reload')}
+          </Button>
+        </Alert>
       )}
       {state.feedback?.kind === 'unknown' && (
         <>

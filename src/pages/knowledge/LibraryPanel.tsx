@@ -7,8 +7,8 @@ import { useT } from '@/i18n/context'
 
 const sections = [
   { to: '/habits', label: 'knowledge.habits', icon: ScrollText },
-  { to: '/skills', label: 'knowledge.skills', icon: Layers },
   { to: '/facts', label: 'knowledge.facts', icon: BookOpen },
+  { to: '/skills', label: 'knowledge.skills', icon: Layers },
 ] as const
 
 export function LibraryPanel({ children }: { children?: ReactNode }) {

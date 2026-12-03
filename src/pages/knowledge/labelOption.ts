@@ -1,5 +1,5 @@
-import type { HabitLabel } from '@/api/knowledge'
+import type { LibraryLabel } from '@/api/knowledge'
 
-export function labelOption({ id, name, value }: HabitLabel) {
+export function labelOption({ id, name, value }: LibraryLabel) {
   return { value: id, label: `${name}=${value}` }
 }
