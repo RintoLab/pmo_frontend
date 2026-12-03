@@ -65,11 +65,12 @@ export function DialogContent({
   children,
   showClose = true,
   alongsideChat = false,
+  viewportAnchored = false,
   onInteractOutside,
   onPointerDownOutside,
   onFocusOutside,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { showClose?: boolean, alongsideChat?: boolean }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & { showClose?: boolean, alongsideChat?: boolean, viewportAnchored?: boolean }) {
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -78,7 +79,10 @@ export function DialogContent({
         <DialogPrimitive.Content
           data-slot="dialog-content"
           className={cn(
-            'relative flex max-h-[min(84dvh,900px)] w-full max-w-[460px] flex-col rounded-[5px] border border-border bg-card shadow-card outline-none motion-reduce:animate-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+            'relative flex max-h-[min(84dvh,900px)] w-full max-w-[460px] flex-col rounded-[5px] border border-border bg-card shadow-card outline-none',
+            // The built-in animations transform the content, so fixed descendants
+            // would be positioned relative to the dialog instead of the viewport.
+            !viewportAnchored && 'motion-reduce:animate-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
             className,
           )}
           {...props}

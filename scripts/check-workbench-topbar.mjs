@@ -12,6 +12,15 @@ const screenshotDir = process.env.WORKBENCH_SCREENSHOTS
 const rule = { id: 'demo', name: 'Publication alert', events: ['document.published'], target_ids: ['hook'], enabled: false }
 const failure = 'unavailable'
 const validation = 'Choose another display name.'
+const requirementProject = { id: 'p1', slug: 'alpha', name: 'Alpha', status: 'active' }
+const requirement = {
+  id: 'example', project_id: 'p1', title: 'Fixture requirement', description: 'Original requirement description.',
+  parent_id: null, child_count: 0, priority: 3, status: 'draft', documents: [], archived_at: null,
+  inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
+  workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
+    estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
+}
+const requirementFailure = 'Requirement update was rejected.'
 const worksetTitle = 'Quarterly planning workspace with a very long title for a narrow screen'
 const documentTitle = 'Review notes for week four and additional follow-up material'
 const worksetDocument = { id: 'notes', title: documentTitle, markdown: 'Example notes', version: 1, updated_at: '2026-11-30T12:00:00Z' }
@@ -25,6 +34,7 @@ try {
   page.setDefaultTimeout(8000)
   const errors = []
   const writes = []
+  const requirementWrites = []
   page.on('pageerror', error => errors.push(error.message))
   await page.routeWebSocket('**/socket/**', () => {})
   await page.route('**/*', async route => {
@@ -46,6 +56,14 @@ try {
       case '/api/v1/actors': return route.request().method() === 'POST'
         ? send({ error: 'validation_error', errors: { name: [validation] } }, 422)
         : send({ data: [] })
+      case '/api/v1/projects': return send({ data: [requirementProject] })
+      case '/api/v1/projects/alpha': return send({ data: requirementProject })
+      case '/api/v1/projects/alpha/requirements/example': {
+        const request = route.request()
+        if (request.method() === 'GET') return send({ data: requirement })
+        requirementWrites.push({ method: request.method(), body: request.postDataJSON() })
+        return send({ error: 'fixture_update_failed', message: requirementFailure }, 503)
+      }
       case '/api/v1/worksets/quarter': return send({ data: workset })
       case '/api/v1/worksets/quarter/documents/notes': return send({ data: worksetDocument })
       default: return url.pathname.startsWith('/api/v1/') ? send({ data: [] }) : route.continue()
@@ -139,6 +157,8 @@ try {
   await page.goto(`${origin}/worksets/quarter/documents/notes`)
   await current.getByText(documentTitle, { exact: true }).waitFor()
   await pageFits()
+  const workspace = trail.getByRole('link', { name: 'Workspace', exact: true })
+  assert.ok(await workspace.evaluate(el => el.scrollWidth <= el.clientWidth), 'Keep Workspace legible at 390px')
   if (screenshotDir) {
     const { y, height } = await bounds(topbar)
     await page.screenshot({ path: join(screenshotDir, 'rinto-83-390-long-breadcrumb.png'), clip: {
@@ -154,8 +174,58 @@ try {
   await trail.getByRole('link', { name: 'Worksets', exact: true }).click()
   await page.waitForURL('**/worksets')
   await current.getByText('Worksets', { exact: true }).waitFor()
+
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(`${origin}/?project=alpha&requirement=example&view=requirements`)
+  const card = page.getByRole('dialog')
+  const modalFlash = card.locator('.workbench-flash-overlay')
+  const modalStatus = modalFlash.getByRole('status')
+  const modalClear = modalFlash.getByRole('button', { name: 'Clear', exact: true })
+  const expectRequirementFlash = async () => {
+    await modalStatus.getByText(requirementFailure, { exact: true }).waitFor()
+    assert.equal(await page.getByText(requirementFailure, { exact: true }).count(), 1)
+    assert.equal(await card.locator('[data-slot="dialog-body"]').getByText(requirementFailure, { exact: true }).count(), 0)
+    const box = await bounds(modalFlash)
+    assert.equal(box.y + box.height, 900, 'Modal feedback must appear in the workbench status row')
+  }
+  await card.getByRole('button', { name: 'Edit title', exact: true }).click()
+  const input = card.getByRole('textbox', { name: 'Title', exact: true })
+  await input.fill('Draft title')
+  await input.press('Enter')
+  await expectRequirementFlash()
+  await shot('rinto-83-1280-requirement-error')
+  await modalStatus.focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await modalClear.evaluate(el => el === document.activeElement), 'Clear must be reachable without leaving the dialog')
+  await page.keyboard.press('Enter')
+  await modalClear.waitFor({ state: 'detached' })
+  assert.equal(await input.inputValue(), 'Draft title', 'Clear must preserve the failed draft')
+  await card.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await card.getByRole('button', { name: requirement.title, exact: true }).waitFor()
+
+  await card.getByRole('button', { name: /^Priority:/ }).click()
+  await page.getByRole('menuitemradio', { name: 'P1 · High', exact: true }).click()
+  await expectRequirementFlash()
+  await modalClear.click()
+  await card.getByRole('button', { name: 'Draft', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'Analyzed', exact: true }).click()
+  await expectRequirementFlash()
+  await modalClear.click()
+  await card.getByRole('button', { name: 'Actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Archive requirement', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: 'Archive requirement', exact: true })
+  await confirmation.getByRole('button', { name: 'Archive requirement', exact: true }).click()
+  await confirmation.waitFor({ state: 'hidden' })
+  await expectRequirementFlash()
+  await modalClear.click()
+  assert.deepEqual(requirementWrites, [
+    { method: 'PATCH', body: { title: 'Draft title' } },
+    { method: 'PATCH', body: { priority: 2 } },
+    { method: 'PATCH', body: { status: 'analyzed' } },
+    { method: 'DELETE', body: null },
+  ])
   assert.deepEqual(errors, [])
-  console.log('Workbench topbar and footer passed: 320–1440px, route updates, ancestor links, success/failure, unchanged body geometry, and keyboard clearing.')
+  console.log('Workbench topbar and footer passed: 320–1440px, route updates, ancestor links, success/failure, unchanged body geometry, keyboard clearing, and requirement card failures.')
 } finally {
   await browser?.close()
   await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()))

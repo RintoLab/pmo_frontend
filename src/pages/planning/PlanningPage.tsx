@@ -77,7 +77,6 @@ export function PlanningPage() {
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null)
   const [movingRequirementId, setMovingRequirementId] = useState<string | null>(null)
   const moveInFlight = useRef(false)
-  const [moveError, setMoveError] = useState<string | null>(null)
 
   const scheduleQuery = useAsync(
     async (signal) => {
@@ -204,7 +203,6 @@ export function PlanningPage() {
       }
     }))
     const message = schedulingErrorMessage(apiError, (id) => titleMap.get(id))
-    setMoveError(message)
     flash.error(message)
     await reloadPlanning()
   }
@@ -215,7 +213,6 @@ export function PlanningPage() {
     if (!task || task.status === 'done' || task.status === 'cancelled') return
     moveInFlight.current = true
     setMovingTaskId(taskId)
-    setMoveError(null)
     try {
       await patchTask(taskId, { planned_start_on: plannedStartOn })
       await reloadPlanning()
@@ -231,7 +228,6 @@ export function PlanningPage() {
     if (moveInFlight.current) return
     moveInFlight.current = true
     setMovingRequirementId(requirementId)
-    setMoveError(null)
     try {
       const { data } = await scheduleRequirement(requirementId, plannedStartOn)
       await reloadPlanning()
@@ -370,11 +366,6 @@ export function PlanningPage() {
               {formatWeekRange(rangeStart, locale)} → {formatWeekRange(addDays(rangeStart, 21), locale)}
             </span>
           </div>
-          {moveError ? (
-            <Alert variant="error" onClose={() => setMoveError(null)}>
-              {moveError}
-            </Alert>
-          ) : null}
           {scheduleQuery.error && scheduleQuery.data ? (
             <Alert variant="warning">{scheduleQuery.error.summary}</Alert>
           ) : null}

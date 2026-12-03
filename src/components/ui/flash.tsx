@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle2, CircleAlert, Info, TriangleAlert } from 'lucide-react'
 import { useT } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
@@ -7,6 +7,10 @@ import { FlashContext, type FlashApi, type FlashInput, type FlashVariant } from 
 type FlashItem = FlashInput & { id: string; variant: FlashVariant }
 
 const FlashItemContext = createContext<FlashItem | null>(null)
+const FlashScopeContext = createContext<{
+  activeModal: string | undefined
+  registerModal: (id: string) => () => void
+} | null>(null)
 const labelKeys: Record<FlashVariant, MessageKey> = {
   error: 'alert.error',
   info: 'alert.info',
@@ -22,6 +26,13 @@ const icons = {
 
 export function FlashProvider({ children }: { children: ReactNode }) {
   const [item, setItem] = useState<FlashItem | null>(null)
+  const [scopes, setScopes] = useState<string[]>([])
+  const registerModal = useCallback((id: string) => {
+    setScopes((current) => [...current, id])
+    return () => setScopes((current) => current.filter((scope) => scope !== id))
+  }, [])
+  const activeModal = scopes.at(-1)
+  const scope = useMemo(() => ({ activeModal, registerModal }), [activeModal, registerModal])
   const idSeq = useRef(0)
   const show = useCallback((input: FlashInput) => {
     const id = `flash-${++idSeq.current}`
@@ -44,12 +55,33 @@ export function FlashProvider({ children }: { children: ReactNode }) {
   }), [show, dismiss, clear])
 
   return <FlashContext.Provider value={api}>
-    <FlashItemContext.Provider value={item}>{children}</FlashItemContext.Provider>
+    <FlashScopeContext.Provider value={scope}>
+      <FlashItemContext.Provider value={item}>{children}</FlashItemContext.Provider>
+    </FlashScopeContext.Provider>
   </FlashContext.Provider>
 }
 
-/** Mounted once in the workbench footer. The live region stays mounted when empty. */
+/** Put the single flash surface in the shell unless a participating modal owns focus. */
 export function FlashViewport() {
+  const scope = useContext(FlashScopeContext)
+  return scope?.activeModal ? null : <FlashContents />
+}
+
+/** Keep flash keyboard- and screen-reader-accessible inside Radix's focus scope,
+ * while pinning it visually to the workbench status row, not the modal body. */
+export function ModalFlashViewport() {
+  const id = useId()
+  const scope = useContext(FlashScopeContext)
+  const registerModal = scope?.registerModal
+  useLayoutEffect(() => registerModal?.(id), [id, registerModal])
+
+  if (scope?.activeModal !== id) return null
+  return <div className="workbench-flash-overlay workbench-status fixed inset-s-0 bottom-0 z-10 flex w-max max-w-[calc(100%-0.5rem)] items-center pl-2">
+    <FlashContents />
+  </div>
+}
+
+function FlashContents() {
   const t = useT()
   const item = useContext(FlashItemContext)
   const dismiss = useContext(FlashContext)?.dismiss

@@ -72,7 +72,6 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   }, [editing])
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [archiving, setArchiving] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const busy = saving || prioritizing || archiving || openingChat
   const refresh = async () => { cards.changed() }
@@ -82,7 +81,6 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
     if (!openConversation || !query.data || busy) return
     chatFocusKey.current = focusKey
     setOpeningChat(true)
-    setActionError(null)
     try {
       const { requirement, project } = query.data
       const opened = await openConversation({
@@ -93,7 +91,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       }, prompt ? `Requirement ID: ${id}\n\n${prompt}` : undefined)
       if (opened) setAlongsideChat(true)
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.summary : t('common.unknownError'))
+      flash.error(err instanceof ApiError ? err.summary : t('common.unknownError'))
     } finally { setOpeningChat(false) }
   }
 
@@ -105,13 +103,12 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       return
     }
     setSaving(true)
-    setActionError(null)
     try {
       await updateRequirement(slug, id, { title: nextTitle })
       setEditing(false)
       await refresh()
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -119,12 +116,11 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
 
   async function setPriority(priority: TaskPriority) {
     setPrioritizing(true)
-    setActionError(null)
     try {
       await updateRequirement(slug, id, { priority })
       await refresh()
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
     } finally {
       setPrioritizing(false)
     }
@@ -132,12 +128,11 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
 
   async function setStatus(status: NonNullable<RequirementUpdateInput['status']>) {
     setSaving(true)
-    setActionError(null)
     try {
       await updateRequirement(slug, id, { status })
       await refresh()
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -145,12 +140,11 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
 
   async function archive() {
     setArchiving(true)
-    setActionError(null)
     try {
       await archiveRequirement(slug, id)
       await refresh()
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.summary : t('requirements.archiveFailed'))
+      flash.error(err instanceof ApiError ? err.summary : t('requirements.archiveFailed'))
     } finally {
       setArchiving(false)
       setConfirmArchive(false)
@@ -176,6 +170,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   return <>
     <Modal
       open
+      workbenchFlash
       alongsideChat={alongsideChat}
       onOpenAutoFocus={(event) => {
         // Switching Radix's modal mode remounts its content. Resolve the new
@@ -199,7 +194,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         }
         if (editing) {
           event.preventDefault()
-          if (!saving && !event.isComposing) { setEditing(false); setActionError(null) }
+          if (!saving && !event.isComposing) setEditing(false)
         }
       }}
       className="overflow-hidden max-h-[84dvh] sm:max-w-[1040px]"
@@ -219,7 +214,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             {saving ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Check aria-hidden className="size-4" />}
           </Button>
           <Button variant="ghost" size="icon" title={t('common.cancel')} aria-label={t('common.cancel')}
-            disabled={saving} onClick={() => { setEditing(false); setActionError(null) }}><X aria-hidden className="size-4" /></Button>
+            disabled={saving} onClick={() => setEditing(false)}><X aria-hidden className="size-4" /></Button>
         </span> : <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
           <button type="button" title={t('requirements.copyLink')} aria-description={t('requirements.copyLink')}
             className="min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
@@ -232,7 +227,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
               }
             }}>{requirement.title}</button>
           {editable ? <button ref={titleEditButton} type="button" title={t('requirements.editTitle')} aria-label={t('requirements.editTitle')}
-            disabled={busy} onClick={() => { setTitleDraft(requirement.title); setActionError(null); setEditing(true) }}
+            disabled={busy} onClick={() => { setTitleDraft(requirement.title); setEditing(true) }}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-heading focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
             <Pencil aria-hidden className="size-3.5" />
           </button> : null}
@@ -267,9 +262,8 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         </DropdownMenu> : null}
       </> : undefined}
     >
-      {errorPanel || actionError || requirement.archived_at ? <div className="shrink-0 space-y-2 px-5 pt-4 md:px-7">
+      {errorPanel || requirement.archived_at ? <div className="shrink-0 space-y-2 px-5 pt-4 md:px-7">
         {errorPanel}
-        {actionError ? <Alert variant="error">{actionError}</Alert> : null}
         {requirement.archived_at ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
       </div> : null}
       <div className="grid md:min-h-0 md:grid-cols-[minmax(0,1fr)_250px] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -320,6 +314,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
     </Modal>
     <ConfirmDialog
         open={confirmArchive}
+        workbenchFlash
         title={t('requirements.archive')}
         confirmLabel={t('requirements.archive')}
         loading={archiving}

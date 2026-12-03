@@ -18,6 +18,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   onCloseAutoFocus,
+  workbenchFlash,
 }: {
   open: boolean
   title: string
@@ -31,11 +32,13 @@ export function ConfirmDialog({
   onConfirm: () => void
   onCancel: () => void
   onCloseAutoFocus?: (event: Event) => void
+  workbenchFlash?: boolean
 }) {
   const t = useT()
   return (
     <Modal
       open={open}
+      workbenchFlash={workbenchFlash}
       title={title}
       onCloseAutoFocus={onCloseAutoFocus}
       onClose={() => {

@@ -11,16 +11,18 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { PlanningPage } from '/src/pages/planning/PlanningPage.tsx';
-import { FlashProvider } from '/src/components/ui/flash.tsx';
+import { FlashProvider, FlashViewport } from '/src/components/ui/flash.tsx';
 import { RequirementCardsProvider } from '/src/pages/requirements/RequirementCardsProvider.tsx';
 import { I18nContext } from '/src/i18n/context.ts';
 import { translate, setActiveLocale } from '/src/i18n/index.ts';
 import '/src/index.css';
 const locale = new URLSearchParams(location.search).get('locale') || 'zh-CN';
 setActiveLocale(locale);
-createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter, null,
-  React.createElement(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}},
-    React.createElement(FlashProvider, null, React.createElement(RequirementCardsProvider, null, React.createElement(PlanningPage))))));
+const h = React.createElement;
+createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
+  h(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}},
+    h(FlashProvider, null, h(RequirementCardsProvider, null, h('main', null, h(PlanningPage))),
+      h('footer', {className: 'workbench workbench-status fixed inset-x-0 bottom-0 flex'}, h(FlashViewport))))));
 </script></body></html>`
 const server = await createServer({
   mode: 'test',
@@ -58,8 +60,9 @@ try {
   })
   const requirements = [req('Parent'), req('Child', 'Parent', 'analyzed'), req('Leaf', 'Child', 'active'), req('Sibling', 'Parent'), req('Other', null, 'draft', otherProject)]
 
-  async function scenario({ mode = 'success', locale = 'zh-CN' } = {}) {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  async function scenario({ mode = 'success', locale = 'zh-CN', viewport = { width: 1440, height: 1000 } } = {}) {
+    const page = await browser.newPage({ viewport })
+    page.setDefaultTimeout(8000)
     await page.routeWebSocket('**/socket/**', () => {})
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
@@ -87,6 +90,13 @@ try {
           return reply({ data: { requirement_id: target, planned_start_on: body.planned_start_on, tasks: updates.map((row) => rows.find((updated) => updated.id === row.id)), skipped: [{ task_id: 'Existing', reason: 'already_scheduled' }] } })
         }
         const id = path.split('/')[2]
+        if (mode === 'task-conflict') {
+          if (request.method() === 'DELETE') return reply({ error: 'fixture_delete_failed', message: 'Task deletion was rejected.' }, 503)
+          return reply({ error: 'dependency_out_of_order', message: 'Conflict', details: {
+            task_id: id, planned_start_on: body.planned_start_on,
+            depends_on_id: 'Existing', depends_on_planned_start_on: '2026-11-01',
+          } }, 422)
+        }
         rows = rows.map((row) => row.id === id ? { ...row, ...body } : row)
         return reply({ data: rows.find((row) => row.id === id) })
       }
@@ -178,13 +188,64 @@ try {
     const s = await scenario({ mode })
     s.release()
     await s.drag(s.header('Parent'), s.day)
-    await s.page.getByText(mode === 'empty' ? /没有可加入的任务/ : /前置《External》排在/).first().waitFor()
+    const feedback = mode === 'empty' ? /没有可加入的任务/ : /前置《External》排在/
+    const footer = s.page.getByRole('contentinfo')
+    await footer.getByRole('status').getByText(feedback).waitFor()
+    assert.equal(await s.page.getByText(feedback).count(), 1)
+    assert.equal(await s.page.getByRole('main').getByText(feedback).count(), 0)
+    await footer.getByRole('button', { name: '清除', exact: true }).press('Enter')
+    await footer.locator('[data-slot="flash"]').waitFor({ state: 'detached' })
     assert.match(await s.header('Parent').innerText(), /待加入 3 条任务/)
     assert.equal(s.rows().filter((row) => row.planned_start_on).length, 1)
     assert.equal(s.writes.length, 1)
     assert.equal(s.errors.length, 0, s.errors.join('\n'))
     await s.page.close()
     console.log(`PASS ${mode}, no optimistic partial updates`)
+  }
+  // Editing and deleting in a modal must leave the screen-bottom flash within its focus trap.
+  {
+    const s = await scenario({ mode: 'task-conflict', locale: 'en-US', viewport: { width: 390, height: 844 } })
+    await s.expand('Parent'); await s.expand('Child'); await s.expand('Leaf')
+    await s.group('Leaf').locator('article').filter({ hasText: /^Estimated/ }).getByRole('button').click()
+    const dialog = s.page.getByRole('dialog')
+    await dialog.getByRole('button', { name: /Current plan/ }).click()
+    const date = s.page.locator('input[type="date"]')
+    await date.fill('2026-10-21')
+    await date.press('Escape')
+    const statusRow = s.page.locator('.workbench-flash-overlay')
+    const flashMessage = statusRow.getByRole('status').getByText(/Existing/)
+    await flashMessage.waitFor()
+    assert.equal(await dialog.locator('[data-slot="dialog-body"]').getByText(/Existing/).count(), 0)
+    assert.equal(await s.page.locator('[data-slot="flash"]').count(), 1)
+    const box = await statusRow.boundingBox()
+    assert.equal(box.y + box.height, 844)
+    assert.ok(box.x + box.width <= 390)
+    if (process.env.PLANNING_ERROR_SCREENSHOT) {
+      await s.page.screenshot({ path: process.env.PLANNING_ERROR_SCREENSHOT, animations: 'disabled' })
+    }
+    const clear = statusRow.getByRole('button', { name: 'Clear', exact: true })
+    await statusRow.getByRole('status').focus()
+    await s.page.keyboard.press('ArrowRight')
+    await s.page.waitForFunction(() => document.querySelector('.workbench-flash-overlay [role="status"]').scrollLeft > 0)
+    await s.page.keyboard.press('Tab')
+    assert.ok(await clear.evaluate(el => el === document.activeElement))
+    await s.page.keyboard.press('Space')
+    await flashMessage.waitFor({ state: 'detached' })
+    assert.equal(s.rows().find(row => row.id === 'Estimated').planned_start_on, null)
+    await dialog.getByRole('button', { name: 'Delete task', exact: true }).click()
+    const confirm = s.page.getByRole('dialog', { name: 'Delete task', exact: true })
+    await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+    await confirm.getByRole('status').getByText('Task deletion was rejected.', { exact: true }).waitFor()
+    await confirm.getByRole('button', { name: 'Clear', exact: true }).click()
+    await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await confirm.waitFor({ state: 'hidden' })
+    assert.deepEqual(s.writes, [
+      { path: '/tasks/Estimated', method: 'PATCH', body: { planned_start_on: '2026-10-21' } },
+      { path: '/tasks/Estimated', method: 'DELETE', body: null },
+    ])
+    assert.deepEqual(s.errors, [])
+    await s.page.close()
+    console.log('PASS task-detail scheduling failure and nested delete failure are bottom-only, focusable and clearable')
   }
   // Expand tasks, details, project filtering and individual task scheduling/unscheduling.
   {
