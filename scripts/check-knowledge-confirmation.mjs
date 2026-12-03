@@ -13,6 +13,8 @@ const habit = { id: 'h1', body: 'Preserve verification evidence', reference: 'SC
   archived_at: timestamp, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null,
   skills: [{ id: 's1', name: 'Recorded skill', artifact_ref: 'https://example.test/skill' }] }
 const project = { id: 'p1', slug: 'sandbox', name: 'Test project', status: 'active', description: '' }
+const secondProject = { ...project, id: 'p2', slug: 'another', name: 'Another project' }
+const archivedProject = { ...project, id: 'p3', slug: 'retired', name: 'Retired project', status: 'archived' }
 const revision = (id, base, confirmed = false) => ({
   id, base_revision_id: base, statement: `Statement ${id}`, evidence: `https://example.test/${id}`,
   proposed_at: timestamp, proposed_via: source, state: confirmed ? 'current' : 'pending', confirmed_at: confirmed ? timestamp : null, confirmed_by: confirmed ? 'human-1' : null,
@@ -25,6 +27,16 @@ const first = fact('first', 'First registration example', null, [revision('F', n
 const concurrent = fact('parallel', 'Parallel correction example', revision('A', null, true), [revision('B', 'A'), revision('C', 'A')])
 concurrent.history.push({ ...revision('H', null, true), state: 'historical' })
 const facts = [first, concurrent]
+const second = { ...fact('second', 'Parallel fact in another project', revision('Other', null, true), [revision('Other-pending', 'Other')]),
+  project_id: secondProject.id }
+const archived = { ...fact('retired-fact', 'Historical reference', revision('Retired', null, true), []),
+  project_id: archivedProject.id, archived_at: timestamp, history: [{ ...revision('Retired-history', null, true), state: 'historical' }] }
+const factsByProject = { p1: facts, p2: [second], p3: [archived] }
+const projectLabel = { id: '6adbc679-3e4f-4132-93d3-9f6abbb242ab', name: 'project', value: 'sandbox' }
+const topicLabel = { id: 'd5bd141a-14b1-4fac-9247-ac3c58ca8f6a', name: 'topic', value: 'verification' }
+const unusedLabel = { id: 'fb1bb797-ee0b-48c2-9b83-46f7c7263300', name: 'topic', value: 'unused' }
+const labels = [projectLabel, topicLabel, unusedLabel]
+const bindings = { [projectLabel.id]: [second.id], [topicLabel.id]: [first.id, archived.id] }
 const actions = []
 const sessionRequests = []
 let rejectHabit = true
@@ -113,31 +125,46 @@ const server = createServer(async (req, res) => {
       }
     }
     if (path === '/projects/sandbox') return data(project)
-    if (path === '/projects') return data([project])
+    if (path === '/projects/retired') return data(archivedProject)
+    if (path === '/projects') return data([project, secondProject])
+    if (path === '/facts') {
+      if (req.headers.authorization !== 'Bearer fixture-shared-token') return fail(401, 'unauthorized')
+      const labelId = url.searchParams.get('label_id')
+      assert(Array.from(url.searchParams.keys()).every(key => key === 'label_id'))
+      if (labelId !== null && !/^[a-f\d-]{36}$/i.test(labelId)) return fail(422, 'validation_error')
+      const all = Object.values(factsByProject).flat()
+      return send(200, labelId === null ? all : all.filter(item => bindings[labelId]?.includes(item.id)))
+    }
+    if (path.startsWith('/projects/') && !path.includes('/facts')) return fail(404, 'not_found')
     if (path === '/habits') {
       const confirmed = url.searchParams.get('confirmed')
       const archived = url.searchParams.get('archived')
       return send(200, [habit].filter((item) => (confirmed === null || confirmed === Boolean(item.confirmed_at).toString()) &&
         (archived === null || archived === Boolean(item.archived_at).toString())))
     }
-    if (path === '/labels' || path === '/habits/h1/labels') return send(200, [])
+    if (path === '/labels') return send(200, labels)
+    if (path === '/habits/h1/labels') return send(200, [])
     if (path === '/habits/h1') return send(200, habit)
     if (path === '/skills') return send(200, habit.skills)
     if (path === '/skills/s1') return send(200, { ...habit.skills[0], habits: [habit] })
-    if (path === '/projects/p1/facts/search') {
-      const q = url.searchParams.get('q')
-      if (q === 'index') return fail(503, 'fact_index_updating')
-      if (q === 'offline') return fail(503, 'ai_unavailable')
-      return send(200, facts.filter((item) => item.current && !item.archived_at && item.subject.includes(q))
-        .map((item) => ({
-          fact_id: item.id, revision_id: item.current.id, subject: item.subject,
-          statement: item.current.statement, applies_to: item.applies_to,
-          evidence: { fact_id: item.id, revision_id: item.current.id },
-        })))
-    }
-    if (path === '/projects/p1/facts') return send(200, url.searchParams.has('state') ? facts.filter((item) => item.pending.length) : facts)
-    if (path.startsWith('/projects/p1/facts/')) {
-      const record = facts.find((item) => path.endsWith('/' + item.id))
+    const factRoute = /^\/projects\/([^/]+)\/facts(?:\/([^/]+))?$/.exec(path)
+    if (factRoute) {
+      const [, projectId, target] = factRoute
+      const scoped = factsByProject[projectId]
+      if (!scoped) return fail(404, 'not_found')
+      if (!target) return send(200, url.searchParams.has('state') ? scoped.filter((item) => item.pending.length) : scoped)
+      if (target === 'search') {
+        const q = url.searchParams.get('q')
+        if (q === 'index') return fail(503, 'fact_index_updating')
+        if (q === 'offline') return fail(503, 'ai_unavailable')
+        return send(200, scoped.filter((item) => item.current && !item.archived_at && item.subject.includes(q))
+          .map((item) => ({
+            fact_id: item.id, revision_id: item.current.id, subject: item.subject,
+            statement: item.current.statement, applies_to: item.applies_to,
+            evidence: { fact_id: item.id, revision_id: item.current.id },
+          })))
+      }
+      const record = scoped.find(item => item.id === target)
       return record ? send(200, record) : fail(404, 'not_found')
     }
     return data([])
@@ -164,6 +191,12 @@ try {
   const archive = (tab) => tab.getByRole('button', { name: 'Archive this fact', exact: true })
   const icons = page.getByRole('navigation', { name: 'Main navigation' })
   const panel = page.getByRole('complementary', { name: 'Context panel' })
+  const library = (tab) => tab.getByRole('navigation', { name: 'Knowledge library', exact: true })
+  const labelPicker = panel.getByRole('button', { name: 'Filter by label' })
+  const pickLabel = async (name) => {
+    await labelPicker.press('Enter')
+    await page.getByRole('menuitemradio', { name, exact: true }).press('Enter')
+  }
   const trail = page.getByRole('navigation', { name: 'Workbench path' })
   const capture = (tab, name) => process.env.WORKBENCH_SCREENSHOTS && tab.screenshot({
     path: resolve(process.env.WORKBENCH_SCREENSHOTS, `${name}.png`), animations: 'disabled',
@@ -177,7 +210,7 @@ try {
   }
   const habitConfirm = page.locator('[data-action-id="habit.confirm"]')
   await page.goto(origin + '/skills')
-  await icons.getByRole('link', { name: 'Habits', exact: true }).click()
+  await icons.getByRole('link', { name: 'Knowledge library', exact: true }).click()
   await panel.getByRole('link', { name: 'Recorded skills' }).waitFor()
   await page.getByRole('link', { name: habit.body }).waitFor()
   await page.getByRole('link', { name: habit.body }).click()
@@ -207,12 +240,147 @@ try {
   await checkText(page, 'SCENE-42')
   console.log('PASS habit confirmation without a session; 401 is not success; archive state and historical actor remain')
 
-  await panel.getByRole('link', { name: 'Project facts' }).click()
-  await page.getByLabel('Select a project').click()
-  await page.getByRole('menuitemradio', { name: 'Test project' }).click()
-  await trail.getByText('Pending confirmation', { exact: true }).waitFor()
-  await checkText(page, 'First registration')
-  await checkText(page, 'Correction pending')
+  const knowledgeRequests = []
+  page.on('request', request => {
+    const { pathname, search } = new URL(request.url())
+    if (/^\/api\/v1\/(facts|labels|projects)(\/|$)/.test(pathname)) knowledgeRequests.push(pathname + search)
+  })
+  const libraryLink = (name) => library(page).getByRole('link', { name, exact: true })
+  const checkLibrary = async (current) => {
+    await libraryLink(current).and(page.locator('[aria-current="page"]')).waitFor()
+    assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Recorded skills', 'Facts'])
+  }
+  const main = page.getByRole('main')
+  const factRows = () => main.getByRole('list').getByRole('link')
+  const backToList = page.getByRole('link', { name: 'Back to list', exact: true })
+
+  await checkLibrary('Habits')
+  await libraryLink('Facts').click()
+  await checkLibrary('Facts')
+  await checkText(main, archived.subject)
+  await labelPicker.waitFor()
+  assert.equal(await labelPicker.textContent(), 'All')
+  assert.equal(await main.getByRole('button', { name: 'Filter by label' }).count(), 0)
+  assert.equal(await factRows().count(), 4)
+  await checkText(main, 'Archived')
+  assert.equal(await main.getByLabel('Select a project').count(), 0)
+  assert.equal(await main.getByLabel('Question to look up').count(), 0)
+  assert.equal(await main.getByRole('link', { name: 'Pending confirmation' }).count(), 0)
+  assert.equal(new URL(page.url()).search, '')
+  assert.deepEqual(knowledgeRequests.sort(), ['/api/v1/facts', '/api/v1/labels'])
+  await capture(page, 'facts-library-desktop')
+
+  await pickLabel('project=sandbox')
+  await page.waitForURL(`**/facts?label_id=${projectLabel.id}`)
+  await main.getByRole('link', { name: new RegExp(first.subject) }).waitFor({ state: 'hidden' })
+  await main.getByRole('link', { name: new RegExp(second.subject) }).waitFor()
+  assert.equal(await factRows().count(), 1)
+  assert.equal(new URL(page.url()).search, `?label_id=${projectLabel.id}`)
+  assert.equal(knowledgeRequests.at(-1), `/api/v1/facts?label_id=${projectLabel.id}`)
+  await factRows().first().click()
+  await main.getByRole('heading', { name: second.subject }).waitFor()
+  await checkLibrary('Facts')
+  assert.equal(knowledgeRequests.at(-1), `/api/v1/projects/p2/facts/${second.id}`)
+  await backToList.click()
+  await main.getByRole('link', { name: new RegExp(second.subject) }).waitFor()
+  assert.equal(new URL(page.url()).search, `?label_id=${projectLabel.id}`)
+  assert.equal(await factRows().count(), 1)
+
+  await pickLabel('topic=verification')
+  await checkText(main, first.subject)
+  await checkText(main, archived.subject)
+  assert.equal(await factRows().count(), 2)
+  const clearChip = main.getByRole('button', { name: /^Clear label filter:/ })
+  const results = main.getByRole('region', { name: 'Facts', exact: true })
+  assert.equal(await clearChip.count(), 0)
+  await capture(page, 'facts-label-sidebar-desktop')
+  await panel.getByRole('button', { name: 'Hide context panel', exact: true }).press('Enter')
+  await panel.waitFor({ state: 'hidden' })
+  await clearChip.waitFor()
+  assert.equal(await clearChip.textContent(), 'topic=verification')
+  assert.equal(await factRows().count(), 2)
+  await capture(page, 'facts-label-collapsed-desktop')
+  await clearChip.press('Enter')
+  await main.getByRole('link', { name: new RegExp(second.subject) }).waitFor()
+  assert.equal(await factRows().count(), 4)
+  assert.equal(await results.evaluate(node => node === document.activeElement), true)
+  assert.equal(new URL(page.url()).search, '')
+  await page.getByRole('button', { name: 'Show context panel', exact: true }).press('Enter')
+  await labelPicker.waitFor()
+  assert.equal(await labelPicker.textContent(), 'All')
+  await pickLabel('topic=verification')
+  await main.getByRole('link', { name: new RegExp(second.subject) }).waitFor({ state: 'hidden' })
+  await checkText(main, archived.subject)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await clearChip.waitFor()
+  await capture(page, 'facts-label-collapsed-mobile')
+  assert.equal(await main.evaluate(node => node.scrollWidth), await main.evaluate(node => node.clientWidth))
+  const factsMobileToggle = page.getByRole('button', { name: 'Context panel', exact: true })
+  await factsMobileToggle.press('Enter')
+  await labelPicker.waitFor()
+  assert.equal(await clearChip.count(), 0)
+  assert.equal(await labelPicker.textContent(), 'topic=verification')
+  await capture(page, 'facts-label-sidebar-mobile')
+  await pickLabel('topic=unused')
+  await labelPicker.and(page.locator(':focus')).waitFor()
+  await labelPicker.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  await factsMobileToggle.and(page.locator(':focus')).waitFor()
+  await checkText(main, 'No matching facts')
+  assert.equal(await clearChip.textContent(), 'topic=unused')
+  assert.equal(knowledgeRequests.at(-1), `/api/v1/facts?label_id=${unusedLabel.id}`)
+  await clearChip.press('Enter')
+  await main.getByRole('link', { name: new RegExp(second.subject) }).waitFor()
+  assert.equal(await factRows().count(), 4)
+  assert.equal(await results.evaluate(node => node === document.activeElement), true)
+  assert.equal(new URL(page.url()).search, '')
+  await page.setViewportSize(desktop)
+  console.log('PASS Facts sidebar filter, collapsed label removal, and mobile panel dismissal/focus')
+  assert(!knowledgeRequests.some(path => /^\/api\/v1\/projects(?:\?|$)/.test(path)))
+
+  await libraryLink('Recorded skills').click()
+  await checkLibrary('Recorded skills')
+  await libraryLink('Habits').click()
+  await checkLibrary('Habits')
+  await libraryLink('Recorded skills').click()
+  await libraryLink('Facts').click()
+  await libraryLink('Habits').click()
+  await checkLibrary('Habits')
+
+  await page.goto(origin + '/facts?label_id=invalid')
+  await checkText(main, 'HTTP 422 · validation_error')
+  await pickLabel('All')
+  await checkText(main, second.subject)
+
+  await page.goto(origin + '/facts?project=missing&fact=parallel')
+  await checkText(main, 'HTTP 404 · not_found')
+  await checkLibrary('Facts')
+  assert.equal(await factRows().count(), 0)
+
+  await page.goto(origin + `/facts?project=sandbox&facts=search&factQuery=Parallel&fact=${concurrent.id}&evidence=H`)
+  await main.getByRole('heading', { name: concurrent.subject }).waitFor()
+  await checkLibrary('Facts')
+  assert.equal(await main.getByLabel('Select a project').count(), 0)
+  await page.locator('details[open]').getByRole('link', { name: 'https://example.test/H' }).waitFor()
+  await backToList.click()
+  await checkText(main, concurrent.subject)
+  assert.equal(await page.getByLabel('Question to look up').inputValue(), 'Parallel')
+  assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { project: 'sandbox', facts: 'search', factQuery: 'Parallel' })
+  assert.equal(await main.getByText(second.subject, { exact: true }).count(), 0)
+
+  await page.goto(origin + `/projects/retired?tab=facts&facts=all&fact=${archived.id}&evidence=Retired-history`)
+  await page.locator('details[open]').getByRole('link', { name: 'https://example.test/Retired-history' }).waitFor()
+  assert.equal(new URL(page.url()).pathname, '/facts')
+  await backToList.click()
+  await main.getByRole('link', { name: new RegExp(archived.subject) }).waitFor()
+  assert.equal(await factRows().count(), 1)
+  assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { project: 'retired', facts: 'all' })
+  await libraryLink('Recorded skills').click()
+  await checkLibrary('Recorded skills')
+  console.log('PASS peer navigation, cross-project total, direct ordinary-label filtering, clear/empty/error, and legacy evidence links')
+
+  await libraryLink('Facts').click()
   await page.getByRole('link', { name: first.subject }).click()
   await checkText(page, 'No current statement')
   await confirm(page).click()
@@ -232,8 +400,11 @@ try {
   await other.setViewportSize({ width: 390, height: 844 })
   const mobileMenu = other.getByRole('button', { name: 'Context panel', exact: true })
   await mobileMenu.click()
-  await other.getByRole('complementary', { name: 'Context panel' }).getByRole('link', { name: 'All facts' }).waitFor()
-  await other.getByRole('complementary', { name: 'Context panel' }).getByRole('link', { name: 'All facts' }).press('Escape')
+  const mobileFacts = library(other).getByRole('link', { name: 'Facts', exact: true })
+  await mobileFacts.waitFor()
+  assert.equal(await mobileFacts.getAttribute('aria-current'), 'page')
+  await capture(other, 'facts-mobile-navigation')
+  await mobileFacts.press('Escape')
   await other.getByRole('complementary', { name: 'Context panel' }).waitFor({ state: 'hidden' })
   assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'false')
   await capture(other, 'fact-mobile')
@@ -263,8 +434,7 @@ try {
   })
   assert.equal(anonymous.status(), 401)
   assert.equal(concurrent.archived_at, null)
-  await page.getByRole('link', { name: 'Back to list' }).click()
-  await panel.getByRole('link', { name: 'Search', exact: true }).click()
+  await page.goto(origin + '/facts?project=sandbox&facts=search')
   await page.getByLabel('Question to look up').fill('Parallel')
   await page.locator('form button[type="submit"]').click()
   await page.getByRole('link', { name: 'View matched evidence' }).click()
@@ -331,6 +501,15 @@ try {
   assert.equal(actions.at(-1)?.[0], 'archive-conflict')
   assert.deepEqual(sessionRequests, [])
   console.log('PASS synthetic archive HTTP 409 blocks writes until reread; reread never replays POST')
+
+  await mobileMenu.press('Enter')
+  await library(other).getByRole('link', { name: 'Habits', exact: true }).press('Enter')
+  await other.waitForURL('**/habits')
+  await library(other).waitFor({ state: 'hidden' })
+  assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'false')
+  assert.equal(await other.evaluate(() => document.querySelector('main').scrollWidth),
+    await other.evaluate(() => document.querySelector('main').clientWidth))
+  console.log('PASS mobile keyboard navigation from Facts to Habits closes the panel')
 } finally {
   await browser?.close()
   await new Promise((done) => server.close(done))

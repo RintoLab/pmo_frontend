@@ -1,28 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Tag } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { bindHabitLabel, listHabitLabels, listLabels, unbindHabitLabel, type HabitLabel } from '@/api/knowledge'
+import { bindHabitLabel, listHabitLabels, listLabels, unbindHabitLabel } from '@/api/knowledge'
 import { Button } from '@/components/ui/button'
 import { Field, Select, TextInput } from '@/components/ui/field'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import { KnowledgeError, KnowledgeLoading, RecordSection } from './KnowledgeUI'
-
-function labelOption({ id, name, value }: HabitLabel) {
-  return { value: id, label: `${name}=${value}` }
-}
-
-export function HabitLabelFilter({ value, onChange }: { value: string; onChange: (id: string) => void }) {
-  const t = useT()
-  const catalogue = useAsync(listLabels)
-  return <>
-    <Field label={t('knowledge.labels.filter')}>
-      <Select aria-label={t('knowledge.labels.filter')} value={value} placeholder={value} onValueChange={onChange}
-        options={[{ value: '', label: t('knowledge.all') }, ...(catalogue.data ?? []).map(labelOption)]} />
-    </Field>
-    {catalogue.status === 'error' && <KnowledgeError error={catalogue.error} retry={catalogue.reload} />}
-  </>
-}
+import { labelOption } from './labelOption'
 
 export function HabitLabels({ habitId }: { habitId: string }) {
   const t = useT()
