@@ -31,7 +31,11 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
   const secretInput = useRef<HTMLTextAreaElement>(null)
   const revealHeading = useRef<HTMLHeadingElement>(null)
   const nameCounts = new Map<string, number>()
-  for (const agent of catalog.actors) nameCounts.set(agent.name, (nameCounts.get(agent.name) ?? 0) + 1)
+  for (const entry of catalog.actors) nameCounts.set(entry.name, (nameCounts.get(entry.name) ?? 0) + 1)
+  const actorGroups = (['human', 'agent'] as const).map((kind) => ({
+    kind,
+    entries: catalog.actors.filter((entry) => entry.kind === kind),
+  }))
 
   useEffect(() => {
     // A document restored from the back/forward cache must not reopen the reveal.
@@ -111,14 +115,21 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
           <fieldset disabled={pending} className="min-w-0 space-y-4">
             {error && <Alert variant="error">{t(error)}</Alert>}
             <label className="block space-y-1.5 font-semibold">
-              <span>{t('mcpTokens.agent')}</span>
+              <span>{t('mcpTokens.actor')}</span>
               <select ref={firstField} required value={actor} onChange={(event) => setActor(event.target.value)}
                 className="block min-h-9 w-full rounded-md border border-input bg-card px-2 py-1 text-[13px] font-normal text-card-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="" disabled>{t('mcpTokens.chooseAgent')}</option>
-                {catalog.actors.map((agent) => (
-                  <option key={agent.id} value={agent.id}>
-                    {(nameCounts.get(agent.name) ?? 0) > 1 ? `${agent.name} (${agent.id})` : agent.name}
-                  </option>
+                <option value="" disabled>{t('mcpTokens.chooseActor')}</option>
+                {actorGroups.map(({ kind, entries }) => entries.length > 0 && (
+                  <optgroup key={kind} label={t(kind === 'human' ? 'mcpTokens.humanGroup' : 'mcpTokens.agentGroup')}>
+                    {entries.map((entry) => {
+                      const name = (nameCounts.get(entry.name) ?? 0) > 1 ? `${entry.name} (${entry.id})` : entry.name
+                      return (
+                        <option key={entry.id} value={entry.id}>
+                          {kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}
+                        </option>
+                      )
+                    })}
+                  </optgroup>
                 ))}
               </select>
             </label>

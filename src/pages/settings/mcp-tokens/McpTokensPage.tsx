@@ -49,7 +49,7 @@ export function McpTokensPage() {
       )} />
       {loading && !list.data && <Spinner />}
       {error && <Alert variant="error">{t(tokenError(error, 'read'))}</Alert>}
-      {!loading && !catalog.error && catalog.data?.actors.length === 0 && <Alert>{t('mcpTokens.noAgents')}</Alert>}
+      {!loading && !catalog.error && catalog.data?.actors.length === 0 && <Alert>{t('mcpTokens.noActors')}</Alert>}
       {list.data && !unavailable && (
         <section className="space-y-3" aria-labelledby="mcp-token-list-heading" aria-busy={list.status === 'loading'}>
           <h2 id="mcp-token-list-heading" className="font-sans text-sm font-semibold">{t('mcpTokens.list')}</h2>
@@ -68,7 +68,7 @@ export function McpTokensPage() {
                   </div>
                   {credential.status !== 'revoked' && (
                     <Button size="sm" variant="ghost" className="text-destructive" disabled={list.status !== 'success'}
-                      aria-label={t('mcpTokens.revokeLabel', { agent: credential.actor.name, id: credential.id })}
+                      aria-label={t('mcpTokens.revokeLabel', { actor: credential.actor.name, id: credential.id })}
                       onClick={(event) => { opener.current = event.currentTarget; setRevoking(credential) }}>
                       {t('mcpTokens.revoke')}
                     </Button>
