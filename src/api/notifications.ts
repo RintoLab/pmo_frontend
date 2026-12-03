@@ -40,7 +40,6 @@ interface RuleInputDTO {
 }
 interface InboundSourceDTO {
   id: string
-  source: string
   name: string
   url: string | null
   supported_events: string[]
@@ -93,13 +92,12 @@ export const notifications = {
     return rows.map((x) => ({
       id: x.id,
       name: x.name,
-      source: `external/${x.source}`,
       url: receivingUrl(x.url),
       events: x.supported_events,
     }))
   },
   async createSource(name: string) {
-    await api.post(`${root}/inbound-webhooks`, { source: 'gitea', name })
+    await api.post(`${root}/inbound-webhooks`, { name })
   },
   async events(signal: AbortSignal) {
     return (await api.get<{ events: EventKey[] }>(`${root}/events`, signal)).events

@@ -93,15 +93,15 @@ try {
     if (path === '/notifications/events') return send({ events })
     if (path === '/notifications/inbound-webhooks' && method === 'GET') return send({ inbound_webhooks: inbound })
     if (path === '/notifications/inbound-webhooks' && method === 'POST') {
-      const { source, name } = req.postDataJSON()
-      assert.equal(source, 'gitea')
+      const { name } = req.postDataJSON()
+      assert.deepEqual(req.postDataJSON(), { name })
       if (failSource) {
         failSource = false
         return send({ error: { code: 'invalid_fields' } }, 422)
       }
       const id = `fixture-${inbound.length + 1}`
       const path = `/webhooks/${id}`
-      const row = { source, name, id, path, url: `https://sender-visible.example.test${path}`, supported_events: gitea.map((x) => x.type) }
+      const row = { name, id, path, url: `https://sender-visible.example.test${path}`, supported_events: gitea.map((x) => x.type) }
       inbound.push(row)
       return send(row, 201)
     }
@@ -192,7 +192,7 @@ try {
   await edit.focus()
   await page.keyboard.press('Enter')
   await dialog.waitFor()
-  assert.equal(await dialog.getByRole('checkbox', { checked: true }).count(), 4)
+  assert.equal(await dialog.getByRole('checkbox', { checked: true }).count(), 5)
   await shot('desktop-editor')
   for (let i = 0; i < 13; i++) {
     await page.keyboard.press('Tab')
@@ -204,7 +204,19 @@ try {
   const create = button('新建规则')
   await create.click()
   await button('保存规则', dialog).click()
-  await dialog.getByText('至少选择一个输入事件。').waitFor()
+  await dialog.getByText('先选择至少一个来源。').waitFor()
+  const scope = (name) => dialog.getByRole('checkbox', { name, exact: true })
+  const target = dialog.getByRole('checkbox', { name: /运维群/ })
+  assert.equal(await scope('文档创建').count(), 0)
+  assert(await target.isDisabled())
+  await scope('PMO').check()
+  assert(await target.isDisabled())
+  await scope('文档创建').check()
+  assert(await target.isEnabled())
+  await scope('PMO').uncheck()
+  assert.equal(await scope('文档创建').count(), 0)
+  assert(await target.isDisabled())
+  await scope('PMO').check()
   const name = dialog.getByRole('textbox', { name: '规则名称' })
   await name.fill('双输入通知')
   await dialog.getByRole('checkbox', { name: /文档创建/ }).focus()
@@ -344,9 +356,14 @@ try {
     await create.click()
     await name.fill(event.rule)
     assert.equal(await dialog.getByRole('group', { name: /旧订阅/ }).count(), 0)
+    await scope(sources[0]).check()
     await workflowChoice(`${sources[0]} · Gitea`, event.zh).check()
-    assert(!(await workflowChoice(`${sources[1]} · Gitea`, event.zh).isChecked()))
-    if (i === 1) await workflowChoice(`${sources[1]} · Gitea`, gitea[0].zh).check()
+    assert.equal(await workflowChoice(`${sources[1]} · Gitea`, event.zh).count(), 0)
+    if (i === 1) {
+      await scope(sources[1]).check()
+      assert(await target.isDisabled())
+      await workflowChoice(`${sources[1]} · Gitea`, gitea[0].zh).check()
+    }
     await dialog.getByRole('checkbox', { name: /运维群/ }).check()
     if (i === 1) await dialog.getByRole('checkbox', { name: /工单系统/ }).check()
     await button('保存规则', dialog).click()
@@ -360,7 +377,7 @@ try {
   }
   await button('编辑规则 · 旧规则').click()
   assert(await workflowChoice('Gitea（旧订阅 · 所有 Gitea 来源）', gitea[0].zh).isChecked())
-  assert(!(await workflowChoice(`${sources[0]} · Gitea`, gitea[0].zh).isChecked()))
+  assert.equal(await workflowChoice(`${sources[0]} · Gitea`, gitea[0].zh).count(), 0)
   await name.fill('旧规则（已改名）')
   await button('保存规则', dialog).click()
   await dialog.waitFor({ state: 'hidden' })

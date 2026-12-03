@@ -72,13 +72,13 @@ describe('wire contracts', () => {
     const url = `https://sender-visible.example.test${path}`
     const type = 'gitea.workflow_run.started'
     const get = vi.spyOn(api, 'get').mockResolvedValue({
-      inbound_webhooks: [{ id: 'a', source: 'gitea', name: 'CI', path, url, supported_events: [type] }],
+      inbound_webhooks: [{ id: 'a', name: 'CI', path, url, supported_events: [type] }],
     })
     const post = vi.spyOn(api, 'post').mockResolvedValue({})
-    expect(await notifications.sources(signal)).toEqual([{ id: 'a', source: 'external/gitea', name: 'CI', url, events: [type] }])
+    expect(await notifications.sources(signal)).toEqual([{ id: 'a', name: 'CI', url, events: [type] }])
     expect(get).toHaveBeenCalledWith(base, signal)
     await notifications.createSource('CI')
-    expect(post).toHaveBeenCalledWith(base, { source: 'gitea', name: 'CI' })
+    expect(post).toHaveBeenCalledWith(base, { name: 'CI' })
   })
   it('rejects a different bot binding registered while the editor was open', async () => {
     vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', ready: true, binding_version: 2 })

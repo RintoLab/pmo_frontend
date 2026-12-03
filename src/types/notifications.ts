@@ -6,7 +6,6 @@ export interface EventKey {
 }
 export interface InboundSource {
   id: string
-  source: string
   name: string
   url: string | null
   events: string[]
