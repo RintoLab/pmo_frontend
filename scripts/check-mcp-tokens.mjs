@@ -1,5 +1,5 @@
 // Run after pnpm build. An optional loopback backend must be an empty disposable
-// sandbox with an enabled owner and Multica agent, and a configured web peer.
+// sandbox with an enabled owner and Multica agent, and the existing web Bearer.
 // Run without MCP_TEST_BACKEND to cover injected failure paths.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -71,7 +71,7 @@ async function verifyGrants(token, allowed, denied, tools) {
   assert.ok(deniedCall.error && !deniedCall.result, `${denied} must be denied`)
 }
 
-let writes = 0, deletes = 0, fixtureRows = [], failIssue = true, failRevoke = true, managementClosed = false
+let writes = 0, deletes = 0, fixtureRows = [], failIssue = true, failRevoke = true, managementError
 let expectedIssue
 let browser
 try {
@@ -111,7 +111,7 @@ try {
     if (method === 'DELETE') deletes++
     if (backend) return route.continue()
     const send = (json, status = 200) => route.fulfill({ json, status, headers: { 'Cache-Control': 'no-store' } })
-    if (managementClosed) return send({ error: 'not_found' }, 404)
+    if (managementError) return send({ error: managementError === 401 ? 'unauthorized' : 'not_found' }, managementError)
     if (url.pathname === `${path}/catalog`) return send(directory)
     if (method === 'GET') return send({ tokens: fixtureRows })
     if (method === 'POST') {
@@ -278,11 +278,16 @@ try {
     await page.goBack()
     await page.getByRole('heading', { name: 'MCP Token', exact: true }).waitFor()
     await expectAbsent()
-    managementClosed = true
-    await page.getByRole('button', { name: '刷新清单与目录' }).click()
-    await page.getByText('当前网页入口未开放 MCP Token 管理。').waitFor()
-    assert.ok(await issue.isDisabled())
-    assert.equal(await page.getByRole('heading', { name: '凭据清单' }).count(), 0)
+    for (const [status, message] of [
+      [404, '未找到 MCP Token 管理接口。请检查前后端版本是否匹配。'],
+      [401, '需要有效的 PMO 网页凭据。业务 MCP Token 不能用于管理。'],
+    ]) {
+      managementError = status
+      await page.getByRole('button', { name: '刷新清单与目录' }).click()
+      await page.getByText(message).waitFor()
+      assert.ok(await issue.isDisabled())
+      assert.equal(await page.getByRole('heading', { name: '凭据清单' }).count(), 0)
+    }
   } else {
     assert.equal((await invoke(humanToken, 'tools/list')).status, 401)
     await verifyGrants(agentToken, 'workset_list', 'project_list', ['review_list', 'workset_list'])
