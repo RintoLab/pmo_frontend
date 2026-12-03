@@ -30,12 +30,11 @@ import {
   Paperclip,
   Plus,
   SendHorizontal,
-  User,
   X,
 } from 'lucide-react'
 import { deleteAttachment, uploadAttachment } from '@/api/attachments'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
-import { AgentAvatar } from '@/components/chat/AgentAvatar'
+import { ActorAvatar } from '@/components/ActorAvatar'
 import { AttachmentPreview } from '@/components/chat/AttachmentPreview'
 import { FollowLatestButton } from '@/components/chat/FollowLatestButton'
 import { PromptShortcutIcon } from '@/components/chat/PromptShortcutIcon'
@@ -416,6 +415,7 @@ export function ConversationDetail({
   onShortcutApplied,
   agentControl,
   attachmentActorId,
+  humanAvatarUrl,
   mentionContext = { kind: 'global' },
   expanded = false,
   onToggleExpanded,
@@ -449,6 +449,7 @@ export function ConversationDetail({
   onShortcutApplied?: () => void
   agentControl: ChatAgentControlState
   /** Human actor credited for image uploads. */
+  humanAvatarUrl?: string | null
   attachmentActorId?: string | null
   /** @ 引用菜单按当前页面优先展示的资源范围。 */
   mentionContext?: ResourceMentionContext
@@ -1004,7 +1005,7 @@ export function ConversationDetail({
             ) : (
               <div className="flex flex-col gap-3">
                 {turns.map((m) => (
-                  <MessageBubble key={m.id} msg={m} locale={locale}
+                  <MessageBubble key={m.id} msg={m} locale={locale} humanAvatarUrl={humanAvatarUrl}
                     agentAvatarUrl={agentControl.kind === 'session' ? agentControl.agent?.avatar_url : null} />
                 ))}
               </div>
@@ -1464,9 +1465,11 @@ const MessageBubble = memo(function MessageBubble({
   msg,
   locale,
   agentAvatarUrl,
+  humanAvatarUrl,
 }: {
   msg: ConversationTurn
   locale: string
+  humanAvatarUrl?: string | null
   agentAvatarUrl?: string | null
 }) {
   const { t } = useI18n()
@@ -1489,16 +1492,14 @@ const MessageBubble = memo(function MessageBubble({
             {formatDateTime(msg.inserted_at, locale)}
           </div>
         </div>
-        <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted-foreground text-background">
-          <User className="size-3.5" />
-        </span>
+        <ActorAvatar kind="human" url={humanAvatarUrl} className="mt-1 size-7 border border-border bg-muted-foreground text-background" />
       </div>
     )
   }
 
   return (
     <div data-message-role="assistant" className="flex gap-2">
-      <AgentAvatar url={agentAvatarUrl} className="mt-1 size-7 bg-primary-soft text-primary" />
+      <ActorAvatar kind="agent" url={agentAvatarUrl} className="mt-1 size-7 bg-primary-soft text-primary" />
       <div className="min-w-0 max-w-[92%] flex-1">
         <div className="rounded-2xl rounded-bl-md border border-border bg-background px-3.5 py-2.5 text-[0.9rem] leading-relaxed text-card-foreground">
           <MessageAttachments refs={msg.refs} />

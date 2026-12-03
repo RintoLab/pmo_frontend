@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
 import { ChevronLeft, ChevronRight, MessagesSquare, RefreshCw } from 'lucide-react'
-import { listActors } from '@/api/actors'
+import { findHumanProfile, listActors } from '@/api/actors'
 import { listChatAgents, listChatSessions } from '@/api/chat'
 import {
   ConversationDetail,
@@ -16,7 +16,7 @@ import { useMulticaChat } from '@/hooks/useMulticaChat'
 import { useT } from '@/i18n/context'
 import { chatRunText } from '@/lib/chatThread'
 import { chatProblem, type ChatProblem } from '@/lib/chatWindow'
-import { messageRefsFromInputs, resolveActors } from '@/lib/conversations'
+import { messageRefsFromInputs } from '@/lib/conversations'
 import { chatTextLinks } from '@/lib/chatTextReferences'
 import { cn } from '@/lib/utils'
 import type { ChatSession } from '@/types/chat'
@@ -87,7 +87,7 @@ export function ConversationChatPanel({
   const sessions = useAsync(listChatSessions, [state.listRevision])
   const directory = useAsync(listChatAgents, [])
   const actors = useAsync(async (signal) => (await listActors(signal)).data, [])
-  const human = useMemo(() => resolveActors((actors.data ?? []).filter((actor) => actor.enabled)).human, [actors.data])
+  const human = findHumanProfile(actors.data ?? [])
   const [composerIdentity, setComposerIdentity] = useState(0)
   const [draftResources, setDraftResources] = useState<readonly ComposerResourceRef[]>([])
   const [requestedPrompt, setRequestedPrompt] = useState<{ text: string } | null>(null)
@@ -281,7 +281,8 @@ export function ConversationChatPanel({
       requestedShortcutLabel={view.kind === 'draft' ? requestedShortcutLabel : null}
       onShortcutApplied={() => setRequestedShortcutLabel(null)}
       onPromptApplied={() => setRequestedPrompt(null)}
-      attachmentActorId={human?.id}
+      humanAvatarUrl={human?.avatar_url}
+      attachmentActorId={human?.enabled ? human.id : undefined}
       mentionContext={mentionContext}
       onOpenAnnotation={onOpenAnnotation}
       onBack={showList}

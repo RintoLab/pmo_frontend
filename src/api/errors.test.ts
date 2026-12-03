@@ -5,10 +5,10 @@ import { setActiveLocale } from '@/i18n'
 afterEach(() => setActiveLocale('zh-CN'))
 
 describe('API error messages', () => {
-  it('maps a missing deployment-created default assistant', () => {
+  it('explains a missing or unavailable proposal author', () => {
     setActiveLocale('zh-CN')
-    expect(mapErrorCode('default_assistant_missing', 'fallback')).toContain(
-      '系统默认 AI 署名不存在',
+    expect(mapErrorCode('invalid_proposal_agent', 'fallback')).toContain(
+      '可用的 Multica agent',
     )
   })
 })

@@ -199,6 +199,7 @@ export type ProposalInput =
   | { kind: 'title'; content: string; base_revision_id: string }
 
 export type BlockProposalCreateInput = {
+  agent_id: string
   change_summary?: string | null
   input: ProposalInput
 }
@@ -378,7 +379,8 @@ export interface AnnotationReply {
   id: string
   annotation_id: string
   actor_id: string
-  actor_kind: 'ai' | 'human'
+  actor_kind: 'agent' | 'human' | null
+  actor_avatar_url?: string | null
   actor_name: string
   /** API 字段 content */
   content: string
@@ -393,7 +395,8 @@ export interface Annotation {
   id: string
   document_id: string
   actor_id: string
-  actor_kind: 'ai' | 'human'
+  actor_kind: 'agent' | 'human' | null
+  actor_avatar_url?: string | null
   actor_name: string
   block_id: string | null
   block_text: string | null

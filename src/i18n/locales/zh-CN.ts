@@ -227,8 +227,7 @@ export default {
   'error.code.invalid_actual': '实际耗时不合法',
   'error.code.nothing_to_estimate': '没有还没填的任务可估',
   'error.code.no_annotation_actor': '还没指定谁来回复批注，请先在设置里选定',
-  'error.code.default_assistant_missing':
-    '系统默认 AI 署名不存在，请管理员运行 mix rinto.actors.setup_human 完成部署初始化',
+  'error.code.invalid_proposal_agent': '提案必须指定可用的 Multica agent 作为作者',
   'error.code.no_documents': '整体评审至少要选一篇文档',
   'error.code.too_many_documents': '一次整体评审最多 {limit} 篇文档',
   'error.code.duplicate_document': '同一篇文档在一次提交里出现了两次',
@@ -1575,7 +1574,9 @@ export default {
 
   // 个人资料
   'profile.title': '个人资料',
-  'profile.desc': '你在对话与注释中显示的名称与简介。当前假设只有一个用户。',
+  'profile.desc': '设置你在对话与批注中使用的名字、简介和头像。',
+  'profile.avatarUrl': '头像网址',
+  'profile.avatarHint': '使用不含登录凭据的 HTTP 或 HTTPS 图片网址；留空并保存即可移除头像。',
   'profile.displayName': '显示名',
   'profile.displayNamePlaceholder': '你的名字',
   'profile.bio': '简介',

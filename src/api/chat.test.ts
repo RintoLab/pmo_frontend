@@ -15,9 +15,10 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('Multica REST contract', () => {
   it('reads agents and sessions, preserving descriptions and archive state', async () => {
+    const defaults = { source: 'multica', kind: 'agent', description: null, avatar_url: null, archived_at: null }
     const agents = [
-      { id: 'agent-1', name: 'A', description: 'Reviews code' },
-      { id: 'agent-2', name: 'B', archived_at: '2026-12-01T12:00:00Z' },
+      { ...defaults, avatar_url: 'https://example.test/a.png', id: 'agent-1', name: 'A', description: 'Reviews code' },
+      { ...defaults, id: 'agent-2', name: 'B', archived_at: '2026-12-01T12:00:00Z' },
     ]
     const fetch = vi.fn()
       .mockResolvedValueOnce(response({ data: agents }))
@@ -26,6 +27,13 @@ describe('Multica REST contract', () => {
     await expect(listChatAgents()).resolves.toEqual(agents)
     await expect(listChatSessions()).resolves.toEqual([{ ...session, status: 'archived' }])
     expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/v1/chat/agents', '/api/v1/chat/sessions'])
+  })
+
+  it('rejects a non-Multica entry instead of offering it as a chat agent', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ data: [{
+      id: 'me', name: 'Me', source: 'human', kind: 'human', description: null, avatar_url: null, archived_at: null,
+    }] })))
+    await expect(listChatAgents()).rejects.toMatchObject({ code: 'chat_unexpected_response' })
   })
 
   it('creates in two steps and sends exactly the PMO refs and stable submission id', async () => {

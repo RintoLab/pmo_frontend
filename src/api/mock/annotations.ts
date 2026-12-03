@@ -32,7 +32,7 @@ const HUMAN = {
 
 const AI = {
   id: '01JYB0ACT00000000000AI1',
-  kind: 'ai' as const,
+  kind: 'agent' as const,
   name: '架构师',
 }
 
@@ -55,7 +55,7 @@ function makeReply(
   content: string,
   insertedAt: string,
   position: number,
-  actor: { id: string; kind: 'ai' | 'human'; name: string } = AI,
+  actor: { id: string; kind: 'agent' | 'human'; name: string } = AI,
 ): AnnotationReply {
   return {
     id,

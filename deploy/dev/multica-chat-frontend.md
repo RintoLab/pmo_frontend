@@ -2,6 +2,12 @@
 
 Design: PMO formal revision `01a2316f-7128-72e8-9867-d61e1b1406ab` (v1.2). Wire baseline: `pmo_backend` at `8b249dfa51ce2524ebf06d6336136f5d5c5e615f`, `openapi.yaml` and `deploy/multica-chat.md`. Browser requests use the normal PMO actor token; there is no direct Multica client, PAT or cached history.
 
+## Actor directory (RINTO-85 / RINTO-86)
+
+As of backend `6aaea464da9055891a119a367131a48d6d079ec4`, `/chat/agents` reads the PostgreSQL directory. Entries have `kind: agent` and `source: multica`; an empty first snapshot is valid. `/actors` returns these agents and the single human profile. Do not resolve identities from browser preferences, or substitute the human for a missing historical author.
+
+At `/settings/profile`, save an absolute HTTP(S) avatar URL without credentials, or clear the field and save to remove it. Chat and annotation bylines use the returned URL, with a human or agent icon when the image is missing or fails. To check avatar persistence with Chromium, build the frontend and run `node scripts/check-profile-avatar.mjs` against a disposable backend (sandbox variables at the top of the script).
+
 ## Wire the existing views
 
 - Use `listChatAgents` and `listChatSessions` from `src/api/chat.ts` (e.g. with `useAsync`). Load the server list each time the panel/list opens or is refreshed; refetch on `state.listRevision` changes. Show agent name and description from the full catalog; filter agents with `archived_at` only in draft selection. A missing agent label is not a missing session.

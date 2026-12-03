@@ -111,7 +111,7 @@ describe('mock annotation data layer', () => {
     expect(job.worker).toBe('RintoPMO.Annotations.ReplyWorker')
     expect(job.status).toBe('succeeded')
     expect(after.replies).toHaveLength(before + 1)
-    expect(after.replies.at(-1)?.actor_kind).toBe('ai')
+    expect(after.replies.at(-1)?.actor_kind).toBe('agent')
     expect(after.confirmed_at).not.toBeNull()
   })
 

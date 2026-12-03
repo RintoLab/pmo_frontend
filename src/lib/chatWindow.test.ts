@@ -5,7 +5,7 @@ import type { ChatChannelEvent, ChatMessage, ChatMessagePage, ChatSession, ChatS
 
 const first: ChatSession = { status: 'active', agent_id: 'agent', id: 'one' }
 const second: ChatSession = { ...first, id: 'two' }
-const agent = { id: 'agent', name: 'Mei', description: 'Writes TypeScript' }
+const agent = { id: 'agent', name: 'Mei', description: 'Writes TypeScript', kind: 'agent', source: 'multica', avatar_url: null, archived_at: null } as const
 const receipt = { message_id: 'user-1', task_id: 'run-1' }
 const empty: ChatMessagePage = { messages: [], has_more: false, next_cursor: null }
 const timeout = new ApiError({ status: 504, code: 'chat_timeout', message: 'Timed out' })

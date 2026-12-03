@@ -40,17 +40,24 @@ function actorIndex(actors: Actor[]): Map<string, Actor> {
   return new Map(actors.map((a) => [a.id, a]))
 }
 
+function annotationAuthor(id: string, actors: Map<string, Actor>) {
+  const actor = actors.get(id)
+  return {
+    actor_id: id,
+    actor_kind: actor?.kind ?? null,
+    actor_name: actor?.name ?? id.slice(0, 8),
+    actor_avatar_url: actor?.avatar_url ?? null,
+  }
+}
+
 function normalizeReply(
   raw: ApiAnnotationReply,
   actors: Map<string, Actor>,
 ): AnnotationReply {
-  const actor = actors.get(raw.actor_id)
   return {
     id: raw.id,
     annotation_id: raw.annotation_id,
-    actor_id: raw.actor_id,
-    actor_kind: actor?.kind === 'ai' ? 'ai' : 'human',
-    actor_name: actor?.name ?? raw.actor_id.slice(0, 8),
+    ...annotationAuthor(raw.actor_id, actors),
     content: raw.content,
     body: raw.content,
     position: raw.position,
@@ -65,7 +72,6 @@ export function normalizeAnnotation(
   actors: Map<string, Actor> = new Map(),
   opts?: { blockContents?: Map<string, string> },
 ): Annotation {
-  const actor = actors.get(raw.actor_id)
   const anchors =
     raw.block_id != null
       ? [
@@ -82,9 +88,7 @@ export function normalizeAnnotation(
   return {
     id: raw.id,
     document_id: raw.document_id,
-    actor_id: raw.actor_id,
-    actor_kind: actor?.kind === 'ai' ? 'ai' : 'human',
-    actor_name: actor?.name ?? raw.actor_id.slice(0, 8),
+    ...annotationAuthor(raw.actor_id, actors),
     block_id: raw.block_id,
     block_text: raw.block_text,
     selected_text: raw.selected_text,
