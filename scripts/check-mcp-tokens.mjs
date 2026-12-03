@@ -101,6 +101,11 @@ try {
       return route.fulfill({ json: { apiToken: webBearer, resourceLinkAllowedHosts: [] }, headers: { 'Cache-Control': 'no-store' } })
     }
     if (!url.pathname.startsWith('/api/')) return route.continue()
+    if (!backend && url.pathname === '/api/v1/actors') {
+      return route.fulfill({ json: { data: [...directory.actors, { id: 'ineligible', name: 'Excluded' }].map(actor => ({
+        ...actor, description: actor.name + ' 简介', avatar_url: '/fixture-avatar.svg',
+      })) } })
+    }
     if (!url.pathname.startsWith(path)) return backend ? route.continue() : route.fulfill({ json: { data: [] } })
     assert.ok(req.headers().authorization === `Bearer ${webBearer}`, 'Expected the existing web Bearer')
     const method = req.method()
@@ -144,15 +149,19 @@ try {
   const search = dialog.getByRole('searchbox')
   const openForm = async (kind, withGrant = true) => {
     await issue.click()
-    const select = dialog.getByRole('combobox', { name: '归属 Actor' })
-    assert.ok(await select.evaluate((node) => node === document.activeElement), 'Initial focus should be on the Actor selector')
+    const choices = dialog.getByRole('group', { name: '归属 Actor', exact: true })
+    const self = choices.getByRole('group', { name: '本人', exact: true }).getByRole('radio').first()
+    assert.ok(await self.evaluate((node) => node === document.activeElement), 'Initial focus should be on self')
     assert.ok(await dialog.getByRole('button', { name: '签发 Token' }).isDisabled())
-    assert.match(await select.locator('optgroup[label="本人"] option').first().textContent(), /^我（.+）$/)
-    const option = select.locator(`optgroup[label="${kind === 'human' ? '本人' : 'Multica Agent'}"] option`).first()
-    const actorId = await option.getAttribute('value')
-    assert.ok(actorId)
-    await select.selectOption(actorId)
-    assert.equal(await dialog.locator('input:checked').count(), 0)
+    assert.match(await self.locator('..').textContent(), /^我（.+）/)
+    const option = kind === 'human' ? self : choices.getByRole('group', { name: 'Multica Agent' }).getByRole('radio').first()
+    if (!backend) {
+      await choices.getByText('联调 Agent 简介', { exact: true }).waitFor()
+      assert.equal(await choices.getByRole('radio').count(), 2)
+    }
+    const actorId = await option.inputValue()
+    await option.check()
+    assert.equal(await dialog.locator('input[type=checkbox]:checked').count(), 0)
     const name = kind === 'human' ? 'project_list' : 'workset_list'
     const query = kind === 'human' ? name : 'review_list'
     await search.fill(query)
