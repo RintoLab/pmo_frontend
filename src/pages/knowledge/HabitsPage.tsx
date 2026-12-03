@@ -244,9 +244,7 @@ function SkillRecord({ id }: { id: string }) {
             <RecordText text={skill.artifact_ref} />
           </RecordSection>
           <RecordSection title={t('knowledge.skill.body')} icon={<ScrollText aria-hidden />}>
-            {skill.body === null
-              ? <Alert variant="warning">{t('knowledge.skill.unverified')}</Alert>
-              : <RecordText text={skill.body} />}
+            <RecordText text={skill.body} />
           </RecordSection>
           <RecordSection title={t('knowledge.skill.sources')} icon={<ScrollText aria-hidden />}>
             {skill.sources.length === 0 ? <RecordText text={null} /> : (
@@ -258,7 +256,7 @@ function SkillRecord({ id }: { id: string }) {
                       <span className="font-medium [overflow-wrap:anywhere]">{source.habit_id}</span>
                       <span className="flex flex-wrap gap-1.5">
                         <Badge variant="muted">{t('knowledge.skill.coveredVersion', {
-                          version: source.content_seq ?? t('knowledge.unspecified'),
+                          version: source.content_seq,
                         })}</Badge>
                         <Badge variant="muted">{t('knowledge.skill.latestVersion', { version: source.latest_content_seq })}</Badge>
                         <Badge variant="muted">{t(source.fully_covered ? 'knowledge.skill.fullCoverage' : 'knowledge.skill.partialCoverage')}</Badge>
@@ -270,7 +268,7 @@ function SkillRecord({ id }: { id: string }) {
               </ul>
             )}
           </RecordSection>
-          {!skill.approved && skill.body !== null && (
+          {!skill.approved && (
             <Button data-action-id="skill.confirm" variant="primary" loading={action.busy}
               disabled={query.status !== 'success' || action.disabled} onClick={() => void action.submit({
                 id: 'skill.confirm', run: () => confirmSkill(skill.id, skill.content_seq),

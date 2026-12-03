@@ -39,12 +39,12 @@ export type Skill = {
 
 export type HabitDetail = Habit & { skills: Skill[] }
 export type SkillDetail = Skill & {
-  body: string | null
+  body: string
   approved_by: string | null
   recorded_via: SourceAudit
   sources: {
     habit_id: string
-    content_seq: number | null
+    content_seq: number
     fully_covered: boolean
     latest_content_seq: number
     review_needed: boolean
@@ -136,7 +136,8 @@ function canDisplayDetail(tab: LibraryTab, detail: LibraryDetail[LibraryTab]) {
   }
   if (tab === 'skill' && 'sources' in detail) {
     return isVersion(detail.content_seq) && typeof detail.approved === 'boolean' &&
-      (detail.body === null || typeof detail.body === 'string') && Array.isArray(detail.sources)
+      typeof detail.body === 'string' && Array.isArray(detail.sources) &&
+      detail.sources.every(source => isVersion(source?.content_seq))
   }
   if (tab !== 'fact' || !('pending' in detail)) return false
   const fact = detail

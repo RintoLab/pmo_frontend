@@ -43,6 +43,19 @@ describe('knowledge API', () => {
     await expect(getKnowledge('habit', 'h')).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
+  it('requires exact skill content and a version for each declared source', async () => {
+    const source = { habit_id: 'habit', content_seq: 1, latest_content_seq: 2, fully_covered: true, review_needed: true }
+    const detail = { id: 'skill', content_seq: 2, approved: false, body: 'Verify the evidence.', sources: [source] }
+    const view = { tab: 'skill', detail, labels: [], changes: [] }
+
+    stubFetch(view)
+    await expect(getKnowledge('skill', detail.id)).resolves.toEqual(view)
+    stubFetch({ ...view, detail: { ...detail, body: null } })
+    await expect(getKnowledge('skill', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
+    stubFetch({ ...view, detail: { ...detail, sources: [{ ...source, content_seq: null }] } })
+    await expect(getKnowledge('skill', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
   const actions = [
     ['confirm a habit', () => confirmHabit('habit/one', 7), '/habits/habit%2Fone/confirm',
       { expected_content_seq: 7 }, { id: 'habit/one', content_seq: 7 }],

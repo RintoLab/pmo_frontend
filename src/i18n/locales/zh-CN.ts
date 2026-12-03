@@ -1940,7 +1940,6 @@ export default {
   'knowledge.change.other': '{action}',
   'knowledge.version': '版本 {version}',
   'knowledge.skill.body': '制品正文',
-  'knowledge.skill.unverified': '此历史制品尚未核验。请通过 MCP 补交确切正文后再确认。',
   'knowledge.skill.coveredVersion': '覆盖版本 {version}',
   'knowledge.skill.latestVersion': '最新版本 {version}',
   'knowledge.skill.fullCoverage': '完整覆盖',

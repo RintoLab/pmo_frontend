@@ -22,8 +22,7 @@ export function useConfirmationAction(reload: () => Promise<void>) {
   const [feedback, setFeedback] = useState<Feedback | null>(null)
 
   const rejected = feedback?.kind === 'error' &&
-    (feedback.error.status === 404 || feedback.error.status === 403 ||
-      feedback.error.code === 'skill_artifact_unverified')
+    (feedback.error.status === 404 || feedback.error.status === 403)
   const disabled = busy || feedback?.kind === 'conflict' || rejected
 
   async function submit(action: ConfirmationAction) {
@@ -37,7 +36,7 @@ export function useConfirmationAction(reload: () => Promise<void>) {
       await reload()
     } catch (error) {
       if (error instanceof ApiError) {
-        if (error.status === 409 && error.code !== 'skill_artifact_unverified') {
+        if (error.status === 409) {
           setFeedback({ kind: 'conflict', error, actionId: action.id })
           return
         }

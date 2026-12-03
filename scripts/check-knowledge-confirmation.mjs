@@ -14,7 +14,6 @@ const habit = { id: 'h1', body: 'Preserve verification evidence', content_seq: 7
 const skill = { id: 's1', name: 'Evidence review', artifact_ref: 'sha256:fixture-id', body: 'Review the exact evidence', content_seq: 7,
   approved: false, approved_at: null, approved_by: null, recorded_at: time, recorded_via: source,
   sources: [{ habit_id: 'h1', content_seq: 7, latest_content_seq: 7, fully_covered: true, review_needed: false }] }
-const unverified = { ...skill, id: 'legacy', name: 'Legacy artifact', body: null }
 const revision = (id, base = null, state = 'pending') => ({ id, base_revision_id: base, state,
   statement: `Statement ${id}`, evidence: `https://example.test/${id}`, proposed_at: time, proposed_via: source,
   confirmed_at: ['current', 'historical'].includes(state) ? time : null, confirmed_by: null })
@@ -25,7 +24,7 @@ const parallel = fact('parallel', 'Parallel correction example', revision('A', n
 parallel.history.push(revision('H', null, 'historical'))
 const archived = { ...fact('archived', 'Archived fact with no current', null, []), archived_at: time, history: [revision('D', null, 'stale')] }
 const binding = new Set([habit.id, first.id, parallel.id, archived.id])
-const records = { habit: [habit], fact: [first, parallel, archived], skill: [skill, unverified] }
+const records = { habit: [habit], fact: [first, parallel, archived], skill: [skill] }
 const requests = []
 const posts = []
 const unexpected = []
@@ -82,7 +81,9 @@ const server = createServer(async (req, res) => {
       assert(tab in records)
       assert([...url.searchParams.keys()].every(key => ['tab', 'id', 'label_id', 'confirmed', 'archived'].includes(key)))
       if (id) {
-        const detail = records[tab].find(record => record.id === id)
+        const detail = tab === 'skill' && id === 'malformed-skill'
+          ? { ...skill, id, body: null }
+          : records[tab].find(record => record.id === id)
         if (!detail) return send(404, { error: 'not_found' })
         return send(200, { tab, detail, labels: binding.has(id) ? [label] : [], changes: [] })
       }
@@ -233,8 +234,8 @@ try {
   await page.waitForURL(url => url.pathname === '/facts' && url.search === '')
   await checkText(main(page), archived.subject)
 
-  await page.goto(`${origin}/skills/legacy`)
-  await main(page).getByText(/This legacy artifact is unverified/).waitFor()
+  await page.goto(`${origin}/skills/malformed-skill`)
+  await checkText(main(page), 'HTTP 200 · invalid_response')
   assert.equal(await confirm(page, 'skill').count(), 0)
   await page.goto(`${origin}/skills/s1`)
   await checkText(main(page), skill.body)

@@ -2019,7 +2019,6 @@ const dict: Record<MessageKey, string> = {
   'knowledge.change.other': '{action}',
   'knowledge.version': 'Version {version}',
   'knowledge.skill.body': 'Artifact content',
-  'knowledge.skill.unverified': 'This legacy artifact is unverified. Submit its exact content through MCP before confirming.',
   'knowledge.skill.coveredVersion': 'Covered version {version}',
   'knowledge.skill.latestVersion': 'Latest version {version}',
   'knowledge.skill.fullCoverage': 'Full coverage',
