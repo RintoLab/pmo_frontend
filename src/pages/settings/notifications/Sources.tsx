@@ -112,7 +112,6 @@ export function Sources({
                 <article key={source.id} aria-label={name} className={`${panel} space-y-3`}>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="min-w-0 [overflow-wrap:anywhere] text-sm font-semibold">{name}</h3>
-                    <Badge variant="muted">{sourceName(source.source)}</Badge>
                   </div>
                   {source.url ? (
                     <SourceAddress key={source.url} url={source.url} name={name} />
@@ -121,7 +120,7 @@ export function Sources({
                   )}
                   <div className="space-y-1.5">
                     <p className={small}>{t('notifications.supportedEvents')}</p>
-                    <SupportedEvents events={source.events.map((type) => ({ source: source.source, type }))} />
+                    <SupportedEvents events={(catalog ?? []).filter((e) => source.events.includes(e.type))} />
                   </div>
                 </article>
               )
@@ -207,9 +206,6 @@ export function SourceEditor({ close, opener, save }: {
           void submit()
         }}
       >
-        <div className="flex items-center gap-2">
-          <span>{t('notifications.sourceType')}</span><Badge variant="muted">Gitea</Badge>
-        </div>
         <label className="block space-y-1">
           <span>{t('notifications.sourceName')}</span>
           <Input

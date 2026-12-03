@@ -30,7 +30,7 @@ export function eventScope(e: EventKey, sources: InboundSource[], t: (key: Messa
   if (e.sourceId) {
     const source = sources.find((x) => x.id === e.sourceId)
     return source
-      ? `${inboundSourceName(source, sources)} · ${sourceName(source.source)}`
+      ? `${inboundSourceName(source, sources)} · ${sourceName(e.source)}`
       : `${t('notifications.sourceUnavailable')} · ${e.sourceId}`
   }
   if (e.source === giteaSource) return t('notifications.giteaLegacy')
@@ -39,7 +39,7 @@ export function eventScope(e: EventKey, sources: InboundSource[], t: (key: Messa
 
 export function ruleOptions(catalog: EventKey[], sources: InboundSource[], original: EventKey[]) {
   const options = [
-    ...sources.flatMap(({ id, source, events }) => events.map((type) => ({ source, type, sourceId: id }))),
+    ...sources.flatMap(({ id, events }) => catalog.filter((e) => events.includes(e.type)).map((e) => ({ ...e, sourceId: id }))),
     ...catalog.filter((e) => e.source !== giteaSource),
   ]
   const keys = new Set(options.map(eventKey))

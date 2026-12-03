@@ -93,15 +93,15 @@ try {
     if (path === '/notifications/events') return send({ events })
     if (path === '/notifications/inbound-webhooks' && method === 'GET') return send({ inbound_webhooks: inbound })
     if (path === '/notifications/inbound-webhooks' && method === 'POST') {
-      const { source, name } = req.postDataJSON()
-      assert.equal(source, 'gitea')
+      const { name } = req.postDataJSON()
+      assert.deepEqual(req.postDataJSON(), { name })
       if (failSource) {
         failSource = false
         return send({ error: { code: 'invalid_fields' } }, 422)
       }
       const id = `fixture-${inbound.length + 1}`
       const path = `/webhooks/${id}`
-      const row = { source, name, id, path, url: `https://sender-visible.example.test${path}`, supported_events: gitea.map((x) => x.type) }
+      const row = { name, id, path, url: `https://sender-visible.example.test${path}`, supported_events: gitea.map((x) => x.type) }
       inbound.push(row)
       return send(row, 201)
     }
