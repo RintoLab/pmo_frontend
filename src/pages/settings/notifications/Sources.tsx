@@ -5,7 +5,6 @@ import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
-import { Textarea } from '@/components/ui/textarea'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { useT } from '@/i18n/context'
 import {
@@ -15,7 +14,7 @@ import { Section, panel, small } from './shared'
 
 function SourceAddress({ url, name }: { url: string; name: string }) {
   const t = useT()
-  const input = useRef<HTMLTextAreaElement>(null)
+  const address = useRef<HTMLDivElement>(null)
   const id = useId()
   const [feedback, setFeedback] = useState<'copied' | 'manual' | null>(null)
   const copy = async () => {
@@ -24,27 +23,33 @@ function SourceAddress({ url, name }: { url: string; name: string }) {
       await navigator.clipboard.writeText(url)
       setFeedback('copied')
     } catch {
-      input.current?.focus()
-      input.current?.select()
+      const node = address.current
+      const selection = window.getSelection()
+      if (node && selection) {
+        node.focus()
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
       setFeedback('manual')
     }
   }
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className={small}>
+      <p id={id} className={small}>
         {t('notifications.inboundUrl')}
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <Textarea
-          ref={input}
-          id={id}
-          value={url}
-          readOnly
-          rows={2}
-          spellCheck={false}
-          onFocus={(e) => e.target.select()}
-          className="field-sizing-content min-h-8 min-w-0 flex-[1_1_15rem] resize-none font-mono text-xs [overflow-wrap:anywhere]"
-        />
+      </p>
+      <div className="flex flex-wrap items-start gap-2">
+        <div
+          ref={address}
+          role="group"
+          aria-labelledby={id}
+          tabIndex={-1}
+          className="min-w-0 flex-[1_1_15rem] select-text rounded bg-muted px-2 py-1.5 text-xs leading-normal [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <code>{url}</code>
+        </div>
         <Button size="sm" aria-label={t('notifications.copyInboundNamed', { name })} onClick={() => void copy()}>
           <Copy />
           {t('notifications.copyInbound')}
