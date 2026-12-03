@@ -43,6 +43,7 @@ try {
     const send = (json, status = 200) => route.fulfill({ json, status })
     switch (url.pathname) {
       case '/config.json': return send({ resourceLinkAllowedHosts: [] })
+      case '/api/v1/notifications/inbound-webhooks': return send({ inbound_webhooks: [] })
       case '/api/v1/notifications/events': return send({ events: [{ source: 'pmo', type: 'document.published' }] })
       case '/api/v1/notifications/targets': return send({ targets: [{ id: 'hook', channel: 'webhook', name: 'Example webhook', ready: true }] })
       case '/api/v1/notifications/rules': return send({ rules: [rule] })
@@ -69,7 +70,7 @@ try {
       default: return url.pathname.startsWith('/api/v1/') ? send({ data: [] }) : route.continue()
     }
   })
-  await page.goto(`${origin}/settings/notifications`)
+  await page.goto(`${origin}/notifications`)
   const main = page.getByRole('main')
   const topbar = page.locator('header.workbench-topbar')
   const trail = topbar.getByRole('navigation', { name: 'Workbench path' })
@@ -104,7 +105,7 @@ try {
   }
 
   await main.getByRole('heading', { name: 'Notification system', exact: true }).waitFor()
-  await current.getByText('Notification system', { exact: true }).waitFor()
+  await current.getByText('Notifications', { exact: true }).waitFor()
   assert.equal(await page.getByRole('navigation', { name: 'Workbench path' }).count(), 1)
   assert.equal(await footer.getByRole('navigation').count(), 0)
   for (const width of [1440, 641, 640, 390, 1440]) {
@@ -143,7 +144,7 @@ try {
   await clearWithKeyboard('Enter')
   assert.deepEqual(writes, [{ enabled: true }, { enabled: false }, { enabled: false }])
 
-  await trail.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
+  await footer.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
   await page.waitForURL('**/settings/profile')
   await current.getByText('Profile', { exact: true }).waitFor()
   await main.getByRole('textbox', { name: 'Display name', exact: true }).fill('Fixture')

@@ -56,8 +56,70 @@ try {
     await dialog.waitFor({ state: 'hidden' })
     await card(name).waitFor()
   }
-  await page.goto(`${origin}/settings/notifications`)
-  if (phase === 'gitea-configure') {
+  await page.goto(`${origin}/notifications`)
+  if (phase === 'delete-resources') {
+    const deleteButton = (kind, name) => btn(`删除${kind}：${name}`)
+    const deletions = []
+    page.on('request', req => {
+      if (req.method() === 'DELETE') deletions.push(req.url())
+    })
+    const checkDelete = async (kind, collection, name, blockers) => {
+      const previous = deletions.length
+      const opener = deleteButton(kind, name)
+      await opener.click()
+      await dialog.getByRole('heading', { name: `删除${kind}：${name}`, exact: true }).waitFor()
+      await btn('取消', dialog).click()
+      await dialog.waitFor({ state: 'hidden' })
+      assert.equal(deletions.length, previous)
+      await opener.click()
+      const response = page.waitForResponse(res => res.request().method() === 'DELETE' &&
+        new URL(res.url()).pathname.startsWith(`/api/v1/notifications/${collection}/`))
+      await btn(`删除${kind}`, dialog).click()
+      const result = await response
+      assert.equal(deletions.length, previous + 1)
+      assert.equal(result.status(), blockers ? 409 : 204)
+      if (!blockers) {
+        await dialog.waitFor({ state: 'hidden' })
+        await opener.waitFor({ state: 'detached' })
+      } else {
+        const { error } = await result.json()
+        assert.equal(error.code, 'notification_in_use')
+        const labels = {
+          rule_selections: '规则选择引用（含已停用规则）',
+          receipts: '入站事件回执',
+          deliveries: '在途或历史投递',
+          tests: '已有测试记录的目标版本',
+        }
+        assert.deepEqual(
+          Object.fromEntries(Object.entries(error.details.blockers).filter(([, count]) => count > 0)),
+          blockers,
+        )
+        const alert = dialog.getByRole('alert')
+        await alert.getByText('此对象仍有引用或历史记录，无法删除。', { exact: true }).waitFor()
+        assert.deepEqual(await alert.getByRole('listitem').allTextContents(),
+          Object.entries(blockers).map(([key, n]) => `${labels[key]}：${n}`))
+        await shot(`delete-${collection}-conflict`)
+        await btn('取消', dialog).click()
+        await dialog.waitFor({ state: 'hidden' })
+        await opener.waitFor()
+      }
+    }
+    await checkDelete('规则', 'rules', '无历史的规则')
+    await checkDelete('规则', 'rules', '已停用的构建规则', { deliveries: 1 })
+    await btn('查看发送历史 ›', card('已停用的构建规则')).click()
+    await page.getByText('1 / 1 个目标成功', { exact: true }).waitFor()
+    await btn('← 返回通知规则').click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await btn('输入来源').click()
+    await checkDelete('来源', 'inbound-webhooks', '备用来源')
+    await checkDelete('来源', 'inbound-webhooks', '构建来源', { rule_selections: 1, receipts: 1 })
+    await page.getByRole('button', { name: /输出目标/ }).click()
+    await checkDelete('目标', 'targets', '备用接收器')
+    await checkDelete('目标', 'targets', '构建接收器', { rule_selections: 1, deliveries: 1, tests: 1 })
+    await checkDelete('目标', 'targets', '飞书示例（绑定版本 1）')
+    await btn('删除 Bot：飞书示例').waitFor()
+    assert(await page.getByRole('main').evaluate(el => el.scrollWidth <= el.clientWidth))
+  } else if (phase === 'gitea-configure') {
     const sourceNames = ['前端仓库 CI', '后端仓库 CI']
     const choices = dialog.getByRole('group', { name: `${sourceNames[0]} · Gitea`, exact: true })
     const otherChoices = dialog.getByRole('group', { name: `${sourceNames[1]} · Gitea`, exact: true })

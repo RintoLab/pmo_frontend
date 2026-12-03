@@ -49,16 +49,18 @@ export function Status({
   )
 }
 export function Section({
+  id,
   title,
   children,
   action,
 }: {
+  id?: string
   title: string
   children: ReactNode
   action?: ReactNode
 }) {
   return (
-    <section className="space-y-3">
+    <section id={id} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="m-0 text-base">{title}</h2>
         {action}

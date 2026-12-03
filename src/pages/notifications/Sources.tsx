@@ -10,6 +10,7 @@ import { useT } from '@/i18n/context'
 import {
   eventKey, eventName, giteaSource, inboundSourceName, sourceName, type EventKey, type InboundSource,
 } from './model'
+import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { Section, panel, small } from './shared'
 
 function SourceAddress({ url, name }: { url: string; name: string }) {
@@ -84,11 +85,13 @@ export function Sources({
   catalog,
   add,
   ready,
+  onDelete,
 }: {
   sources?: InboundSource[]
   catalog?: EventKey[]
   add: MouseEventHandler<HTMLButtonElement>
   ready: boolean
+  onDelete: (request: DeleteRequest) => void
 }) {
   const t = useT()
   const otherEvents = (catalog ?? []).filter((e) => e.source !== giteaSource)
@@ -122,6 +125,9 @@ export function Sources({
                     <p className={small}>{t('notifications.supportedEvents')}</p>
                     <SupportedEvents events={(catalog ?? []).filter((e) => source.events.includes(e.type))} />
                   </div>
+                  <DeleteResourceButton
+                    kind="source" resource={{ id: source.id, name }} disabled={!ready} onDelete={onDelete}
+                  />
                 </article>
               )
             })}

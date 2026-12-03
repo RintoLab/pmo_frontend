@@ -178,7 +178,7 @@ try {
     }
   }
   await page.goto(`${origin}/settings/profile`)
-  await page.getByRole('link', { name: '通知系统', exact: true }).click()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '通知', exact: true }).click()
   const one = page.getByRole('article', { name: '阶段进展通知' }),
     two = page.getByRole('article', { name: '文档发布同步' })
   await one.getByText('发送到全部 1 个目标').waitFor()

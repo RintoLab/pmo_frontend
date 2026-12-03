@@ -8,11 +8,12 @@ import { formatDateTime } from '@/lib/format'
 import { useI18n, useT } from '@/i18n/context'
 import { notifications } from '@/api/notifications'
 import { notifyErrorCode, type NotifyBot } from '@/api/feishuNotify'
-import { NotifyBotCard } from '../notify/NotifyBotCard'
-import { NotifyRegistrationDialog } from '../notify/NotifyRegistrationDialog'
-import { NotifyError } from '../notify/NotifyError'
-import { useNotifyBots } from '../notify/useNotifyBots'
+import { NotifyBotCard } from '../settings/notify/NotifyBotCard'
+import { NotifyRegistrationDialog } from '../settings/notify/NotifyRegistrationDialog'
+import { NotifyError } from '../settings/notify/NotifyError'
+import { useNotifyBots } from '../settings/notify/useNotifyBots'
 import { DeleteBotDialog } from './DeleteBotDialog'
+import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import type { Rule, Target } from './model'
 import { panel, Section, small, Status } from './shared'
 
@@ -157,12 +158,14 @@ export function Targets({
   reload,
   refreshRules,
   stale,
+  onDelete,
 }: {
   targets: Target[]
   rules?: Rule[]
   reload: () => void
   refreshRules: () => void
   stale: boolean
+  onDelete: (request: DeleteRequest) => void
 }) {
   const t = useT(),
     bots = useNotifyBots()
@@ -182,11 +185,13 @@ export function Targets({
     setDialog(kind)
   }
   const hooks = targets.filter((x) => x.kind === 'webhook')
+  const bindings = targets.filter((x) => x.kind === 'bot')
   const refCount = (count: number) =>
     !stale && <p className={small}>{t('notifications.refCount', { n: count })}</p>
   return (
     <div className="space-y-6">
       <Section
+        id="feishu-notify"
         title={t('notifications.bot')}
         action={
           <Button ref={addBot} onClick={(e) => open('bot', e.currentTarget)}>
@@ -236,6 +241,28 @@ export function Targets({
           ))}
         </div>
       </Section>
+      {bindings.length > 0 && (
+        <Section title={t('notifications.feishuTargets')}>
+          <p className={small}>{t('notifications.feishuTargetsHint')}</p>
+          <div className="grid gap-3 min-[980px]:grid-cols-2">
+            {bindings.map((target) => {
+              const name = target.bindingVersion === undefined ? target.name : t('notifications.feishuTargetName', {
+                name: target.name, version: target.bindingVersion,
+              })
+              return (
+                <article key={target.id} aria-label={name} className={`${panel} space-y-3`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="m-0 break-all text-sm">{name}</h3>
+                    <Status value={target.ready ? 'ready' : 'unavailable'} />
+                  </div>
+                  {refCount(target.ruleCount ?? 0)}
+                  <DeleteResourceButton kind="target" resource={{ id: target.id, name }} disabled={stale} onDelete={onDelete} />
+                </article>
+              )
+            })}
+          </div>
+        </Section>
+      )}
       <Section
         title={t('notifications.hook')}
         action={
@@ -257,9 +284,12 @@ export function Targets({
               {x.addressHint && <code className="break-all text-xs">{x.addressHint}</code>}
               {refCount(x.ruleCount ?? 0)}
               <HookTest target={x} stale={stale} reload={reload} />
-              <Button size="sm" disabled={stale} onClick={(e) => open('webhook', e.currentTarget, x)}>
-                {t('notifications.editHook')}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" disabled={stale} onClick={(e) => open('webhook', e.currentTarget, x)}>
+                  {t('notifications.editHook')}
+                </Button>
+                <DeleteResourceButton kind="target" resource={x} disabled={stale} onDelete={onDelete} />
+              </div>
             </article>
           ))}
         </div>

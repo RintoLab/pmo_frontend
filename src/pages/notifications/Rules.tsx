@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
+import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { small, Status } from './shared'
 
 export function RuleFlow({ rule, targets, sources }: { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
@@ -61,6 +62,7 @@ function RuleCard({
   history,
   toggle,
   stale,
+  onDelete,
 }: RuleActions & { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
   const { t, locale } = useI18n()
   const flash = useFlash()
@@ -114,9 +116,12 @@ function RuleCard({
             : '—'}{' '}
           {!rule.enabled && t('notifications.keepHistory')}
         </p>
-        <Button size="sm" variant="ghost" onClick={() => history(rule)}>
-          {t('notifications.history')} ›
-        </Button>
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="sm" variant="ghost" onClick={() => history(rule)}>
+            {t('notifications.history')} ›
+          </Button>
+          <DeleteResourceButton kind="rule" resource={rule} disabled={stale || busy} onDelete={onDelete} />
+        </div>
       </div>
     </article>
   )
@@ -125,6 +130,7 @@ interface RuleActions {
   edit: (rule: Rule, opener: HTMLElement) => void
   history: (rule: Rule) => void
   toggle: (rule: Rule) => Promise<void>
+  onDelete: (request: DeleteRequest) => void
   stale: boolean
 }
 export function Rules({ rules, targets, sources, ...actions }: RuleActions & { rules: Rule[]; targets: Target[]; sources: InboundSource[] }) {
