@@ -2,6 +2,9 @@ import { Copy } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { mcpTokens, type McpTokenCatalog } from '@/api/mcpTokens'
+import { listActors } from '@/api/actors'
+import { ActorAvatar } from '@/components/ActorAvatar'
+import { useAsync } from '@/hooks/useAsync'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DialogDescription } from '@/components/ui/dialog'
@@ -27,7 +30,10 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
   const [secret, setSecret] = useState<string | null>(null)
   const [copyResult, setCopyResult] = useState<'copied' | 'manual' | null>(null)
   const request = useRef<AbortController | null>(null)
-  const firstField = useRef<HTMLSelectElement>(null)
+  const firstField = useRef<HTMLInputElement>(null)
+  // The profile directory supplies presentation only; the catalog owns eligibility.
+  const profiles = useAsync(async (signal) => (await listActors(signal)).data, [])
+  const byId = new Map(profiles.data?.map((profile) => [profile.id, profile]))
   const secretInput = useRef<HTMLTextAreaElement>(null)
   const revealHeading = useRef<HTMLHeadingElement>(null)
   const nameCounts = new Map<string, number>()
@@ -114,25 +120,32 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
         <form id={formId} onSubmit={submit}>
           <fieldset disabled={pending} className="min-w-0 space-y-4">
             {error && <Alert variant="error">{t(error)}</Alert>}
-            <label className="block space-y-1.5 font-semibold">
-              <span>{t('mcpTokens.actor')}</span>
-              <select ref={firstField} required value={actor} onChange={(event) => setActor(event.target.value)}
-                className="block min-h-9 w-full rounded-md border border-input bg-card px-2 py-1 text-[13px] font-normal text-card-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                <option value="" disabled>{t('mcpTokens.chooseActor')}</option>
+            <fieldset className="min-w-0">
+              <legend className="mb-1.5 font-semibold">{t('mcpTokens.actor')}</legend>
+              <div className="max-h-52 overflow-y-auto rounded-md border border-input">
                 {actorGroups.map(({ kind, entries }) => entries.length > 0 && (
-                  <optgroup key={kind} label={t(kind === 'human' ? 'mcpTokens.humanGroup' : 'mcpTokens.agentGroup')}>
+                  <div key={kind} role="group" aria-label={t(kind === 'human' ? 'mcpTokens.humanGroup' : 'mcpTokens.agentGroup')}>
                     {entries.map((entry) => {
                       const name = (nameCounts.get(entry.name) ?? 0) > 1 ? `${entry.name} (${entry.id})` : entry.name
+                      const profile = byId.get(entry.id)
                       return (
-                        <option key={entry.id} value={entry.id}>
-                          {kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}
-                        </option>
+                        <label key={entry.id} className="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+                          <input type="radio" name="actor" required value={entry.id} checked={actor === entry.id}
+                            className="size-4 shrink-0 accent-primary"
+                            ref={entry === (actorGroups[0].entries[0] ?? actorGroups[1].entries[0]) ? firstField : undefined}
+                            onChange={() => setActor(entry.id)} />
+                          <ActorAvatar kind={kind} url={profile?.avatar_url} className="size-7" />
+                          <span className="min-w-0 break-words">
+                            <span className="block font-medium">{kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}</span>
+                            {profile?.description && <span className="block text-xs text-muted-foreground">{profile.description}</span>}
+                          </span>
+                        </label>
                       )
                     })}
-                  </optgroup>
+                  </div>
                 ))}
-              </select>
-            </label>
+              </div>
+            </fieldset>
             <CapabilityPicker catalog={catalog} selected={selected} toggle={(key) => setSelected((current) => {
               const next = new Set(current)
               if (next.has(key)) next.delete(key)
