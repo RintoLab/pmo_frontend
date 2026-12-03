@@ -448,8 +448,8 @@ export function ConversationDetail({
   onPromptApplied?: () => void
   onShortcutApplied?: () => void
   agentControl: ChatAgentControlState
-  /** Human actor credited for image uploads. */
   humanAvatarUrl?: string | null
+  /** Human actor credited for image uploads. */
   attachmentActorId?: string | null
   /** @ 引用菜单按当前页面优先展示的资源范围。 */
   mentionContext?: ResourceMentionContext

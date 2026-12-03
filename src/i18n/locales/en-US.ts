@@ -1553,7 +1553,7 @@ const dict: Record<MessageKey, string> = {
   'conv.connectingHint': 'Joining the topic channel…',
   'conv.cool': 'Cool down',
   'conv.replayPending': 'Restoring context',
-  'conv.needActors': 'Set up your profile and create an enabled AI persona in Settings first',
+  'conv.needActors': 'Set up your profile in Settings first',
   'conv.notConnected': 'Topic channel is not connected; go back and reopen',
   'conv.channelError': 'Channel error: {reason}',
   'conv.err.assistantRequired': 'This topic has no AI persona bound',

@@ -1488,7 +1488,7 @@ export default {
   'conv.connectingHint': '正在接入话题频道…',
   'conv.cool': '转冷',
   'conv.replayPending': '正在恢复上下文',
-  'conv.needActors': '请先在设置里完善个人资料，并创建一个可用的 AI persona',
+  'conv.needActors': '请先在设置里完善个人资料',
   'conv.notConnected': '话题频道未连接，请返回列表后重新打开',
   'conv.channelError': '频道错误：{reason}',
   'conv.err.assistantRequired': '话题未绑定 AI 人格，无法发送',
