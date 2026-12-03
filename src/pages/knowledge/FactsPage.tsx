@@ -1,8 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useContext, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Archive, ChevronLeft, ChevronRight, GitCompareArrows, History, Search, Stamp } from 'lucide-react'
+import { Archive, ChevronLeft, ChevronRight, GitCompareArrows, History, Search, Stamp, Tag, X } from 'lucide-react'
 import { getProject } from '@/api/projects'
-import { archiveFact, confirmFact, getFact, listFacts, listLibraryFacts, searchFacts, type Fact, type FactRevision } from '@/api/knowledge'
+import { archiveFact, confirmFact, getFact, listFacts, listLabels, listLibraryFacts, searchFacts, type Fact, type FactRevision } from '@/api/knowledge'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
@@ -20,6 +21,7 @@ import {
   RevisionId, SourceDetails, TimeStamp,
 } from './KnowledgeUI'
 import { LabelFilter } from './LabelFilter'
+import { labelOption } from './labelOption'
 import { LibraryPanel } from './LibraryPanel'
 import { useConfirmationAction } from './useConfirmationAction'
 
@@ -434,31 +436,63 @@ function LegacyFacts({ slug, params }: { slug: string; params: URLSearchParams }
   return <FactRecord key={id} projectId={projectId} id={id} evidence={params.get('evidence')} back={factListUrl(params)} />
 }
 
+function FactsLibrary() {
+  const t = useT()
+  const workbench = useContext(WorkbenchContext)
+  const [params, setParams] = useSearchParams()
+  const catalogue = useAsync(listLabels)
+  const results = useRef<HTMLElement>(null)
+  const labelId = params.get('label_id') ?? ''
+  const selected = catalogue.data?.find(label => label.id === labelId)
+  const label = selected ? labelOption(selected).label : labelId
+  const clearLabel = t('knowledge.labels.clearFilter', { label })
+
+  function setLabel(id: string) {
+    setParams(id ? { label_id: id } : {})
+  }
+
+  return (
+    <>
+      <LibraryPanel>
+        <div className="grid gap-3 border-t border-border px-3 py-4">
+          <LabelFilter value={labelId} catalogue={catalogue} onChange={setLabel} />
+        </div>
+      </LibraryPanel>
+      <WorkbenchLocation ancestors={[]} current={t('knowledge.facts')} />
+      {labelId && (
+        <div className={cn(workbench?.mobilePanelOpen && 'hidden', workbench?.desktopPanelOpen ? 'min-[641px]:hidden' : 'min-[641px]:block')}>
+          <Button size="sm" className="max-w-full rounded-full" aria-label={clearLabel} title={clearLabel} onClick={() => {
+            results.current?.focus()
+            setLabel('')
+          }}>
+            <Tag aria-hidden className="size-3.5" />
+            <span className="min-w-0 truncate">{label}</span>
+            <X aria-hidden className="size-3.5" />
+          </Button>
+        </div>
+      )}
+      <section ref={results} aria-label={t('knowledge.facts')} tabIndex={-1}
+        className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <LibraryFactList key={labelId} labelId={labelId} />
+      </section>
+    </>
+  )
+}
+
 export function FactsPage() {
   const t = useT()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const slug = params.get('project')
   const projectId = params.get('project_id')
   const id = params.get('fact')
-  const labelId = params.get('label_id') ?? ''
+  const detailOrLegacy = slug ? <LegacyFacts key={slug} slug={slug} params={params} />
+    : projectId && id ? <FactRecord key={`${projectId}/${id}`} projectId={projectId} id={id}
+      evidence={params.get('evidence')} back={factListUrl(params)} /> : null
 
   return (
     <div className="space-y-4">
-      <LibraryPanel />
       <PageHeader title={t('knowledge.facts')} />
-      {slug ? <LegacyFacts key={slug} slug={slug} params={params} />
-        : projectId && id ? (
-          <FactRecord key={`${projectId}/${id}`} projectId={projectId} id={id} evidence={params.get('evidence')}
-            back={factListUrl(params)} />
-        ) : (
-          <>
-            <WorkbenchLocation ancestors={[]} current={t('knowledge.facts')} />
-            <div className="max-w-xs">
-              <LabelFilter value={labelId} onChange={id => setParams(id ? { label_id: id } : {})} />
-            </div>
-            <LibraryFactList key={labelId} labelId={labelId} />
-          </>
-        )}
+      {detailOrLegacy ? <><LibraryPanel />{detailOrLegacy}</> : <FactsLibrary />}
     </div>
   )
 }

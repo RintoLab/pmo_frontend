@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, BookOpen, ChevronLeft, Layers, ScrollText, Stamp } from 'lucide-react'
-import { confirmHabit, getHabit, getSkill, listHabits, listSkills, type Habit } from '@/api/knowledge'
+import { confirmHabit, getHabit, getSkill, listHabits, listLabels, listSkills, type Habit } from '@/api/knowledge'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
@@ -41,6 +41,7 @@ function HabitList() {
   const confirmed = confirmation === 'all' ? undefined : confirmation === 'true'
   const archived = archive === 'all' ? undefined : archive === 'true'
   const labelId = params.get('label_id') ?? ''
+  const catalogue = useAsync(listLabels)
   const query = useAsync((signal) => listHabits({ confirmed, archived, labelId }, signal), [confirmed, archived, labelId])
 
   function filter(key: 'confirmed' | 'archived' | 'label_id', value: string) {
@@ -55,7 +56,7 @@ function HabitList() {
       <WorkbenchLocation ancestors={[]} current={t('knowledge.habits')} />
       <LibraryPanel>
         <div className="grid gap-3 border-t border-border px-3 py-4">
-          <LabelFilter value={labelId} onChange={value => filter('label_id', value)} />
+          <LabelFilter value={labelId} catalogue={catalogue} onChange={value => filter('label_id', value)} />
           <Field label={t('knowledge.confirmationFilter')}>
             <Select
               className="w-full"

@@ -1928,6 +1928,7 @@ const dict: Record<MessageKey, string> = {
 
   'knowledge.labels': 'Labels',
   'knowledge.labels.filter': 'Filter by label',
+  'knowledge.labels.clearFilter': 'Clear label filter: {label}',
   'knowledge.labels.empty': 'No labels bound',
   'knowledge.labels.existing': 'Existing label',
   'knowledge.labels.choose': 'Choose a label',

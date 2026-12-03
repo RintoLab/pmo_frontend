@@ -108,7 +108,9 @@ export function AppShell() {
       <ConversationLauncherContext value={openConversation}>
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
-            <WorkbenchContext value={{ panel, status, trail, chatActions, dismissMobilePanel }}>
+            <WorkbenchContext value={{
+              panel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, dismissMobilePanel,
+            }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
