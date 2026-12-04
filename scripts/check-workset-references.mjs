@@ -87,6 +87,7 @@ try {
           document_id: null, document_title: null, project_slug: null }
       }))
     }
+    if (path === `/worksets/${active}/prototypes` || path === `/worksets/${archived}/prototypes`) return reply([])
     if (path === `/worksets/${active}` || path === `/worksets/${archived}`) return reply(detail(path.split('/').at(-1)))
     errors.push(`Unexpected API call: ${path}`)
     return route.fulfill({ status: 500, body: 'Unexpected request' })
