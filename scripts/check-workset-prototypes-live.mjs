@@ -1,0 +1,120 @@
+// Run after pnpm build against a disposable RINTO-112 backend (see README).
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { chromium } from 'playwright-core'
+import { preview } from 'vite'
+
+const { PROTOTYPE_SANDBOX, API_PROXY_TARGET, API_TOKEN, FRAME_PORT = '5173', WORKSET_SCREENSHOTS } = process.env
+assert(PROTOTYPE_SANDBOX === '1' && /^http:\/\/localhost:\d+$/.test(API_PROXY_TARGET) && API_TOKEN,
+  'Select a disposable localhost backend and its sandbox token')
+const origin = `http://localhost:${Number(FRAME_PORT)}`
+async function seed(path, data) {
+  const response = await fetch(`${API_PROXY_TARGET}/api/v1/worksets${path}`, { method: 'POST', redirect: 'error',
+    headers: { Authorization: `Bearer ${API_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+  assert.equal(response.status, 201, `Seed: HTTP ${response.status}`)
+  return (await response.json()).data
+}
+const book = await seed('', { title: '设计稿审阅', description: '周末放映室浏览器验收' })
+await seed(`/${book.id}/documents`, { title: 'Review notes', markdown: '# Ordinary Markdown\n\nReviewer notes.' })
+const server = await preview({ preview: { host: '127.0.0.1', port: Number(FRAME_PORT), strictPort: true } })
+let browser
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1400, height: 960 } })
+  page.setDefaultTimeout(12000)
+  const context = page.context()
+  await context.addCookies([{ name: 'sandbox_host_cookie', value: 'host-only', url: origin }])
+  const requests = [], grants = [], errors = []
+  let openedPages = 0
+  context.on('page', () => openedPages++)
+  page.on('pageerror', error => errors.push(error.name))
+  page.on('request', request => {
+    if (new URL(request.url()).hostname === '127.0.0.1') requests.push(request)
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/preview')) grants.push(request)
+  })
+  const main = page.getByRole('main')
+  const dialog = page.getByRole('dialog')
+  const frame = main.frameLocator('iframe')
+  const upload = page.getByRole('button', { name: 'Submit web prototype' })
+  const checkDetached = async handle => assert.equal(await handle.evaluate(node => node.isConnected), false)
+  const capture = async name => { if (WORKSET_SCREENSHOTS) await page.screenshot({ path: resolve(WORKSET_SCREENSHOTS, name + '.png') }) }
+
+  await page.goto(`${origin}/worksets/${book.id}`)
+  await upload.click()
+  await dialog.getByLabel('Prototype title').fill('周末放映室')
+  await dialog.getByLabel('Select an entire folder').check()
+  await dialog.locator('input[type=file]').setInputFiles(resolve('scripts/fixtures/weekend-cinema'))
+  assert.equal(await dialog.getByLabel('HTML entry path', { exact: false }).inputValue(), 'index.html')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await frame.getByRole('heading', { name: '本周排片' }).waitFor()
+  const first = await main.locator('iframe').elementHandle()
+  const selectedUrl = page.url()
+  assert.match(selectedUrl, /\/prototypes\/[^/]+$/)
+  assert.equal(await main.locator('iframe').getAttribute('sandbox'), 'allow-scripts')
+  assert.equal(await main.locator('iframe').getAttribute('referrerpolicy'), 'no-referrer')
+  assert(await frame.getByRole('img', { name: '入场券' }).evaluate(async img => { await img.decode(); return img.naturalWidth > 0 }))
+  assert.equal(await frame.locator('header').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(33, 61, 71)')
+  await frame.getByRole('button', { name: '加入片单' }).click()
+  await frame.getByText('片单：1', { exact: true }).waitFor()
+  await capture('cinema-schedule')
+  await frame.getByRole('link', { name: /看放映指南/ }).click()
+  await frame.getByRole('heading', { name: '放映指南' }).waitFor()
+  assert.equal(page.url(), selectedUrl)
+  await capture('cinema-guide')
+
+  // A separate submission can start without its entry and become ready via append.
+  await upload.click()
+  await dialog.getByLabel('Prototype title').fill('Single-page design')
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'base.css', mimeType: 'text/css', buffer: Buffer.from('body{color:navy}') })
+  await dialog.getByLabel('HTML entry path').fill('pages/start.htm')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await main.getByText(/Entry file pages\/start.htm is missing/).waitFor()
+  await checkDetached(first)
+  assert.equal(await main.locator('iframe').count(), 0)
+  await main.getByRole('button', { name: 'Add files' }).click()
+  await dialog.getByLabel('Destination subfolder').fill('pages')
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'start.htm', mimeType: 'text/html', buffer: Buffer.from('<h1>Single ready</h1>') })
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await frame.getByRole('heading', { name: 'Single ready' }).waitFor()
+  const second = await main.locator('iframe').elementHandle()
+  const cinema = page.getByRole('link', { name: '周末放映室', exact: true })
+  await cinema.click()
+  await frame.getByText('片单：0', { exact: true }).waitFor()
+  await checkDetached(second)
+  const reopened = await main.locator('iframe').elementHandle()
+  await main.getByRole('button', { name: 'Close preview', exact: true }).click()
+  await main.getByRole('heading', { name: 'Overview' }).waitFor()
+  await checkDetached(reopened)
+  await cinema.click()
+  await frame.getByRole('heading', { name: '本周排片' }).waitFor()
+  await page.getByRole('link', { name: 'Review notes', exact: true }).click()
+  await main.getByRole('heading', { name: 'Ordinary Markdown' }).waitFor()
+  assert.equal(await main.locator('iframe').count(), 0)
+  // A single HTML file needs no Markdown, folder or manual entry selection.
+  await upload.click()
+  await dialog.getByLabel('Prototype title').fill('Standalone')
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'film.html', mimeType: 'text/html', buffer: Buffer.from('<h1>Standalone film</h1>') })
+  assert.equal(await dialog.getByLabel('HTML entry path').inputValue(), 'film.html')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await frame.getByRole('heading', { name: 'Standalone film' }).waitFor()
+  await main.getByRole('button', { name: 'Archive draft book' }).click()
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await main.getByText(/This draft book is archived/).waitFor()
+  assert(await upload.isDisabled())
+  assert.equal(await main.getByRole('button', { name: 'Add files' }).count(), 0)
+  await cinema.click()
+  await frame.getByRole('heading', { name: '本周排片' }).waitFor()
+  assert.equal(openedPages, 0)
+  assert.deepEqual(errors, [])
+  assert(grants.length >= 4 && requests.length >= 5)
+  const apiHeaders = await grants[0].allHeaders()
+  assert(apiHeaders.authorization && apiHeaders.cookie?.includes('sandbox_host_cookie'), 'Missing PMO credential control')
+  for (const req of requests) {
+    const headers = await req.allHeaders()
+    assert(!headers.authorization && !headers.cookie && !headers.referer, 'Unexpected preview credentials or referrer')
+  }
+  console.log(`PASS: directory upload, JS count, image/CSS, in-pane navigation, draft append, independent entries, disposal/reset, Markdown, standalone HTML, archived read-only; ${grants.length} grants, ${requests.length} isolated requests, ${openedPages} popups.`)
+} finally {
+  await browser?.close()
+  await server.close()
+}

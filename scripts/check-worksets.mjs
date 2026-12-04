@@ -70,6 +70,7 @@ try {
     const body = ['POST', 'PATCH'].includes(method) ? request.postDataJSON() : null
     const reply = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ data }) })
     if (method !== 'GET') writes.push({ path, method, body })
+    if (path === `/worksets/${workset?.id}/prototypes` && method === 'GET') return reply([])
     if (path === '/worksets' && method === 'POST') {
       assert.deepEqual(Object.keys(body).sort(), ['description', 'title'])
       workset = { ...body, id: '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d', status: 'open', archived_at: null, document_count: 0, inserted_at: now, updated_at: now }

@@ -98,6 +98,16 @@ services:
 
 镜像隔离复验：安装前端依赖并准备本地前后端 release 镜像、项目 smoke 使用的 pgvector 镜像和 Playwright Chromium，运行 `node scripts/check-image-config.mjs <前端镜像> <后端镜像>`（可设 `CHROME_PATH`）。脚本新建临时库、凭据和回环端口，同一浏览器切换 A/B 域名后核对文档引用、REST/WS、缓存和失败状态，结束时移除专用栈和卷。不传部署 env。
 
+## 草稿本网页设计稿（RINTO-113）
+
+在草稿本侧栏的「网页设计稿」点 `+`，选择单 HTML、多个文件或整个成品目录，确认相对入口路径后保存。选择目录会把**目录内的文件作为一个包**提交，不包含所选根目录名；ZIP 需先解压。可指定目标子目录、分批追加文件，不能覆盖同路径文件。若先交了资源，后追加指定的 HTML 入口，条目会从待补入口变为可预览。上限为每稿 200 文件、共 5 MiB、每文件 2 MiB；归档后只读。
+
+提交或点选条目即进入 `/worksets/:worksetId/prototypes/:prototypeId`，右侧运行作品自己的页面、脚本和相对导航。切换或关闭会销毁 iframe；重新打开会重新申请短时授权。书签只保存 PMO 条目地址，不分享或记录临时预览地址。这个入口与旧 Markdown 画本独立，不使用 `SKETCHBOOK_PREVIEW_ORIGIN`。
+
+后端契约：[RINTO-112 `8a8062e` 说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/commit/8a8062e0dfec01397b216c5a989a9bb7f2ecc6b5/deploy/workset-prototypes.md)。需运行迁移并配置独立预览来源与匹配的前端来源；若环境限制 `frame-src`，只放行该预览来源，不放宽主站脚本策略。无隔离服务时不回退到同源或 `srcdoc`。
+
+真实浏览器复验（仅一次性本地后端）：先 `pnpm build`，设置 `PROTOTYPE_SANDBOX=1`、`API_PROXY_TARGET=http://localhost:<后端端口>`、沙箱浏览器 `API_TOKEN`、`FRAME_PORT`（默认 5173，与后端允许嵌入的 `http://localhost:<端口>` 一致）。预览监听地址使用 `http://127.0.0.1:<预览端口>`。运行 `node scripts/check-workset-prototypes-live.mjs`；可选 `WORKSET_SCREENSHOTS` 指向已有截图目录，`CHROME_PATH` 指定 Chromium。脚本使用真实应用与 API 创建临时草稿本，使用后销毁测试库。
+
 ## 知识库 v4.2 联调（RINTO-106）
 
 知识库列表和详情只读 `GET /api/v1/knowledge-library`，Habit 和 Fact 共享普通标签、是否已确认和是否归档筛选。前端默认显示未确认、归档不限；Fact 有当前修订和待审更正时仍归入已确认。确认按钮只提交当前展示的代次或候选和预期当前修订。Web 不再提供知识归档或标签写入；常规管理使用原生 MCP。

@@ -42,6 +42,7 @@ export default function App() {
         <Route path="worksets" element={<WorksetListPage />} />
         <Route path="worksets/:worksetId" element={<WorksetPage />} />
         <Route path="worksets/:worksetId/documents/:documentId" element={<WorksetPage />} />
+        <Route path="worksets/:worksetId/prototypes/:prototypeId" element={<WorksetPage />} />
         <Route path="reviews/*" element={<LegacyWorksetRedirect />} />
         <Route path="documents/:docId" element={<DocumentPage />} />
         <Route

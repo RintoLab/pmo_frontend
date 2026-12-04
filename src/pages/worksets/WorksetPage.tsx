@@ -17,15 +17,22 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { worksetUri } from '@/lib/worksetLinks'
+import { listPrototypes } from '@/api/worksetPrototypes'
+import { PrototypePanel } from './PrototypePanel'
+import { PrototypeUpload } from './PrototypeUpload'
 import { WorksetDocumentPanel } from './WorksetDocumentPanel'
 import { WorksetForm } from './WorksetForm'
 
 export function WorksetPage() {
-  const { worksetId = '', documentId } = useParams()
-  return <WorksetWorkspace key={worksetId} worksetId={worksetId} documentId={documentId} />
+  const { worksetId = '' } = useParams()
+  return <WorksetWorkspace key={worksetId} worksetId={worksetId} />
 }
 
-function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; documentId?: string }) {
+function WorksetWorkspace({ worksetId }: { worksetId: string }) {
+  const { documentId, prototypeId } = useParams()
+  const prototypes = useAsync(signal => listPrototypes(worksetId, signal), [worksetId])
+  const selected = prototypes.data?.find(item => item.id === prototypeId)
+  const [newPrototype, setNewPrototype] = useState(false)
   const { t } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
@@ -76,7 +83,7 @@ function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; docume
     <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: '/worksets' },
       { label: workset.title, to: worksetPath },
-    ]} current={documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')} />
+    ]} current={prototypeId ? selected?.title ?? t('prototypes.title') : documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')} />
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
         {!workbench && <div className="mb-2 text-sm text-muted-foreground"><Link to="/worksets">{t('worksets.title')}</Link></div>}
@@ -124,10 +131,30 @@ function WorksetWorkspace({ worksetId, documentId }: { worksetId: string; docume
           </NavLink>)}
         </nav>
         {workset.documents.length === 0 && <p className="px-2 py-2 text-muted-foreground">{t('worksets.noDocuments')}</p>}
+        <div className="mt-1 flex items-center justify-between border-t border-border px-2 pt-2">
+          <h2 className="text-xs">{t('prototypes.title')}</h2>
+          <Button size="icon" variant="ghost" aria-label={t('prototypes.new')} title={t('prototypes.new')} disabled={!!workset.archived_at} onClick={() => setNewPrototype(true)}><Plus aria-hidden className="size-4" /></Button>
+        </div>
+        <nav aria-label={t('prototypes.title')} className="flex flex-col gap-0.5">
+          {prototypes.data?.map(item => <NavLink key={item.id} to={`${worksetPath}/prototypes/${item.id}`} className="workbench-filter" onClick={documentMenuClick}>
+            <FileText aria-hidden /><span className="min-w-0 break-words">{item.title}</span>
+          </NavLink>)}
+          {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
+          {prototypes.status === 'success' && !prototypes.data.length && <p className="p-2 text-muted-foreground">{t('prototypes.empty')}</p>}
+        </nav>
       </div>
     </WorkbenchPanel>
-    {documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
+    {prototypeId ? selected ? <PrototypePanel key={selected.id} book={worksetId} prototype={selected} archived={!!workset.archived_at}
+      onAppended={prototypes.reload} onClose={() => navigate(worksetPath)} />
+      : prototypes.status === 'loading' ? <Spinner /> : <Alert>{prototypes.error?.summary ?? t('prototypes.missing')}</Alert>
+      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
+    {!workset.archived_at && newPrototype && <PrototypeUpload book={worksetId}
+      onClose={() => setNewPrototype(false)} onSaved={item => {
+        setNewPrototype(false)
+        void prototypes.reload()
+        navigate(`${worksetPath}/prototypes/${item.id}`)
+      }} />}
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }} /> : null}
     </Modal>
