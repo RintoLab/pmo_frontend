@@ -118,6 +118,32 @@ try {
     await pageFits()
   }
 
+  const rail = page.locator('.workbench-activity')
+  const checkRail = async (labels) => {
+    await rail.getByRole('link', { name: labels[0], exact: true }).waitFor()
+    const links = rail.getByRole('link')
+    assert.equal(await links.count(), labels.length)
+    for (const [index, label] of labels.entries()) {
+      const caption = links.nth(index).getByText(label, { exact: true })
+      await caption.waitFor()
+      const box = await bounds(caption)
+      const item = await bounds(links.nth(index))
+      assert.ok(box.x >= item.x && box.x + box.width <= item.x + item.width, label)
+    }
+    assert.equal(await footer.locator('a[href="/settings"]').count(), 0)
+  }
+  await checkRail(['Home', 'Draft Books', 'Documents', 'Knowledge library', 'Planning', 'Calendar', 'Topics', 'Notifications', 'Settings'])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await footer.getByRole('button', { name: /^Switch language/ }).click()
+  await page.getByRole('menuitemradio', { name: '简体中文', exact: true }).click()
+  await checkRail(['首页', '草稿本', '文档', '知识库', '排期', '日历', '话题', '通知', '设置'])
+  await shot('rinto-121-390-navigation')
+  await footer.getByRole('button', { name: /^切换语言/ }).click()
+  await page.getByRole('menuitemradio', { name: 'English', exact: true }).click()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await home.waitFor()
+  await shot('rinto-121-1440-navigation')
+
   const desktopLayout = await bodyLayout()
   await ruleSwitch.click()
   await readFlash('Saved.')
@@ -144,7 +170,7 @@ try {
   await clearWithKeyboard('Enter')
   assert.deepEqual(writes, [{ enabled: true }, { enabled: false }, { enabled: false }])
 
-  await footer.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
+  await page.locator('.workbench-activity').getByRole('link', { name: 'Settings', exact: true }).press('Enter')
   await page.waitForURL('**/settings/profile')
   await current.getByText('Profile', { exact: true }).waitFor()
   await main.getByRole('textbox', { name: 'Display name', exact: true }).fill('Fixture')

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Bell, BookOpen, CalendarDays, Files, Filter, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft } from 'lucide-react'
+import { Bell, BookOpen, CalendarDays, Files, Filter, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
@@ -10,7 +10,6 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchTrail } from '@/components/layout/WorkbenchNavigation'
 import { FlashViewport } from '@/components/ui/flash'
-import { SettingsMenu } from '@/components/SettingsMenu'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
 import { DocReaderSettingsProvider } from '@/hooks/useDocReaderSettings'
 import { RequirementCardsProvider } from '@/pages/requirements/RequirementCardsProvider'
@@ -115,17 +114,24 @@ export function AppShell() {
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
-                    <NavLink to="/" aria-label={t('nav.home')} title={t('nav.home')} className="workbench-activity-item workbench-topbar min-h-0 shrink-0 border-b border-border">
+                    <NavLink to="/" aria-label={t('nav.home')} title={t('nav.home')} className="workbench-activity-item workbench-topbar min-h-0 shrink-0 flex-row gap-1 border-b border-border">
                       <span className="rounded-[4px] border border-input bg-card p-1 font-mono text-[10px] font-semibold text-heading">PM</span>
+                      <span>{t('nav.home')}</span>
                     </NavLink>
                     <nav aria-label={t('nav.main')} className="flex flex-col py-1">
                       {destinations.map(({ to, label, icon: Icon }) => (
                         <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className={cn('workbench-activity-item', librarySibling && to === '/habits' && 'is-current')}>
                           <Icon aria-hidden />
+                          <span>{t(label)}</span>
                         </NavLink>
                       ))}
                     </nav>
-                    <div className="mt-auto hidden flex-col py-1 min-[641px]:flex"><SettingsMenu variant="activity" /></div>
+                    <div className="mt-auto py-1">
+                      <NavLink to="/settings" title={t('nav.settings')} className="workbench-activity-item">
+                        <Settings aria-hidden />
+                        <span>{t('nav.settings')}</span>
+                      </NavLink>
+                    </div>
                   </aside>
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                     <header className="workbench-topbar flex shrink-0 items-center gap-1 border-b border-border bg-muted px-2">
@@ -177,7 +183,6 @@ export function AppShell() {
                     <div ref={setChatActions} className="flex h-full items-center" />
                     <LanguageSwitcher />
                     <ThemeSwitcher />
-                    <SettingsMenu />
                   </div>
                 </footer>
                 <ChatWindow ref={chatRef} onOpenChange={setChatOpen} />
