@@ -32,7 +32,7 @@ function RequirementDetail({ id }: { id: string }) {
     </header>
     {requirement.archived_at && <Alert>{t('requirements.archivedNotice')}</Alert>}
     <MarkdownContent text={requirement.description} />
-    <RequirementLifecyclePanel requirement={requirement} refreshing={query.status === 'loading'} onRefresh={() => void query.reload()} />
+    <RequirementLifecyclePanel requirement={requirement} />
     {requirement.documents.length > 0 && <section>
       <h2>{t('requirements.documents.title')}</h2>
       <ul>{requirement.documents.map(doc => <li key={doc.id}>

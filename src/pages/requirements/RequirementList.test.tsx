@@ -12,8 +12,8 @@ vi.mock('@/hooks/RequirementCardsContext', () => ({ useRequirementCards: () => (
 const requirement: Requirement = {
   id: 'r1', project_id: 'p1', parent_id: null, child_count: 0,
   title: 'First requirement', description: 'Detailed description', priority: 2, status: 'executing', stage: null,
-  status_sequence: 4, scope_revision: 1,
-  tracking: { kind: 'leaf', as_of: '', status_since: null, effective_minutes: 0, remaining_minutes: null, current_estimate: null, latest_request: null },
+  status_sequence: 4,
+  tracking: { kind: 'leaf', as_of: '', status_since: null, effective_minutes: 0, estimate: null },
   archived_at: null, inserted_at: '', updated_at: '',
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
     estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
@@ -69,7 +69,7 @@ describe('RequirementList', () => {
   it('preserves Markdown, metadata and detail buttons, showing a partial leaf subtotal instead of the task estimate', () => {
     const entries = [{ ...items[0], requirement: { ...items[0].requirement, child_count: 3, priority: 1 as const,
       description: '**Detailed** [description](https://example.com) with `code`',
-      tracking: { kind: 'aggregate' as const, as_of: '', total_leaves: 3, completed_leaves: 2, cancelled_leaves: 0, missing_estimates: 1, remaining_minutes: 0, effective_minutes: 135 },
+      tracking: { kind: 'aggregate' as const, as_of: '', total_leaves: 3, completed_leaves: 2, cancelled_leaves: 0, missing_estimates: 1, estimate: { optimistic: 30, likely: 60, pessimistic: 120, expected: 65 }, effective_minutes: 135 },
       workload: { ...requirement.workload, task_count: 2,
         estimate: { ...requirement.workload.estimate, total: { optimistic: 30, likely: 60, pessimistic: 90, expected: 60 }, unestimated_tasks: 1 } },
     } }]
@@ -85,9 +85,9 @@ describe('RequirementList', () => {
     expect(html).not.toContain('<a ')
     expect(html).not.toContain('Estimated 60m')
     expect(html).toContain('Leaves completed: 2/3')
-    expect(html).toContain('Known subtotal: 0 min')
-    expect(html).toContain('1 leaves missing estimates')
-    expect(html).not.toContain('Total remaining:')
+    expect(html).toContain('Known PERT subtotal: 65 min')
+    expect(html).toContain('Unestimated leaves: 1')
+    expect(html).not.toContain('Total PERT estimate:')
     expect(html).toContain('>Alpha</span>')
     expect(html).toContain('lucide-circle-dot')
     expect(html).toContain('>Executing<')

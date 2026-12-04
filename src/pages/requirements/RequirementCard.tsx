@@ -300,7 +300,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
               </div>
             </form> : <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />}
           </section>
-          <RequirementLifecyclePanel key={requirement.id} requirement={requirement} writable={writable} refreshing={busy || editing || editingDescription || query.status === 'loading'} onRefresh={refresh} />
+          <RequirementLifecyclePanel key={requirement.id} requirement={requirement} />
           <RequirementMulticaIssues issues={requirement.multica_issues ?? []} />
           <RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />
           <section className="border-t border-border pt-5">

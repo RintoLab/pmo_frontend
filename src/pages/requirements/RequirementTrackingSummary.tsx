@@ -6,14 +6,16 @@ import { useLifecycleMinutes } from './requirementLifecycle'
 export function RequirementTrackingSummary({ tracking, className }: { tracking: RequirementTracking; className?: string }) {
   const { t } = useI18n()
   const minutes = useLifecycleMinutes()
+  const estimate = tracking.estimate
+  const aggregate = tracking.kind === 'aggregate'
+  const expected = aggregate
+    ? tracking.missing_estimates > 0 ? 'requirements.lifecycle.partialExpected' : 'requirements.lifecycle.aggregateExpected'
+    : 'requirements.lifecycle.leafExpected'
+
   return <span className={cn('inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums', className)}>
-    {tracking.kind === 'aggregate' ? <>
-      <span>{t('requirements.lifecycle.leafProgress', { count: tracking.completed_leaves, total: tracking.total_leaves })}</span>
-      <span>{t(tracking.missing_estimates ? 'requirements.lifecycle.partialRemaining' : 'requirements.lifecycle.aggregateRemaining', { value: minutes(tracking.remaining_minutes) })}</span>
-      {tracking.missing_estimates > 0 ? <span>{t('requirements.lifecycle.missing', { count: tracking.missing_estimates })}</span> : null}
-    </> : <>
-      {tracking.remaining_minutes === null ? <span>{t(tracking.latest_request?.state === 'pending' ? 'requirements.lifecycle.pending' : tracking.latest_request?.state === 'failed' ? 'requirements.lifecycle.failed' : 'requirements.lifecycle.unestimated')}</span>
-        : <span>{t('requirements.lifecycle.leafRemaining', { value: minutes(tracking.remaining_minutes) })}</span>}
-    </>}
+    {aggregate ? <span>{t('requirements.lifecycle.leafProgress', { count: tracking.completed_leaves, total: tracking.total_leaves })}</span> : null}
+    <span>{estimate === null ? t('requirements.lifecycle.unestimated') : t(expected, { value: minutes(estimate.expected) })}</span>
+    {tracking.kind === 'leaf' && tracking.estimate ? <span>{t('requirements.lifecycle.difficulty', { points: tracking.estimate.difficulty })}</span> : null}
+    {aggregate && tracking.missing_estimates > 0 ? <span>{t('requirements.lifecycle.missing', { count: tracking.missing_estimates })}</span> : null}
   </span>
 }

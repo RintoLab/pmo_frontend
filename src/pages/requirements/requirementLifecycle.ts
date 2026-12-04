@@ -15,11 +15,8 @@ export function suggestedTransitions(status: RequirementStatus): RequirementStat
 export const wholeReviewNeeded = (from: RequirementStatus, to: RequirementStatus, isLeaf: boolean) =>
   isLeaf && from === 'executing' && to === 'waiting_acceptance'
 
-function formatLifecycleNumber(value: number, locale: string, signed = false) {
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2, signDisplay: signed ? 'exceptZero' : 'auto' }).format(value)
-}
-
 export function useLifecycleMinutes() {
   const { t, locale } = useI18n()
-  return (value: number, signed = false) => t('requirements.lifecycle.minutes', { value: formatLifecycleNumber(value, locale, signed) })
+  const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
+  return (value: number) => t('requirements.lifecycle.minutes', { value: format.format(value) })
 }
