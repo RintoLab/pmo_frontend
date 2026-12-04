@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { isValidElement, type ReactNode } from 'react'
+import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { RequirementCard } from './RequirementCard'
 
 const { success, error } = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
@@ -22,29 +23,16 @@ vi.mock('@/hooks/useAsync', () => ({
   } }),
 }))
 
-function findCopyHandler(node: ReactNode): (() => Promise<void>) | undefined {
-  if (Array.isArray(node)) {
-    for (const child of node) {
-      const handler = findCopyHandler(child)
-      if (handler) return handler
-    }
-  }
-  if (!isValidElement<{ title?: ReactNode, children?: ReactNode, onClick?: () => Promise<void> }>(node)) return
-  if (node.type === 'button' && node.props.title === 'requirements.copyLink') return node.props.onClick
-  return findCopyHandler(node.props.title) || findCopyHandler(node.props.children)
+function findCopyMenu(node: ReactNode): unknown {
+  if (Array.isArray(node)) return node.map(findCopyMenu).find(Boolean)
+  if (!isValidElement<{ headerActions?: ReactNode; children?: ReactNode }>(node)) return
+  if (node.type === ReferenceCopyMenu) return node.props
+  return findCopyMenu(node.props.headerActions) || findCopyMenu(node.props.children)
 }
 
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
-
-describe('RequirementCard title copy', () => {
-  it.each([false, true])('handles clipboard failure=%s', async (fails) => {
-    const writeText = fails ? vi.fn().mockRejectedValue(new Error('Denied')) : vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('navigator', { clipboard: { writeText } })
-    const handler = findCopyHandler(RequirementCard({ target: { slug: 'project', id: 'req-123' } }))
-    expect(handler).toBeTypeOf('function')
-    await handler!()
-    expect(writeText).toHaveBeenCalledWith('rinto://requirement/req-123')
-    expect(fails ? error : success).toHaveBeenCalledWith(fails ? 'requirements.copyLinkFailed' : 'requirements.linkCopied')
-    expect(fails ? success : error).not.toHaveBeenCalled()
+describe('RequirementCard link copy', () => {
+  it('passes the canonical resource identity to the copy menu without a project slug', () => {
+    expect(findCopyMenu(RequirementCard({ target: { slug: 'project', id: 'req-123' } })))
+      .toEqual({ type: 'requirement', id: 'req-123' })
   })
 })

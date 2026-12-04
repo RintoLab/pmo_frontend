@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ChevronDown,
@@ -42,6 +42,7 @@ import {
 } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { listProjects } from '@/api/projects'
+import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
 import { DocumentAnnotationRail } from '@/components/docs/DocumentAnnotationRail'
 import { ConversationDock } from '@/components/chat/ConversationDock'
@@ -141,6 +142,7 @@ function detailString(details: unknown, key: string): string | null {
 export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPageProps = {}) {
   const { docId: routeDocId = '' } = useParams()
   const [searchParams] = useSearchParams()
+  const { key: locationKey } = useLocation()
   const docId = forcedDocId || routeDocId
   const isDemo = isDemoAnnotationDoc(docId)
   const { t, locale } = useI18n()
@@ -274,10 +276,15 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     [tocHeadings],
   )
   const hasContent = blocks.length > 0
+  const linkedDocumentReady = doc?.id === docId
+  // Following a new link to this same reader can happen while history is open.
+  useEffect(() => {
+    if (deepLinkBlockId || deepLinkAnnotationId) setMode('read')
+  }, [locationKey, deepLinkBlockId, deepLinkAnnotationId])
   const orderedBlockIds = useMemo(() => blocks.map((b) => b.id), [blocks])
 
   useEffect(() => {
-    if (!deepLinkBlockId || mode !== 'read') return
+    if (!deepLinkBlockId || !linkedDocumentReady || mode !== 'read') return
     const frame = requestAnimationFrame(() => {
       const container = docColumnRef.current
       const block = articleRef.current?.querySelector<HTMLElement>(
@@ -291,10 +298,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         blockRect.top -
         containerRect.top -
         Math.max(0, (container.clientHeight - blockRect.height) / 2)
-      container.scrollTo({ top: centeredTop, behavior: 'smooth' })
+      container.scrollTo({ top: centeredTop, behavior: 'instant' })
+      block.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
-  }, [deepLinkBlockId, mode, orderedBlockIds])
+  }, [deepLinkBlockId, linkedDocumentReady, locationKey, mode, orderedBlockIds])
 
   const [formalizeBusy, setFormalizeBusy] = useState(false)
   const [formalizeConfirmOpen, setFormalizeConfirmOpen] = useState(false)
@@ -820,12 +828,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   }
 
   const focusAnnotation = useCallback(
-    (ann: Annotation | null) => {
+    (ann: Annotation | null, { toggle = true, scroll = true } = {}) => {
       if (!ann) {
         clearFocusedAnnotation()
         return
       }
-      if (focusedAnnotationIdRef.current === ann.id) {
+      if (toggle && focusedAnnotationIdRef.current === ann.id) {
         clearFocusedAnnotation()
         return
       }
@@ -835,9 +843,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       setFocusedAnnotationId(ann.id)
 
       const liveIds = ann.anchors.filter((a) => !a.stale).map((a) => a.block_id)
-      if (liveIds.length > 0) {
+      if (scroll && liveIds.length > 0) {
         const el = articleRef.current?.querySelector(
-          `[data-block-id="${liveIds[0]}"]`,
+          `[data-block-id="${CSS.escape(liveIds[0])}"]`,
         )
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }
@@ -853,16 +861,16 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       handledAnnotationDeepLinkRef.current = null
       return
     }
-    if (mode !== 'read') return
-    const deepLinkKey = `${docId}:${deepLinkAnnotationId}`
+    if (mode !== 'read' || !linkedDocumentReady) return
+    const deepLinkKey = `${locationKey}:${docId}:${deepLinkAnnotationId}`
     if (handledAnnotationDeepLinkRef.current === deepLinkKey) return
     const annotation = annotationById.get(deepLinkAnnotationId)
-    if (!annotation) return
+    if (annotation?.document_id !== docId) return
 
     handledAnnotationDeepLinkRef.current = deepLinkKey
     if (chatPanel.current?.showList() !== false) setTopicPanelOpen(false)
     setShowAnnMarks(true)
-    focusAnnotation(annotation)
+    focusAnnotation(annotation, { toggle: false, scroll: false })
 
     const blockId = annotation.anchors.find((anchor) => !anchor.stale)?.block_id
     let measureFrame = 0
@@ -880,12 +888,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             blockRect.top -
             containerRect.top -
             Math.max(0, (container.clientHeight - blockRect.height) / 2)
-          container.scrollTo({ top: centeredTop, behavior: 'smooth' })
+          container.scrollTo({ top: centeredTop, behavior: 'instant' })
         }
       }
-      document
-        .getElementById(`annotation-${annotation.id}`)
-        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
       measureFrame = requestAnimationFrame(() => measureFocusToolbar(annotation.id))
     })
     return () => {
@@ -897,6 +902,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     deepLinkAnnotationId,
     docId,
     focusAnnotation,
+    linkedDocumentReady,
+    locationKey,
     measureFocusToolbar,
     mode,
   ])
@@ -1342,6 +1349,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       ]} current={reviewMode ? t('proposal.review.title') : title} />
       {(!reviewMode || isDemo) && (
         <WorkbenchStatusEnd>
+          {!isDemo && linkedDocumentReady && <ReferenceCopyMenu type="document" id={doc.id} className="workbench-status-action h-full rounded-none text-white hover:bg-black/20 hover:text-white" />}
           <ReaderSettings value={settings} onChange={updateSettings} />
         </WorkbenchStatusEnd>
       )}
@@ -1446,6 +1454,15 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         </aside>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="empty:hidden">
+      {linkedDocumentReady && mode === 'read' && (
+        (deepLinkBlockId && !orderedBlockIds.includes(deepLinkBlockId)) ||
+        (deepLinkAnnotationId && (annotationsQuery.error ||
+          (annotationsQuery.status === 'success' && annotationById.get(deepLinkAnnotationId)?.document_id !== docId)))
+      ) ? (
+        <Alert variant="warning" className="m-3">
+          {t(deepLinkBlockId ? 'reference.target.blockUnavailable' : 'reference.target.annotationUnavailable')}
+        </Alert>
+      ) : null}
       {isDemo ? (
         <Alert variant="info" title={t('demo.ann.bannerTitle')}>
           {t('demo.ann.bannerDesc')}
@@ -1715,7 +1732,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             <ReferenceResolutionProvider sources={blocks}>
             <article
               ref={articleRef}
-              className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'mx-auto max-w-[760px] py-6 sm:px-10 xl:py-9')}
+              className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'mx-auto max-w-[760px] px-6 py-6 sm:px-10 xl:py-9')}
               style={readerStyle}
               onPointerDownCapture={(event) => {
               // keydown 可能与按鼠标发生在同一帧；在浏览器判定 drag source 前再同步兜底。
@@ -1822,8 +1839,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 <div
                   key={block.id}
                   data-block-id={block.id}
+                  tabIndex={deepLinkBlockId === block.id ? -1 : undefined}
+                  aria-current={deepLinkBlockId === block.id ? 'location' : undefined}
                   className={cn(
-                    'doc-ann-block relative rounded-sm',
+                    'group/block doc-ann-block relative rounded-sm',
                     deepLinkBlockId === block.id &&
                       'bg-primary-soft/30 ring-2 ring-primary/35 ring-inset',
                     focusedHere && 'doc-ann-block--context',
@@ -1835,6 +1854,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                     blockTone === 'idle' && !focusedHere && 'doc-ann-block--has',
                   )}
                 >
+                  {!isDemo && linkedDocumentReady && (
+                    <ReferenceCopyMenu type="block" id={block.id}
+                      className="absolute top-0 -right-6 z-10 size-6 text-muted-foreground sm:-right-7 [@media(hover:hover)]:opacity-0 group-hover/block:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" />
+                  )}
                   {proposalCount > 0 ? (
                     <button
                       type="button"
@@ -1890,6 +1913,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   annotationsQuery.status === 'loading' && !annotationsQuery.data
                 }
                 activeId={focusedAnnotationId}
+                revealId={showAnnMarks && focusedAnnotationId === deepLinkAnnotationId ? deepLinkAnnotationId : null}
+                revealKey={locationKey}
+                showCopyLinks={!isDemo && linkedDocumentReady}
                 highlightedIds={contextAnnIdSet}
                 onSelectAnnotation={focusAnnotation}
                 onHoverAnnotation={(ann) =>

@@ -27,7 +27,7 @@ import { InlineMarkdown } from '/src/components/docs/InlineMarkdown.tsx';
 import { MarkdownContent, MarkdownSummary } from '/src/components/docs/MarkdownContent.tsx';
 import { TaskMarkdown } from '/src/components/board/TaskMarkdown.tsx';
 import { RequirementReferencePage } from '/src/pages/requirements/RequirementReferencePage.tsx';
-import { FlashProvider } from '/src/components/ui/flash.tsx';
+import { FlashProvider, FlashViewport } from '/src/components/ui/flash.tsx';
 import { I18nContext } from '/src/i18n/context.ts';
 import { translate } from '/src/i18n/index.ts';
 import '/src/index.css';
@@ -54,7 +54,7 @@ const body = h(Routes, null,
   h(Route, {path: '/', element: h(Body)}),
   h(Route, {path: '/requirements/:requirementId', element: h(RequirementReferencePage)}));
 createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
-  h(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}}, h(FlashProvider, null, body))));
+  h(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}}, h(FlashProvider, null, body, h(FlashViewport)))));
 </script></body></html>`
 
 const server = await createServer({
@@ -98,6 +98,9 @@ try {
     const reference = { uri, type, state: 'ok', title: title(id), subtitle: project.name,
       excerpt: `Summary for ${id}`, document_id: 'parent-doc', document_title: 'Parent document',
       project_slug: type === 'requirement' ? project.slug : null, archived: id === archived }
+    if (type === 'requirement' && (id === active || id === archived)) {
+      reference.web_url = `https://pmo.example.test:8443/r/requirement/${id}`
+    }
     if (id === 'deleted') Object.assign(reference, { state: 'broken', title: null, archived: false })
     if (id === 'missing') reference.project_slug = null
     if (id === 'omitted') delete reference.project_slug
@@ -137,6 +140,7 @@ try {
   }
 
   const page = await pageWithMocks()
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const login = page.locator('#document a').filter({ hasText: 'Resolved login' }).first()
   const href = await login.getAttribute('href')
   assert.equal(href, `/requirements/${active}`)
@@ -193,6 +197,17 @@ try {
   await page.keyboard.press('Enter')
   await page.getByText(`Body for ${active}`, { exact: true }).waitFor()
   assert.equal(new URL(page.url()).pathname, href)
+  const copyRequirement = async (kind) => {
+    await page.getByRole('button', { name: 'Copy requirement links' }).click()
+    await page.getByRole('menuitem', { name: kind, exact: true }).click()
+    await page.getByRole('menu').waitFor({ state: 'hidden' })
+  }
+  await copyRequirement('Copy web link')
+  await page.getByText('Web link copied', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `https://pmo.example.test:8443/r/requirement/${active}`)
+  await copyRequirement('Copy internal reference')
+  await page.getByText('Internal reference copied', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), uri(active))
   await page.goBack()
   await archiveLink.click()
   await page.getByText(`Body for ${archived}`, { exact: true }).waitFor()

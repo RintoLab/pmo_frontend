@@ -58,6 +58,13 @@ try {
   let document = null
   const revisions = []
   const writes = []
+  const draftId = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
+  const draftUri = `rinto://draft_book/${draftId}`
+  const draftWebUrl = `https://pmo.example.test:8443/r/draft_book/${draftId}`
+  const copy = async (kind) => {
+    await page.getByRole('button', { name: 'Copy draft book links', exact: true }).click()
+    await page.getByRole('menuitem', { name: kind, exact: true }).click()
+  }
   const listRequests = []
   const snapshot = () => revisions.unshift({ id: `revision-${document.version}`, document_id: document.id, title: document.title, markdown: document.markdown, version: document.version, inserted_at: now })
   const directory = () => document ? [{ ...document, markdown: undefined }] : []
@@ -69,6 +76,10 @@ try {
     const method = request.method()
     const body = ['POST', 'PATCH'].includes(method) ? request.postDataJSON() : null
     const reply = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ data }) })
+    if (path === '/references/resolve' && method === 'POST') {
+      assert.deepEqual(body.uris, [draftUri])
+      return reply([{ state: 'ok', type: 'draft_book', id: draftId, uri: draftUri, web_url: draftWebUrl }])
+    }
     if (method !== 'GET') writes.push({ path, method, body })
     if (path === `/worksets/${workset?.id}/prototypes` && method === 'GET') return reply([])
     if (path === '/worksets' && method === 'POST') {
@@ -131,15 +142,14 @@ try {
   await page.getByText('Version 2', { exact: false }).waitFor()
   assert.equal(document.markdown, '# First findings\n\nDo not fix yet.')
 
-  // The title copies the stable resource URI, including from a document view.
-  await page.getByRole('button', { name: 'Cross-session audit', exact: true }).click()
-  await page.getByText('Draft Book reference copied', { exact: true }).waitFor()
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'rinto://draft_book/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d')
-
-  // The ID copies the workset link even while viewing one of its documents.
-  await page.getByRole('button', { name: '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d', exact: true }).click()
-  await page.getByText('Draft Book link copied', { exact: true }).waitFor()
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), new URL('/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d', page.url()).href)
+  // The explicitly labeled draft book action is available from its header,
+  // even within a draft; neither clipboard value points at the draft.
+  await copy('Copy internal reference')
+  await page.getByText('Internal reference copied', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draftUri)
+  await copy('Copy web link')
+  await page.getByText('Web link copied', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draftWebUrl)
 
   // An unsaved draft survives navigating away and returning to the document.
   await page.locator('section').getByRole('button', { name: 'Edit', exact: true }).click()
@@ -222,13 +232,22 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Reopen draft book', exact: true }).count(), 0)
   assert.equal(workset.status, 'completed')
-  await page.getByRole('button', { name: 'Cross-session audit', exact: true }).click()
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'rinto://draft_book/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d')
-  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('Denied')) } }))
-  await page.getByRole('button', { name: '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d', exact: true }).click()
-  await page.getByText('Copy failed. Allow clipboard access and try again.', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Cross-session audit', exact: true }).click()
-  await page.getByText('Copy failed. Allow clipboard access and try again.', { exact: true }).first().waitFor()
+  await copy('Copy internal reference')
+  await page.getByText('Internal reference copied', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draftUri)
+  await page.evaluate(() => {
+    window.attemptedCopies = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: value => {
+      window.attemptedCopies.push(value)
+      return Promise.reject(new Error('Denied'))
+    } } })
+  })
+  await copy('Copy web link')
+  const copyError = page.getByText('Could not copy. Allow clipboard access and try again.', { exact: true })
+  await copyError.waitFor()
+  await copy('Copy internal reference')
+  await copyError.waitFor()
+  assert.deepEqual(await page.evaluate(() => window.attemptedCopies), [draftWebUrl, draftUri])
   await page.getByRole('button', { name: 'Restore draft book', exact: true }).click()
   await page.locator('section').getByRole('button', { name: 'Edit', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Reopen draft book', exact: true }).waitFor()

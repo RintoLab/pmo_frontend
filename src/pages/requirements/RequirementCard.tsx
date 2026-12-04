@@ -6,6 +6,7 @@ import { listPromptShortcuts } from '@/api/promptShortcuts'
 import { archiveRequirement, getRequirement, updateRequirement } from '@/api/requirements'
 import { useRequirementCards, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
 import { useConversationLauncher, useConversationOpen } from '@/hooks/ConversationLauncherContext'
+import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { Modal } from '@/components/ui/modal'
 import { Alert } from '@/components/ui/alert'
 import { useFlash } from '@/components/ui/flashContext'
@@ -215,16 +216,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           <Button variant="ghost" size="icon" title={t('common.cancel')} aria-label={t('common.cancel')}
             disabled={saving} onClick={() => setEditing(false)}><X aria-hidden className="size-4" /></Button>
         </span> : <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-          <button type="button" title={t('requirements.copyLink')} aria-description={t('requirements.copyLink')}
-            className="min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(`rinto://requirement/${encodeURIComponent(requirement.id)}`)
-                flash.success(t('requirements.linkCopied'))
-              } catch {
-                flash.error(t('requirements.copyLinkFailed'))
-              }
-            }}>{requirement.title}</button>
+          <span className="min-w-0">{requirement.title}</span>
           {editable ? <button ref={titleEditButton} type="button" title={t('requirements.editTitle')} aria-label={t('requirements.editTitle')}
             disabled={busy} onClick={() => { setTitleDraft(requirement.title); setEditing(true) }}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-heading focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
@@ -241,7 +233,8 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         {cards.canGoBack ? <Button size="sm" variant="ghost" disabled={busy || editing} onClick={cards.back}><ArrowLeft aria-hidden className="size-3.5" />{t('requirements.card.back')}</Button> : null}
         {project.status !== 'active' ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
       </div> : undefined}
-      headerActions={writable || openConversation ? <>
+      headerActions={<>
+        <ReferenceCopyMenu type="requirement" id={requirement.id} />
         {openConversation ? <Button variant="ghost" size="icon" title={t('requirements.askAi')} aria-label={t('requirements.askAi')}
           data-chat-launch="ask-ai"
           className="text-primary hover:bg-primary/10 hover:text-primary" disabled={busy || editing}
@@ -259,7 +252,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             {requirement.child_count > 0 ? <p className="px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">{t('requirements.children.archiveBlocked')}</p> : null}
           </DropdownMenuContent>
         </DropdownMenu> : null}
-      </> : undefined}
+      </>}
     >
       {errorPanel || requirement.archived_at ? <div className="shrink-0 space-y-2 px-5 pt-4 md:px-7">
         {errorPanel}

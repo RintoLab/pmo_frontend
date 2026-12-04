@@ -53,6 +53,10 @@ const proposal = {
   inserted_at: date, updated_at: date, staged: false, adopted: false,
 }
 const screenshotDir = process.env.DOCUMENT_READER_SCREENSHOTS
+const webOrigin = 'https://pmo.example.test:8443'
+const referenceUris = []
+let failResolution = false
+let withoutWebUrl = false
 let browser
 try {
   await server.listen()
@@ -60,6 +64,7 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
   const page = await browser.newPage({ viewport: { width: 1440, height: 770 }, deviceScaleFactor: 2,
     colorScheme: 'light', locale: 'en-US', reducedMotion: 'reduce' })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   page.setDefaultTimeout(6000)
   const writes = []
   const errors = []
@@ -75,6 +80,15 @@ try {
     const { pathname, searchParams } = new URL(request.url())
     const reply = (data, meta) => route.fulfill({ json: { data, meta } })
     const method = request.method()
+    if (pathname === '/api/v1/references/resolve' && method === 'POST') {
+      const { uris } = request.postDataJSON()
+      referenceUris.push(...uris)
+      if (failResolution) return route.fulfill({ status: 503, json: { error: 'unavailable' } })
+      return reply(uris.map(uri => {
+        const [, type, id] = uri.match(/^rinto:\/\/([^/]+)\/(.+)$/)
+        return { uri, type, id, state: 'ok', ...(!withoutWebUrl && { web_url: `${webOrigin}/r/${type}/${id}` }) }
+      }))
+    }
     if (method !== 'GET') {
       writes.push([method, pathname])
       if (method === 'PATCH' && pathname === base) {
@@ -104,6 +118,7 @@ try {
     if (pathname === `${base}/revisions`) return reply([revision])
     if (pathname === `${base}/revisions/r1`) return reply(doc.latest_revision)
     if (pathname === `${base}/proposals`) return reply([proposal], { current_revision_id: revision.id })
+    if (pathname === `${base}/proposals/p1`) return reply(proposal)
     if (pathname === `${base}/annotations`) return reply(notes.filter(note =>
       !searchParams.has('confirmed') || (note.confirmed_at === null) === (searchParams.get('confirmed') === 'false')))
     if (pathname.startsWith(`${base}/annotations/`)) return reply(notes.find(note => note.id === pathname.split('/').at(-1)))
@@ -262,8 +277,78 @@ try {
     ['POST', `${base}/annotations`], ['POST', `${base}/annotations/a3/confirm`],
     ['PATCH', base], ['POST', `${base}/formalize`], ['POST', `${base}/file_breakdown`],
   ])
+  const go = (location) => page.goto(new URL(location, server.resolvedUrls.local[0]).href)
+  const menuItem = name => page.getByRole('menuitem', { name, exact: true })
+  const verifyCopy = async (trigger, type, id) => {
+    for (const [label, value] of [
+      ['Copy web link', `${webOrigin}/r/${type}/${id}`],
+      ['Copy internal reference', `rinto://${type}/${id}`],
+    ]) {
+      await trigger.press('Enter')
+      await menuItem(label).click()
+      await page.waitForFunction(async (expected) => (await navigator.clipboard.readText()) === expected, value)
+      assert.equal(referenceUris.at(-1), `rinto://${type}/${id}`)
+      await page.getByRole('menu').waitFor({ state: 'hidden' })
+    }
+  }
+
+  await page.setViewportSize({ width: 1440, height: 770 })
+  await go('/documents/reader?block=block-20')
+  const linkedBlock = body.locator('[data-block-id="block-20"][aria-current="location"]')
+  await linkedBlock.waitFor()
+  await page.waitForFunction(() => document.activeElement?.getAttribute('data-block-id') === 'block-20')
+  const bodyBox = await bounds(body)
+  const blockBox = await bounds(linkedBlock)
+  assert.ok(blockBox.y >= bodyBox.y && blockBox.y + blockBox.height <= bodyBox.y + bodyBox.height)
+  assert.deepEqual(referenceUris, [], 'Copy resolution must be lazy')
+  const blockCopy = button('Copy block links', linkedBlock)
+  await blockCopy.press('Enter')
+  await menuItem('Copy web link').waitFor()
+  await screenshot('rinto-127-block-copy-desktop')
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  assert.equal(await hasFocus(blockCopy), true)
+  await verifyCopy(blockCopy, 'block', 'block-20')
+  await verifyCopy(button('Copy document links'), 'document', 'reader')
+
+  // Confirmed, document-level annotation: no anchor is required to reveal the specific card.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await go('/documents/reader?annotation=a2')
+  const linkedCard = rail.locator('#annotation-a2[aria-current="location"]')
+  await linkedCard.getByText(notes[1].content).waitFor()
+  await page.waitForFunction(() => document.activeElement?.id === 'annotation-a2')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  await screenshot('rinto-127-confirmed-annotation-mobile')
+  await verifyCopy(button('Copy annotation links', linkedCard), 'annotation', 'a2')
+
+  await go('/documents/reader?annotation=not-in-document')
+  await page.getByRole('alert').getByText('The linked annotation could not be opened in this document.').waitFor()
+  assert.equal(await rail.locator('[aria-current="location"]').count(), 0)
+  await go('/documents/reader?block=deleted')
+  await page.getByRole('alert').getByText('The linked block could not be found in this document.').waitFor()
+
+  await go('/documents/reader/proposals/p1')
+  await page.getByRole('heading', { name: proposal.content, exact: true }).waitFor()
+  const proposalCopy = button('Copy proposal links')
+  failResolution = true
+  await proposalCopy.press('Enter')
+  await page.getByText('Could not load links. Reopen the menu to retry.').waitFor()
+  assert.equal(await menuItem('Copy web link').isDisabled(), true)
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  failResolution = false
+  withoutWebUrl = true
+  await proposalCopy.press('Enter')
+  await page.getByText('No web link available').waitFor()
+  assert.equal(await menuItem('Copy web link').isDisabled(), true)
+  await menuItem('Copy internal reference').press('Enter')
+  await page.waitForFunction(async () => (await navigator.clipboard.readText()) === 'rinto://proposal/p1')
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  withoutWebUrl = false
+  await verifyCopy(proposalCopy, 'proposal', 'p1')
+
   assert.deepEqual(errors, [])
-  console.log('Document reader passed: two independent panels, TOC, reading settings, annotation writes, metadata, and desktop/narrow layouts.')
+  console.log('Document reader passed: reader regressions, exact block and annotation destinations, missing-target feedback, and document/block/annotation/proposal link copies.')
 } finally {
   await browser?.close()
   await server.close()

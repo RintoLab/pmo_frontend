@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { getRequirementById } from '@/api/requirements'
+import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
@@ -23,9 +24,10 @@ function RequirementDetail({ id }: { id: string }) {
   const requirement = query.data
   return <article className="space-y-4">
     <WorkbenchLocation ancestors={[]} current={requirement.title} />
-    <header className="flex items-center gap-3">
-      <h1>{requirement.title}</h1>
+    <header className="flex flex-wrap items-center gap-3">
+      <h1 className="min-w-0 break-words">{requirement.title}</h1>
       <RequirementStatusBadge status={requirement.status} />
+      <ReferenceCopyMenu type="requirement" id={requirement.id} />
     </header>
     {requirement.archived_at && <Alert>{t('requirements.archivedNotice')}</Alert>}
     <MarkdownContent text={requirement.description} />

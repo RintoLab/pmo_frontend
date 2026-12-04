@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Bot, MessageSquarePlus, MessagesSquare, X } from 'lucide-react'
 import { AnnotationCard } from '@/components/docs/AnnotationCard'
 import { Button } from '@/components/ui/button'
@@ -20,6 +20,9 @@ export function AnnotationSidebar({
   annotations,
   loading,
   activeId,
+  revealId,
+  revealKey,
+  showCopyLinks,
   highlightedIds,
   onSelectAnnotation,
   onHoverAnnotation,
@@ -42,6 +45,9 @@ export function AnnotationSidebar({
   annotations: Annotation[]
   loading?: boolean
   activeId?: string | null
+  revealId?: string | null
+  revealKey?: string
+  showCopyLinks?: boolean
   /** 话题详情打开时高亮的批注 id 集合 */
   highlightedIds?: ReadonlySet<string>
   onSelectAnnotation?: (ann: Annotation | null) => void
@@ -82,6 +88,10 @@ export function AnnotationSidebar({
   const visibleConfirmed = filtering
     ? confirmed.filter((ann) => reviewFilter?.has(ann.id))
     : confirmed
+  const revealConfirmed = !!revealId && visibleConfirmed.some((ann) => ann.id === revealId)
+  useEffect(() => {
+    if (revealConfirmed) setShowConfirmed(true)
+  }, [revealConfirmed, revealId, revealKey])
 
 
   async function submitDocLevel() {
@@ -221,6 +231,8 @@ export function AnnotationSidebar({
                   key={ann.id}
                   annotation={ann}
                   active={activeId === ann.id || highlight.has(ann.id)}
+                  revealKey={revealId === ann.id ? revealKey : undefined}
+                  showCopyLinks={showCopyLinks}
                   onFocus={onSelectAnnotation}
                   onHover={onHoverAnnotation}
                   onConfirm={onConfirm}
@@ -252,6 +264,8 @@ export function AnnotationSidebar({
                           annotation={ann}
                           active={activeId === ann.id}
                           defaultCollapsed
+                          revealKey={revealId === ann.id ? revealKey : undefined}
+                          showCopyLinks={showCopyLinks}
                           onFocus={onSelectAnnotation}
                           onHover={onHoverAnnotation}
                           onConfirm={onConfirm}
