@@ -48,6 +48,7 @@ export function ruleOptions(catalog: EventKey[], sources: InboundSource[], origi
 }
 export function eventName(e: EventKey, t: (key: MessageKey) => string) {
   const keys: Record<string, MessageKey> = {
+    'requirement.status_changed': 'notifications.requirementStatusChanged',
     'document.created': 'notifications.created',
     'document.published': 'notifications.published',
     'conversation.stage_completed': 'notifications.conversation',

@@ -22,7 +22,7 @@ vi.mock('@/i18n/context', () => ({ useI18n: () => ({ t: (key: string) => key, lo
 vi.mock('@/hooks/useAsync', () => ({
   useAsync: () => ({ data: {
     project: { status: 'active' },
-    requirement: { id: 'req-123', title: 'Example', status: 'draft' },
+    requirement: { id: 'req-123', title: 'Example', status: 'waiting_analysis', tracking: { kind: 'leaf' } },
   } }),
 }))
 

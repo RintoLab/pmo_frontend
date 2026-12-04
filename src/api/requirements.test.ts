@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { scheduleRequirement, archiveRequirement, createRequirement, getRequirement, getRequirementById, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
 
+const created = { status: 'waiting_analysis', status_sequence: 1, scope_revision: 1, tracking: {
+  kind: 'leaf', as_of: '2026-12-04T12:00:00Z', status_since: '2026-12-04T12:00:00Z',
+  effective_minutes: 0, remaining_minutes: null, latest_request: null, current_estimate: null,
+} }
+
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
@@ -9,7 +14,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('project requirement API', () => {
   it('requests server sorting for both lists and preserves the returned order', async () => {
-    const data = [{ id: 'older', priority: 1 }, { id: 'newer', priority: 5 }]
+    const data = [{ ...created, id: 'older', priority: 1 }, { ...created, id: 'newer', priority: 5 }]
     const fetchMock = vi.fn(async () => jsonResponse({ data }))
     vi.stubGlobal('fetch', fetchMock)
     const signal = new AbortController().signal
@@ -20,7 +25,7 @@ describe('project requirement API', () => {
   })
 
   it('sets priority manually without changing other requirement fields', async () => {
-    const data = { id: 'req/id', priority: 2 }
+    const data = { ...created, id: 'req/id', priority: 2 }
     const fetchMock = vi.fn(async () => jsonResponse({ data }))
     vi.stubGlobal('fetch', fetchMock)
     expect(await updateRequirement('alpha', 'req/id', { priority: 2 })).toEqual({ data })
@@ -29,7 +34,7 @@ describe('project requirement API', () => {
 
   it('creates under the selected project without any repository association', async () => {
     const input = { title: '第三方登录', description: '目标与背景' }
-    const fetchMock = vi.fn(async () => jsonResponse({ data: { id: 'req-1', ...input } }, 201))
+    const fetchMock = vi.fn(async () => jsonResponse({ data: { ...created, id: 'req-1', ...input } }, 201))
     vi.stubGlobal('fetch', fetchMock)
     await createRequirement('project with spaces', input)
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/projects/project%20with%20spaces/requirements', expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }))
@@ -38,7 +43,7 @@ describe('project requirement API', () => {
   it('keeps list, detail, edit and archive scoped to the same project', async () => {
     const fetchMock = vi.fn(async (_url: string, options: RequestInit) => options.method === 'DELETE'
       ? new Response(null, { status: 204 })
-      : jsonResponse({ data: {} }))
+      : jsonResponse({ data: options.method === 'GET' && _url.endsWith('/requirements') ? [] : created }))
     vi.stubGlobal('fetch', fetchMock)
     await listRequirements('alpha')
     await getRequirement('alpha', 'req/id')
@@ -59,7 +64,7 @@ describe('project requirement API', () => {
   })
 
   it('lists direct children and sends parent ownership only when creating', async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => jsonResponse({ data: init.method === 'POST' ? created : [] }))
     vi.stubGlobal('fetch', fetchMock)
     await listRequirements('alpha', undefined, 'parent/id')
     const input = { title: '短信登录', description: '范围与验收', parent_id: 'parent-id' }

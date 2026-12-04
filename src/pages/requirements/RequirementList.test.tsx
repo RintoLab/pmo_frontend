@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { I18nContext } from '@/i18n/context'
 import { translate, type LocaleId } from '@/i18n'
+import { requirementStatuses } from '@/types/requirementLifecycle'
 import type { Requirement } from '@/types/requirements'
 import { RequirementList } from './RequirementList'
 import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
@@ -10,7 +11,9 @@ vi.mock('@/hooks/RequirementCardsContext', () => ({ useRequirementCards: () => (
 
 const requirement: Requirement = {
   id: 'r1', project_id: 'p1', parent_id: null, child_count: 0,
-  title: 'First requirement', description: 'Detailed description', priority: 2, status: 'active', stage: null,
+  title: 'First requirement', description: 'Detailed description', priority: 2, status: 'executing', stage: null,
+  status_sequence: 4, scope_revision: 1,
+  tracking: { kind: 'leaf', as_of: '', status_since: null, effective_minutes: 0, remaining_minutes: null, current_estimate: null, latest_request: null },
   archived_at: null, inserted_at: '', updated_at: '',
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
     estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
@@ -56,7 +59,7 @@ describe('RequirementList', () => {
     expect(html).toContain('Detailed description')
     expect(html).toContain('Needs task breakdown')
     expect(html).toContain('>Alpha</span>')
-    expect(html).toContain('>Active<')
+    expect(html).toContain('>Executing<')
     expect(html).toMatch(/<[^>]+\btitle="High"[^>]*>P1</)
     expect(html).toContain('3 sub-requirements')
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(1)
@@ -85,7 +88,7 @@ describe('RequirementList', () => {
     expect(html).toContain('1 requirements need breakdown')
     expect(html).toContain('>Alpha</span>')
     expect(html).toContain('lucide-circle-dot')
-    expect(html).toContain('>Active<')
+    expect(html).toContain('>Executing<')
     expect(html).toContain('title="Highest"')
     expect(html).toContain('>P0<')
     expect(html).toContain('3 sub-requirements')
@@ -127,18 +130,18 @@ describe('RequirementList', () => {
   describe.each([
     {
       locale: 'en-US', listTitle: 'Requirements', title: 'Alpha requirement', expand: 'Collapse',
-      statuses: { draft: 'Not started', analyzed: 'Analyzed', active: 'Active', completed: 'Completed', cancelled: 'Cancelled' },
+      statuses: { waiting_analysis: 'Waiting for analysis', analyzing: 'Analyzing', waiting_execution: 'Waiting for execution', executing: 'Executing', waiting_acceptance: 'Waiting for acceptance', accepting: 'Accepting', completed: 'Completed', cancelled: 'Cancelled' },
       priorityTitles: ['Highest', 'High', 'Normal', 'Low', 'Lowest'],
       childCount: '3 sub-requirements', noChildren: '0 sub-requirements',
     },
     {
       locale: 'zh-CN', listTitle: '需求', title: '客户需求', expand: '收起',
-      statuses: { draft: '尚未开始', analyzed: '已分析', active: '进行中', completed: '已完成', cancelled: '已取消' },
+      statuses: { waiting_analysis: '等待分析', analyzing: '分析', waiting_execution: '等待执行', executing: '执行', waiting_acceptance: '等待验收', accepting: '验收', completed: '已完成', cancelled: '已取消' },
       priorityTitles: ['最高', '高', '普通', '低', '最低'],
       childCount: '3 个子需求', noChildren: '0 个子需求',
     },
   ] as const)('$locale rows', ({ locale, listTitle, title, expand, statuses, priorityTitles, childCount, noChildren }) => {
-    it.each(['draft', 'analyzed', 'active', 'completed', 'cancelled'] as const)('renders the localized %s status', (status) => {
+    it.each(requirementStatuses)('renders the localized %s status', (status) => {
       const html = render('rows', [{ ...items[0], requirement: { ...requirement, status } }], { locale })
       expect(html).toContain(`>${statuses[status]}<`)
     })
@@ -179,19 +182,19 @@ describe('RequirementList', () => {
     })
   })
 
-  describe.each(['en-US', 'zh-CN'] as const)('%s draft progress', (locale) => {
-    it.each(['spec', 'plan', 'task', null] as const)('shows %s in every list presentation', (stage) => {
-      const entries = [{ ...items[0], requirement: { ...requirement, status: 'draft' as const, stage } }]
+  describe.each(['en-US', 'zh-CN'] as const)('%s lifecycle status', (locale) => {
+    it.each(['spec', 'plan', 'task', null] as const)('does not infer the lifecycle from %s in any list presentation', (stage) => {
+      const entries = [{ ...items[0], requirement: { ...requirement, status: 'waiting_analysis' as const, stage } }]
       for (const [presentation, options] of [
         ['rows', {}], ['summary', {}], ['summary', { soft: true }], ['summary', { compact: true }],
       ] as const) {
         const html = render(presentation, entries, { locale, ...options })
-        expect(html).toContain(`>${translate(locale, `requirements.stage.${stage ?? 'none'}`)}<`)
-        expect(html).not.toContain(`>${translate(locale, 'requirements.status.draft')}<`)
+        expect(html).toContain(`>${translate(locale, 'requirements.status.waiting_analysis')}<`)
+        expect(html).not.toContain(`>${translate(locale, `requirements.stage.${stage ?? 'none'}`)}<`)
       }
     })
 
-    it.each(['analyzed', 'active', 'completed', 'cancelled'] as const)('preserves %s even with stage documents', (status) => {
+    it.each(requirementStatuses)('preserves %s even with stage documents', (status) => {
       const entries = [{ ...items[0], requirement: { ...requirement, status, stage: 'task' as const } }]
       const html = render('rows', entries, { locale })
       expect(html).toContain(`>${translate(locale, `requirements.status.${status}`)}<`)
@@ -213,9 +216,9 @@ describe('RequirementListIndicators', () => {
   }
 
   it.each([
-    ['draft', 'circle-dashed'],
-    ['analyzed', 'clipboard-check'],
-    ['active', 'circle-dot'],
+    ['waiting_analysis', 'circle-dashed'],
+    ['analyzing', 'clipboard-check'],
+    ['executing', 'circle-dot'],
     ['completed', 'circle-check'],
     ['cancelled', 'circle-slash'],
   ] as const)('uses the status icon and appearance for %s', (status, icon) => {
@@ -226,14 +229,14 @@ describe('RequirementListIndicators', () => {
   })
 
   it.each([1, 2, 3, 4, 5] as const)('only highlights the highest stored priority (%i)', (priority) => {
-    const html = renderIndicators('draft', priority)
+    const html = renderIndicators('waiting_analysis', priority)
     expect(html.includes('bg-destructive-soft')).toBe(priority === 1)
     expect(html.includes('text-destructive')).toBe(priority === 1)
     expect(html).toContain('hidden size-3 @xl/requirements:block')
   })
 
   it('merges caller positioning and conflicting classes with cn', () => {
-    const html = renderIndicators('active', 1, 'col-start-4 row-start-2 text-success')
+    const html = renderIndicators('executing', 1, 'col-start-4 row-start-2 text-success')
     expect(html.match(/col-start-4 row-start-2 text-success/g)).toHaveLength(2)
     expect(html).not.toContain('text-primary')
     expect(html).not.toContain('text-destructive')

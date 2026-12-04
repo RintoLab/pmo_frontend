@@ -87,7 +87,8 @@ try {
   const title = (id) => id === active ? 'Resolved login' : id === archived ? 'Archived login' : id
   const detail = (id) => ({
     id, project_id: project.id, title: title(id), description: `Body for ${id}`,
-    parent_id: null, child_count: 0, priority: 3, status: 'draft', documents: [],
+    parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', status_sequence: 1, scope_revision: 1,
+    tracking: { kind: 'leaf', effective_minutes: 0, remaining_minutes: null, latest_request: null, current_estimate: null, as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z' }, documents: [],
     archived_at: id === archived ? '2026-10-01T00:00:00Z' : null,
     inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
     workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,

@@ -48,9 +48,10 @@ try {
   const base = server.resolvedUrls.local[0]
   const project = { id: 'p1', name: 'Alpha', slug: 'alpha', status: 'active' }
   const otherProject = { ...project, id: 'p2', name: 'Beta', slug: 'beta' }
-  const req = (id, parent_id = null, status = 'draft', projectValue = project) => ({
+  const req = (id, parent_id = null, status = 'waiting_analysis', projectValue = project) => ({
     id, title: id, parent_id, project_id: projectValue.id, project: projectValue, status,
-    archived_at: null, priority: 3, child_count: 0,
+    archived_at: null, priority: 3, child_count: 0, status_sequence: 1, scope_revision: 1,
+    tracking: { kind: 'leaf', as_of: '2026-10-01T00:00:00Z', status_since: null, effective_minutes: 0, remaining_minutes: null, latest_request: null, current_estimate: null },
     workload: { task_count: 99, estimate: { remaining: { expected: 9999 } } },
   })
   const task = (id, requirement_id, extra = {}) => ({
@@ -58,7 +59,7 @@ try {
     priority: 3, planned_start_on: null, actual_minutes: null,
     estimate: { optimistic: 30, likely: 30, pessimistic: 30, expected: 30 }, ...extra,
   })
-  const requirements = [req('Parent'), req('Child', 'Parent', 'analyzed'), req('Leaf', 'Child', 'active'), req('Sibling', 'Parent'), req('Other', null, 'draft', otherProject)]
+  const requirements = [req('Parent'), req('Child', 'Parent', 'analyzing'), req('Leaf', 'Child', 'executing'), req('Sibling', 'Parent'), req('Other', null, 'waiting_analysis', otherProject)]
 
   async function scenario({ mode = 'success', locale = 'zh-CN', viewport = { width: 1440, height: 1000 } } = {}) {
     const page = await browser.newPage({ viewport })

@@ -14,7 +14,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import type { RequirementUpdateInput } from '@/types/requirements'
+import { isOpenRequirement, type RequirementStatus } from '@/types/requirementLifecycle'
+import { newCommandId } from '@/lib/commandId'
+import { transitionRequirement } from '@/api/requirementLifecycle'
 import type { TaskPriority } from '@/types/tasks'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
@@ -71,6 +73,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       titleEditButton.current?.focus()
     }
   }, [editing])
+  const lastCommand = useRef<{ id: string; sequence: number; status: RequirementStatus; commandId: string } | null>(null)
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [archiving, setArchiving] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -127,13 +130,20 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
     }
   }
 
-  async function setStatus(status: NonNullable<RequirementUpdateInput['status']>) {
+  async function setStatus(status: RequirementStatus) {
+    if (!query.data || busy) return
     setSaving(true)
     try {
-      await updateRequirement(slug, id, { status })
+      const sequence = query.data.requirement.status_sequence
+      const last = lastCommand.current
+      const commandId = last?.id === id && last.sequence === sequence && last.status === status ? last.commandId : newCommandId()
+      lastCommand.current = { id, sequence, status, commandId }
+      await transitionRequirement(id, { command_id: commandId, expected_sequence: sequence, to_status: status })
       await refresh()
     } catch (err) {
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+      // Never retry a stale sequence. Re-read before the next user decision.
+      await refresh()
     } finally {
       setSaving(false)
     }
@@ -164,8 +174,8 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
 
   const { project, requirement, parent } = query.data
   const writable = project.status === 'active' && !requirement.archived_at
-  const editable = writable && requirement.status === 'draft'
-  const canUseActiveActions = writable && ['draft', 'analyzed', 'active'].includes(requirement.status)
+  const editable = writable && isOpenRequirement(requirement.status)
+  const canUseActiveActions = editable
   const estimateHeading = <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.workload.title')}</h2>
 
   return <>
@@ -225,7 +235,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
           </button> : null}
         </span>}
         <RequirementStatusBadge status={requirement.status} disabled={busy || editing} saving={saving}
-          onChange={writable ? (status) => void setStatus(status) : undefined} />
+          leaf={requirement.tracking.kind === 'leaf'} onChange={writable ? (status) => void setStatus(status) : undefined} />
         <RequirementPriorityTag priority={requirement.priority} readOnly={!canUseActiveActions}
           disabled={busy || editing} saving={prioritizing} onChange={(priority) => void setPriority(priority)} />
         {requirement.archived_at ? <Badge variant="muted">{t('status.archived')}</Badge> : null}

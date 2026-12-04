@@ -1,22 +1,17 @@
-import { ChartNoAxesColumnIncreasing, CircleCheck, CircleDashed, CircleDot, CircleSlash, ClipboardCheck, FileText, ListTodo, Route } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, CircleCheck, CircleDashed, CircleDot, CircleSlash, ClipboardCheck } from 'lucide-react'
 import { formatPriority } from '@/components/board/format'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { Requirement } from '@/types/requirements'
 import './requirement-progress-label.css'
 
-const statusIcons = { draft: CircleDashed, analyzed: ClipboardCheck, active: CircleDot, completed: CircleCheck, cancelled: CircleSlash }
-const stageIcons = { none: CircleDashed, spec: FileText, plan: Route, task: ListTodo }
+const statusIcons = {
+  waiting_analysis: CircleDashed, analyzing: ClipboardCheck, waiting_execution: CircleDashed, executing: CircleDot,
+  waiting_acceptance: CircleDashed, accepting: ClipboardCheck, completed: CircleCheck, cancelled: CircleSlash,
+}
 
-export function RequirementStatusLabel({ status, stage, className }: { status: Requirement['status']; stage?: Requirement['stage']; className?: string }) {
+export function RequirementStatusLabel({ status, className }: { status: Requirement['status']; className?: string }) {
   const { t } = useI18n()
-  if (status === 'draft') {
-    const currentStage = stage ?? 'none'
-    const StageIcon = stageIcons[currentStage]
-    return <span data-status={status} data-stage={currentStage} className={cn('requirement-progress-label', className)}>
-      <StageIcon aria-hidden size={13} />{t(`requirements.stage.${currentStage}`)}
-    </span>
-  }
   const StatusIcon = statusIcons[status]
 
   return <span data-status={status} className={cn('requirement-progress-label', className)}>
