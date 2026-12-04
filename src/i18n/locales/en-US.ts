@@ -205,7 +205,7 @@ const dict: Record<MessageKey, string> = {
   'requirements.lifecycle.effective': "Effective time",
   'requirements.lifecycle.aggregateEffective': "Effective time across leaves",
   'requirements.lifecycle.effectiveHint': "Analysis, execution and acceptance only; excludes waiting.",
-  'requirements.lifecycle.leafTitle': "Estimated remaining time",
+  'requirements.lifecycle.leafTitle': "Latest remaining-time estimate",
   'requirements.lifecycle.aggregateTitle': "Descendant leaves · remaining time",
   'requirements.lifecycle.aggregateHint': "Leaf progress does not change the parent’s own status.",
   'requirements.lifecycle.leafProgress': "Leaves completed: {count}/{total}",

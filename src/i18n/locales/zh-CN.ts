@@ -203,7 +203,7 @@ export default {
   'requirements.lifecycle.effective': "实际有效时长",
   'requirements.lifecycle.aggregateEffective': "叶子实际有效时长合计",
   'requirements.lifecycle.effectiveHint': "仅计分析、执行和验收，不含等待。",
-  'requirements.lifecycle.leafTitle': "预计剩余时长",
+  'requirements.lifecycle.leafTitle': "当前估值 · 剩余有效时间",
   'requirements.lifecycle.aggregateTitle': "后代叶子 · 预计剩余时长",
   'requirements.lifecycle.aggregateHint': "子项进度不改变父需求自身状态。",
   'requirements.lifecycle.leafProgress': "子项 {count}/{total} 已完成",
