@@ -14,21 +14,20 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { isOpenRequirement, type RequirementStatus } from '@/types/requirementLifecycle'
-import { newCommandId } from '@/lib/commandId'
-import { transitionRequirement } from '@/api/requirementLifecycle'
+import { isOpenRequirement } from '@/types/requirementLifecycle'
 import type { TaskPriority } from '@/types/tasks'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { Input } from '@/components/ui/input'
+import { TextArea } from '@/components/ui/field'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
 import { RequirementMulticaIssues } from './RequirementMulticaIssues'
-import { RequirementStatusBadge } from './RequirementStatusBadge'
-import { RequirementWorkload } from './RequirementWorkload'
+import { RequirementTransitionControl } from './RequirementTransitionControl'
+import { RequirementLifecyclePanel } from './RequirementLifecyclePanel'
 import { RequirementTasks } from './RequirementTasks'
 import { RequirementPriorityTag } from './RequirementPriorityTag'
 import { RequirementsTab } from './RequirementsTab'
@@ -62,6 +61,9 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
   const [prioritizing, setPrioritizing] = useState(false)
   const [editing, setEditing] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
+  const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null)
+  const descriptionEditButton = useRef<HTMLButtonElement>(null)
+  const editingDescription = descriptionDraft !== null
   const titleInput = useRef<HTMLInputElement>(null)
   const titleEditButton = useRef<HTMLButtonElement>(null)
 
@@ -73,7 +75,6 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       titleEditButton.current?.focus()
     }
   }, [editing])
-  const lastCommand = useRef<{ id: string; sequence: number; status: RequirementStatus; commandId: string } | null>(null)
   const [confirmArchive, setConfirmArchive] = useState(false)
   const [archiving, setArchiving] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -118,6 +119,30 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
     }
   }
 
+  function closeDescriptionEditor() {
+    setDescriptionDraft(null)
+    descriptionEditButton.current?.focus()
+  }
+
+  async function saveDescription(event: React.FormEvent) {
+    event.preventDefault()
+    if (busy || descriptionDraft === null || !query.data) return
+    if (descriptionDraft === query.data.requirement.description) {
+      closeDescriptionEditor()
+      return
+    }
+    setSaving(true)
+    try {
+      await updateRequirement(slug, id, { description: descriptionDraft })
+      closeDescriptionEditor()
+      await refresh()
+    } catch (err) {
+      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function setPriority(priority: TaskPriority) {
     setPrioritizing(true)
     try {
@@ -127,25 +152,6 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
     } finally {
       setPrioritizing(false)
-    }
-  }
-
-  async function setStatus(status: RequirementStatus) {
-    if (!query.data || busy) return
-    setSaving(true)
-    try {
-      const sequence = query.data.requirement.status_sequence
-      const last = lastCommand.current
-      const commandId = last?.id === id && last.sequence === sequence && last.status === status ? last.commandId : newCommandId()
-      lastCommand.current = { id, sequence, status, commandId }
-      await transitionRequirement(id, { command_id: commandId, expected_sequence: sequence, to_status: status })
-      await refresh()
-    } catch (err) {
-      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
-      // Never retry a stale sequence. Re-read before the next user decision.
-      await refresh()
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -174,9 +180,8 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
 
   const { project, requirement, parent } = query.data
   const writable = project.status === 'active' && !requirement.archived_at
-  const editable = writable && isOpenRequirement(requirement.status)
-  const canUseActiveActions = editable
-  const estimateHeading = <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.workload.title')}</h2>
+  const canUseActiveActions = writable && isOpenRequirement(requirement.status)
+  const editable = canUseActiveActions
 
   return <>
     <Modal
@@ -206,6 +211,9 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         if (editing) {
           event.preventDefault()
           if (!saving && !event.isComposing) setEditing(false)
+        } else if (editingDescription) {
+          event.preventDefault()
+          if (!saving && !event.isComposing) closeDescriptionEditor()
         }
       }}
       className="overflow-hidden max-h-[84dvh] sm:max-w-[1040px]"
@@ -229,13 +237,13 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
         </span> : <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
           <span className="min-w-0">{requirement.title}</span>
           {editable ? <button ref={titleEditButton} type="button" title={t('requirements.editTitle')} aria-label={t('requirements.editTitle')}
-            disabled={busy} onClick={() => { setTitleDraft(requirement.title); setEditing(true) }}
+            disabled={busy || editingDescription} onClick={() => { setTitleDraft(requirement.title); setEditing(true) }}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-heading focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50">
             <Pencil aria-hidden className="size-3.5" />
           </button> : null}
         </span>}
-        <RequirementStatusBadge status={requirement.status} disabled={busy || editing} saving={saving}
-          leaf={requirement.tracking.kind === 'leaf'} onChange={writable ? (status) => void setStatus(status) : undefined} />
+        <RequirementTransitionControl key={requirement.id} requirement={requirement} writable={writable}
+          disabled={busy || editing || editingDescription || query.status !== 'success'} onChanged={refresh} />
         <RequirementPriorityTag priority={requirement.priority} readOnly={!canUseActiveActions}
           disabled={busy || editing} saving={prioritizing} onChange={(priority) => void setPriority(priority)} />
         {requirement.archived_at ? <Badge variant="muted">{t('status.archived')}</Badge> : null}
@@ -257,10 +265,10 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             <Button variant="ghost" size="icon" title={t('common.actions')} aria-label={t('common.actions')} disabled={busy || editing}><Ellipsis aria-hidden className="size-4" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="max-w-72">
-            <DropdownMenuItem disabled={requirement.child_count > 0} onSelect={() => setConfirmArchive(true)}>
+            <DropdownMenuItem disabled={isOpenRequirement(requirement.status) || requirement.child_count > 0} onSelect={() => setConfirmArchive(true)}>
               <Archive aria-hidden />{t('requirements.archive')}
             </DropdownMenuItem>
-            {requirement.child_count > 0 ? <p className="px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">{t('requirements.children.archiveBlocked')}</p> : null}
+            {isOpenRequirement(requirement.status) || requirement.child_count > 0 ? <p className="px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">{t(isOpenRequirement(requirement.status) ? 'requirements.lifecycle.archiveTerminal' : 'requirements.children.archiveBlocked')}</p> : null}
           </DropdownMenuContent>
         </DropdownMenu> : null}
       </>}
@@ -272,9 +280,27 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       <div className="grid md:min-h-0 md:grid-cols-[minmax(0,1fr)_250px] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-7 p-5 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:p-7">
           <section aria-labelledby="requirement-description" className="space-y-3">
-            <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
-            <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
+              {editable ? <Button ref={descriptionEditButton} variant="ghost" size="icon" className="size-6"
+                aria-label={t('requirements.editDescription')} title={t('requirements.editDescription')}
+                disabled={editing || (!editingDescription && busy)} aria-expanded={editingDescription}
+                onClick={() => {
+                  if (busy) return
+                  if (editingDescription) closeDescriptionEditor()
+                  else setDescriptionDraft(requirement.description)
+                }}><Pencil aria-hidden className="size-3.5" /></Button> : null}
+            </div>
+            {descriptionDraft !== null ? <form className="space-y-2" onSubmit={(event) => void saveDescription(event)}>
+              <TextArea aria-labelledby="requirement-description" rows={5} autoFocus value={descriptionDraft}
+                disabled={busy || !editable} onChange={(event) => setDescriptionDraft(event.target.value)} />
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button size="sm" disabled={busy} onClick={closeDescriptionEditor}>{t('common.cancel')}</Button>
+                <Button size="sm" variant="primary" type="submit" loading={saving} disabled={!editable}>{t('common.save')}</Button>
+              </div>
+            </form> : <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />}
           </section>
+          <RequirementLifecyclePanel key={requirement.id} requirement={requirement} writable={writable} refreshing={busy || editing || editingDescription || query.status === 'loading'} onRefresh={refresh} />
           <RequirementMulticaIssues issues={requirement.multica_issues ?? []} />
           <RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />
           <section className="border-t border-border pt-5">
@@ -288,10 +314,6 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             actionsError={!!shortcutsQuery.error} onRetry={() => void shortcutsQuery.reload()}
             disabled={busy || editing}
             onLaunch={canUseActiveActions && openConversation ? (prompt, focusKey) => void launchConversation(prompt, focusKey) : undefined} />
-          <section className="space-y-3 border-t border-border pt-5">
-            {estimateHeading}
-            <RequirementWorkload workload={requirement.workload} detailed />
-          </section>
           <section className="mt-auto space-y-4 border-t border-border pt-5">
             <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.meta.title')}</h2>
             <dl className="space-y-4 text-[0.82rem]">

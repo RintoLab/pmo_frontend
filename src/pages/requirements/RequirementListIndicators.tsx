@@ -6,7 +6,7 @@ import type { Requirement } from '@/types/requirements'
 import './requirement-progress-label.css'
 
 const statusIcons = {
-  waiting_analysis: CircleDashed, analyzing: ClipboardCheck, waiting_execution: CircleDashed, executing: CircleDot,
+  waiting_analysis: CircleDashed, analyzing: CircleDot, waiting_execution: CircleDashed, executing: CircleDot,
   waiting_acceptance: CircleDashed, accepting: ClipboardCheck, completed: CircleCheck, cancelled: CircleSlash,
 }
 

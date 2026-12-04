@@ -8,6 +8,12 @@ Provider: `pmo_backend@77365828cfae60a7a1bc19c34cafda82f5d8c4cc`, `openapi.yaml`
 - `requestRequirementEstimate` sends the user's explicit request ID, kind, sequence and scope revision. `getRequirementEstimateRequest` returns the frozen input and attempt state. `retryRequirementEstimate(id, requestId, expectedAttempt)` retries the same request. No HTTP resolve call: only an authorized MCP agent returns a result. A 202 acknowledgement is not a successful prediction.
 - `getRequirementStatusLog` returns server time (`as_of`), ordered events and effective minutes. `getRequirementEstimateHistory` pairs each success with its own comparison: `awaiting_completion`, `incomparable` with reason, or `comparable` with signed error (estimate minus actual). Read `comparison.actual_minutes`, not wall-clock duration or total `tracking.effective_minutes`.
 
+### Reproduce the browser checks
+
+From the frontend root, run `CHROME_PATH=/path/to/chrome node scripts/check-requirement-lifecycle.mjs`. The script starts a loopback Vite fixture with the real requirement list/card and controlled API responses; it does not write to a real workspace. Set `LIFECYCLE_SCREENSHOTS` to keep desktop and mobile evidence. It checks explicit status confirmation (including a stale sequence and whole-item review evidence), estimate handoff and same-request retry, 135-minute effective time versus 120/60-minute forecast comparisons, and that completed descendants do not change the parent's status.
+
+In the live workbench, open a requirement from Home. Use the status badge for a recorded transition, or **Lifecycle & estimates** for the log and snapshots. A pending forecast includes a copyable handoff for the estimation agent; refreshing reads the result, not a new request. Neither the UI fixture nor the provider/consumer check validates the real AI skill.
+
 ### Reproduce the provider/consumer contract check
 
 Use a **disposable** backend test checkout at the SHA above with its own pgvector PostgreSQL test database and normal `MIX_ENV=test` setup. Install this checkout's frontend dependencies with `pnpm install --frozen-lockfile`. With both repositories available, run the following **from the backend root** (choose an unused test filename; never overwrite an existing test):

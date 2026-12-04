@@ -15,12 +15,9 @@
   background: color-mix(in srgb, var(--progress-ink) 10%, var(--bg-elevated));
 }
 
-.requirement-progress-label[data-stage='spec'] { --progress-ink: light-dark(#1d4ed8, #93c5fd); }
-.requirement-progress-label[data-stage='plan'] { --progress-ink: light-dark(#6d28d9, #c4b5fd); }
-.requirement-progress-label[data-stage='task'] { --progress-ink: light-dark(#0f766e, #5eead4); }
-
 .requirement-progress-label[data-status='analyzing'] { --progress-ink: light-dark(#4338ca, #c7d2fe); }
 .requirement-progress-label[data-status='executing'] { --progress-ink: light-dark(#1d4ed8, #bfdbfe); }
+.requirement-progress-label[data-status='accepting'] { --progress-ink: light-dark(#0f766e, #5eead4); }
 .requirement-progress-label[data-status='completed'] { --progress-ink: light-dark(#046c4e, #a7f3d0); }
 .requirement-progress-label[data-status='cancelled'] { --progress-ink: light-dark(#475569, #e2e8f0); }
 

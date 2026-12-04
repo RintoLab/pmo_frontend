@@ -14,8 +14,7 @@ import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { Requirement, RequirementProject, RequirementSort } from '@/types/requirements'
-import { RequirementWorkload } from './RequirementWorkload'
-import { RequirementStatusBadge } from './RequirementStatusBadge'
+import { RequirementTrackingSummary } from './RequirementTrackingSummary'
 import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
 
 export function RequirementList({ items, compact = false, soft = false, showProject = false, presentation = 'summary', sort, renderHeader }: {
@@ -54,12 +53,12 @@ export function RequirementList({ items, compact = false, soft = false, showProj
               <RequirementStatusLabel status={requirement.status} />
               <RequirementPriorityLabel priority={requirement.priority} />
             </span> : <>
-              <RequirementStatusBadge status={requirement.status} />
+              <RequirementStatusLabel status={requirement.status} />
               <Badge variant="muted" title={t(`task.priority.${requirement.priority}`)}>{formatPriority(requirement.priority)}</Badge>
             </>}
           </div>
           <p className="line-clamp-1 break-words text-[0.8rem] text-muted-foreground"><MarkdownSummary text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} /></p>
-          <RequirementWorkload workload={requirement.workload} />
+          <RequirementTrackingSummary tracking={requirement.tracking} />
           {showProject || requirement.child_count > 0 ? <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-muted-foreground">
             {showProject ? <span className="flex min-w-0 items-center gap-1.5"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.name}</span></span> : null}
             {requirement.child_count > 0 ? <span className="flex items-center gap-1.5"><GitBranch aria-hidden className="size-3" />{t('requirements.children.count', { count: requirement.child_count })}</span> : null}
@@ -94,7 +93,10 @@ function RequirementRow({ requirement, project, showProject, sort, nested = fals
         {showProject ? <span className="col-start-1 row-start-2 inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.name}</span></span> : null}
         <RequirementStatusLabel status={requirement.status} className="col-start-2 row-start-2 @xl/requirements:row-start-1" />
         <RequirementPriorityLabel priority={requirement.priority} className="col-start-3 row-start-2 @xl/requirements:row-start-1" />
-        {hasChildren ? <span className="col-span-3 col-start-1 row-start-3 inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground tabular-nums @xl/requirements:col-span-2 @xl/requirements:col-start-2 @xl/requirements:row-start-2"><GitBranch aria-hidden className="size-3 shrink-0" />{t('requirements.children.count', { count: requirement.child_count })}</span> : null}
+        <span className="col-span-3 col-start-1 row-start-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @xl/requirements:row-start-2">
+          <RequirementTrackingSummary tracking={requirement.tracking} />
+          {hasChildren ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><GitBranch aria-hidden className="size-3 shrink-0" />{t('requirements.children.count', { count: requirement.child_count })}</span> : null}
+        </span>
         <ChevronRight aria-hidden className="col-start-4 row-span-2 row-start-1 hidden size-3.5 text-muted-foreground/60 transition-colors group-hover/row:text-heading @xl/requirements:block" />
       </button>
     </div>

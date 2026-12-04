@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
+import { RequirementLifecyclePanel } from './RequirementLifecyclePanel'
 
 /** A shareable, read-only detail page, independent of the project editing workspace. */
 export function RequirementReferencePage() {
@@ -31,6 +32,7 @@ function RequirementDetail({ id }: { id: string }) {
     </header>
     {requirement.archived_at && <Alert>{t('requirements.archivedNotice')}</Alert>}
     <MarkdownContent text={requirement.description} />
+    <RequirementLifecyclePanel requirement={requirement} refreshing={query.status === 'loading'} onRefresh={() => void query.reload()} />
     {requirement.documents.length > 0 && <section>
       <h2>{t('requirements.documents.title')}</h2>
       <ul>{requirement.documents.map(doc => <li key={doc.id}>

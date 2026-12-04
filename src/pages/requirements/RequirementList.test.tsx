@@ -47,17 +47,17 @@ describe('RequirementList', () => {
     expect(html).not.toContain('aria-expanded')
   })
 
-  it('preserves descriptions, workload and metadata in the default summary presentation', () => {
+  it('preserves descriptions, requirement tracking and metadata in the default summary presentation', () => {
     const entries = [{ ...items[0], requirement: { ...items[0].requirement, child_count: 3 } }]
     const html = render('summary', entries, { showProject: true })
     expect(render(undefined, entries, { showProject: true })).toBe(html)
     expect(render('summary', entries, { showProject: true, soft: false })).toBe(html)
     expect(html).toContain('divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card')
     expect(html).not.toContain('shadow-xs')
-    expect(html).not.toContain('lucide-circle-dot')
+    expect(html).toContain('lucide-circle-dot')
     expect(html).toContain('Alpha requirement')
     expect(html).toContain('Detailed description')
-    expect(html).toContain('Needs task breakdown')
+    expect(html).toContain('Not estimated')
     expect(html).toContain('>Alpha</span>')
     expect(html).toContain('>Executing<')
     expect(html).toMatch(/<[^>]+\btitle="High"[^>]*>P1</)
@@ -66,9 +66,10 @@ describe('RequirementList', () => {
     expect(html).not.toContain('aria-expanded')
   })
 
-  it('preserves Markdown summaries, workload, metadata and detail buttons in soft summaries', () => {
+  it('preserves Markdown, metadata and detail buttons, showing a partial leaf subtotal instead of the task estimate', () => {
     const entries = [{ ...items[0], requirement: { ...items[0].requirement, child_count: 3, priority: 1 as const,
       description: '**Detailed** [description](https://example.com) with `code`',
+      tracking: { kind: 'aggregate' as const, as_of: '', total_leaves: 3, completed_leaves: 2, cancelled_leaves: 0, missing_estimates: 1, remaining_minutes: 0, effective_minutes: 135 },
       workload: { ...requirement.workload, task_count: 2,
         estimate: { ...requirement.workload.estimate, total: { optimistic: 30, likely: 60, pessimistic: 90, expected: 60 }, unestimated_tasks: 1 } },
     } }]
@@ -82,10 +83,11 @@ describe('RequirementList', () => {
     expect(html).toContain('description')
     expect(html).toMatch(/<code\b[^>]*>code<\/code>/)
     expect(html).not.toContain('<a ')
-    expect(html).toContain('Estimated 60m')
-    expect(html).toContain('2 tasks')
-    expect(html).toContain('1 tasks unestimated')
-    expect(html).toContain('1 requirements need breakdown')
+    expect(html).not.toContain('Estimated 60m')
+    expect(html).toContain('Leaves completed: 2/3')
+    expect(html).toContain('Known subtotal: 0 min')
+    expect(html).toContain('1 leaves missing estimates')
+    expect(html).not.toContain('Total remaining:')
     expect(html).toContain('>Alpha</span>')
     expect(html).toContain('lucide-circle-dot')
     expect(html).toContain('>Executing<')
@@ -102,9 +104,9 @@ describe('RequirementList', () => {
     expect(html).toContain('divide-y divide-border/70 -mx-2')
     expect(html).toContain('rounded-md px-2 py-3')
     expect(html).toContain('Detailed description')
-    expect(html).toContain('Needs task breakdown')
+    expect(html).toContain('Not estimated')
     expect(html).not.toContain('shadow-xs')
-    expect(html).not.toContain('lucide-circle-dot')
+    expect(html).toContain('lucide-circle-dot')
   })
 
   it('does not change home rows when soft or compact are requested', () => {
@@ -114,7 +116,7 @@ describe('RequirementList', () => {
   it.each(['', '   '])('preserves the no-description fallback in soft summaries for %s', (description) => {
     const html = render('summary', [{ ...items[0], requirement: { ...requirement, description } }], { soft: true })
     expect(html).toContain(translate('en-US', 'common.noDescription'))
-    expect(html).toContain('Needs task breakdown')
+    expect(html).toContain('Not estimated')
   })
 
   describe.each(['rows', 'summary'] as const)('%s project metadata', (presentation) => {
@@ -182,8 +184,8 @@ describe('RequirementList', () => {
     })
   })
 
-  describe.each(['en-US', 'zh-CN'] as const)('%s lifecycle status', (locale) => {
-    it.each(['spec', 'plan', 'task', null] as const)('does not infer the lifecycle from %s in any list presentation', (stage) => {
+  describe.each(['en-US', 'zh-CN'] as const)('%s state separate from document stages', (locale) => {
+    it.each(['spec', 'plan', 'task', null] as const)('shows waiting analysis even when stage is %s in every list presentation', (stage) => {
       const entries = [{ ...items[0], requirement: { ...requirement, status: 'waiting_analysis' as const, stage } }]
       for (const [presentation, options] of [
         ['rows', {}], ['summary', {}], ['summary', { soft: true }], ['summary', { compact: true }],
@@ -217,7 +219,7 @@ describe('RequirementListIndicators', () => {
 
   it.each([
     ['waiting_analysis', 'circle-dashed'],
-    ['analyzing', 'clipboard-check'],
+    ['accepting', 'clipboard-check'],
     ['executing', 'circle-dot'],
     ['completed', 'circle-check'],
     ['cancelled', 'circle-slash'],
