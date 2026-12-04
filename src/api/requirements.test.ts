@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { scheduleRequirement, archiveRequirement, createRequirement, getRequirement, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
+import { scheduleRequirement, archiveRequirement, createRequirement, getRequirement, getRequirementById, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -69,6 +69,39 @@ describe('project requirement API', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/v1/projects/alpha/requirements', expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }))
   })
 
+})
+
+describe.each([
+  { path: '/api/v1/projects/alpha/requirements/req-1', load: () => getRequirement('alpha', 'req-1') },
+  { path: '/api/v1/requirements/req-1', load: () => getRequirementById('req-1') },
+])('Multica issue references on GET $path', ({ path, load }) => {
+  const x = '01912345-0000-7000-8000-000000000001'
+  const y = '01912345-0000-7000-8000-000000000002'
+
+  it('returns an empty list when the requirement has no bindings', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ data: { multica_issues: [] } })))
+    expect((await load()).data.multica_issues).toEqual([])
+  })
+
+  it('preserves every ID when the web origin is not configured', async () => {
+    const issues = [{ issue_id: x, url: null }, { issue_id: y, url: null }]
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ data: { multica_issues: issues } })))
+    expect((await load()).data.multica_issues).toEqual(issues)
+  })
+
+  it('uses the links in each detail response, including after an origin change', async () => {
+    const issuesAt = (origin: string) => [x, y].map(issue_id => ({ issue_id, url: `${origin}/external/detail/${issue_id}` }))
+    const before = issuesAt('https://old.example')
+    const after = issuesAt('https://new.example')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: { multica_issues: before } }))
+      .mockResolvedValueOnce(jsonResponse({ data: { multica_issues: after } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect((await load()).data.multica_issues).toEqual(before)
+    expect((await load()).data.multica_issues).toEqual(after)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([path, path])
+  })
 })
 
 describe('requirement scheduling API', () => {

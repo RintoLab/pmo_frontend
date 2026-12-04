@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
+import { RequirementMulticaIssues } from './RequirementMulticaIssues'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
 import { RequirementWorkload } from './RequirementWorkload'
 import { RequirementTasks } from './RequirementTasks'
@@ -264,6 +265,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
             <h2 id="requirement-description" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.form.description')}</h2>
             <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
           </section>
+          <RequirementMulticaIssues issues={requirement.multica_issues ?? []} />
           <RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />
           <section className="border-t border-border pt-5">
             <RequirementsTab project={project} parent={requirement} />
