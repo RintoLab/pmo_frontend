@@ -146,10 +146,12 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
                 ))}
               </div>
             </fieldset>
-            <CapabilityPicker catalog={catalog} selected={selected} toggle={(key) => setSelected((current) => {
+            <CapabilityPicker catalog={catalog} selected={selected} onSetChecked={(keys, checked) => setSelected((current) => {
               const next = new Set(current)
-              if (next.has(key)) next.delete(key)
-              else next.add(key)
+              for (const key of keys) {
+                if (checked) next.add(key)
+                else next.delete(key)
+              }
               return next
             })} />
           </fieldset>

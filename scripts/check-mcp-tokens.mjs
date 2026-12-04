@@ -32,6 +32,15 @@ const directory = {
   ],
   resources: [], resource_templates: [],
 }
+const bulkDirectory = {
+  ...directory,
+  resources: [
+    { key: 'resource:summary', kind: 'resource', name: 'summary', description: 'Project summary', aliases: [] },
+  ],
+  resource_templates: [
+    { key: 'resource_template:record', kind: 'resource_template', name: 'record', description: '', aliases: ['project_record'] },
+  ],
+}
 // The real-mode browser-issued secrets are used only in memory, against the loopback MCP endpoint.
 async function invoke(token, method, params = {}) {
   const version = '2026-07-28'
@@ -72,6 +81,7 @@ async function verifyGrants(token, allowed, denied, tools) {
 }
 
 let writes = 0, deletes = 0, fixtureRows = [], failIssue = true, failRevoke = true, managementError
+let fixtureCatalog = bulkDirectory
 let expectedIssue
 let browser
 try {
@@ -117,7 +127,7 @@ try {
     if (backend) return route.continue()
     const send = (json, status = 200) => route.fulfill({ json, status, headers: { 'Cache-Control': 'no-store' } })
     if (managementError) return send({ error: managementError === 401 ? 'unauthorized' : 'not_found' }, managementError)
-    if (url.pathname === `${path}/catalog`) return send(directory)
+    if (url.pathname === `${path}/catalog`) return send(fixtureCatalog)
     if (method === 'GET') return send({ tokens: fixtureRows })
     if (method === 'POST') {
       if (failIssue) {
@@ -168,7 +178,8 @@ try {
     const grant = dialog.getByRole('checkbox', { name, exact: true })
     await grant.waitFor()
     assert.equal(await dialog.getByRole('checkbox', { name: 'review_list', exact: true }).count(), 0)
-    assert.equal(await dialog.getByText('服务端未注册此类能力。', { exact: true }).count(), 2)
+    assert.equal(await dialog.getByText('服务端未注册此类能力。', { exact: true }).count(),
+      backend || fixtureCatalog === directory ? 2 : 0)
     if (withGrant) await grant.check()
     await search.fill('does not exist')
     await dialog.getByText(`已选择 ${withGrant ? 1 : 0} 项`, { exact: true }).waitFor()
@@ -179,12 +190,39 @@ try {
   }
   if (!backend) {
     await openForm('agent')
+    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    const checked = () => dialog.locator('input[type=checkbox]:checked').count()
+    await search.fill('')
+    await button('全选').click()
+    assert.equal(await checked(), 4)
+    assert.ok(await button('全选').isDisabled())
+    await button('取消全选').click()
+    assert.equal(await checked(), 0)
+    assert.ok(await button('取消全选').isDisabled())
+
+    await dialog.getByRole('checkbox', { name: 'workset_list', exact: true }).check()
+    await search.fill('  PrOjEcT  ')
+    assert.equal(await dialog.getByRole('checkbox').count(), 3)
+    await button('全选匹配项').click()
+    assert.equal(await checked(), 3)
+    await dialog.getByText('已选择 4 项', { exact: true }).waitFor()
+    await search.fill('no matches')
+    assert.ok(await button('全选匹配项').isDisabled())
+    assert.ok(await button('取消选择匹配项').isDisabled())
+    await search.fill('project')
+    await button('取消选择匹配项').click()
+    assert.equal(await checked(), 0)
+    // Only the hidden workset grant should remain in the outgoing request.
+    await dialog.getByText('已选择 1 项', { exact: true }).waitFor()
+    assert.equal(writes, 0)
     await dialog.getByRole('button', { name: '签发 Token' }).click()
     await dialog.getByText(/未收到有效的签发结果/).waitFor()
     assert.equal(writes, 1)
     assert.ok(await dialog.getByRole('button', { name: '签发 Token' }).isDisabled())
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+    fixtureCatalog = directory
+    await page.reload()
   }
 
   const agentId = await openForm('agent')
