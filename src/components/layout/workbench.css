@@ -1,6 +1,6 @@
 @layer components {
   .workbench {
-    --wb-activity-width: 48px;
+    --wb-activity-width: 4.75rem;
     --wb-context-width: 220px;
     --wb-topbar-height: 36px;
   }
@@ -36,7 +36,13 @@
   .workbench-activity-item {
     position: relative;
     width: 100%;
-    min-height: 40px;
+    min-height: 44px;
+    flex-direction: column;
+    gap: 2px;
+    padding: 3px 2px;
+    font-size: 0.6875rem;
+    line-height: 1.15;
+    text-align: center;
   }
   .workbench-activity-item svg { width: 17px; height: 17px; stroke-width: 1.6; }
   .workbench-activity-item:hover, .workbench-activity-item[data-state='open'], .workbench-icon:hover { background: var(--bg-hover); color: var(--text-h); }
@@ -156,7 +162,7 @@
   }
 
   @media (width <= 640px) {
-    .workbench { --wb-activity-width: 44px; --wb-topbar-height: 44px; }
+    .workbench { --wb-topbar-height: 44px; }
     .workbench, .workbench-flash-overlay { --wb-status-height: 44px; }
     .workbench-context {
       position: absolute;
