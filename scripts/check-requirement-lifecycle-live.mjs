@@ -41,7 +41,7 @@ try {
   assert.equal(aggregate.tracking.kind, 'aggregate')
   assert.equal(aggregate.tracking.completed_leaves, 1)
   assert.equal(aggregate.tracking.missing_estimates, 1)
-  assert.equal(aggregate.tracking.estimate, null) // completed leaf does not contribute remaining work
+  assert.equal(aggregate.tracking.estimate, null) // completed leaf does not contribute to open-leaf totals
   const { data: unestimated } = await api.createRequirement(slug, { parent_id: parent, title: 'Missing estimate', description: '' })
   assert.equal(unestimated.tracking.estimate, null)
   const points = { optimistic: 1, likely: 2, pessimistic: 3, difficulty: 3 }
@@ -77,7 +77,8 @@ try {
   await page.route('**/api/v1/actors', route => route.fulfill({ json: { data: [] } }))
   await page.goto(new URL(`requirements/${leaf}`, vite.resolvedUrls.local[0]).href)
   const panel = page.getByRole('article').getByRole('region', { name: 'Lifecycle & estimates' })
-  await panel.getByText('PERT estimate: 65 min', { exact: true }).waitFor()
+  await panel.getByText('Full-duration estimate', { exact: true }).waitFor()
+  await panel.getByText('Full-duration PERT: 65 min', { exact: true }).waitFor()
   await panel.getByText('Difficulty: 5', { exact: true }).waitFor()
   for (const [label, amount] of [['Optimistic', 30], ['Most likely', 60], ['Pessimistic', 120]]) {
     assert.equal(await panel.locator('dt').filter({ hasText: label }).evaluate(node => node.nextElementSibling.textContent), `${amount} min`)
@@ -89,7 +90,7 @@ try {
   if (process.env.LIFECYCLE_SCREENSHOTS) {
     await mkdir(process.env.LIFECYCLE_SCREENSHOTS, { recursive: true })
     await panel.scrollIntoViewIfNeeded()
-    await page.screenshot({ path: join(process.env.LIFECYCLE_SCREENSHOTS, 'rinto-125-v016-live-leaf.png') })
+    await page.screenshot({ path: join(process.env.LIFECYCLE_SCREENSHOTS, 'rinto-125-v017-live-leaf.png') })
   }
   assert.deepEqual(pageErrors, [])
   assert.deepEqual(obsolete, [])

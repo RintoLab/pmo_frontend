@@ -25,25 +25,40 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
     listener = start_supervised!({Bandit, plug: FixtureEndpoint, ip: {127, 0, 0, 1}, port: 0})
     {:ok, {{127, 0, 0, 1}, port}} = ThousandIsland.listener_info(listener)
 
-    for {o, l, p, d, expected} <- [{15, 30, 60, 3, 33}, {30, 60, 120, 5, 65}] do
-      {:ok, _, token} =
-        MCPCredentials.issue(owner, insert(:multica_agent).id, ["tool:requirement_set_estimate"])
-
-      group = %{"optimistic" => o, "likely" => l, "pessimistic" => p, "difficulty" => d}
-
-      assert write_mcp(port, token, Map.put(group, "id", leaf)) ==
-               Map.put(group, "expected", expected)
-    end
-
     path = "/api/v1/requirements/#{leaf}"
+    read_detail = fn -> rest |> get(path) |> json_response(200) |> Map.fetch!("data") end
 
-    assert %{"error" => "invalid_requirement_estimate"} =
-             rest
-             |> put(path <> "/estimate", %{optimistic: 1, likely: 2, pessimistic: 3})
-             |> json_response(422)
+    write_estimates = fn ->
+      before = read_detail.()
+      assert before["tracking"]["effective_minutes"] == 15
+      assert before["tracking"]["estimate"] == nil
+      receipt_count = Repo.aggregate(Receipt, :count)
 
-    rest |> patch(path, %{title: "Renamed CSV"}) |> json_response(200)
-    refute Repo.exists?(Receipt)
+      for {o, l, p, d, expected} <- [{15, 30, 60, 3, 33}, {30, 60, 120, 5, 65}] do
+        {:ok, _, token} =
+          MCPCredentials.issue(owner, insert(:multica_agent).id, ["tool:requirement_set_estimate"])
+
+        group = %{"optimistic" => o, "likely" => l, "pessimistic" => p, "difficulty" => d}
+
+        assert write_mcp(port, token, Map.put(group, "id", leaf)) ==
+                 Map.put(group, "expected", expected)
+      end
+
+      after_write = read_detail.()
+      assert after_write["updated_at"] == before["updated_at"]
+      assert after_write["status_sequence"] == before["status_sequence"]
+      assert after_write["tracking"]["effective_minutes"] == 15
+      assert Repo.aggregate(Receipt, :count) == receipt_count
+
+      assert %{"error" => "invalid_requirement_estimate"} =
+               rest
+               |> put(path <> "/estimate", %{optimistic: 1, likely: 2, pessimistic: 3})
+               |> json_response(422)
+
+      renamed = rest |> patch(path, %{title: "Renamed CSV"}) |> json_response(200)
+      assert renamed["data"]["tracking"]["estimate"] == after_write["tracking"]["estimate"]
+      after_write["tracking"]["estimate"]
+    end
 
     # Only the test clock is scripted; the provider still computes every duration.
     start = DateTime.add(DateTime.utc_now(), 1, :day)
@@ -60,24 +75,38 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
       {1560, "completed"}
     ]
 
-    for {{minute, status}, sequence} <- Enum.with_index(steps, 1) do
-      attrs = %{command_id: Ecto.UUID.generate(), expected_sequence: sequence, to_status: status}
+    before_completion =
+      Enum.reduce(Enum.with_index(steps, 1), nil, fn {{minute, status}, sequence},
+                                                     saved_estimate ->
+        attrs = %{
+          command_id: Ecto.UUID.generate(),
+          expected_sequence: sequence,
+          to_status: status
+        }
 
-      attrs =
-        if status == "waiting_acceptance",
-          do:
-            Map.put(attrs, :review_evidence, %{
-              issue_id: Ecto.UUID.generate(),
-              evidence: "Whole CSV requirement reviewed at fixture revision 1"
-            }),
-          else: attrs
+        attrs =
+          if status == "waiting_acceptance",
+            do:
+              Map.put(attrs, :review_evidence, %{
+                issue_id: Ecto.UUID.generate(),
+                evidence: "Whole CSV requirement reviewed at fixture revision 1"
+              }),
+            else: attrs
 
-      entry = rest |> post(path <> "/transitions", attrs) |> json_response(200)
+        entry = rest |> post(path <> "/transitions", attrs) |> json_response(200)
 
-      Repo.get!(StatusEntry, entry["data"]["id"])
-      |> Ecto.Changeset.change(occurred_at: DateTime.add(start, minute, :minute))
-      |> Repo.update!()
-    end
+        Repo.get!(StatusEntry, entry["data"]["id"])
+        |> Ecto.Changeset.change(occurred_at: DateTime.add(start, minute, :minute))
+        |> Repo.update!()
+
+        if status == "waiting_execution", do: write_estimates.(), else: saved_estimate
+      end)
+
+    assert %{"expected" => 65} = before_completion
+    completed = read_detail.()
+    assert completed["status"] == "completed"
+    assert completed["tracking"]["estimate"] == before_completion
+    assert completed["tracking"]["effective_minutes"] == 135
 
     {output, code} =
       System.cmd(
@@ -89,7 +118,10 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
           parent,
           leaf,
           sibling
-        ], cd: System.fetch_env!("FRONTEND_ROOT"), stderr_to_stdout: true)
+        ],
+        cd: System.fetch_env!("FRONTEND_ROOT"),
+        stderr_to_stdout: true
+      )
 
     assert code == 0, output
     IO.puts(output)

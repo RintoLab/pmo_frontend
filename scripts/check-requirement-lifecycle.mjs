@@ -1,7 +1,8 @@
-// Chromium against the real requirement list/card and v0.16 responses.
+// Chromium against the real requirement list/card and v0.17 responses.
 // Set CHROME_PATH and optionally LIFECYCLE_SCREENSHOTS. Live checks use check-requirement-lifecycle-live.mjs.
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -25,7 +26,8 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
   h(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}},
     h(FlashProvider, null, h(RequirementCardsProvider, null, h('main', {className:'mx-auto max-w-5xl p-4 md:p-8'}, h(RequirementListPage)))))));
 </script></body></html>`
-const server = await createServer({ configFile: false, cacheDir: 'node_modules/.vite-lifecycle', resolve: { alias: { '@': resolve('src') } },
+const cacheDir = await mkdtemp(join(tmpdir(), 'pmo-lifecycle-vite-'))
+const server = await createServer({ configFile: false, cacheDir, resolve: { alias: { '@': resolve('src') } },
   mode: 'test', server: { host: '127.0.0.1', port: 0, open: false }, plugins: [react(), tailwindcss(), {
     name: 'requirement-lifecycle-browser-check', configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
@@ -74,7 +76,8 @@ try {
   const panelFor = (page) => page.getByRole('region', { name: 'Lifecycle & estimates' })
   const inspectLeaf = async (page) => {
     const panel = panelFor(page)
-    await panel.getByText('PERT estimate: 65 min', { exact: true }).waitFor()
+    await panel.getByText('Full-duration estimate', { exact: true }).waitFor()
+    await panel.getByText('Full-duration PERT: 65 min', { exact: true }).waitFor()
     await panel.getByText('Difficulty: 5', { exact: true }).waitFor()
     for (const [label, amount] of [['Optimistic', 30], ['Most likely', 60], ['Pessimistic', 120]]) {
       assert.equal(await panel.locator('dt').filter({ hasText: label }).evaluate(node => node.nextElementSibling.textContent), `${amount} min`)
@@ -95,15 +98,15 @@ try {
     let description = 'Deliver readable reports and verify the exported audit data.'
     let rejectNext = false
     const dataFor = (id) => ({
-      id, project_id: project.id, project, parent_id: null, child_count: id === 'parent' ? 2 : 0,
+      id, project_id: project.id, project, parent_id: null, child_count: id === 'parent' ? 3 : 0,
       title: { leaf: 'Export audit records', parent: 'Reporting rollout', unknown: 'Export template' }[id], description,
       priority: 3, status: id === 'leaf' ? statusSteps[leafStage][0] : 'accepting', status_sequence: id === 'leaf' ? leafStage + 1 : 6,
       stage: null, archived_at: null, inserted_at: t0, updated_at: asOf, documents: [], workload,
       tracking: id === 'parent' ? {
-        kind: 'aggregate', as_of: asOf, total_leaves: 2, completed_leaves: 1, cancelled_leaves: 0,
+        kind: 'aggregate', as_of: asOf, total_leaves: 3, completed_leaves: 1, cancelled_leaves: 0,
         missing_estimates: 1, estimate: totals, effective_minutes: 75,
       } : {
-        kind: 'leaf', as_of: asOf, status_since: statusSteps[leafStage][1], effective_minutes: id === 'leaf' && leafStage === 9 ? 135 : 15,
+        kind: 'leaf', as_of: asOf, status_since: statusSteps[leafStage][1], effective_minutes: id === 'leaf' ? leafStage === 9 ? 135 : leafStage === 8 ? 125 : 15 : 0,
         estimate: id === 'leaf' ? leafEstimate : null,
       },
     })
@@ -158,7 +161,7 @@ try {
   }
   const active = await setup()
   const page = active.page
-  await page.locator('button[aria-haspopup="dialog"]').filter({ hasText: 'Export audit records' }).getByText('PERT estimate: 65 min', { exact: true }).waitFor().catch(async (err) => {
+  await page.locator('button[aria-haspopup="dialog"]').filter({ hasText: 'Export audit records' }).getByText('Full-duration PERT: 65 min', { exact: true }).waitFor().catch(async (err) => {
     throw new Error(`${await page.locator('body').innerText()}\n${active.errors.join('\n')}`, { cause: err })
   })
   await page.locator('button[aria-haspopup="dialog"]').filter({ hasText: 'Export template' }).getByText('Not estimated', { exact: true }).waitFor()
@@ -194,29 +197,38 @@ try {
   await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Include archived audit records.')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByText('Include archived audit records.', { exact: true }).waitFor()
-  await panelFor(page).getByText('PERT estimate: 65 min').waitFor()
+  await panelFor(page).getByText('Full-duration PERT: 65 min', { exact: true }).waitFor()
   assert.equal(active.writes.length, 4, 'Only explicit status commands and the metadata edit are sent')
   assert.deepEqual(active.errors, [])
   await page.close()
 
-  const done = await setup({ stage: 9, width: 390, height: 844 })
+  const done = await setup({ stage: 8, width: 390, height: 844 })
   await openCard(done.page, 'Export audit records')
+  const beforeCompletion = panelFor(done.page)
+  await beforeCompletion.getByText('125 min', { exact: true }).waitFor()
+  await beforeCompletion.getByText('Full-duration PERT: 65 min', { exact: true }).waitFor()
+  await done.page.getByRole('button', { name: 'Change status: Accepting', exact: true }).press('Enter')
+  await done.page.getByRole('menuitem', { name: 'Completed', exact: true }).click()
+  await done.page.getByRole('dialog', { name: 'Change requirement status' }).getByRole('button', { name: 'Confirm', exact: true }).click()
+  await done.page.getByRole('button', { name: 'Change status: Completed', exact: true }).waitFor()
   await inspectLeaf(done.page)
-  await capture(done.page, 'rinto-125-v016-mobile-leaf.png')
+  await capture(done.page, 'rinto-125-v017-mobile-leaf.png')
   await done.page.keyboard.press('Escape')
   await done.page.getByRole('dialog').waitFor({ state: 'hidden' })
   await openCard(done.page, 'Reporting rollout')
   const aggregate = panelFor(done.page)
-  await aggregate.getByText('Known PERT subtotal: 65 min', { exact: true }).waitFor()
+  await aggregate.getByText('Full-duration estimates · open leaves', { exact: true }).waitFor()
+  await aggregate.getByText('Open leaves’ known PERT subtotal: 65 min', { exact: true }).waitFor()
   await aggregate.getByText('Unestimated leaves: 1', { exact: true }).waitFor()
-  await aggregate.getByText('Leaves completed: 1/2', { exact: true }).waitFor()
+  await aggregate.getByText('Leaves completed: 1/3', { exact: true }).waitFor()
   assert.equal(await aggregate.getByText(/Difficulty:/).count(), 0)
   assert.equal(await done.page.evaluate(() => document.documentElement.scrollWidth), 390)
-  await capture(done.page, 'rinto-125-v016-mobile-parent.png')
-  assert.deepEqual(done.writes, [])
+  await capture(done.page, 'rinto-125-v017-mobile-parent.png')
+  assert.equal(done.writes.length, 1, 'Completion sends one explicit status command and does not write estimates')
   assert.deepEqual(done.errors, [])
   console.log('Requirement lifecycle: status evidence and 409, PERT 65 with three points and difficulty, log 135, and partial aggregate passed in Chromium.')
 } finally {
   await browser?.close()
   await server.close()
+  await rm(cacheDir, { recursive: true, force: true })
 }

@@ -45,6 +45,7 @@ export interface RequirementStatusLog {
 }
 
 export const requirementDifficulties = [1, 2, 3, 5, 8, 13, 21] as const
+/** Full-duration effective minutes, from start to delivery, excluding waits. */
 export interface RequirementEstimateInput {
   optimistic: number
   likely: number
@@ -60,6 +61,7 @@ export interface RequirementLeafTracking {
   as_of: string
   status_since: string | null
   effective_minutes: number
+  /** Last successful estimate, retained after closure; null only if unestimated. */
   estimate: RequirementLeafEstimate | null
 }
 
@@ -70,7 +72,7 @@ export interface RequirementAggregateTracking {
   completed_leaves: number
   cancelled_leaves: number
   missing_estimates: number
-  /** Sum of known open leaves, or null when every open leaf lacks an estimate. */
+  /** Sum of known full-duration estimates for open leaves; null if all open leaves are unestimated. */
   estimate: RequirementAggregateEstimate | null
   effective_minutes: number
 }
