@@ -19,6 +19,7 @@ export function RequirementLifecyclePanel({ requirement }: { requirement: Requir
   const since = aggregate
     ? (log.data?.status_sequence === sequence ? log.data.entries.at(-1)?.occurred_at : null)
     : tracking.status_since
+  const estimate = tracking.estimate
   const points = ['optimistic', 'likely', 'pessimistic'] as const
 
   return <section aria-labelledby={heading} className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
@@ -35,10 +36,10 @@ export function RequirementLifecyclePanel({ requirement }: { requirement: Requir
       <div className="space-y-2 rounded-lg bg-muted/55 p-3">
         <p className="text-xs font-medium text-muted-foreground">{t(aggregate ? 'requirements.lifecycle.aggregateTitle' : 'requirements.lifecycle.leafTitle')}</p>
         <RequirementTrackingSummary tracking={tracking} className="text-sm font-medium text-heading" />
-        {tracking.estimate ? <dl className="flex flex-wrap gap-x-4 gap-y-2 border-t border-border pt-2 text-xs tabular-nums">
+        {estimate ? <dl className="flex flex-wrap gap-x-4 gap-y-2 border-t border-border pt-2 text-xs tabular-nums">
           {points.map((point) => <div key={point}>
             <dt className="text-muted-foreground">{t(`requirements.lifecycle.${point}`)}</dt>
-            <dd className="mt-0.5 font-medium text-heading">{minutes(tracking.estimate[point])}</dd>
+            <dd className="mt-0.5 font-medium text-heading">{minutes(estimate[point])}</dd>
           </div>)}
         </dl> : null}
         {aggregate ? <>

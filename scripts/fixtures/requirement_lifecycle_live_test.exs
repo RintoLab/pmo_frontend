@@ -5,10 +5,14 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
   alias RintoPMO.{EventBus.Receipt, MCPCredentials, Repo, Requirements.StatusEntry}
   alias RintoPMOWeb.MCP.FixtureEndpoint
 
+  setup :set_mox_global
+
   test "MCP writers, REST client and page see one estimate, separate from the status log", %{
     conn: rest,
     current_actor: owner
   } do
+    # The application shell requests the actor directory on a separate HTTP process.
+    stub(RintoPMO.ActorsMock, :list_actors, &RintoPMO.Actors.list_actors/0)
     project = insert(:project)
 
     create = fn attrs ->
