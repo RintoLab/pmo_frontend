@@ -44,8 +44,8 @@ export function DocumentClassification({ document, readOnly = false, onUpdated }
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button type="button" aria-label={t('docs.classification.edit')} title={t('docs.classification.edit')} disabled={busy} aria-busy={busy}
-          className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-50">
-          <Tags aria-hidden className="size-3.5" />{label}<ChevronDown aria-hidden className="size-3" />
+          className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-border bg-card px-2 font-medium text-muted-foreground hover:text-heading focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait disabled:opacity-50">
+          {label}<ChevronDown aria-hidden className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">

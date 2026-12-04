@@ -136,7 +136,7 @@
   }
   .workbench-filter svg { width: 13px; height: 13px; flex: none; }
   .workbench-filter:hover { background: var(--bg-hover); }
-  .workbench-filter:is([aria-pressed='true'], [aria-current='page'], [data-state='active']) {
+  .workbench-filter:is([aria-pressed='true'], [aria-current='page'], [aria-current='location'], [data-state='active']) {
     background: var(--accent-soft);
     color: color-mix(in srgb, var(--accent) 60%, var(--text-h));
     font-weight: 600;

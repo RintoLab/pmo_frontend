@@ -61,6 +61,7 @@ export function AppShell() {
   const [status, setStatus] = useState<HTMLDivElement | null>(null)
   const [trail, setTrail] = useState<HTMLDivElement | null>(null)
   const [chatActions, setChatActions] = useState<HTMLDivElement | null>(null)
+  const [statusEnd, setStatusEnd] = useState<HTMLDivElement | null>(null)
 
   const dismissMobilePanel = useCallback(() => {
     if (mobilePanelPath === null || !window.matchMedia('(max-width: 640px)').matches) return
@@ -109,7 +110,7 @@ export function AppShell() {
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
             <WorkbenchContext value={{
-              panel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, dismissMobilePanel,
+              panel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, dismissMobilePanel,
             }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
@@ -183,6 +184,7 @@ export function AppShell() {
                     <div ref={setChatActions} className="flex h-full items-center" />
                     <LanguageSwitcher />
                     <ThemeSwitcher />
+                    <div ref={setStatusEnd} className="flex h-full items-center empty:hidden" />
                   </div>
                 </footer>
                 <ChatWindow ref={chatRef} onOpenChange={setChatOpen} />

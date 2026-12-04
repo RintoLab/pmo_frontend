@@ -8,13 +8,10 @@ import {
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
-  FilePenLine,
-  Folder,
-  GitCommitHorizontal,
+  ChevronDown,
   GitCompareArrows,
-  Highlighter,
-  History,
-  MessageSquareWarning,
+  PackageCheck,
+  Stamp,
 } from 'lucide-react'
 import {
   confirmAnnotation,
@@ -46,9 +43,9 @@ import {
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { listProjects } from '@/api/projects'
 import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
-import { DocumentActionsMenu } from '@/components/docs/DocumentActionsMenu'
+import { DocumentAnnotationRail } from '@/components/docs/DocumentAnnotationRail'
 import { ConversationDock } from '@/components/chat/ConversationDock'
-import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
+import { WorkbenchLocation, WorkbenchStatusEnd } from '@/components/layout/WorkbenchNavigation'
 import { ConversationChatPanel, type ConversationChatPanelHandle } from '@/components/chat/ConversationChatPanel'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
 import { BlockView } from '@/components/docs/BlockView'
@@ -56,7 +53,12 @@ import { BacklinksDialog } from '@/components/docs/BacklinksDialog'
 import { DiffView } from '@/components/docs/DiffView'
 import { ReferenceResolutionProvider } from '@/components/docs/ReferenceResolution'
 import { DocumentToc } from '@/components/docs/DocumentToc'
-import { DOCUMENT_METADATA_PILL_CLASS_NAME, DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME } from '@/components/docs/documentToolbarStyles'
+import {
+  DocumentInfo,
+  DocumentInfoCount,
+  DOCUMENT_INFO_ACTION_CLASS_NAME,
+  DOCUMENT_INFO_ROW_CLASS_NAME,
+} from '@/components/docs/DocumentInfo'
 import {
   DOCUMENT_READER_SURFACE_CLASS_NAME,
   getDocumentReaderStyle,
@@ -69,8 +71,8 @@ import {
 import { SelectionActionMenu, type SelectionAction } from '@/components/docs/SelectionActionMenu'
 import { SelectionComposer } from '@/components/docs/SelectionComposer'
 import { TextHighlight } from '@/components/docs/TextHighlight'
-import { PageHeader } from '@/components/PageHeader'
 import { DocumentClassification, DocumentRequirement } from '@/components/docs/DocumentClassification'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -296,6 +298,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   const [formalizeBusy, setFormalizeBusy] = useState(false)
   const [formalizeConfirmOpen, setFormalizeConfirmOpen] = useState(false)
+  const draftTriggerRef = useRef<HTMLButtonElement>(null)
+  const infoHeaderRef = useRef<HTMLButtonElement>(null)
   const [fileBusy, setFileBusy] = useState(false)
   const [fileConfirmOpen, setFileConfirmOpen] = useState(false)
   const [fileError, setFileError] = useState<
@@ -1332,16 +1336,16 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
-      {!isDemo && <WorkbenchLocation ancestors={[
+      <WorkbenchLocation ancestors={isDemo ? [] : [
         { label: t('nav.documents'), to: '/documents' },
         ...(reviewMode ? [{ label: title, to: `/documents/${docId}` }] : []),
-      ]} current={reviewMode ? t('proposal.review.title') : title} />}
-      <div
-        className={cn(
-          'mx-auto flex min-h-0 w-full flex-1 flex-col',
-          reviewMode && !isDemo ? null : 'px-5 pt-5 pb-3',
-        )}
-      >
+      ]} current={reviewMode ? t('proposal.review.title') : title} />
+      {(!reviewMode || isDemo) && (
+        <WorkbenchStatusEnd>
+          <ReaderSettings value={settings} onChange={updateSettings} />
+        </WorkbenchStatusEnd>
+      )}
+      <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
       {reviewMode && !isDemo ? (
         <ProposalReviewDialog
           presentation="page"
@@ -1365,157 +1369,83 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         />
       ) : (
         <>
-      <div className="shrink-0 space-y-3">
-      <PageHeader
-        title={title}
-        fullWidthDescription
-        description={
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-            <div className={cn(DOCUMENT_METADATA_PILL_CLASS_NAME, 'shrink-0 whitespace-nowrap')}>
-              <div className="flex items-center gap-x-3">
-              {isDemo ? (
-                <Badge variant="accent">{t('demo.ann.badge')}</Badge>
-              ) : null}
+      <div className="flex min-h-0 flex-1 flex-col min-[641px]:flex-row">
+        <aside aria-label={t('docs.info.navigation')}
+          className="flex min-h-0 max-h-[36dvh] shrink-0 flex-col border-b border-border bg-muted/50 min-[641px]:max-h-none min-[641px]:w-[var(--wb-context-width)] min-[641px]:border-r min-[641px]:border-b-0">
+          <DocumentInfo key={docId} toggleRef={infoHeaderRef}>
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-1.5 pb-2">
+              {isDemo && <Badge variant="accent">{t('demo.ann.badge')}</Badge>}
               {doc.status === 'draft' && !isDemo && !archived ? (
-                <button
-                  type="button"
-                  title={t('docs.formalize.action')}
-                  aria-haspopup="dialog"
-                  onClick={() => setFormalizeConfirmOpen(true)}
-                  className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  <FilePenLine className="size-3.5" aria-hidden="true" />
-                  {t('docs.status.draft')}
-                </button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button ref={draftTriggerRef} type="button" disabled={formalizeBusy}
+                      className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-primary/15 bg-primary-soft px-2 font-semibold text-primary hover:border-primary/45 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait">
+                      {t('docs.status.draft')}<ChevronDown className="size-3.5" aria-hidden />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuItem onSelect={() => setFormalizeConfirmOpen(true)}>
+                      <Stamp aria-hidden />{t('docs.formalize.action')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               ) : (
-                <span className="inline-flex items-center gap-2 font-semibold text-heading">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'size-1.5 rounded-full ring-[3px]',
-                      doc.status === 'draft' &&
-                        'bg-warning ring-[color-mix(in_srgb,var(--warning)_12%,transparent)]',
-                      doc.status === 'formal' &&
-                        'bg-primary ring-[color-mix(in_srgb,var(--accent)_12%,transparent)]',
-                      doc.status === 'applied' &&
-                        'bg-muted-foreground ring-[color-mix(in_srgb,var(--text-muted)_12%,transparent)]',
-                    )}
-                  />
-                  {doc.status === 'draft' ? t('docs.status.draft') : null}
-                  {doc.status === 'formal' ? t('docs.status.formal') : null}
-                  {doc.status === 'applied' ? t('docs.status.applied') : null}
-                </span>
+                <Badge variant={doc.status === 'formal' ? 'accent' : 'muted'}>
+                  {t(`docs.status.${doc.status}`)}
+                </Badge>
               )}
-              <div className="inline-flex items-center gap-2 border-l border-border pl-3">
-                <DocumentClassification document={doc} readOnly={isDemo} onUpdated={docQuery.reload} />
-              </div>
-              {archived ? (
-                <span className="border-l border-border pl-3">
-                  {t('docs.reader.archived')}
-                </span>
-              ) : null}
-              {!isDemo && project ? doc.requirement_id ? (
-                <div className="inline-flex items-center border-l border-border pl-3">
-                  <DocumentRequirement document={doc} project={project} />
-                </div>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 border-l border-border pl-3 text-muted-foreground">
-                  <Folder className="size-3.5" aria-hidden="true" />
-                  {project.name}
-                </span>
-              ) : null}
-              {!isDemo && !project ? (
-                <span className="inline-flex items-center gap-1.5 border-l border-border pl-3">
-                  <Folder className="size-3.5" aria-hidden="true" />
-                  {t('docs.reader.noProject')}
-                </span>
-              ) : null}
-              {revisions.length > 0 ? (
-                <button
-                  type="button"
-                  aria-pressed={mode === 'history'}
+              <DocumentClassification document={doc} readOnly={isDemo} onUpdated={docQuery.reload} />
+              {archived && <Badge variant="muted">{t('docs.reader.archived')}</Badge>}
+            </div>
+            <div className="py-1">
+              {revisions.length > 0 && (
+                <button type="button" aria-pressed={mode === 'history'}
+                  aria-label={t('docs.reader.revisions', { n: revisions.length })}
+                  className={DOCUMENT_INFO_ACTION_CLASS_NAME}
                   onClick={() => {
                     setMode('history')
                     setHistoryDisplay('snapshot')
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  <History className="size-3.5" aria-hidden="true" />
-                  {t('docs.reader.revisions', { n: revisions.length })}
+                  }}>
+                  <DocumentInfoCount label={t('docs.info.revisions')} count={revisions.length} action />
                 </button>
-              ) : null}
-              {unconfirmedCount > 0 ? (
-                <span className="inline-flex items-center gap-1.5 border-l border-border pl-3">
-                  <MessageSquareWarning className="size-3.5" aria-hidden="true" />
-                  {t('ann.unconfirmedCount', { n: unconfirmedCount })}
-                </span>
-              ) : null}
-              {!isDemo ? <BacklinksDialog documentId={docId} /> : null}
-              {!isDemo && liveProposals.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(`/documents/${encodeURIComponent(docId)}/review`)
-                  }
-                  aria-label={t('proposal.bar.review')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  <GitCommitHorizontal className="size-3.5" aria-hidden="true" />
-                  {t('proposal.bar.changes', { n: proposalSlotCount })}
+              )}
+              {!isDemo && <BacklinksDialog documentId={docId} />}
+              {!isDemo && liveProposals.length > 0 && (
+                <button type="button" onClick={() => openProposalReview()}
+                  aria-label={t('proposal.bar.review')} className={DOCUMENT_INFO_ACTION_CLASS_NAME}>
+                  <DocumentInfoCount label={t('docs.info.changes')} count={proposalSlotCount} action />
                 </button>
-              ) : null}
-              </div>
+              )}
+              {unconfirmedCount > 0 && (
+                <div className={DOCUMENT_INFO_ROW_CLASS_NAME}>
+                  <DocumentInfoCount label={t('docs.info.unconfirmed')} count={unconfirmedCount} />
+                </div>
+              )}
+              {!isDemo && project && doc.requirement_id && (
+                <div className={DOCUMENT_INFO_ROW_CLASS_NAME}>
+                  <DocumentRequirement document={doc} project={project} />
+                </div>
+              )}
+              {mode === 'read' && !isDemo && !archived && doc.status === 'formal' && doc.requirement_id && (
+                <button type="button" disabled={fileBusy} aria-haspopup="dialog" title={t('docs.file.hint')}
+                  className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={() => setFileConfirmOpen(true)}>
+                  <PackageCheck className="size-3.5 shrink-0" aria-hidden />
+                  <DocumentInfoCount label={t('docs.file.action')} action />
+                </button>
+              )}
             </div>
-            <div className="ml-auto flex shrink-0 items-center gap-0.5 rounded-[10px] border border-border bg-card/70 p-0.5">
-              {mode === 'read' && hasContent ? (
-                <button
-                  type="button"
-                  title={t('ann.marks.toggle')}
-                  aria-pressed={showAnnMarks}
-                  onClick={() => {
-                    if (showAnnMarks) {
-                      clearFocusedAnnotation()
-                      setShowAnnMarks(false)
-                      return
-                    }
-                    setShowAnnMarks(true)
-                  }}
-                  className={cn(
-                    DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME,
-                    showAnnMarks &&
-                      'bg-primary-soft/65 text-primary hover:bg-primary-soft/85',
-                  )}
-                >
-                  <Highlighter className="size-3.5" />
-                  {t('ann.marks.label')}
-                </button>
-              ) : null}
-              <ReaderSettings value={settings} onChange={updateSettings} />
-              {mode === 'read' && !isDemo && !archived && (doc.status === 'draft' || (doc.status === 'formal' && doc.requirement_id)) ? (
-                <DocumentActionsMenu
-                  fileBusy={fileBusy}
-                  formalizeBusy={formalizeBusy}
-                  onFormalize={doc.status === 'draft' ? () => setFormalizeConfirmOpen(true) : undefined}
-                  onFile={doc.status === 'formal' && doc.requirement_id ? () => setFileConfirmOpen(true) : undefined}
-                />
-              ) : null}
-            </div>
-          </div>
-        }
-        actions={
-          mode === 'history' ? (
-            <button
-              type="button"
-              onClick={() => setMode('read')}
-              className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-[0.88rem] font-semibold text-muted-foreground transition-colors hover:text-heading"
-            >
-              <ArrowLeft className="size-3.5" />
-              {t('docs.history.backToReading')}
+          </DocumentInfo>
+          {mode === 'read' ? <DocumentToc headings={tocHeadings} scrollContainerRef={docColumnRef} /> : (
+            <button type="button" onClick={() => {
+              setMode('read')
+              infoHeaderRef.current?.focus()
+            }} className="workbench-filter">
+              <ArrowLeft aria-hidden />{t('docs.history.backToReading')}
             </button>
-          ) : undefined
-        }
-      />
-
+          )}
+        </aside>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="empty:hidden">
       {isDemo ? (
         <Alert variant="info" title={t('demo.ann.bannerTitle')}>
           {t('demo.ann.bannerDesc')}
@@ -1558,7 +1488,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       {mode === 'history' ? (
         <section
           aria-label={t('docs.reader.historyRegion')}
-          className="mt-4 grid min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-sm lg:grid-cols-[19rem_minmax(0,1fr)]"
+          className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,2fr)] overflow-hidden bg-card lg:grid-cols-[minmax(11rem,19rem)_minmax(0,1fr)] lg:grid-rows-1"
         >
           {revisionsQuery.status === 'loading' && revisions.length === 0 ? (
             <div className="p-5 lg:col-span-2">
@@ -1763,24 +1693,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             </>
           )}
         </section>
-      ) : !hasContent && liveProposals.length === 0 ? (
-        <section className="mt-4 rounded-lg border border-border bg-card px-5 py-8">
-          <EmptyState
-            title={t('doc.empty.title')}
-            description={t('doc.empty.desc')}
-          />
-        </section>
       ) : (
-        /*
-         * 视口填满：正文列独立滚动，侧栏 h-full 钉在剩余高度内
-         *（避免 sticky + max-height 在页头下方时底栏按钮掉出可视区）。
-         * xl: [ 文档 | 侧栏 ]
-         */
-        <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4 border-t border-border xl:flex-row xl:gap-6 2xl:gap-8">
-          <DocumentToc
-            headings={tocHeadings}
-            scrollContainerRef={docColumnRef}
-          />
+        <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
           <div
             ref={docColumnRef}
             tabIndex={0}
@@ -1801,7 +1715,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             <ReferenceResolutionProvider sources={blocks}>
             <article
               ref={articleRef}
-              className={DOCUMENT_READER_SURFACE_CLASS_NAME}
+              className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'mx-auto max-w-[760px] py-6 sm:px-10 xl:py-9')}
               style={readerStyle}
               onPointerDownCapture={(event) => {
               // keydown 可能与按鼠标发生在同一帧；在浏览器判定 drag source 前再同步兜底。
@@ -1884,6 +1798,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
             }}
           >
+            {!hasContent && liveProposals.length === 0 && (
+              <EmptyState title={t('doc.empty.title')} description={t('doc.empty.desc')} />
+            )}
             {blocks.map((block) => {
               const marks = marksByBlock.get(block.id) ?? []
               const blockProposals = proposalsByBlock.get(block.id) ?? []
@@ -1959,14 +1876,13 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
           </div>
 
-          {/* 批注固定留在文档侧栏；话题统一使用右下角浮动窗口。 */}
-          {showAnnMarks ? (
-            <div
-              className={cn(
-                'flex min-h-0 w-full shrink-0 flex-col',
-                'h-[min(26rem,46vh)] xl:h-full xl:w-[22rem]',
-              )}
-            >
+          <DocumentAnnotationRail open={showAnnMarks} count={annotations.length} onToggle={() => {
+            if (showAnnMarks) {
+              clearFocusedAnnotation()
+              setHoveredAnnotationId(null)
+            }
+            setShowAnnMarks(!showAnnMarks)
+          }}>
               <AnnotationSidebar
                 presentation="rail"
                 annotations={annotations}
@@ -1996,12 +1912,13 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                 onDelete={setDeleteAnnotationTarget}
                 busyId={busyId}
                 onRequestReview={() => { void handleNewConversation([], { shortcutLabel: '通读文档' }) }}
-                className="min-h-0 flex-1"
+                className="h-full"
               />
-            </div>
-          ) : null}
+          </DocumentAnnotationRail>
         </div>
       )}
+        </div>
+      </div>
         </>
       )}
 
@@ -2139,6 +2056,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         confirmLabel={t('docs.formalize.confirmAction')}
         danger={false}
         loading={formalizeBusy}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          const target = draftTriggerRef.current ?? infoHeaderRef.current
+          target?.focus()
+        }}
         onCancel={() => {
           if (!formalizeBusy) setFormalizeConfirmOpen(false)
         }}

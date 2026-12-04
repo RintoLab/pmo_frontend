@@ -9,6 +9,7 @@ import {
   Reply,
 } from 'lucide-react'
 import { listBacklinks } from '@/api/references'
+import { DocumentInfoCount, DOCUMENT_INFO_ACTION_CLASS_NAME } from '@/components/docs/DocumentInfo'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -147,17 +148,14 @@ export function BacklinksDialog({ documentId }: { documentId: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex cursor-pointer items-center gap-1.5 border-l border-border pl-3 text-muted-foreground transition-colors hover:text-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className={DOCUMENT_INFO_ACTION_CLASS_NAME}
         aria-label={
           total === undefined
             ? t('backlinks.open')
             : t('backlinks.openCount', { n: total })
         }
       >
-        <Link2 className="size-3.5" aria-hidden="true" />
-        {total === undefined
-          ? t('backlinks.title')
-          : t('backlinks.trigger', { n: total })}
+        <DocumentInfoCount label={t('backlinks.title')} count={total} action />
       </button>
 
       <DialogContent className="max-w-[640px]">
