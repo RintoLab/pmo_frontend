@@ -4,9 +4,9 @@ import { worksetIdFromUri, worksetTextLinks, worksetUri } from './worksetLinks'
 import type { ResolvedReference } from '@/types/references'
 
 const id = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
-const uri = `rinto://workset/${id}`
+const uri = `rinto://draft_book/${id}`
 const reference: ResolvedReference = {
-  uri, type: 'workset', state: 'ok', title: 'Investigation', subtitle: 'open', excerpt: 'Purpose',
+  uri, type: 'draft_book', state: 'ok', title: 'Investigation', subtitle: 'open', excerpt: 'Purpose',
   document_id: null, document_title: null, project_slug: null, archived: false,
 }
 
@@ -14,15 +14,15 @@ describe('workset references', () => {
   it('copies a stable URI and routes resolved worksets, including archived ones', () => {
     expect(worksetUri(id)).toBe(uri)
     expect(worksetIdFromUri(uri)).toBe(id)
-    expect(referenceRoute(reference)).toBe(`/worksets/${id}`)
-    expect(referenceRoute({ ...reference, archived: true })).toBe(`/worksets/${id}`)
+    expect(referenceRoute(reference)).toBe(`/draft-books/${id}`)
+    expect(referenceRoute({ ...reference, archived: true })).toBe(`/draft-books/${id}`)
   })
 
   it.each(['broken', 'unknown_type', 'invalid'] as const)('keeps %s links inert', (state) => {
     expect(referenceRoute({ ...reference, state })).toBeNull()
   })
 
-  it.each(['rinto://workset/', 'rinto://workset/not-a-uuid', `${uri}/extra`, `${uri}?q=x`, `${uri}#anchor`, `${uri}%2F`, `rinto://task/${id}`, `https://workset/${id}`])('rejects malformed or mismatched addresses: %s', (value) => {
+  it.each([`rinto://workset/${id}`, 'rinto://draft_book/', 'rinto://draft_book/not-a-uuid', `${uri}/extra`, `${uri}?q=x`, `${uri}#anchor`, `${uri}%2F`, `rinto://task/${id}`, `https://workset/${id}`])('rejects malformed or mismatched addresses: %s', (value) => {
     expect(worksetIdFromUri(value)).toBeNull()
     expect(referenceRoute({ ...reference, uri: value })).toBeNull()
   })

@@ -3,7 +3,7 @@ export type ReferenceState = 'ok' | 'broken' | 'unknown_type' | 'invalid'
 export type ReferenceType =
   | 'project'
   | 'requirement'
-  | 'workset'
+  | 'draft_book'
   | 'document'
   | 'block'
   | 'annotation'
@@ -13,6 +13,9 @@ export type ReferenceType =
 
 export interface ResolvedReference {
   uri: string
+  /** Supplied by the resolver for supported, readable targets; never synthesize a web URL. */
+  id?: string
+  web_url?: string
   type: ReferenceType | string | null
   state: ReferenceState
   title: string | null

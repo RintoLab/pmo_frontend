@@ -5,6 +5,7 @@ import {
   referenceRoute,
   referenceUrisFromMarkdown,
 } from '@/lib/contentReferences'
+import fixture from './__fixtures__/stable-reference-v1.json'
 import type { Backlink, ResolvedReference } from '@/types/references'
 
 function resolved(
@@ -56,23 +57,22 @@ describe('content reference extraction', () => {
 })
 
 describe('reference routes', () => {
+  // Locations emitted by Phoenix (backend PR #44), not stable URLs assembled by the SPA.
+  it.each(fixture.cases)('navigates the $type response to exactly its server Location', row => {
+    const docId = fixture.cases.find(item => item.type === 'document')?.id
+    const parent = ['block', 'proposal', 'annotation'].includes(row.type) ? docId : undefined
+    expect(referenceRoute({ ...resolved(row.type, row.uri, parent), id: row.id, web_url: row.web_url })).toBe(row.location)
+  })
+
   const requirement = {
     ...resolved('requirement', 'rinto://requirement/req-1'),
     project_slug: 'project & 中文',
   }
 
-  it('uses the canonical requirements workspace and safely encodes the project', () => {
-    const url = new URL(referenceRoute(requirement)!, 'https://rinto.test')
-    expect(url.pathname).toBe('/')
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      project: 'project & 中文', requirement: 'req-1', view: 'requirements',
-    })
-    expect(referenceRoute({ ...requirement, archived: true })).toBe(referenceRoute(requirement))
-  })
-
-  it.each([null, undefined, '', '   '])('does not navigate without a project slug (%s)', (project_slug) => {
-    // Older or incomplete responses may omit the field entirely.
-    expect(referenceRoute({ ...requirement, project_slug } as ResolvedReference)).toBeNull()
+  it('uses only the requirement ID even when a project slug is present', () => {
+    expect(referenceRoute(requirement)).toBe('/requirements/req-1')
+    expect(referenceRoute({ ...requirement, project_slug: null })).toBe('/requirements/req-1')
+    expect(referenceRoute({ ...requirement, archived: true })).toBe('/requirements/req-1')
   })
 
   it.each(['broken', 'unknown_type', 'invalid'] as const)('does not navigate a %s requirement', (state) => {
@@ -98,12 +98,7 @@ describe('reference routes', () => {
     expect(referenceRoute({ ...resolved('document', 'rinto://conversation/topic-1'), type: 'conversation', state: 'unknown_type' })).toBeNull()
   })
 
-  it('routes requirements using their resolved project and keeps unavailable targets inert', () => {
-    const requirement = { ...resolved('requirement', 'rinto://requirement/req-1'), project_slug: 'my project' }
-    expect(referenceRoute(requirement)).toBe('/?project=my+project&requirement=req-1&view=requirements')
-    expect(referenceRoute({ ...requirement, project_slug: null })).toBeNull()
-    expect(referenceRoute({ ...requirement, state: 'broken' })).toBeNull()
-    expect(referenceRoute({ ...requirement, archived: true })).toBe('/?project=my+project&requirement=req-1&view=requirements')
+  it('extracts requirement markdown links and autolinks', () => {
     expect(collectReferenceUris([{ content: '[需求](rinto://requirement/req-1) and <rinto://requirement/req-1>' }]))
       .toEqual(['rinto://requirement/req-1', 'rinto://requirement/req-1'])
   })
@@ -142,7 +137,8 @@ describe('backlink routes', () => {
   }
 
   it('opens document-backed and task sources on existing screens', () => {
-    expect(backlinkRoute(base)).toBe('/documents/doc-1')
+    expect(backlinkRoute(base)).toBe('/documents/doc-1?block=block-1')
+    expect(backlinkRoute({ ...base, source_type: 'annotation' })).toBe('/documents/doc-1?annotation=block-1')
     expect(
       backlinkRoute({
         ...base,

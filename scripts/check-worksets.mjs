@@ -24,7 +24,7 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
   h(ThemeProvider, null, h(DocReaderSettingsProvider, null, h(FlashProvider, null,
     h('main', {style: {padding: 24}}, h(Routes, null,
       h(Route, {path: '/worksets', element: h(WorksetListPage)}),
-      h(Route, {path: '/worksets/:worksetId', element: h(WorksetPage)}),
+      h(Route, {path: '/draft-books/:worksetId', element: h(WorksetPage)}),
       h(Route, {path: '/worksets/:worksetId/documents/:documentId', element: h(WorksetPage)}),
       h(Route, {path: '/reviews/*', element: h(LegacyWorksetRedirect)})
     )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))))));
@@ -35,7 +35,7 @@ const server = await createServer({
   server: { host: '127.0.0.1', port: 0, open: false },
   plugins: [{ name: 'workset-check', configureServer(server) {
     server.middlewares.use(async (req, res, next) => {
-      if (!req.url?.startsWith('/worksets') && !req.url?.startsWith('/reviews')) return next()
+      if (!req.url?.startsWith('/worksets') && !req.url?.startsWith('/draft-books') && !req.url?.startsWith('/reviews')) return next()
       res.setHeader('Content-Type', 'text/html')
       res.end(await server.transformIndexHtml('/', html))
     })
@@ -134,7 +134,7 @@ try {
   // The title copies the stable resource URI, including from a document view.
   await page.getByRole('button', { name: 'Cross-session audit', exact: true }).click()
   await page.getByText('Draft Book reference copied', { exact: true }).waitFor()
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'rinto://workset/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'rinto://draft_book/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d')
 
   // The ID copies the workset link even while viewing one of its documents.
   await page.getByRole('button', { name: '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d', exact: true }).click()
@@ -223,7 +223,7 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Reopen draft book', exact: true }).count(), 0)
   assert.equal(workset.status, 'completed')
   await page.getByRole('button', { name: 'Cross-session audit', exact: true }).click()
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'rinto://workset/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'rinto://draft_book/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d')
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('Denied')) } }))
   await page.getByRole('button', { name: '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d', exact: true }).click()
   await page.getByText('Copy failed. Allow clipboard access and try again.', { exact: true }).waitFor()

@@ -25,7 +25,6 @@ import {
   resolveReferences,
 } from '@/api/references'
 import { useT } from '@/i18n/context'
-import { RequirementCardsContext } from '@/hooks/RequirementCardsContext'
 import {
   collectReferenceUris,
   referenceKey,
@@ -108,7 +107,7 @@ function ReferenceIcon({ type }: { type: string | null }) {
       return <Folder className={className} aria-hidden="true" />
     case 'requirement':
       return <ClipboardList className={className} aria-hidden="true" />
-    case 'workset':
+    case 'draft_book':
       return <Layers className={className} aria-hidden="true" />
     case 'task':
       return <ListTodo className={className} aria-hidden="true" />
@@ -134,7 +133,7 @@ function ReferencePreview({ reference, unavailable = false }: { reference: Resol
       reference.type === 'annotation' ||
       reference.type === 'proposal')
       ? t('reference.preview.inDocument', { title: reference.document_title })
-      : reference.type === 'workset' && (reference.subtitle === 'open' || reference.subtitle === 'completed')
+      : reference.type === 'draft_book' && (reference.subtitle === 'open' || reference.subtitle === 'completed')
         ? t(`worksets.status.${reference.subtitle}`)
         : reference.subtitle
 
@@ -183,7 +182,6 @@ export function RintoReference({
 }) {
   const t = useT()
   const references = useContext(ReferenceResolutionContext)
-  const requirementCards = useContext(RequirementCardsContext)
   if (!references) return <>{fallback}</>
   const reference = references.get(uri)
 
@@ -262,14 +260,6 @@ export function RintoReference({
     <span className="group relative inline-flex max-w-full items-baseline gap-1">
       <Link
         to={route}
-        onClick={(event) => {
-          if (reference.type !== 'requirement' || !requirementCards || !reference.project_slug) return
-          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-          const id = referenceKey(reference.uri)
-          if (!id) return
-          event.preventDefault()
-          requirementCards.open({ slug: reference.project_slug, id, title: reference.title ?? undefined })
-        }}
         className={cn(
           'max-w-full break-all text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary',
           archived && 'opacity-65',

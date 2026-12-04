@@ -1,6 +1,6 @@
 # Compose 跨 worktree 联调与私有 Tidewave
 
-仅在受信 Docker 宿主使用。联调容器用选中 checkout 的根目录 `vite.config.ts`，不需启动 AINotation 服务。页面及前端 Tidewave 共用**仅发布到宿主回环**的 Vite 端口。Tidewave 的 `project_eval` 能在该容器中执行代码：**不要**把此容器或 Tidewave 路径接入 `preview-ingress`、转发至业务预览域名或开放给不受信客户端。共享业务预览应提供构建后的静态资源和业务 API/WS，不路由到 Vite dev 或任一 Tidewave。前端 Vite 只把 `/api` 和 `/socket` 转给后端；`/tidewave/mcp` 是前端工具，不能用于查询 Phoenix。
+仅在受信 Docker 宿主使用。联调容器用选中 checkout 的根目录 `vite.config.ts`，不需启动 AINotation 服务。页面及前端 Tidewave 共用**仅发布到宿主回环**的 Vite 端口。Tidewave 的 `project_eval` 能在该容器中执行代码：**不要**把此容器或 Tidewave 路径接入 `preview-ingress`、转发至业务预览域名或开放给不受信客户端。共享业务预览应提供构建后的静态资源和业务 API/WS，不路由到 Vite dev 或任一 Tidewave。前端 Vite 只把 `/api`、`/r/` 和 `/socket` 转给后端；`/tidewave/mcp` 是前端工具，不能用于查询 Phoenix。
 
 ## 选择并启动
 

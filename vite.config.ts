@@ -85,6 +85,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<ViteUs
           target: apiProxyTarget,
           changeOrigin: true,
         },
+        '/r/': { target: apiProxyTarget, changeOrigin: true },
         // PMO Phoenix socket, including Multica chat subscriptions.
         [pairing ? '^/socket(?:/|\\?|$)' : '/socket']: {
           target: apiProxyTarget,

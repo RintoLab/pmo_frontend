@@ -48,7 +48,7 @@ pnpm dev
 
 已接入的能力：
 
-- **草稿本（Draft Books）**：`/worksets` 围绕一个目的组织人与 Agent 协作所需的临时文档，可用于审阅、讨论、排查和执行准备，无需关联项目；列表默认只显示“进行中”，可筛选“已完成”或“全部状态”。支持标记完成和重新打开，点击详情页标题可复制 `rinto://workset/<id>` 引用链接，点击 ID 可复制网页链接；还支持 Markdown 直接编辑、历史查看与恢复、版本冲突合并和归档。完成后仍可编辑，归档后只读；不进入普通文档列表。未保存草稿保留在当前浏览器会话中。 草稿本内的[画本](deploy/sketchbook/README.md)可在同页切换具名交互稿。
+- **草稿本（Draft Books）**：`/worksets` 围绕一个目的组织人与 Agent 协作所需的临时文档，可用于审阅、讨论、排查和执行准备，无需关联项目；列表默认只显示“进行中”，可筛选“已完成”或“全部状态”。支持标记完成和重新打开，点击详情页标题可复制 `rinto://draft_book/<id>` 引用链接，点击 ID 可复制网页链接；还支持 Markdown 直接编辑、历史查看与恢复、版本冲突合并和归档。完成后仍可编辑，归档后只读；不进入普通文档列表。未保存草稿保留在当前浏览器会话中。 草稿本内的[画本](deploy/sketchbook/README.md)可在同页切换具名交互稿。
 - **习惯**：在 `/habits/:habitId` 选用或创建标签并绑定，也可仅解除绑定；在 `/habits` 按标签、确认及归档状态组合筛选。依赖已迁移的 RINTO-93 后端（见后端 `HABIT_LABELS.md`）。无独立标签管理页。
 - **事实**：在知识库侧栏与习惯、正式 skill 同级。`/facts` 默认显示总列表（含归档），可在知识库侧栏按普通标签筛选，不用选项目。`project` 只是普通标签名；旧项目事实链接仍可直达。依赖已迁移的 RINTO-97 后端（`GET /api/v1/facts`）。
 - **参与者**：人 / AI persona，以及四个系统角色槽位（标题 / 拆解 / 估算 / 批注）
@@ -128,7 +128,7 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 ## 发布
 
-生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。部署参数在容器启动时生效，见上面的 Compose 片段。
+生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/`、`/socket` 和稳定网页入口 `/r/` 代理至 Compose 服务 `api:4000`。`/r/` 由 Phoenix 鉴权、解析并跳转，不走 SPA 回退。按后端 `deploy/stable-references.md` 配置 `RINTO_FRONTEND_ORIGIN`。启用对外链接前，须确认受信入口能够认证浏览器页面导航；不能将 API Bearer 注入公开请求或写进 URL。部署参数在容器启动时生效，见上面的 Compose 片段。
 
 Gitea Actions 无需发布开关。推送到 `main`（含合并 PR）会在测试和构建通过后更新 `latest`，请在合并前确认。推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会在测试和构建通过后发布同名版本镜像，不更新 `latest`。普通分支、PR、引用删除和不匹配的发版 tag 均不发布。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
 

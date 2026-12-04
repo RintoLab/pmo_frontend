@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import fixture from '@/lib/__fixtures__/stable-reference-v1.json'
 import { listBacklinks, resolveReferences } from '@/api/references'
 
 afterEach(() => {
@@ -24,6 +25,16 @@ describe('reference API', () => {
         body: JSON.stringify({ uris: ['rinto://document/doc-1', 'rinto://requirement/req-1'] }),
       }),
     )
+  })
+
+  it('passes through the six server addresses, repeated entries and per-entry failures', async () => {
+    const targets = fixture.cases.map(({ id, uri, type, label, web_url }) => ({
+      id, uri, type, title: label, web_url, state: 'ok',
+    }))
+    const broken = { uri: 'rinto://document/missing', type: 'document', state: 'broken' }
+    const data = [...targets, broken, targets[0]]
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data })))
+    expect((await resolveReferences(data.map(item => item.uri))).data).toEqual(data)
   })
 
   it('encodes the canonical backlink target as one query value', async () => {

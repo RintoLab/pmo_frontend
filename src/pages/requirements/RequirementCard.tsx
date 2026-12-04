@@ -85,7 +85,7 @@ export function RequirementCard({ target: { slug, id, title } }: { target: Requi
       const opened = await openConversation({
         key: `requirement:${id}`, type: 'requirement', id, title: requirement.title,
         subtitle: project.name,
-        href: `/projects/${encodeURIComponent(slug)}/requirements/${encodeURIComponent(id)}`,
+        href: `/requirements/${encodeURIComponent(id)}`,
         ref: { type: 'requirement', id },
       }, prompt ? `Requirement ID: ${id}\n\n${prompt}` : undefined)
       if (opened) setAlongsideChat(true)

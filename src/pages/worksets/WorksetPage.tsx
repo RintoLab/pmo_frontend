@@ -73,6 +73,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     ? <Alert variant="error">{query.error.summary}<Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
     : <Spinner />
 
+  const overviewPath = `/draft-books/${encodeURIComponent(worksetId)}`
   const worksetPath = `/worksets/${worksetId}`
   const currentDocument = workset.documents.find((document) => document.id === documentId)
   const documentMenuClick = (event: React.MouseEvent) => {
@@ -82,7 +83,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   return <div className="flex flex-col gap-5">
     <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: '/worksets' },
-      { label: workset.title, to: worksetPath },
+      { label: workset.title, to: overviewPath },
     ]} current={prototypeId ? selected?.title ?? t('prototypes.title') : documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')} />
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
@@ -119,7 +120,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     {workset.archived_at ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
     <WorkbenchPanel>
       <div className="flex flex-col gap-1 p-2">
-        <NavLink end to={worksetPath} className="workbench-filter" onClick={documentMenuClick}>{t('worksets.overview')}</NavLink>
+        <NavLink end to={overviewPath} className="workbench-filter" onClick={documentMenuClick}>{t('worksets.overview')}</NavLink>
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2 pt-2">
           <h2 className="min-w-0 font-sans text-xs">{t('worksets.documents')}</h2>
           <Button size="icon" variant="ghost" aria-label={t('worksets.newDocument')} title={t('worksets.newDocument')} disabled={!!workset.archived_at}
@@ -145,7 +146,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       </div>
     </WorkbenchPanel>
     {prototypeId ? selected ? <PrototypePanel key={selected.id} book={worksetId} prototype={selected} archived={!!workset.archived_at}
-      onAppended={prototypes.reload} onClose={() => navigate(worksetPath)} />
+      onAppended={prototypes.reload} onClose={() => navigate(overviewPath)} />
       : prototypes.status === 'loading' ? <Spinner /> : <Alert>{prototypes.error?.summary ?? t('prototypes.missing')}</Alert>
       : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
