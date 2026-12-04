@@ -1,5 +1,7 @@
 // Called only by scripts/fixtures/requirement_lifecycle_live_test.exs inside its test DB.
 import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
 
@@ -64,19 +66,31 @@ try {
 
   await vite.listen()
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
-  const page = await browser.newPage({ locale: 'en-US' })
+  const page = await browser.newPage({ locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', viewport: { width: 1360, height: 960 } })
   const obsolete = []
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   page.on('request', req => { if (/\/estimate-(?:history|requests)/.test(req.url())) obsolete.push(req.url()) })
-  // Only the browser installation config is supplied; requirement detail and log are real HTTP reads.
+  // Requirement detail and log are real HTTP reads; configure the isolated browser token.
   await page.route('**/config.json', route => route.fulfill({ json: { apiToken: token, resourceLinkAllowedHosts: [] } }))
+  // Actor menus are peripheral to this screen and the test endpoint injects an actor mock.
+  await page.route('**/api/v1/actors', route => route.fulfill({ json: { data: [] } }))
   await page.goto(new URL(`requirements/${leaf}`, vite.resolvedUrls.local[0]).href)
-  const panel = page.getByRole('article').getByRole('region').filter({ hasText: /135 min/ })
-  await panel.getByText(/\b65 min\b/).waitFor()
-  for (const value of ['30 min', '60 min', '120 min', 'Difficulty: 5']) await panel.getByText(value, { exact: true }).waitFor()
+  const panel = page.getByRole('article').getByRole('region', { name: 'Lifecycle & estimates' })
+  await panel.getByText('PERT estimate: 65 min', { exact: true }).waitFor()
+  await panel.getByText('Difficulty: 5', { exact: true }).waitFor()
+  for (const [label, amount] of [['Optimistic', 30], ['Most likely', 60], ['Pessimistic', 120]]) {
+    assert.equal(await panel.locator('dt').filter({ hasText: label }).evaluate(node => node.nextElementSibling.textContent), `${amount} min`)
+  }
+  await panel.getByText('135 min', { exact: true }).waitFor()
   await panel.getByText('Status log', { exact: true }).click()
   await panel.getByText('#10', { exact: true }).waitFor()
+  await panel.getByText(/Accepting → Executing/).waitFor()
+  if (process.env.LIFECYCLE_SCREENSHOTS) {
+    await mkdir(process.env.LIFECYCLE_SCREENSHOTS, { recursive: true })
+    await panel.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: join(process.env.LIFECYCLE_SCREENSHOTS, 'rinto-125-v016-live-leaf.png') })
+  }
   assert.deepEqual(pageErrors, [])
   assert.deepEqual(obsolete, [])
   console.log('PASS: two MCP HTTP writers → REST list/detail/tracking → real page: 30/60/120, difficulty 5, expected 65; effective time 135, ten log entries. Partial parent, replay and 409 verified.')
