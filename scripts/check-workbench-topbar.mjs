@@ -15,8 +15,8 @@ const validation = 'Choose another display name.'
 const requirementProject = { id: 'p1', slug: 'alpha', name: 'Alpha', status: 'active' }
 const requirement = {
   id: 'example', project_id: 'p1', title: 'Fixture requirement', description: 'Original requirement description.',
-  parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', status_sequence: 1, scope_revision: 1,
-  tracking: { kind: 'leaf', effective_minutes: 0, remaining_minutes: null, latest_request: null, current_estimate: null, as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z' }, documents: [], archived_at: null,
+  parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', status_sequence: 1,
+  tracking: { kind: 'leaf', effective_minutes: 0, estimate: null, as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z' }, documents: [], archived_at: null,
   inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
     estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },

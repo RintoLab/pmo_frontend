@@ -50,8 +50,8 @@ try {
   const otherProject = { ...project, id: 'p2', name: 'Beta', slug: 'beta' }
   const req = (id, parent_id = null, status = 'waiting_analysis', projectValue = project) => ({
     id, title: id, parent_id, project_id: projectValue.id, project: projectValue, status,
-    archived_at: null, priority: 3, child_count: 0, status_sequence: 1, scope_revision: 1,
-    tracking: { kind: 'leaf', as_of: '2026-10-01T00:00:00Z', status_since: null, effective_minutes: 0, remaining_minutes: null, latest_request: null, current_estimate: null },
+    archived_at: null, priority: 3, child_count: 0, status_sequence: 1,
+    tracking: { kind: 'leaf', as_of: '2026-10-01T00:00:00Z', status_since: null, effective_minutes: 0, estimate: null },
     workload: { task_count: 99, estimate: { remaining: { expected: 9999 } } },
   })
   const task = (id, requirement_id, extra = {}) => ({

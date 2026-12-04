@@ -25,7 +25,6 @@ export interface Requirement {
   description: string
   status: RequirementStatus
   status_sequence: number
-  scope_revision: number
   tracking: RequirementTracking
   stage: 'spec' | 'plan' | 'task' | null
   archived_at: string | null

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { scheduleRequirement, archiveRequirement, createRequirement, getRequirement, getRequirementById, listRequirementOverview, listRequirements, updateRequirement } from './requirements'
 
-const created = { status: 'waiting_analysis', status_sequence: 1, scope_revision: 1, tracking: {
+const created = { status: 'waiting_analysis', status_sequence: 1, tracking: {
   kind: 'leaf', as_of: '2026-12-04T12:00:00Z', status_since: '2026-12-04T12:00:00Z',
-  effective_minutes: 0, remaining_minutes: null, latest_request: null, current_estimate: null,
+  effective_minutes: 0, estimate: null,
 } }
 
 function jsonResponse(body: unknown, status = 200) {

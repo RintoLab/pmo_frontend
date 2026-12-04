@@ -26,7 +26,6 @@ export interface RequirementStatusEntry {
   requirement_id: string
   actor_id: string | null
   sequence: number
-  scope_revision: number
   from_status: RequirementStatus | null
   to_status: RequirementStatus
   occurred_at: string
@@ -40,66 +39,28 @@ export interface RequirementStatusLog {
   requirement_id: string
   status: RequirementStatus
   status_sequence: number
-  scope_revision: number
   as_of: string
   effective_minutes: number
   entries: RequirementStatusEntry[]
 }
 
-export type EstimateKind = 'initial' | 'reestimate'
+export const requirementDifficulties = [1, 2, 3, 5, 8, 13, 21] as const
 export interface RequirementEstimateInput {
-  request_id: string
-  kind: EstimateKind
-  expected_sequence: number
-  expected_scope_revision: number
+  optimistic: number
+  likely: number
+  pessimistic: number
+  difficulty: typeof requirementDifficulties[number]
 }
 
-export interface EstimateResult {
-  estimated_minutes: number
-  difficulty: string
-  rationale: string
-  uncertainty: string
-  skill_version: string
-  reference_snapshot_ids: string[]
-}
-
-interface FrozenEstimateRequest {
-  id: string
-  requirement_id: string
-  requested_by: string
-  kind: EstimateKind
-  basis: 'remaining'
-  attempt: number
-  scope_revision: number
-  status_sequence: number
-  cutoff_at: string
-  effective_seconds_at_cutoff: number
-  input: { title: string; description: string; status: RequirementStatus }
-}
-
-export type EstimateSnapshot = FrozenEstimateRequest & {
-  state: 'succeeded'
-  result: EstimateResult
-  failure_reason: null
-  estimated_by: string
-  resolved_at: string
-  current_at_submission: boolean
-}
-
-export type RequirementEstimateRequest = EstimateSnapshot | (FrozenEstimateRequest & (
-  | { state: 'pending'; result: null; failure_reason: null; estimated_by: null; resolved_at: null; current_at_submission: null }
-  | { state: 'failed'; result: null; failure_reason: string; estimated_by: string; resolved_at: string; current_at_submission: null }
-))
+export type RequirementLeafEstimate = RequirementEstimateInput & { readonly expected: number }
+export type RequirementAggregateEstimate = Omit<RequirementLeafEstimate, 'difficulty'>
 
 export interface RequirementLeafTracking {
   kind: 'leaf'
   as_of: string
   status_since: string | null
   effective_minutes: number
-  /** Null is an unknown balance, not zero. Closed leaves have zero remaining. */
-  remaining_minutes: number | null
-  current_estimate: EstimateSnapshot | null
-  latest_request: Pick<RequirementEstimateRequest, 'id' | 'state' | 'attempt' | 'failure_reason'> | null
+  estimate: RequirementLeafEstimate | null
 }
 
 export interface RequirementAggregateTracking {
@@ -109,26 +70,9 @@ export interface RequirementAggregateTracking {
   completed_leaves: number
   cancelled_leaves: number
   missing_estimates: number
-  /** Only the known leaf balances; a partial sum when missing_estimates > 0. */
-  remaining_minutes: number
+  /** Sum of known open leaves, or null when every open leaf lacks an estimate. */
+  estimate: RequirementAggregateEstimate | null
   effective_minutes: number
 }
 
 export type RequirementTracking = RequirementLeafTracking | RequirementAggregateTracking
-
-export type EstimateComparison =
-  | { state: 'awaiting_completion' }
-  | { state: 'incomparable'; reason: 'scope_changed'; completion_sequence: number }
-  | { state: 'comparable'; completion_sequence: number; actual_minutes: number; error_minutes: number }
-
-export interface RequirementEstimateHistory {
-  requirement_id: string
-  snapshots: { snapshot: EstimateSnapshot; comparison: EstimateComparison }[]
-  calibration: {
-    kind: EstimateKind
-    skill_version: string
-    sample_count: number
-    mean_error_minutes: number
-    mean_absolute_error_minutes: number
-  }[]
-}
