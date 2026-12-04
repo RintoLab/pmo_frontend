@@ -13,6 +13,8 @@ import {
   Trash2,
 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
+import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
+import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { BlockView } from '@/components/docs/BlockView'
 import { DiffView } from '@/components/docs/DiffView'
 import {
@@ -1277,7 +1279,8 @@ function CandidateRail({
                     </span>
                   </span>
                   <span className="mt-1.5 line-clamp-3 pl-5 text-[0.68rem] leading-relaxed text-muted-foreground">
-                    {proposal.change_summary || proposal.content || ''}
+                    {!proposal.change_summary && proposal.scope === 'title' ? proposal.content :
+                      <MarkdownSummary text={proposal.change_summary || proposal.content || ''} />}
                   </span>
                 </button>
               )
@@ -1364,7 +1367,7 @@ function CandidateRail({
                         </span>
                       </span>
                       <span className="mt-1 line-clamp-2 text-[0.7rem] leading-relaxed text-muted-foreground">
-                        {summary}
+                        {proposal.scope === 'title' ? summary : <MarkdownSummary text={summary} />}
                       </span>
                     </button>
                   </div>
@@ -1575,7 +1578,7 @@ function PublishRevisionDialog({
                     onChange={() => onToggleAnnotation(annotation.id)}
                   />
                   <span>
-                    {(annotation.body || annotation.content).trim() || t('ann.anchor.doc')}
+                    <InlineMarkdown text={(annotation.body || annotation.content).trim() || t('ann.anchor.doc')} renderLinks={false} />
                   </span>
                 </label>
               ))}

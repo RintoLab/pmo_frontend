@@ -389,6 +389,49 @@ try {
   withoutWebUrl = false
   await verifyCopy(proposalCopy, 'proposal', 'p1')
 
+  // Compare an actual knowledge detail route with the formal document. Both must
+  // resolve the default label, navigate to the block (not just its document), and focus it.
+  const uri = `rinto://block/${stableBlock}`
+  const expectedRoute = `/documents/reader?block=${stableBlock}`
+  const targetTitle = '权限检查 12'
+  const rawSource = `${webOrigin}/r/block/${stableBlock}`
+  const evidence = `<${uri}> and [${uri}](${uri}) and [Named evidence](${uri})`
+  const current = { id: 'confirmed', state: 'current', proposed_at: date, confirmed_at: date,
+    statement: '`<rinto://block/code-example>`', evidence, proposed_via: { channel: 'mcp', source: rawSource } }
+  await page.route('**/knowledge-library?**', route => route.fulfill({ json: {
+    tab: 'fact', detail: { id: 'reference', subject: 'Reference fixture', current_revision_id: current.id,
+      archived_at: null, current, pending: [], history: [] }, labels: [], changes: [],
+  } }))
+  await page.route('**/references/resolve', route => {
+    assert.deepEqual(route.request().postDataJSON().uris, [uri])
+    return route.fulfill({ json: { data: [{ uri, type: 'block', state: 'ok', title: targetTitle,
+      document_id: doc.id, document_title: title, archived: false }] } })
+  })
+  blocks[1].content = evidence
+  notes[0].content = `[Annotation evidence](${uri})`
+  notes[0].replies = [{ id: 'reply', annotation_id: notes[0].id, actor_id: actor.id,
+    content: `[Reply evidence](${uri})`, position: 0, inserted_at: date, updated_at: date }]
+  await page.setViewportSize({ width: 1440, height: 770 })
+  for (const fromFact of [true, false]) {
+    await go(fromFact ? '/facts?fact=reference' : '/documents/reader')
+    const region = fromFact ? page.getByRole('main') : body
+    const links = region.getByRole('link', { name: targetTitle, exact: true })
+    await links.nth(1).waitFor()
+    assert.deepEqual(await links.allTextContents(), [targetTitle, targetTitle])
+    assert.equal(await region.getByRole('link', { name: 'Named evidence' }).getAttribute('href'), expectedRoute)
+    if (fromFact) {
+      assert.equal(await region.getByRole('link', { name: rawSource, exact: true }).getAttribute('href'), rawSource)
+      assert.equal(await region.locator('code').filter({ hasText: '<rinto://block/code-example>' }).count(), 1)
+    } else {
+      for (const name of ['Annotation evidence', 'Reply evidence']) {
+        assert.equal(await rail.getByRole('link', { name }).getAttribute('href'), expectedRoute)
+      }
+    }
+    await links.first().click()
+    await page.waitForURL(`**${expectedRoute}`)
+    await linkedBlock.waitFor()
+    await page.waitForFunction(id => document.activeElement?.getAttribute('data-block-id') === id, stableBlock)
+  }
   assert.deepEqual(errors, [])
   console.log('Document reader passed: reader regressions, exact block and annotation destinations, missing-target feedback, and document/block/annotation/proposal link copies.')
 } finally {

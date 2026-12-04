@@ -49,6 +49,7 @@ import { ConversationDock } from '@/components/chat/ConversationDock'
 import { WorkbenchLocation, WorkbenchStatusEnd } from '@/components/layout/WorkbenchNavigation'
 import { ConversationChatPanel, type ConversationChatPanelHandle } from '@/components/chat/ConversationChatPanel'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
+import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { BlockView } from '@/components/docs/BlockView'
 import { BacklinksDialog } from '@/components/docs/BacklinksDialog'
 import { DiffView } from '@/components/docs/DiffView'
@@ -1584,7 +1585,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                                   : 'italic text-muted-foreground/65',
                               )}
                             >
-                              {revision.change_summary ?? t('docs.history.noSummary')}
+                              {revision.change_summary ? <MarkdownSummary text={revision.change_summary} /> : t('docs.history.noSummary')}
                             </span>
                           </span>
                         </button>

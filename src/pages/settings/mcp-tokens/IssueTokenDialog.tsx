@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { mcpTokens, type McpTokenCatalog } from '@/api/mcpTokens'
 import { listActors } from '@/api/actors'
+import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { ActorAvatar } from '@/components/ActorAvatar'
 import { useAsync } from '@/hooks/useAsync'
 import { Alert } from '@/components/ui/alert'
@@ -137,7 +138,7 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
                           <ActorAvatar kind={kind} url={profile?.avatar_url} className="size-7" />
                           <span className="min-w-0 break-words">
                             <span className="block font-medium">{kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}</span>
-                            {profile?.description && <span className="block text-xs text-muted-foreground">{profile.description}</span>}
+                            {profile?.description && <span className="block text-xs text-muted-foreground"><InlineMarkdown text={profile.description} renderLinks={false} /></span>}
                           </span>
                         </label>
                       )

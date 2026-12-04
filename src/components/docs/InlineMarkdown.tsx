@@ -12,6 +12,11 @@ export type InlineHighlight = { start: number; end: number }
 const INLINE_MARKDOWN_RE = /\*\*[^*]+\*\*|\*[^*\n]+\*|__[^_]+__|~~[^~]+~~|`[^`]+`|!\[[^\]\n]+\]\(rinto:\/\/[^)\s]+\)|\[[^\]\n]+\]\([^)\s]+\)|<rinto:\/\/[^>\s]+>/
 const INLINE_RE = new RegExp(`(${INLINE_MARKDOWN_RE.source}|${BARE_WORKSET_URI_SOURCE})`, 'gi')
 
+// Knowledge records historically made pasted web addresses clickable. Tokenize them
+// alongside Markdown so code spans and explicit links still take precedence.
+const BARE_HTTP_RE = /https?:\/\/[^\s<>"\]`]+/i
+const INLINE_WITH_HTTP_RE = new RegExp(`(${INLINE_MARKDOWN_RE.source}|${BARE_WORKSET_URI_SOURCE}|${BARE_HTTP_RE.source})`, 'gi')
+
 function isAsciiPunctuation(char: string): boolean {
   const code = char.charCodeAt(0)
   return (
@@ -111,6 +116,10 @@ function renderToken(
   if (renderLinks === 'source') {
     return <Fragment key={key}>{renderContent(0, token.length)}</Fragment>
   }
+  if (/^https?:\/\//i.test(token)) {
+    const url = restoreEscapes(token)
+    return <a key={key} href={url} target="_blank" rel="noreferrer">{url}</a>
+  }
   if (worksetIdFromUri(token)) {
     return renderRintoReferences
       ? <RintoReference key={key} label={token} uri={token} />
@@ -169,11 +178,13 @@ export function InlineMarkdown({
   text,
   renderRintoReferences = true,
   renderLinks = true,
+  linkifyBareHttp = false,
   highlights = [],
   highlightClassName,
 }: {
   text: string
   renderRintoReferences?: boolean
+  linkifyBareHttp?: boolean
   /** false: labels only; source: retain link syntax and destinations for review. */
   renderLinks?: boolean | 'source'
   /** UTF-16 offsets in the original Markdown, before unescaping or hiding delimiters. */
@@ -181,7 +192,7 @@ export function InlineMarkdown({
   highlightClassName?: string
 }) {
   const { text: maskedText, restore, sourceOffsets, escapes } = maskMarkdownEscapes(text)
-  const parts = maskedText.split(INLINE_RE)
+  const parts = maskedText.split(linkifyBareHttp && renderLinks === true ? INLINE_WITH_HTTP_RE : INLINE_RE)
   const overlaps = (start: number, end: number) =>
     highlights.some((range) => range.start < end && start < range.end)
   let offset = 0

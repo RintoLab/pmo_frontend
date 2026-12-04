@@ -1,5 +1,6 @@
 import { Anchor, Root } from '@radix-ui/react-popover'
 import { useEffect, useRef, useState } from 'react'
+import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { PopoverContent } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
@@ -39,7 +40,7 @@ export function AgentDescription({ id, description, inMenu, rowFocused }: {
           onPointerDown={(event) => event.stopPropagation()}
           onPointerUp={(event) => event.stopPropagation()}
           onClick={(event) => { event.stopPropagation(); showIfClipped() }}
-        >{text}</span>
+        ><InlineMarkdown text={text} renderLinks={false} /></span>
       </Anchor>
       <PopoverContent ref={tip} role="tooltip" side={inMenu ? 'bottom' : 'top'} sideOffset={0} collisionPadding={8}
         className="z-[70] data-[state=closed]:hidden max-h-[var(--radix-popover-content-available-height)] w-max max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto text-xs leading-relaxed font-normal break-words whitespace-pre-line"
@@ -49,7 +50,7 @@ export function AgentDescription({ id, description, inMenu, rowFocused }: {
         }}
         onPointerDown={(event) => event.stopPropagation()} onPointerUp={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
-      >{text}</PopoverContent>
+      ><InlineMarkdown text={text} renderLinks={false} /></PopoverContent>
     </Root>
   )
 }

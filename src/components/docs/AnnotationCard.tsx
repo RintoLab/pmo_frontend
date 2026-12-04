@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
+import { MarkdownContent, MarkdownSummary } from './MarkdownContent'
 import { ActorAvatar } from '@/components/ActorAvatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -246,13 +247,18 @@ export function AnnotationCard({
             </button>
           ) : null}
 
-          <button
-            type="button"
-            className="mt-1.5 w-full cursor-pointer text-left text-[1.125rem] leading-relaxed text-heading"
-            onClick={() => onFocus?.(annotation)}
-          >
-            {collapsed ? truncateQuote(annotation.body, 100) : annotation.body}
-          </button>
+          {collapsed ? (
+            <button type="button" className="mt-1.5 line-clamp-2 w-full cursor-pointer text-left text-[1.125rem] text-heading"
+              onClick={() => onFocus?.(annotation)}>
+              <MarkdownSummary text={annotation.body} />
+            </button>
+          ) : (
+            <>
+              <MarkdownContent className="mt-1.5 text-[1.125rem] text-heading" text={annotation.body} />
+              {onFocus && !quote.text && <button type="button" className="sr-only focus:not-sr-only"
+                onClick={() => onFocus(annotation)}>{t('ann.locateInDoc')}</button>}
+            </>
+          )}
 
           {!collapsed ? (
             <>
@@ -299,9 +305,7 @@ export function AnnotationCard({
                             <span>·</span>
                             <span>{formatDateTime(r.inserted_at, locale)}</span>
                           </div>
-                          <p className="mt-0.5 text-[1.125rem] leading-relaxed text-card-foreground">
-                            {r.body}
-                          </p>
+                          <MarkdownContent className="mt-0.5 text-[1.125rem] text-card-foreground" text={r.body} />
                         </div>
                         {onDeleteReply ? (
                           <Button

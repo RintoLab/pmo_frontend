@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, GitCompareArrows, History, Stamp } from 'lucide-react'
 import { confirmFact, getKnowledge, listKnowledge, type Fact, type FactRevision } from '@/api/knowledge'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
+import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -14,7 +15,7 @@ import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import {
   AuditEvent, ConfirmationFeedback, Disclosure, KnowledgeError, KnowledgeLoading, RecordChanges, RecordLabels,
-  RecordSection, RecordText, RevisionId, SourceDetails, TimeStamp,
+  RecordSection, RecordBody, RevisionId, SourceDetails, TimeStamp,
 } from './KnowledgeUI'
 import { LibraryFilterPanel, LibraryResults } from './LibraryFilters'
 import { useLibraryFilters } from './useLibraryFilters'
@@ -83,11 +84,11 @@ function RevisionDetails({ revision }: { revision: FactRevision }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="min-w-0 space-y-1">
           <h4 className="m-0 text-sm font-semibold text-muted-foreground">{t('knowledge.fact.statement')}</h4>
-          <RecordText text={revision.statement} />
+          <RecordBody text={revision.statement} />
         </div>
         <div className="min-w-0 space-y-1">
           <h4 className="m-0 text-sm font-semibold text-muted-foreground">{t('knowledge.fact.evidence')}</h4>
-          <RecordText text={revision.evidence} />
+          <RecordBody text={revision.evidence} />
         </div>
       </div>
       <RevisionAudit revision={revision} />
@@ -110,7 +111,7 @@ function ComparisonPane({ side, revision, field }: { side: 'A' | 'B'; revision: 
         {revision && <TimeStamp value={revision.proposed_at} />}
       </div>
       {revision
-        ? <RecordText text={revision[field]} />
+        ? <RecordBody text={revision[field]} />
         : (
           <p className="m-0 rounded-md border border-dashed border-input px-3 py-4 text-center text-sm text-muted-foreground">
             {t('knowledge.fact.noCurrent')}
@@ -237,7 +238,7 @@ function FactRecord({ id, evidence, back }: { id: string; evidence: string | nul
           <ConfirmationFeedback state={action} back={back} />
           {evidence === fact.current?.id && candidate && fact.current && (
             <Alert variant="info" title={t('knowledge.fact.matchedEvidence', { revision: fact.current.id })}>
-              <RecordText text={fact.current.evidence} />
+              <RecordBody text={fact.current.evidence} />
             </Alert>
           )}
           <RecordSection title={t('knowledge.fact.history')} icon={<History aria-hidden />}>
@@ -256,7 +257,7 @@ function FactRecord({ id, evidence, back }: { id: string; evidence: string | nul
                             <RevisionId id={revision.id} />
                             <TimeStamp value={revision.proposed_at} />
                             <span className="hidden min-w-0 flex-1 truncate font-normal text-muted-foreground sm:inline">
-                              {revision.statement}
+                              <MarkdownSummary text={revision.statement} />
                             </span>
                             <span className="ml-auto flex items-center gap-1.5">
                               {stale && <Badge variant="warning">{t('knowledge.fact.stale')}</Badge>}

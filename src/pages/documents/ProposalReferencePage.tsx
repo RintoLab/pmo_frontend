@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { getDocument, getRevision } from '@/api/documents'
 import { getProposal } from '@/api/proposals'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
+import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { BlockView } from '@/components/docs/BlockView'
 import { DiffView } from '@/components/docs/DiffView'
 import { ProposalOperationBadge } from '@/components/docs/ProposalOperationBadge'
@@ -129,9 +130,7 @@ export function ProposalReferencePage() {
             <ReferenceCopyMenu type="proposal" id={proposal.id} />
           </div>
           {proposal.change_summary ? (
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-              {proposal.change_summary}
-            </p>
+            <MarkdownContent text={proposal.change_summary} className="mt-3 text-sm text-muted-foreground" />
           ) : null}
         </header>
 

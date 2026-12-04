@@ -5,10 +5,10 @@ import { parseMarkdownSegments } from '@/lib/markdownSegments'
 import { cn } from '@/lib/utils'
 
 /** Shared document rendering for descriptions and their editor previews. */
-export function MarkdownContent({ text, className }: { text: string; className?: string }) {
+export function MarkdownContent({ text, className, linkifyBareHttp }: { text: string; className?: string; linkifyBareHttp?: boolean }) {
   return <div className={cn('doc-reader min-w-0 break-words leading-relaxed [overflow-wrap:anywhere]', className)}>
     <ReferenceResolutionProvider sources={[{ content: text }]}>
-      <BlockView block={{ content: text }} />
+      <BlockView block={{ content: text }} linkifyBareHttp={linkifyBareHttp} />
     </ReferenceResolutionProvider>
   </div>
 }
