@@ -114,7 +114,7 @@ export function WorksetListPage() {
             <div className="flex min-w-0 items-center gap-2">
               <Layers aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
-                <Link className="block truncate font-semibold text-heading no-underline after:absolute after:inset-0" to={`/worksets/${workset.id}`} title={workset.title}>{workset.title}</Link>
+                <Link className="block truncate font-semibold text-heading no-underline after:absolute after:inset-0" to={`/draft-books/${workset.id}`} title={workset.title}>{workset.title}</Link>
                 <p className="truncate text-[11px] text-muted-foreground" title={workset.description}>{workset.description || t('worksets.noDescription')}</p>
               </div>
             </div>
@@ -131,7 +131,7 @@ export function WorksetListPage() {
     }}>
       {creating ? <WorksetForm initial={{ title: '', description: '' }} onBusyChange={setBusy} onCancel={() => setCreating(false)} onSubmit={async (input) => {
         const { data } = await createWorkset(input)
-        navigate(`/worksets/${data.id}`)
+        navigate(`/draft-books/${data.id}`)
       }} /> : null}
     </Modal>
   </div>

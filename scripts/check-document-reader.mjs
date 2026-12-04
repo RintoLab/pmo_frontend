@@ -18,6 +18,7 @@ const server = await createServer({
 const date = '2026-12-03T10:00:00Z'
 const actor = { id: 'reader', kind: 'human', source: 'human', name: 'Reader', enabled: true }
 const project = { id: 'fixture', slug: 'fixture', name: 'Fixture project' }
+const stableBlock = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c11'
 const blocks = [
   '# 身份模型',
   'Agent Token 用于标识发起请求的代理，并关联其所在工作区。每次调用应明确回答两个问题：谁在操作，以及允许做什么。',
@@ -29,7 +30,7 @@ const blocks = [
   '## 管理契约',
   '只有被明确授予的能力才会生效。变更权限前，先检查代理身份和资源范围，再记录授权变更。',
   ...Array.from({ length: 18 }, (_, i) => `### 权限检查 ${i + 1}\n\n在相同的工作区准备一次读取请求，核对令牌身份、授予的能力以及目标资源。`),
-].map((content, position) => ({ block_id: `block-${position}`, content, position, actor_id: actor.id }))
+].map((content, position) => ({ block_id: position === 20 ? stableBlock : `block-${position}`, content, position, actor_id: actor.id }))
 const title = 'PMO MCP Agent Token：身份、能力范围与管理契约'
 const revision = { id: 'r1', document_id: 'reader', title, parent_id: null, change_summary: null, inserted_at: date }
 const doc = {
@@ -53,6 +54,10 @@ const proposal = {
   inserted_at: date, updated_at: date, staged: false, adopted: false,
 }
 const screenshotDir = process.env.DOCUMENT_READER_SCREENSHOTS
+const webOrigin = 'https://pmo.example.test:8443'
+const referenceUris = []
+let failResolution = false
+let withoutWebUrl = false
 let browser
 try {
   await server.listen()
@@ -60,6 +65,7 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
   const page = await browser.newPage({ viewport: { width: 1440, height: 770 }, deviceScaleFactor: 2,
     colorScheme: 'light', locale: 'en-US', reducedMotion: 'reduce' })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   page.setDefaultTimeout(6000)
   const writes = []
   const errors = []
@@ -69,12 +75,29 @@ try {
     localStorage.setItem('pmo-theme', 'parchment')
   })
   await page.routeWebSocket('**/socket/**', () => {})
-  await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [] } }))
+  let apiToken = 'sandbox-reader'
+  let deletedBlock = false
+  let detailReads = 0
+  await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [], apiToken } }))
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
     const { pathname, searchParams } = new URL(request.url())
     const reply = (data, meta) => route.fulfill({ json: { data, meta } })
     const method = request.method()
+    if (pathname === `/api/v1/references/target/block/${stableBlock}` && method === 'GET') {
+      if (request.headers().authorization !== 'Bearer sandbox-reader') return route.fulfill({ status: 401, json: { error: 'unauthorized' } })
+      if (deletedBlock) return route.fulfill({ status: 404, json: { error: 'not_found' } })
+      return route.fulfill({ headers: { 'Cache-Control': 'no-store' }, json: { target_path: `/documents/reader?block=${stableBlock}` } })
+    }
+    if (pathname === '/api/v1/references/resolve' && method === 'POST') {
+      const { uris } = request.postDataJSON()
+      referenceUris.push(...uris)
+      if (failResolution) return route.fulfill({ status: 503, json: { error: 'unavailable' } })
+      return reply(uris.map(uri => {
+        const [, type, id] = uri.match(/^rinto:\/\/([^/]+)\/(.+)$/)
+        return { uri, type, id, state: 'ok', ...(!withoutWebUrl && { web_url: `${webOrigin}/r/${type}/${id}` }) }
+      }))
+    }
     if (method !== 'GET') {
       writes.push([method, pathname])
       if (method === 'PATCH' && pathname === base) {
@@ -100,10 +123,11 @@ try {
       }
       return route.fulfill({ status: 404, json: { error: 'unexpected_write' } })
     }
-    if (pathname === base) return reply(doc)
+    if (pathname === base) { detailReads++; return reply(doc) }
     if (pathname === `${base}/revisions`) return reply([revision])
     if (pathname === `${base}/revisions/r1`) return reply(doc.latest_revision)
     if (pathname === `${base}/proposals`) return reply([proposal], { current_revision_id: revision.id })
+    if (pathname === `${base}/proposals/p1`) return reply(proposal)
     if (pathname === `${base}/annotations`) return reply(notes.filter(note =>
       !searchParams.has('confirmed') || (note.confirmed_at === null) === (searchParams.get('confirmed') === 'false')))
     if (pathname.startsWith(`${base}/annotations/`)) return reply(notes.find(note => note.id === pathname.split('/').at(-1)))
@@ -262,8 +286,111 @@ try {
     ['POST', `${base}/annotations`], ['POST', `${base}/annotations/a3/confirm`],
     ['PATCH', base], ['POST', `${base}/formalize`], ['POST', `${base}/file_breakdown`],
   ])
+  const go = (location) => page.goto(new URL(location, server.resolvedUrls.local[0]).href)
+  const menuItem = name => page.getByRole('menuitem', { name, exact: true })
+  const verifyCopy = async (trigger, type, id) => {
+    for (const [label, value] of [
+      ['Copy web link', `${webOrigin}/r/${type}/${id}`],
+      ['Copy internal reference', `rinto://${type}/${id}`],
+    ]) {
+      await trigger.press('Enter')
+      await menuItem(label).click()
+      await page.waitForFunction(async (expected) => (await navigator.clipboard.readText()) === expected, value)
+      assert.equal(referenceUris.at(-1), `rinto://${type}/${id}`)
+      await page.getByRole('menu').waitFor({ state: 'hidden' })
+    }
+  }
+
+  await page.setViewportSize({ width: 1440, height: 770 })
+  // Enter from a separate site's ordinary anchor, not an in-app Link or a pre-authorized GET.
+  const entry = new URL(`/r/block/${stableBlock}`, server.resolvedUrls.local[0]).href
+  const source = 'https://external.example.test/issue'
+  await page.route(source, route => route.fulfill({ contentType: 'text/html', body: `<a href="${entry}">Open block</a>` }))
+  const clickExternal = async () => {
+    await page.goto(source)
+    const [navigation] = await Promise.all([page.waitForRequest(req => req.url() === entry && req.isNavigationRequest()), page.getByText('Open block').click()])
+    assert.equal(await navigation.headerValue('authorization'), null)
+  }
+  await clickExternal()
+  await page.waitForURL(`**/documents/reader?block=${stableBlock}`)
+  const linkedBlock = body.locator(`[data-block-id="${stableBlock}"][aria-current="location"]`)
+  await linkedBlock.waitFor()
+  await page.waitForFunction(id => document.activeElement?.getAttribute('data-block-id') === id, stableBlock)
+  const bodyBox = await bounds(body)
+  const blockBox = await bounds(linkedBlock)
+  assert.ok(blockBox.y >= bodyBox.y && blockBox.y + blockBox.height <= bodyBox.y + bodyBox.height)
+  assert.deepEqual(referenceUris, [], 'Copy resolution must be lazy')
+  const blockCopy = button('Copy block links', linkedBlock)
+  await blockCopy.press('Enter')
+  await menuItem('Copy web link').waitFor()
+  await screenshot('rinto-127-block-copy-desktop')
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  assert.equal(await hasFocus(blockCopy), true)
+  await verifyCopy(blockCopy, 'block', stableBlock)
+  await verifyCopy(button('Copy document links'), 'document', 'reader')
+
+  await page.goBack()
+  assert.equal(page.url(), source, 'Back must skip the /r/ entry')
+  const readsBeforeFailure = detailReads
+  for (const [token, deleted, expected] of [['', false, /token|auth/i], ['invalid', false, /token|auth/i], ['sandbox-reader', true, /not found/i]]) {
+    apiToken = token
+    deletedBlock = deleted
+    await clickExternal()
+    const error = page.getByRole('alert')
+    await error.waitFor()
+    assert.match(await error.innerText(), expected)
+    assert.equal(page.url(), entry)
+    assert.equal(await body.count(), 0)
+    assert.equal(detailReads, readsBeforeFailure)
+  }
+  apiToken = 'sandbox-reader'
+  deletedBlock = false
+  for (const invalid of ['/r/', '/r/block/', '/r/block/invalid', `/r/block/${stableBlock}?revision=other`]) {
+    await go(invalid)
+    await page.getByRole('alert').waitFor()
+    assert.equal(page.url(), new URL(invalid, entry).href)
+    assert.equal(detailReads, readsBeforeFailure)
+  }
+
+  // Confirmed, document-level annotation: no anchor is required to reveal the specific card.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await go('/documents/reader?annotation=a2')
+  const linkedCard = rail.locator('#annotation-a2[aria-current="location"]')
+  await linkedCard.getByText(notes[1].content).waitFor()
+  await page.waitForFunction(() => document.activeElement?.id === 'annotation-a2')
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  await screenshot('rinto-127-confirmed-annotation-mobile')
+  await verifyCopy(button('Copy annotation links', linkedCard), 'annotation', 'a2')
+
+  await go('/documents/reader?annotation=not-in-document')
+  await page.getByRole('alert').getByText('The linked annotation could not be opened in this document.').waitFor()
+  assert.equal(await rail.locator('[aria-current="location"]').count(), 0)
+  await go('/documents/reader?block=deleted')
+  await page.getByRole('alert').getByText('The linked block could not be found in this document.').waitFor()
+
+  await go('/documents/reader/proposals/p1')
+  await page.getByRole('heading', { name: proposal.content, exact: true }).waitFor()
+  const proposalCopy = button('Copy proposal links')
+  failResolution = true
+  await proposalCopy.press('Enter')
+  await page.getByText('Could not load links. Reopen the menu to retry.').waitFor()
+  assert.equal(await menuItem('Copy web link').isDisabled(), true)
+  await page.keyboard.press('Escape')
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  failResolution = false
+  withoutWebUrl = true
+  await proposalCopy.press('Enter')
+  await page.getByText('No web link available').waitFor()
+  assert.equal(await menuItem('Copy web link').isDisabled(), true)
+  await menuItem('Copy internal reference').press('Enter')
+  await page.waitForFunction(async () => (await navigator.clipboard.readText()) === 'rinto://proposal/p1')
+  await page.getByRole('menu').waitFor({ state: 'hidden' })
+  withoutWebUrl = false
+  await verifyCopy(proposalCopy, 'proposal', 'p1')
+
   assert.deepEqual(errors, [])
-  console.log('Document reader passed: two independent panels, TOC, reading settings, annotation writes, metadata, and desktop/narrow layouts.')
+  console.log('Document reader passed: reader regressions, exact block and annotation destinations, missing-target feedback, and document/block/annotation/proposal link copies.')
 } finally {
   await browser?.close()
   await server.close()

@@ -1,5 +1,4 @@
 import { parseMarkdownSegments } from '@/lib/markdownSegments'
-import { requirementHomeLocation } from '@/lib/requirementLocation'
 import { BARE_WORKSET_URI_SOURCE, worksetIdFromUri } from '@/lib/worksetLinks'
 import type { BlockKind } from '@/types/docs'
 import type { Backlink, ResolvedReference } from '@/types/references'
@@ -43,15 +42,13 @@ export function referenceRoute(reference: ResolvedReference): string | null {
   if (reference.state !== 'ok') return null
   const key = referenceKey(reference.uri)
   switch (reference.type) {
-    case 'workset': {
+    case 'draft_book': {
       const id = worksetIdFromUri(reference.uri)
-      return id ? `/worksets/${encodeURIComponent(id)}` : null
+      return id ? `/draft-books/${encodeURIComponent(id)}` : null
     }
     case 'requirement': {
-      if (!reference.project_slug?.trim() || !/^rinto:\/\/requirement\/[^/?#\s%]+$/i.test(reference.uri) || !key) return null
-      const params = new URLSearchParams({ project: reference.project_slug, requirement: key })
-      const location = requirementHomeLocation(params.toString())
-      return `${location.pathname}${location.search}`
+      if (!/^rinto:\/\/requirement\/[^/?#\s%]+$/i.test(reference.uri) || !key) return null
+      return `/requirements/${encodeURIComponent(key)}`
     }
     case 'document':
       return key ? `/documents/${encodeURIComponent(key)}` : null
@@ -78,7 +75,12 @@ export function referenceRoute(reference: ResolvedReference): string | null {
 export function backlinkRoute(backlink: Backlink): string | null {
   switch (backlink.source_type) {
     case 'document_block':
-    case 'annotation':
+    case 'annotation': {
+      const param = backlink.source_type === 'document_block' ? 'block' : 'annotation'
+      return backlink.document_id
+        ? `/documents/${encodeURIComponent(backlink.document_id)}?${param}=${encodeURIComponent(backlink.source_id)}`
+        : null
+    }
     case 'annotation_reply':
       return backlink.document_id
         ? `/documents/${encodeURIComponent(backlink.document_id)}`

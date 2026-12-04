@@ -9,8 +9,8 @@ const active = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
 const archived = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1e'
 const missing = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1f'
 const codeOnly = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c20'
-const uri = (id) => `rinto://workset/${id}`
-const text = `[Plan](${uri(active)})\n\n<${uri(active)}>\n\n${uri(active)}。\n\n[Past](${uri(archived)})\n\n[Gone](${uri(missing)})\n\n[Malformed](rinto://workset/not-an-id)\n\n\`${uri(codeOnly)}\`\n\n~~~text\n${uri(codeOnly)}\n~~~`
+const uri = (id) => `rinto://draft_book/${id}`
+const text = `[Plan](${uri(active)})\n\n<${uri(active)}>\n\n${uri(active)}。\n\n[Past](${uri(archived)})\n\n[Gone](${uri(missing)})\n\n[Malformed](rinto://draft_book/not-an-id)\n\n\`${uri(codeOnly)}\`\n\n~~~text\n${uri(codeOnly)}\n~~~`
 const now = '2026-11-17T08:00:00Z'
 const conversation = { id: 'topic', title: 'References in chat', status: 'idle', inserted_at: now, updated_at: now }
 const turns = [
@@ -43,7 +43,7 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
   h(ThemeProvider, null, h(DocReaderSettingsProvider, null, h(FlashProvider, null,
     h('main', {style: {padding: 24}}, h(Routes, null,
       h(Route, {path: '/refs-test', element: examples}),
-      h(Route, {path: '/worksets/:worksetId', element: h(WorksetPage)})
+      h(Route, {path: '/draft-books/:worksetId', element: h(WorksetPage)})
     ))))))));
 </script></body></html>`
 
@@ -52,7 +52,7 @@ const server = await createServer({
   server: { host: '127.0.0.1', port: 0, open: false },
   plugins: [{ name: 'workset-references-check', configureServer(server) {
     server.middlewares.use(async (req, res, next) => {
-      if (!req.url?.startsWith('/refs-test') && !req.url?.startsWith('/worksets')) return next()
+      if (!req.url?.startsWith('/refs-test') && !req.url?.startsWith('/draft-books')) return next()
       res.setHeader('Content-Type', 'text/html')
       res.end(await server.transformIndexHtml('/', html))
     })
@@ -81,7 +81,7 @@ try {
         const id = target.split('/').at(-1)
         const workset = detail(id)
         const state = id === missing ? 'broken' : id === 'not-an-id' ? 'invalid' : 'ok'
-        return { uri: target, type: state === 'invalid' ? null : 'workset', state,
+        return { uri: target, type: state === 'invalid' ? null : 'draft_book', state,
           title: state === 'ok' ? workset.title : null, subtitle: workset.status,
           excerpt: workset.description, archived: id === archived,
           document_id: null, document_title: null, project_slug: null }
@@ -96,8 +96,8 @@ try {
   await page.goto(new URL('/refs-test', server.resolvedUrls.local[0]).href)
   await page.locator('#markdown').getByRole('link', { name: 'Plan', exact: true }).waitFor()
   await page.locator('#chat').getByRole('link', { name: 'AI plan', exact: true }).waitFor()
-  assert.equal(await page.locator(`#markdown a[href="/worksets/${active}"]`).count(), 3)
-  assert.equal(await page.locator(`#chat a[href="/worksets/${active}"]`).count(), 6)
+  assert.equal(await page.locator(`#markdown a[href="/draft-books/${active}"]`).count(), 3)
+  assert.equal(await page.locator(`#chat a[href="/draft-books/${active}"]`).count(), 6)
   assert.equal(await page.locator('#chat').getByText('Existing mention', { exact: true }).count(), 1)
   assert.equal(await page.getByRole('link', { name: 'Gone', exact: true }).count(), 0)
   assert.equal(await page.getByRole('link', { name: 'Malformed', exact: true }).count(), 0)
@@ -109,7 +109,7 @@ try {
   await page.locator('#markdown').getByRole('tooltip').filter({ hasText: 'Investigation' }).first().waitFor({ state: 'visible' })
   await page.locator('#markdown').getByRole('link', { name: 'Plan', exact: true }).click()
   await page.getByRole('heading', { name: 'Investigation', exact: true }).waitFor()
-  assert.equal(new URL(page.url()).pathname, `/worksets/${active}`)
+  assert.equal(new URL(page.url()).pathname, `/draft-books/${active}`)
 
   await page.goBack()
   await page.locator('#chat').getByRole('link', { name: 'User plan', exact: true }).click()
@@ -120,7 +120,7 @@ try {
   await page.goBack()
   await page.locator('#markdown').getByRole('link', { name: 'Past', exact: true }).click()
   await page.getByText('This draft book is archived.', { exact: false }).waitFor()
-  assert.equal(new URL(page.url()).pathname, `/worksets/${archived}`)
+  assert.equal(new URL(page.url()).pathname, `/draft-books/${archived}`)
   assert.deepEqual(errors, [])
   console.log('Workset references passed: Markdown, autolinks, bare links, user/AI chat, previews, archived targets, unavailable links, code exclusion, preserved mention chips and internal navigation.')
 } catch (error) {

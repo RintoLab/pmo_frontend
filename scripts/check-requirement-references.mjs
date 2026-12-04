@@ -1,5 +1,5 @@
 // Run: node scripts/check-requirement-references.mjs
-// Real Markdown, resolver, cache, router and requirement cards; all API calls are mocked.
+// Real Markdown, resolver, cache, router and by-ID detail page; all API calls are mocked.
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { chromium } from 'playwright-core'
@@ -20,14 +20,14 @@ const markdown = [
 const html = `<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { ReferenceResolutionProvider } from '/src/components/docs/ReferenceResolution.tsx';
 import { BlockView } from '/src/components/docs/BlockView.tsx';
 import { InlineMarkdown } from '/src/components/docs/InlineMarkdown.tsx';
 import { MarkdownContent, MarkdownSummary } from '/src/components/docs/MarkdownContent.tsx';
 import { TaskMarkdown } from '/src/components/board/TaskMarkdown.tsx';
-import { RequirementCardsProvider } from '/src/pages/requirements/RequirementCardsProvider.tsx';
-import { FlashProvider } from '/src/components/ui/flash.tsx';
+import { RequirementReferencePage } from '/src/pages/requirements/RequirementReferencePage.tsx';
+import { FlashProvider, FlashViewport } from '/src/components/ui/flash.tsx';
 import { I18nContext } from '/src/i18n/context.ts';
 import { translate } from '/src/i18n/index.ts';
 import '/src/index.css';
@@ -50,9 +50,11 @@ function Body() {
     h('button', {id: 'summary'}, h(MarkdownSummary, {text: one})),
     many && h('section', {id: 'bulk'}, h(MarkdownContent, {text: bulk})));
 }
-const body = new URLSearchParams(location.search).has('noCards') ? h(Body) : h(RequirementCardsProvider, null, h(Body));
+const body = h(Routes, null,
+  h(Route, {path: '/', element: h(Body)}),
+  h(Route, {path: '/requirements/:requirementId', element: h(RequirementReferencePage)}));
 createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
-  h(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}}, h(FlashProvider, null, body))));
+  h(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}}, h(FlashProvider, null, body, h(FlashViewport)))));
 </script></body></html>`
 
 const server = await createServer({
@@ -62,7 +64,7 @@ const server = await createServer({
     name: 'requirement-references-check',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (req.url?.split('?')[0] !== '/') return next()
+        if (req.url?.split('?')[0] !== '/' && !req.url?.startsWith('/requirements/')) return next()
         res.setHeader('Content-Type', 'text/html')
         res.end(await server.transformIndexHtml('/', html))
       })
@@ -84,7 +86,7 @@ try {
   const project = { id: 'p1', slug: 'alpha', name: 'Alpha project', status: 'active' }
   const title = (id) => id === active ? 'Resolved login' : id === archived ? 'Archived login' : id
   const detail = (id) => ({
-    id, project_id: project.id, project, title: title(id), description: `Body for ${id}`,
+    id, project_id: project.id, title: title(id), description: `Body for ${id}`,
     parent_id: null, child_count: 0, priority: 3, status: 'draft', documents: [],
     archived_at: id === archived ? '2026-10-01T00:00:00Z' : null,
     inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
@@ -96,6 +98,9 @@ try {
     const reference = { uri, type, state: 'ok', title: title(id), subtitle: project.name,
       excerpt: `Summary for ${id}`, document_id: 'parent-doc', document_title: 'Parent document',
       project_slug: type === 'requirement' ? project.slug : null, archived: id === archived }
+    if (type === 'requirement' && (id === active || id === archived)) {
+      reference.web_url = `https://pmo.example.test:8443/r/requirement/${id}`
+    }
     if (id === 'deleted') Object.assign(reference, { state: 'broken', title: null, archived: false })
     if (id === 'missing') reference.project_slug = null
     if (id === 'omitted') delete reference.project_slug
@@ -121,25 +126,24 @@ try {
       }
       assert.equal(request.method(), 'GET', `Unexpected write: ${path}`)
       reads.push(path)
-      if (path === '/projects/alpha') return route.fulfill({ json: { data: project } })
-      if (path.startsWith('/projects/alpha/requirements/')) {
-        return route.fulfill({ json: { data: detail(path.split('/').at(-1)) } })
-      }
-      if (['/projects/alpha/requirements', '/projects/alpha/tasks', '/prompt_shortcuts'].includes(path)) {
-        return route.fulfill({ json: { data: [] } })
+      if (path.startsWith('/requirements/')) {
+        const id = path.split('/').at(-1)
+        if (id === 'gone') return route.fulfill({ status: 404, json: { error: 'not_found', message: 'Requirement not found' } })
+        return route.fulfill({ json: { data: detail(id) } })
       }
       errors.push(`Unexpected API: ${path}`)
       return route.fulfill({ status: 500, json: { error: 'unexpected_test_request' } })
     })
     await page.goto(new URL(query, base).href)
-    await page.locator('#document a').filter({ hasText: 'Resolved login' }).first().waitFor()
+    if (new URL(page.url()).pathname === '/') await page.locator('#document a').filter({ hasText: 'Resolved login' }).first().waitFor()
     return page
   }
 
   const page = await pageWithMocks()
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const login = page.locator('#document a').filter({ hasText: 'Resolved login' }).first()
   const href = await login.getAttribute('href')
-  assert.equal(href, `/?project=alpha&requirement=${active}&view=requirements`)
+  assert.equal(href, `/requirements/${active}`)
   assert.equal(await page.locator('#document a').filter({ hasText: 'Resolved login' }).count(), 2)
   for (const id of ['inline', 'description', 'task']) {
     await page.locator(`#${id} a`).filter({ hasText: 'Resolved login' }).waitFor()
@@ -157,16 +161,13 @@ try {
   assert.match(await archiveLink.locator('..').textContent(), /Archived/)
   for (const label of ['missing', 'omitted', 'empty', 'deleted', 'unknown', 'invalid', 'malformed']) {
     const paragraph = page.locator('#document p').filter({ has: page.getByText(label, { exact: true }).first() }).first()
-    assert.equal(await paragraph.locator('a').count(), 0, label)
+    if (['missing', 'omitted', 'empty'].includes(label)) {
+      assert.equal(await paragraph.locator('a').getAttribute('href'), `/requirements/${label}`)
+    } else assert.equal(await paragraph.locator('a').count(), 0, label)
     if (label === 'deleted') {
       assert.match(await paragraph.textContent(), /Deleted/)
       assert.equal(await paragraph.locator('.line-through').count(), 1)
       assert.doesNotMatch(await paragraph.textContent(), /Archived/)
-    }
-    if (['missing', 'omitted', 'empty'].includes(label)) {
-      await paragraph.locator('[tabindex="0"]').focus()
-      await paragraph.getByRole('tooltip').waitFor({ state: 'visible' })
-      assert.match(await paragraph.textContent(), /location is unavailable/)
     }
   }
   assert.equal(await page.locator('#document a').filter({ hasText: 'untitled' }).count(), 1)
@@ -181,7 +182,7 @@ try {
     assert.equal(await page.getByRole('link', { name: `${type} label`, exact: true }).getAttribute('href'), route)
   }
 
-  // Modifier clicks preserve the real shareable href; plain/keyboard clicks open the existing card in place.
+  // Modifier clicks preserve the real shareable href; plain/keyboard clicks navigate to the same resource.
   assert.equal(await login.evaluate((element) => {
     let intercepted
     document.addEventListener('click', (event) => {
@@ -194,16 +195,25 @@ try {
   assert.equal(await page.getByRole('dialog').count(), 0)
   await login.focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('dialog').getByText(`Body for ${active}`, { exact: true }).waitFor()
-  assert.equal(page.url(), base)
-  assert.ok(reads.includes(`/projects/alpha/requirements/${active}`))
-  await page.keyboard.press('Escape')
-  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await page.getByText(`Body for ${active}`, { exact: true }).waitFor()
+  assert.equal(new URL(page.url()).pathname, href)
+  const copyRequirement = async (kind) => {
+    await page.getByRole('button', { name: 'Copy requirement links' }).click()
+    await page.getByRole('menuitem', { name: kind, exact: true }).click()
+    await page.getByRole('menu').waitFor({ state: 'hidden' })
+  }
+  await copyRequirement('Copy web link')
+  await page.getByText('Web link copied', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `https://pmo.example.test:8443/r/requirement/${active}`)
+  await copyRequirement('Copy internal reference')
+  await page.getByText('Internal reference copied', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), uri(active))
+  await page.goBack()
   await archiveLink.click()
-  await page.getByRole('dialog').getByText(`Body for ${archived}`, { exact: true }).waitFor()
-  assert.ok(reads.includes(`/projects/alpha/requirements/${archived}`))
-  await page.keyboard.press('Escape')
-  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await page.getByText(`Body for ${archived}`, { exact: true }).waitFor()
+  await page.getByText('This requirement is archived and is read-only.').waitFor()
+  await page.goBack()
+  assert.deepEqual(reads, [`/requirements/${active}`, `/requirements/${archived}`])
 
   const count = batches.length
   await page.locator('#toggle').click()
@@ -217,22 +227,24 @@ try {
   await page.close()
 
   const deepLink = await pageWithMocks(href)
-  await deepLink.getByRole('dialog').getByText(`Body for ${active}`, { exact: true }).waitFor()
-  assert.equal(new URL(deepLink.url()).searchParams.get('view'), 'requirements')
-  assert.equal(new URL(deepLink.url()).searchParams.has('requirement'), false)
+  await deepLink.getByText(`Body for ${active}`, { exact: true }).waitFor()
+  assert.equal(new URL(deepLink.url()).pathname, href)
   await deepLink.close()
 
-  const fallback = await pageWithMocks('?noCards=1&locale=zh-CN')
+  const fallback = await pageWithMocks('?locale=zh-CN')
   assert.match(await fallback.locator('#document').textContent(), /已归档/)
   assert.match(await fallback.locator('#document').textContent(), /已删除/)
-  assert.match(await fallback.locator('#document').textContent(), /暂时无法定位此需求/)
   await fallback.locator('#document a').filter({ hasText: 'Resolved login' }).first().click()
-  assert.equal(new URL(fallback.url()).searchParams.get('requirement'), active)
-  assert.equal(new URL(fallback.url()).searchParams.get('project'), 'alpha')
-  assert.equal(new URL(fallback.url()).searchParams.get('view'), 'requirements')
+  await fallback.getByText(`Body for ${active}`, { exact: true }).waitFor()
+  assert.equal(new URL(fallback.url()).pathname, href)
   await fallback.close()
+  const gone = await pageWithMocks('/requirements/gone')
+  await gone.getByRole('alert').getByRole('button', { name: 'Retry' }).waitFor()
+  assert.match(await gone.getByRole('alert').innerText(), /not found|不存在/i)
+  assert.equal(new URL(gone.url()).pathname, '/requirements/gone')
+  await gone.close()
   assert.deepEqual(errors, [])
-  console.log('Requirement references: rendering, previews, cards, deep links, fallback states, translations, batching/cache and existing routes passed.')
+  console.log('Requirement references: rendering, previews, ID-only detail reads, deep links, fallback states, translations, batching/cache and existing routes passed.')
 } finally {
   await browser?.close()
   await server.close()
