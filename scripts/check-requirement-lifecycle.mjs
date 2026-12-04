@@ -93,7 +93,7 @@ try {
       assert.equal(await panel.getByText(absent, { exact: true }).count(), 0)
     }
     await panel.getByText('Status log', { exact: true }).click()
-    await panel.getByText('Accepting → Executing', { exact: true }).waitFor()
+    await panel.getByRole('listitem').filter({ hasText: /#7\s*Accepting → Executing/ }).waitFor()
     return panel
   }
 
