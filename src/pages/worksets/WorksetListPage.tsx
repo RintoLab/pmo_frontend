@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Archive, CheckCircle2, Circle, Layers, List, Plus, Search } from 'lucide-react'
 import { createWorkset, listWorksets } from '@/api/worksets'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -115,7 +116,7 @@ export function WorksetListPage() {
               <Layers aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
                 <Link className="block truncate font-semibold text-heading no-underline after:absolute after:inset-0" to={`/draft-books/${workset.id}`} title={workset.title}>{workset.title}</Link>
-                <p className="truncate text-[11px] text-muted-foreground" title={workset.description}>{workset.description || t('worksets.noDescription')}</p>
+                <p className="truncate text-[11px] text-muted-foreground" title={workset.description}>{workset.description ? <MarkdownSummary text={workset.description} /> : t('worksets.noDescription')}</p>
               </div>
             </div>
           </td>

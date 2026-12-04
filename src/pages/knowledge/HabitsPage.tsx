@@ -2,6 +2,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, BookOpen, ChevronLeft, Layers, ScrollText, Stamp } from 'lucide-react'
 import { confirmHabit, confirmSkill, getKnowledge, listKnowledge, type Habit, type Skill } from '@/api/knowledge'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
+import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -11,7 +12,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import {
   AuditEvent, ConfirmationFeedback, KnowledgeError, KnowledgeLoading, RecordChanges, RecordLabels,
-  RecordSection, RecordText, SourceDetails,
+  RecordBody, RecordSection, RecordText, SourceDetails,
 } from './KnowledgeUI'
 import { LibraryFilterPanel, LibraryResults } from './LibraryFilters'
 import { useLibraryFilters } from './useLibraryFilters'
@@ -64,7 +65,7 @@ function HabitList() {
                       <AuditEvent label={t('knowledge.registered')} timestamp={habit.registered_at} />
                     </div>
                     <p className="m-0 line-clamp-2 whitespace-pre-wrap text-[0.95rem] leading-relaxed text-card-foreground">
-                      {habit.body}
+                      <MarkdownSummary text={habit.body} />
                     </p>
                   </Link>
                 </li>
@@ -111,7 +112,7 @@ function HabitRecord({ id }: { id: string }) {
             <Badge variant="muted">{t('knowledge.version', { version: habit.content_seq })}</Badge>
           </div>
           <RecordSection title={t('knowledge.habit.body')} icon={<ScrollText aria-hidden />}>
-            <RecordText text={habit.body} />
+            <RecordBody text={habit.body} />
           </RecordSection>
           <RecordSection title={t('knowledge.habit.reference')} icon={<BookOpen aria-hidden />}>
             <RecordText text={habit.reference} />
@@ -244,7 +245,7 @@ function SkillRecord({ id }: { id: string }) {
             <RecordText text={skill.artifact_ref} />
           </RecordSection>
           <RecordSection title={t('knowledge.skill.body')} icon={<ScrollText aria-hidden />}>
-            <RecordText text={skill.body} />
+            <RecordBody text={skill.body} />
           </RecordSection>
           <RecordSection title={t('knowledge.skill.sources')} icon={<ScrollText aria-hidden />}>
             {skill.sources.length === 0 ? <RecordText text={null} /> : (

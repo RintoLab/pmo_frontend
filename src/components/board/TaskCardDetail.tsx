@@ -473,29 +473,10 @@ export function TaskCardDetail({
             <section className="flex flex-col gap-1.5">
               <SectionLabel>{t('board.detail.body')}</SectionLabel>
               {current.body ? (
-                live ? (
-                  <div className="min-w-0">
-                    <TaskMarkdown
-                      text={current.body}
-                      className={
-                        zoomed
-                          ? 'text-[1.15rem] leading-8 [&_pre]:text-[1.05rem]'
-                          : 'text-base leading-7'
-                      }
-                    />
-                  </div>
-                ) : (
-                  <p
-                    className={cn(
-                      'whitespace-pre-wrap text-card-foreground',
-                      zoomed
-                        ? 'text-[1.15rem] leading-8'
-                        : 'text-base leading-7',
-                    )}
-                  >
-                    {current.body}
-                  </p>
-                )
+                <TaskMarkdown
+                  text={current.body}
+                  className={zoomed ? 'text-[1.15rem] leading-8 [&_pre]:text-[1.05rem]' : 'text-base leading-7'}
+                />
               ) : (
                 <p
                   className={cn(

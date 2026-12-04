@@ -24,6 +24,7 @@ export interface RenderableBlock {
 }
 
 type BlockPresentation = {
+  linkifyBareHttp?: boolean
   highlights?: readonly InlineHighlight[]
   highlightClassName?: string
   renderLinks?: boolean | 'source'

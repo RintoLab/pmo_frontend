@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ChevronRight, Clock3 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import type { KnowledgeChange, LibraryLabel, SourceAudit } from '@/api/knowledge'
+import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -57,6 +58,11 @@ export function RecordSection({
   )
 }
 
+export function RecordBody({ text }: { text: string | null }) {
+  return text ? <MarkdownContent text={text} linkifyBareHttp /> : <RecordText text={null} />
+}
+
+// Source/audit fields are not author Markdown. Keep their original link presentation.
 const referencePattern = /(\[[^\]\n]+\]\((?:https?:\/\/|rinto:\/\/)[^\s)]+\)|(?:https?:\/\/|rinto:\/\/)[^\s<>"\]]+)/gi
 
 export function RecordText({ text }: { text: string | null }) {

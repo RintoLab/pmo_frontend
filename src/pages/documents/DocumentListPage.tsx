@@ -6,6 +6,7 @@ import { ApiError } from '@/api/errors'
 import { DocumentChangesBadge } from '@/components/docs/DocumentChangesBadge'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { DocumentRefileModal } from '@/components/docs/DocumentRefileModal'
+import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { PageHeader } from '@/components/PageHeader'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
@@ -517,7 +518,7 @@ export function DocumentListPage() {
                           </span>
                           {doc.latest_revision.change_summary ? (
                             <p className="mt-2 line-clamp-1 text-[0.82rem] leading-relaxed text-muted-foreground">
-                              {doc.latest_revision.change_summary}
+                              <MarkdownSummary text={doc.latest_revision.change_summary} />
                             </p>
                           ) : null}
                           {doc.latest_revision.inserted_at ? (
