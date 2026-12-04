@@ -236,6 +236,7 @@ export default {
 
   // API 错误（errors.ts）
   'error.code.validation_error': '提交的内容未通过校验',
+  'reference.invalidTarget': '服务器未返回有效的资源页面地址。',
   'error.code.not_found': '资源不存在，可能已被归档或删除',
   'error.code.stale_document': '文档已被其他人更新，请基于最新版本重试',
   'error.code.no_change_proposed': '这条提案的改动已经出现在当前文档中，无需再次提交',

@@ -18,6 +18,7 @@ const server = await createServer({
 const date = '2026-12-03T10:00:00Z'
 const actor = { id: 'reader', kind: 'human', source: 'human', name: 'Reader', enabled: true }
 const project = { id: 'fixture', slug: 'fixture', name: 'Fixture project' }
+const stableBlock = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c11'
 const blocks = [
   '# 身份模型',
   'Agent Token 用于标识发起请求的代理，并关联其所在工作区。每次调用应明确回答两个问题：谁在操作，以及允许做什么。',
@@ -29,7 +30,7 @@ const blocks = [
   '## 管理契约',
   '只有被明确授予的能力才会生效。变更权限前，先检查代理身份和资源范围，再记录授权变更。',
   ...Array.from({ length: 18 }, (_, i) => `### 权限检查 ${i + 1}\n\n在相同的工作区准备一次读取请求，核对令牌身份、授予的能力以及目标资源。`),
-].map((content, position) => ({ block_id: `block-${position}`, content, position, actor_id: actor.id }))
+].map((content, position) => ({ block_id: position === 20 ? stableBlock : `block-${position}`, content, position, actor_id: actor.id }))
 const title = 'PMO MCP Agent Token：身份、能力范围与管理契约'
 const revision = { id: 'r1', document_id: 'reader', title, parent_id: null, change_summary: null, inserted_at: date }
 const doc = {
@@ -74,12 +75,20 @@ try {
     localStorage.setItem('pmo-theme', 'parchment')
   })
   await page.routeWebSocket('**/socket/**', () => {})
-  await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [] } }))
+  let apiToken = 'sandbox-reader'
+  let deletedBlock = false
+  let detailReads = 0
+  await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [], apiToken } }))
   await page.route('**/api/v1/**', async route => {
     const request = route.request()
     const { pathname, searchParams } = new URL(request.url())
     const reply = (data, meta) => route.fulfill({ json: { data, meta } })
     const method = request.method()
+    if (pathname === `/api/v1/references/target/block/${stableBlock}` && method === 'GET') {
+      if (request.headers().authorization !== 'Bearer sandbox-reader') return route.fulfill({ status: 401, json: { error: 'unauthorized' } })
+      if (deletedBlock) return route.fulfill({ status: 404, json: { error: 'not_found' } })
+      return route.fulfill({ headers: { 'Cache-Control': 'no-store' }, json: { target_path: `/documents/reader?block=${stableBlock}` } })
+    }
     if (pathname === '/api/v1/references/resolve' && method === 'POST') {
       const { uris } = request.postDataJSON()
       referenceUris.push(...uris)
@@ -114,7 +123,7 @@ try {
       }
       return route.fulfill({ status: 404, json: { error: 'unexpected_write' } })
     }
-    if (pathname === base) return reply(doc)
+    if (pathname === base) { detailReads++; return reply(doc) }
     if (pathname === `${base}/revisions`) return reply([revision])
     if (pathname === `${base}/revisions/r1`) return reply(doc.latest_revision)
     if (pathname === `${base}/proposals`) return reply([proposal], { current_revision_id: revision.id })
@@ -293,10 +302,20 @@ try {
   }
 
   await page.setViewportSize({ width: 1440, height: 770 })
-  await go('/documents/reader?block=block-20')
-  const linkedBlock = body.locator('[data-block-id="block-20"][aria-current="location"]')
+  // Enter from a separate site's ordinary anchor, not an in-app Link or a pre-authorized GET.
+  const entry = new URL(`/r/block/${stableBlock}`, server.resolvedUrls.local[0]).href
+  const source = 'https://external.example.test/issue'
+  await page.route(source, route => route.fulfill({ contentType: 'text/html', body: `<a href="${entry}">Open block</a>` }))
+  const clickExternal = async () => {
+    await page.goto(source)
+    const [navigation] = await Promise.all([page.waitForRequest(req => req.url() === entry && req.isNavigationRequest()), page.getByText('Open block').click()])
+    assert.equal(await navigation.headerValue('authorization'), null)
+  }
+  await clickExternal()
+  await page.waitForURL(`**/documents/reader?block=${stableBlock}`)
+  const linkedBlock = body.locator(`[data-block-id="${stableBlock}"][aria-current="location"]`)
   await linkedBlock.waitFor()
-  await page.waitForFunction(() => document.activeElement?.getAttribute('data-block-id') === 'block-20')
+  await page.waitForFunction(id => document.activeElement?.getAttribute('data-block-id') === id, stableBlock)
   const bodyBox = await bounds(body)
   const blockBox = await bounds(linkedBlock)
   assert.ok(blockBox.y >= bodyBox.y && blockBox.y + blockBox.height <= bodyBox.y + bodyBox.height)
@@ -308,8 +327,31 @@ try {
   await page.keyboard.press('Escape')
   await page.getByRole('menu').waitFor({ state: 'hidden' })
   assert.equal(await hasFocus(blockCopy), true)
-  await verifyCopy(blockCopy, 'block', 'block-20')
+  await verifyCopy(blockCopy, 'block', stableBlock)
   await verifyCopy(button('Copy document links'), 'document', 'reader')
+
+  await page.goBack()
+  assert.equal(page.url(), source, 'Back must skip the /r/ entry')
+  const readsBeforeFailure = detailReads
+  for (const [token, deleted, expected] of [['', false, /token|auth/i], ['invalid', false, /token|auth/i], ['sandbox-reader', true, /not found/i]]) {
+    apiToken = token
+    deletedBlock = deleted
+    await clickExternal()
+    const error = page.getByRole('alert')
+    await error.waitFor()
+    assert.match(await error.innerText(), expected)
+    assert.equal(page.url(), entry)
+    assert.equal(await body.count(), 0)
+    assert.equal(detailReads, readsBeforeFailure)
+  }
+  apiToken = 'sandbox-reader'
+  deletedBlock = false
+  for (const invalid of ['/r/', '/r/block/', '/r/block/invalid', `/r/block/${stableBlock}?revision=other`]) {
+    await go(invalid)
+    await page.getByRole('alert').waitFor()
+    assert.equal(page.url(), new URL(invalid, entry).href)
+    assert.equal(detailReads, readsBeforeFailure)
+  }
 
   // Confirmed, document-level annotation: no anchor is required to reveal the specific card.
   await page.setViewportSize({ width: 390, height: 844 })

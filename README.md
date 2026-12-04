@@ -128,7 +128,9 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 ## 发布
 
-生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/`、`/socket` 和稳定网页入口 `/r/` 代理至 Compose 服务 `api:4000`。`/r/` 由 Phoenix 鉴权、解析并跳转，不走 SPA 回退。按后端 `deploy/stable-references.md` 配置 `RINTO_FRONTEND_ORIGIN`。启用对外链接前，须确认受信入口能够认证浏览器页面导航；不能将 API Bearer 注入公开请求或写进 URL。部署参数在容器启动时生效，见上面的 Compose 片段。
+生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。`/r/:type/:id` 加载 SPA，浏览器用现有 API 客户端向后端请求 `target_path`。成功后用目标页替换当前历史记录；失败留在入口页，不读取资源。公网入口不得把 `/r/` 代理至 Phoenix，也不要代注入 Bearer 或将 token 写入 URL。按后端 `deploy/stable-references.md` 配置 `RINTO_FRONTEND_ORIGIN`。部署参数在容器启动时生效，见上面的 Compose 片段。
+
+稳定入口的浏览器复验：`node scripts/check-document-reader.mjs` 使用隔离 HTTP 样例；`node scripts/check-stable-reference-live.mjs` 使用真实后端。在**一次性空库**与本地回环 API 上运行后者：先 `pnpm build`，设置 `REFERENCE_SANDBOX=1`、`API_PROXY_TARGET=http://127.0.0.1:<后端端口>`、沙箱 `API_TOKEN`、未占用的 `REFERENCE_PORT` 及本地 TLS 文件 `REFERENCE_KEY` / `REFERENCE_CERT`。后端 `RINTO_FRONTEND_ORIGIN` 须为 `https://127.0.0.1:<REFERENCE_PORT>`。脚本从另一站点的普通链接打开新建块，检查焦点、后退和 401，再删除该块验证 404。不会连接 Multica 或改写已有 issue。
 
 Gitea Actions 无需发布开关。推送到 `main`（含合并 PR）会在测试和构建通过后更新 `latest`，请在合并前确认。推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会在测试和构建通过后发布同名版本镜像，不更新 `latest`。普通分支、PR、引用删除和不匹配的发版 tag 均不发布。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
 

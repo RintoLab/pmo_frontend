@@ -5,6 +5,7 @@ import { BoardDemoPage } from '@/pages/demo/BoardDemoPage'
 import { DocumentListPage } from '@/pages/documents/DocumentListPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
+import { StableReferencePage } from '@/pages/StableReferencePage'
 import { HomePage } from '@/pages/HomePage'
 import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
 import { FactsPage } from '@/pages/knowledge/FactsPage'
@@ -25,6 +26,7 @@ import { LegacyWorksetRedirect } from '@/pages/worksets/LegacyWorksetRedirect'
 export default function App() {
   return (
     <Routes>
+      <Route path="r/*" element={<StableReferencePage />} />
       {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
       <Route path="requirements" element={<RequirementsRedirect />} />
       <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />

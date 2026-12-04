@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fixture from '@/lib/__fixtures__/stable-reference-v1.json'
-import { listBacklinks, resolveReferences } from '@/api/references'
+import { listBacklinks, resolveReferences, resolveReferenceTarget } from '@/api/references'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -36,6 +36,24 @@ describe('reference API', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data })))
     expect((await resolveReferences(data.map(item => item.uri))).data).toEqual(data)
   })
+
+  it.each(fixture.cases)('requests the authenticated $type target without following redirects or caching', async row => {
+    const fetcher = vi.fn(async () => Response.json({ target_path: row.location }))
+    vi.stubGlobal('fetch', fetcher)
+    const signal = new AbortController().signal
+    await expect(resolveReferenceTarget(row.type, row.id, signal)).resolves.toBe(row.location)
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(`/api/v1/references/target/${row.type}/${row.id}`, expect.objectContaining({
+      method: 'GET', redirect: 'error', cache: 'no-store', signal,
+    }))
+  })
+
+  it.each([null, {}, { target_path: null }, ...['https://elsewhere.test/foo', '//elsewhere.test/foo', '/\\\\elsewhere.test/foo',
+    '/other/../r/block/id', '/%72/block/id', '/r/block/id', '/R/block/id', '/', 'documents/doc'].map(target_path => ({ target_path }))])(
+    'does not navigate on an invalid target response: %j', async payload => {
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json(payload)))
+      await expect(resolveReferenceTarget('block', 'id')).rejects.toThrow()
+    },
+  )
 
   it('encodes the canonical backlink target as one query value', async () => {
     const fetchMock = vi.fn(async () =>

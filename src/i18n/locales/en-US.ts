@@ -238,6 +238,7 @@ const dict: Record<MessageKey, string> = {
 
   // API errors (errors.ts)
   'error.code.validation_error': 'The submitted content failed validation',
+  'reference.invalidTarget': 'The server did not return a valid resource page.',
   'error.code.not_found': 'Resource not found; it may have been archived or deleted',
   'error.code.stale_document':
     'The document was updated by someone else; retry based on the latest version',
