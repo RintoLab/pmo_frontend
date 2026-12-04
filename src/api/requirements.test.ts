@@ -84,13 +84,13 @@ describe.each([
   const y = '01912345-0000-7000-8000-000000000002'
 
   it('returns an empty list when the requirement has no bindings', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ data: { multica_issues: [] } })))
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ data: { ...created, multica_issues: [] } })))
     expect((await load()).data.multica_issues).toEqual([])
   })
 
   it('preserves every ID when the web origin is not configured', async () => {
     const issues = [{ issue_id: x, url: null }, { issue_id: y, url: null }]
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ data: { multica_issues: issues } })))
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ data: { ...created, multica_issues: issues } })))
     expect((await load()).data.multica_issues).toEqual(issues)
   })
 
@@ -99,8 +99,8 @@ describe.each([
     const before = issuesAt('https://old.example')
     const after = issuesAt('https://new.example')
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse({ data: { multica_issues: before } }))
-      .mockResolvedValueOnce(jsonResponse({ data: { multica_issues: after } }))
+      .mockResolvedValueOnce(jsonResponse({ data: { ...created, multica_issues: before } }))
+      .mockResolvedValueOnce(jsonResponse({ data: { ...created, multica_issues: after } }))
     vi.stubGlobal('fetch', fetchMock)
 
     expect((await load()).data.multica_issues).toEqual(before)
