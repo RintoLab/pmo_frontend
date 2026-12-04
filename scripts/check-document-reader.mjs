@@ -1,0 +1,270 @@
+// Run from the repository root: node scripts/check-document-reader.mjs
+// Renders the actual Documents route with isolated HTTP fixtures; no backend writes.
+// Set DOCUMENT_READER_SCREENSHOTS to save the three rendered comparison states.
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { chromium } from 'playwright-core'
+import { createServer } from 'vite'
+
+const server = await createServer({
+  configFile: false,
+  plugins: [react(), tailwindcss()],
+  resolve: { alias: { '@': resolve('src') } },
+  server: { host: '127.0.0.1', port: 0 },
+})
+const date = '2026-12-03T10:00:00Z'
+const actor = { id: 'reader', kind: 'human', source: 'human', name: 'Reader', enabled: true }
+const project = { id: 'fixture', slug: 'fixture', name: 'Fixture project' }
+const blocks = [
+  '# 身份模型',
+  'Agent Token 用于标识发起请求的代理，并关联其所在工作区。每次调用应明确回答两个问题：谁在操作，以及允许做什么。',
+  '调用有明确身份，但身份本身不授予额外能力。',
+  '## 身份与工作区',
+  '代理身份与工作区上下文绑定。\n\n文档通过这一关系描述资源访问的边界。',
+  '## 能力范围',
+  '下一节定义可执行的操作及其适用条件。',
+  '## 管理契约',
+  '只有被明确授予的能力才会生效。变更权限前，先检查代理身份和资源范围，再记录授权变更。',
+  ...Array.from({ length: 18 }, (_, i) => `### 权限检查 ${i + 1}\n\n在相同的工作区准备一次读取请求，核对令牌身份、授予的能力以及目标资源。`),
+].map((content, position) => ({ block_id: `block-${position}`, content, position, actor_id: actor.id }))
+const title = 'PMO MCP Agent Token：身份、能力范围与管理契约'
+const revision = { id: 'r1', document_id: 'reader', title, parent_id: null, change_summary: null, inserted_at: date }
+const doc = {
+  id: 'reader', project_id: project.id, requirement_id: 'requirement', kind: 'rfc', status: 'draft',
+  archived_at: null, latest_revision: { ...revision, blocks },
+}
+const base = '/api/v1/documents/reader'
+const annotation = (id, fields) => ({
+  id, document_id: doc.id, actor_id: actor.id, block_id: null, block_text: null, selected_text: null,
+  confirmed_at: null, confirmed_by_revision_id: null, replies: [], inserted_at: date, updated_at: date, ...fields,
+})
+const notes = [
+  annotation('a1', { block_id: 'block-4', block_text: blocks[4].content,
+    selected_text: '代理身份与工作区上下文绑定。', content: '建议补充跨工作区的示例。' }),
+  annotation('a2', { confirmed_at: date, content: '操作范围与下节定义一致。' }),
+]
+const proposal = {
+  id: 'p1', document_id: doc.id, scope: 'title', operation: 'update', block_id: null,
+  content: `${title}（修订）`, base_revision_id: revision.id, actor_id: actor.id, status: 'live',
+  change_summary: 'Clarify title', state: 'applicable', conflicting_proposal_ids: [],
+  inserted_at: date, updated_at: date, staged: false, adopted: false,
+}
+const screenshotDir = process.env.DOCUMENT_READER_SCREENSHOTS
+let browser
+try {
+  await server.listen()
+  if (screenshotDir) await mkdir(screenshotDir, { recursive: true })
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 770 }, deviceScaleFactor: 2,
+    colorScheme: 'light', locale: 'en-US', reducedMotion: 'reduce' })
+  page.setDefaultTimeout(6000)
+  const writes = []
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    localStorage.setItem('pmo-locale', 'en-US')
+    localStorage.setItem('pmo-theme', 'parchment')
+  })
+  await page.routeWebSocket('**/socket/**', () => {})
+  await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [] } }))
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request()
+    const { pathname, searchParams } = new URL(request.url())
+    const reply = (data, meta) => route.fulfill({ json: { data, meta } })
+    const method = request.method()
+    if (method !== 'GET') {
+      writes.push([method, pathname])
+      if (method === 'PATCH' && pathname === base) {
+        doc.kind = request.postDataJSON().kind
+        return reply(doc)
+      }
+      if (pathname === `${base}/formalize`) {
+        doc.status = 'formal'
+        return reply(doc)
+      }
+      if (pathname === `${base}/file_breakdown`) {
+        doc.status = 'applied'
+        return reply([])
+      }
+      if (pathname === `${base}/annotations`) {
+        const created = annotation('a3', request.postDataJSON())
+        notes.push(created)
+        return reply(created)
+      }
+      if (pathname === `${base}/annotations/a3/confirm`) {
+        notes.find(note => note.id === 'a3').confirmed_at = date
+        return reply(notes.find(note => note.id === 'a3'))
+      }
+      return route.fulfill({ status: 404, json: { error: 'unexpected_write' } })
+    }
+    if (pathname === base) return reply(doc)
+    if (pathname === `${base}/revisions`) return reply([revision])
+    if (pathname === `${base}/revisions/r1`) return reply(doc.latest_revision)
+    if (pathname === `${base}/proposals`) return reply([proposal], { current_revision_id: revision.id })
+    if (pathname === `${base}/annotations`) return reply(notes.filter(note =>
+      !searchParams.has('confirmed') || (note.confirmed_at === null) === (searchParams.get('confirmed') === 'false')))
+    if (pathname.startsWith(`${base}/annotations/`)) return reply(notes.find(note => note.id === pathname.split('/').at(-1)))
+    if (pathname === '/api/v1/actors') return reply([actor])
+    if (pathname === '/api/v1/projects') return reply([project])
+    if (pathname === '/api/v1/backlinks') return reply({ total: 0, groups: [] })
+    return reply([])
+  })
+  const screenshot = name => screenshotDir && page.screenshot({ path: join(screenshotDir, `${name}.png`), animations: 'disabled' })
+  const loadReader = () => page.goto(new URL('/documents/reader', server.resolvedUrls.local[0]).href)
+  const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
+  const bounds = async locator => {
+    const box = await locator.boundingBox()
+    assert.ok(box, `Expected visible ${locator}`)
+    return box
+  }
+  const hasFocus = locator => locator.evaluate(element => element === document.activeElement)
+  const waitForCount = (selector, count) => page.waitForFunction(({ selector, count }) => document.querySelectorAll(selector).length === count, { selector, count })
+  await loadReader()
+  const toc = page.getByRole('navigation', { name: 'Contents' })
+  const info = page.getByRole('region', { name: 'Document info' })
+  const body = page.getByRole('region', { name: 'Document content' })
+  const rail = page.getByRole('complementary', { name: 'Annotations sidebar' })
+  const footer = page.getByRole('contentinfo')
+  const showInfo = button('Expand document info')
+  const hideInfo = button('Collapse document info')
+  const showNotes = count => button(`Show annotations (${count})`)
+  const hideNotes = button('Hide annotations')
+  const readSettings = button('Reading', footer)
+  const markSelector = 'article mark[data-ann-mark]'
+  await rail.getByText(notes[0].content).waitFor()
+  await page.waitForFunction(title => document.querySelector('.workbench-trail-current')?.title === title, title)
+  assert.equal(await body.getByText(title, { exact: true }).count(), 0)
+  assert.equal(await showInfo.getAttribute('aria-expanded'), 'false')
+  assert.equal(await hideNotes.getAttribute('aria-expanded'), 'true')
+  assert.ok((await bounds(toc)).x < (await bounds(body)).x)
+  assert.ok((await bounds(rail)).x > (await bounds(body)).x)
+  const originalTocY = (await bounds(toc)).y
+  const originalWidth = (await bounds(body)).width
+  await waitForCount(markSelector, 1)
+  await button('Show 1 confirmed', rail).click()
+  await rail.getByText(notes[1].content).waitFor()
+  await page.mouse.move(720, 30)
+  await screenshot('documents-v8-implemented-info-closed-notes-open')
+
+  await showInfo.press('Enter')
+  assert.equal(await hasFocus(hideInfo), true)
+  assert.ok((await bounds(toc)).y > originalTocY)
+  assert.equal(await hideNotes.getAttribute('aria-expanded'), 'true')
+  await hideNotes.press('Space')
+  assert.equal(await hasFocus(showNotes(2)), true)
+  await rail.waitFor({ state: 'hidden' })
+  assert.ok((await bounds(body)).width > originalWidth + 200)
+  assert.equal(await hideInfo.getAttribute('aria-expanded'), 'true')
+  await info.getByText('Unconfirmed annotations', { exact: true }).waitFor()
+  assert.equal(await info.getByText(project.name, { exact: true }).count(), 0)
+  assert.equal(await button('Actions').count(), 0)
+  await waitForCount(markSelector, 0)
+  await showNotes(2).blur()
+  await screenshot('documents-v8-implemented-info-open-notes-closed')
+
+  await hideInfo.click()
+  assert.equal((await bounds(toc)).y, originalTocY)
+  assert.equal(await showNotes(2).getAttribute('aria-expanded'), 'false')
+  await button('管理契约', toc).click()
+  await page.waitForFunction(() => document.querySelector('nav[aria-label="Contents"] [aria-current="location"]')?.textContent.includes('管理契约'))
+  assert.ok(await body.evaluate(element => element.scrollTop > 0))
+  await button('Overview', toc).click()
+  assert.equal(await body.evaluate(element => element.scrollTop), 0)
+  assert.ok(await toc.evaluate(element => element.scrollHeight > element.clientHeight))
+
+  for (const name of ['Topics', 'New topic', 'New topic options']) await button(name, footer).waitFor()
+  await footer.getByRole('button', { name: /^Switch language/ }).waitFor()
+  const theme = footer.getByRole('button', { name: /^Switch theme/ })
+  assert.ok((await bounds(readSettings)).x > (await bounds(theme)).x)
+  await readSettings.press('Enter')
+  await page.getByRole('tab', { name: 'Body' }).click()
+  const slider = page.getByRole('slider', { name: 'Font size' })
+  const before = Number(await slider.inputValue())
+  await slider.press('ArrowRight')
+  assert.equal(Number(await slider.inputValue()), before + 0.5)
+  assert.equal(await body.locator('article').evaluate(element => element.style.getPropertyValue('--doc-font-size')), `${before + 0.5}px`)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Reading')
+
+  await showNotes(2).click()
+  await waitForCount(markSelector, 1)
+  await rail.getByText(notes[1].content).waitFor() // Confirmed section state survives folding.
+  await button('Global approve', rail).click()
+  await rail.getByPlaceholder('Write your feedback…').fill('Reader smoke-test note')
+  await hideNotes.click()
+  await showNotes(2).click()
+  assert.equal(await rail.getByPlaceholder('Write your feedback…').inputValue(), 'Reader smoke-test note')
+  await button('Submit', rail).click()
+  await rail.getByText('Reader smoke-test note').waitFor()
+  const created = rail.locator('#annotation-a3')
+  await button('Confirm', created).click()
+  await button('Confirm', created).waitFor({ state: 'hidden' })
+  await created.getByText('Reader smoke-test note').waitFor()
+  await hideNotes.click()
+  await showNotes(3).waitFor()
+
+  await showInfo.click()
+  await button('Open 0 backlinks', info).click()
+  await page.getByRole('dialog', { name: 'Backlinks' }).waitFor()
+  await page.keyboard.press('Escape')
+  await button('1 revisions', info).click()
+  await page.getByRole('region', { name: 'Revision history' }).waitFor()
+  await button('Back to reading').click()
+  await body.waitFor()
+  await button('Edit document type', info).click()
+  await page.getByRole('menuitemradio', { name: 'Spec' }).click()
+  await button('Edit document type', info).getByText('Spec', { exact: true }).waitFor()
+
+  await button('Draft', info).press('Enter')
+  await page.getByRole('menuitem', { name: 'Adopt as formal' }).press('Enter')
+  const confirmFormal = page.getByRole('dialog', { name: 'Adopt as a formal document?' })
+  await confirmFormal.waitFor()
+  assert.ok(!writes.some(([, path]) => path.endsWith('/formalize')))
+  await button('Cancel', confirmFormal).click()
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Draft')
+  await button('Draft', info).click()
+  await page.getByRole('menuitem', { name: 'Adopt as formal' }).click()
+  await button('Adopt', confirmFormal).click()
+  await info.getByText('Formal', { exact: true }).waitFor()
+  await button('File as tasks', info).click()
+  const confirmFile = page.getByRole('dialog', { name: 'File this list as tasks?' })
+  await confirmFile.waitFor()
+  assert.ok(!writes.some(([, path]) => path.endsWith('/file_breakdown')))
+  await button('File tasks', confirmFile).click()
+  await page.waitForURL('**/planning?project=fixture')
+  await readSettings.waitFor({ state: 'hidden' })
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  doc.archived_at = date
+  await loadReader()
+  await hideNotes.click()
+  await showInfo.click()
+  await info.getByText('Archived', { exact: true }).waitFor()
+  assert.equal(await button('Edit document type', info).count(), 0)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  assert.ok((await bounds(body)).height > 400)
+  await hideInfo.click()
+  await showNotes(3).click()
+  await rail.waitFor()
+  await readSettings.click()
+  assert.ok((await bounds(page.getByRole('tablist', { name: 'Reading' }))).x >= 0)
+  await page.keyboard.press('Escape')
+  await hideNotes.click()
+  await screenshot('documents-v8-implemented-mobile')
+  await showInfo.click()
+  await button('Review and commit', info).click()
+  await page.waitForURL('**/documents/reader/review')
+  await page.getByRole('navigation', { name: 'Workbench path' }).getByText('Review and commit').waitFor()
+  assert.deepEqual(writes, [
+    ['POST', `${base}/annotations`], ['POST', `${base}/annotations/a3/confirm`],
+    ['PATCH', base], ['POST', `${base}/formalize`], ['POST', `${base}/file_breakdown`],
+  ])
+  assert.deepEqual(errors, [])
+  console.log('Document reader passed: two independent panels, TOC, reading settings, annotation writes, metadata, and desktop/narrow layouts.')
+} finally {
+  await browser?.close()
+  await server.close()
+}

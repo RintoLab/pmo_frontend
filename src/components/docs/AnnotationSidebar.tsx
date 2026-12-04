@@ -109,16 +109,16 @@ export function AnnotationSidebar({
       aria-label={t('ann.sidebar.label')}
     >
       <div className="flex min-h-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2.5">
+        <header className={cn("flex shrink-0 items-center gap-2 border-b border-border px-3.5 py-2", presentation === 'rail' && 'pr-14 min-[641px]:pr-11')}>
           <MessagesSquare className="size-4 text-primary" />
-          <h2 className="text-[0.95rem] font-semibold text-heading">
+          <h2 className="font-sans text-[0.95rem] font-semibold text-heading">
             {t('ann.sidebar.title')}
           </h2>
           <span
             className="rounded-full bg-muted px-2 py-0.5 text-[0.75rem] font-semibold text-muted-foreground"
-            title={t('ann.unconfirmedCount', { n: unconfirmed.length })}
+            title={t('ann.sidebar.total', { n: annotations.length })}
           >
-            {unconfirmed.length}
+            {annotations.length}
           </span>
           <div className="ml-auto flex items-center gap-1">
             <Button

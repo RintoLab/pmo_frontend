@@ -11,6 +11,12 @@ export function WorkbenchPanel({ children }: { children: ReactNode }) {
   return workbench ? workbench.panel && createPortal(children, workbench.panel) : children
 }
 
+/** Route-specific controls after the shared language and theme selectors. */
+export function WorkbenchStatusEnd({ children }: { children: ReactNode }) {
+  const target = useContext(WorkbenchContext)?.statusEnd
+  return target ? createPortal(children, target) : null
+}
+
 export function WorkbenchTrail({ ancestors = [], current }: { ancestors?: WorkbenchAncestor[]; current: string }) {
   const t = useT()
   return <nav aria-label={t('nav.location')} className="workbench-trail">

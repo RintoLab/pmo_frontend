@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Type } from 'lucide-react'
+import { BookOpen, ChevronDown } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,7 +8,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME } from '@/components/docs/documentToolbarStyles'
 import {
   DOC_READER_SIZE,
   type DocReaderSettings,
@@ -218,14 +217,14 @@ export function ReaderSettings({
           type="button"
           aria-label={t('doc.reader.settings')}
           title={t('doc.reader.settings')}
-          className={DOCUMENT_TOOLBAR_TRIGGER_CLASS_NAME}
+          className="workbench-status-action border-l border-white/25"
         >
-          <Type className="size-3.5" />
-          {t('doc.reader.settings')}
+          <BookOpen aria-hidden />
         </button>
       </PopoverTrigger>
       <PopoverContent
         align="end"
+        side="top"
         sideOffset={6}
         className="flex w-72 max-w-none flex-col gap-2 rounded-[10px] p-2"
         onInteractOutside={keepOpenForDropdown}
