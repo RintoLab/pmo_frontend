@@ -48,7 +48,7 @@ pnpm dev
 
 已接入的能力：
 
-- **草稿本（Draft Books）**：`/worksets` 围绕一个目的组织人与 Agent 协作所需的临时文档，可用于审阅、讨论、排查和执行准备，无需关联项目；列表默认只显示“进行中”，可筛选“已完成”或“全部状态”。支持标记完成和重新打开，点击详情页标题可复制 `rinto://workset/<id>` 引用链接，点击 ID 可复制网页链接；还支持 Markdown 直接编辑、历史查看与恢复、版本冲突合并和归档。完成后仍可编辑，归档后只读；不进入普通文档列表。未保存草稿保留在当前浏览器会话中。 草稿本内的[画本](deploy/sketchbook/README.md)可在同页切换具名交互稿。
+- **草稿本（Draft Books）**：`/worksets` 围绕一个目的组织人与 Agent 协作所需的临时文档，可用于审阅、讨论、排查和执行准备，无需关联项目；列表默认只显示“进行中”，可筛选“已完成”或“全部状态”。支持标记完成和重新打开，点击详情页标题可复制 `rinto://draft_book/<id>` 引用链接，点击 ID 可复制网页链接；还支持 Markdown 直接编辑、历史查看与恢复、版本冲突合并和归档。完成后仍可编辑，归档后只读；不进入普通文档列表。未保存草稿保留在当前浏览器会话中。 草稿本内的[画本](deploy/sketchbook/README.md)可在同页切换具名交互稿。
 - **习惯**：在 `/habits/:habitId` 选用或创建标签并绑定，也可仅解除绑定；在 `/habits` 按标签、确认及归档状态组合筛选。依赖已迁移的 RINTO-93 后端（见后端 `HABIT_LABELS.md`）。无独立标签管理页。
 - **事实**：在知识库侧栏与习惯、正式 skill 同级。`/facts` 默认显示总列表（含归档），可在知识库侧栏按普通标签筛选，不用选项目。`project` 只是普通标签名；旧项目事实链接仍可直达。依赖已迁移的 RINTO-97 后端（`GET /api/v1/facts`）。
 - **参与者**：人 / AI persona，以及四个系统角色槽位（标题 / 拆解 / 估算 / 批注）
@@ -128,7 +128,9 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 ## 发布
 
-生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。部署参数在容器启动时生效，见上面的 Compose 片段。
+生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。`/r/:type/:id` 加载 SPA，浏览器用现有 API 客户端向后端请求 `target_path`。成功后用目标页替换当前历史记录；失败留在入口页，不读取资源。公网入口不得把 `/r/` 代理至 Phoenix，也不要代注入 Bearer 或将 token 写入 URL。按后端 `deploy/stable-references.md` 配置 `RINTO_FRONTEND_ORIGIN`。部署参数在容器启动时生效，见上面的 Compose 片段。
+
+稳定入口的浏览器复验：`node scripts/check-document-reader.mjs` 使用隔离 HTTP 样例；`node scripts/check-stable-reference-live.mjs` 使用真实后端。在**一次性空库**与本地回环 API 上运行后者：先 `pnpm build`，设置 `REFERENCE_SANDBOX=1`、`API_PROXY_TARGET=http://127.0.0.1:<后端端口>`、沙箱 `API_TOKEN`、未占用的 `REFERENCE_PORT` 及本地 TLS 文件 `REFERENCE_KEY` / `REFERENCE_CERT`。后端 `RINTO_FRONTEND_ORIGIN` 须为 `https://127.0.0.1:<REFERENCE_PORT>`。脚本从另一站点的普通链接打开新建块，检查焦点、后退和 401，再删除该块验证 404。不会连接 Multica 或改写已有 issue。
 
 Gitea Actions 无需发布开关。推送到 `main`（含合并 PR）会在测试和构建通过后更新 `latest`，请在合并前确认。推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会在测试和构建通过后发布同名版本镜像，不更新 `latest`。普通分支、PR、引用删除和不匹配的发版 tag 均不发布。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
 

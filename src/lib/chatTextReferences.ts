@@ -13,7 +13,7 @@ export function chatTextLinks(text: string): { start: number; end: number; uri: 
   const code = parseMarkdownSegments(text).filter((segment) => segment.kind === 'code')
   return Array.from(text.matchAll(CHAT_LINKS)).flatMap((match) => {
     const uri = match[2] ?? match[3] ?? match[4]
-    if (!uri || (/^rinto:\/\/workset\//i.test(uri) && !worksetIdFromUri(uri)) ||
+    if (!uri || (/^rinto:\/\/draft_book\//i.test(uri) && !worksetIdFromUri(uri)) ||
       code.some((segment) => match.index >= segment.sourceStart && match.index < segment.sourceEnd)) return []
     return [{ start: match.index, end: match.index + match[0].length, uri, label: match[1] ?? uri }]
   })

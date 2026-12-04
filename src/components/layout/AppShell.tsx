@@ -41,7 +41,8 @@ export function AppShell() {
   const { t } = useI18n()
   const { pathname } = useLocation()
   const librarySibling = /^\/(skills|facts)(\/|$)/i.test(pathname)
-  const destination = destinations.find(({ to }) => librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
+  const draftBook = pathname.startsWith('/draft-books/')
+  const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
   const isSettings = pathname.startsWith('/settings')
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
   const isPlanning = pathname === '/planning'
@@ -121,7 +122,7 @@ export function AppShell() {
                     </NavLink>
                     <nav aria-label={t('nav.main')} className="flex flex-col py-1">
                       {destinations.map(({ to, label, icon: Icon }) => (
-                        <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className={cn('workbench-activity-item', librarySibling && to === '/habits' && 'is-current')}>
+                        <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className={cn('workbench-activity-item', ((librarySibling && to === '/habits') || (draftBook && to === '/worksets')) && 'is-current')}>
                           <Icon aria-hidden />
                           <span>{t(label)}</span>
                         </NavLink>

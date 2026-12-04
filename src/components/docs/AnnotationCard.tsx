@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Check,
   ChevronDown,
@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react'
+import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { ActorAvatar } from '@/components/ActorAvatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,8 @@ export function AnnotationCard({
   annotation,
   active,
   defaultCollapsed = false,
+  revealKey,
+  showCopyLinks,
   collabGlyph,
   linkedSlot,
   onFocus,
@@ -43,6 +46,8 @@ export function AnnotationCard({
   annotation: Annotation
   active?: boolean
   defaultCollapsed?: boolean
+  revealKey?: string
+  showCopyLinks?: boolean
   /** 批注事实标记（未确认 / 正在讨论），放在卡片右上角 */
   collabGlyph?: ReactNode
   /** 相关话题列表等扩展区 */
@@ -58,7 +63,18 @@ export function AnnotationCard({
   busy?: boolean
 }) {
   const { t, locale } = useI18n()
-  const [collapsed, setCollapsed] = useState(defaultCollapsed)
+  const [collapsed, setCollapsed] = useState(defaultCollapsed && !revealKey)
+  const cardRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!revealKey) return
+    setCollapsed(false)
+    const frame = requestAnimationFrame(() => {
+      const card = cardRef.current
+      card?.focus({ preventScroll: true })
+      card?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [revealKey])
   const [replyOpen, setReplyOpen] = useState(false)
   const [replyBody, setReplyBody] = useState('')
   const [replying, setReplying] = useState(false)
@@ -89,8 +105,11 @@ export function AnnotationCard({
   return (
     <article
       id={`annotation-${annotation.id}`}
+      ref={cardRef}
+      tabIndex={revealKey ? -1 : undefined}
+      aria-current={revealKey ? 'location' : undefined}
       className={cn(
-        'cursor-pointer rounded-lg border bg-card px-3 py-2.5 transition-colors',
+        'cursor-pointer rounded-lg border bg-card px-3 py-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary',
         active
           ? 'border-primary bg-primary-soft/25 ring-2 ring-primary/25'
           : 'border-border hover:border-input',
@@ -163,6 +182,7 @@ export function AnnotationCard({
               {annotation.actor_name}
             </span>
 
+            {showCopyLinks && <ReferenceCopyMenu type="annotation" id={annotation.id} className="size-7" />}
             {showManageActions ? (
               <div className="ml-0.5 flex shrink-0 items-center gap-0.5 border-l border-border pl-1">
                 {annotation.confirmed_at === null && onConfirm ? (

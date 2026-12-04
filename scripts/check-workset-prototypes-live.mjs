@@ -39,7 +39,7 @@ try {
   const checkDetached = async handle => assert.equal(await handle.evaluate(node => node.isConnected), false)
   const capture = async name => { if (WORKSET_SCREENSHOTS) await page.screenshot({ path: resolve(WORKSET_SCREENSHOTS, name + '.png') }) }
 
-  await page.goto(`${origin}/worksets/${book.id}`)
+  await page.goto(`${origin}/draft-books/${book.id}`)
   await upload.click()
   await dialog.getByLabel('Prototype title').fill('周末放映室')
   await dialog.getByLabel('Select an entire folder').check()

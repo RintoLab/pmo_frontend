@@ -5,9 +5,11 @@ import { BoardDemoPage } from '@/pages/demo/BoardDemoPage'
 import { DocumentListPage } from '@/pages/documents/DocumentListPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
+import { StableReferencePage } from '@/pages/StableReferencePage'
 import { HomePage } from '@/pages/HomePage'
 import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
 import { FactsPage } from '@/pages/knowledge/FactsPage'
+import { RequirementReferencePage } from '@/pages/requirements/RequirementReferencePage'
 import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
 import { McpTokensPage } from '@/pages/settings/mcp-tokens/McpTokensPage'
 import { NotificationsPage } from '@/pages/notifications/NotificationsPage'
@@ -24,6 +26,7 @@ import { LegacyWorksetRedirect } from '@/pages/worksets/LegacyWorksetRedirect'
 export default function App() {
   return (
     <Routes>
+      <Route path="r/*" element={<StableReferencePage />} />
       {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
       <Route path="requirements" element={<RequirementsRedirect />} />
       <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />
@@ -32,6 +35,7 @@ export default function App() {
       <Route path="projects/:slug/documents/:docId" element={<LegacyDocumentRedirect />} />
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
+        <Route path="requirements/:requirementId" element={<RequirementReferencePage />} />
         {/* 临时：批注能力体验页（本地 mock，不持久化） */}
         <Route path="demo/annotations" element={<AnnotationDemoPage />} />
         {/* 临时：看板 backlog 列体验页（本地 mock，后端状态机就绪前） */}
@@ -40,7 +44,8 @@ export default function App() {
         <Route path="habits/:habitId?" element={<HabitsPage />} />
         <Route path="skills/:skillId?" element={<SkillsPage />} />
         <Route path="worksets" element={<WorksetListPage />} />
-        <Route path="worksets/:worksetId" element={<WorksetPage />} />
+        <Route path="worksets/:worksetId" element={<LegacyDraftBookRedirect />} />
+        <Route path="draft-books/:worksetId" element={<WorksetPage />} />
         <Route path="worksets/:worksetId/documents/:documentId" element={<WorksetPage />} />
         <Route path="worksets/:worksetId/prototypes/:prototypeId" element={<WorksetPage />} />
         <Route path="reviews/*" element={<LegacyWorksetRedirect />} />
@@ -86,6 +91,12 @@ function PlanningRoute() {
   return legacyTab === 'calendar'
     ? <Navigate to="/calendar" replace />
     : <PlanningPage />
+}
+
+function LegacyDraftBookRedirect() {
+  const { worksetId = '' } = useParams()
+  const { search, hash } = useLocation()
+  return <Navigate to={{ pathname: `/draft-books/${encodeURIComponent(worksetId)}`, search, hash }} replace />
 }
 
 function LegacyDocumentRedirect() {

@@ -1,8 +1,9 @@
 import { useContext, useState } from 'react'
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom'
-import { Archive, Check, Copy, FileText, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { Archive, Check, FileText, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, createWorksetDocument, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
+import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
@@ -16,7 +17,6 @@ import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
-import { worksetUri } from '@/lib/worksetLinks'
 import { listPrototypes } from '@/api/worksetPrototypes'
 import { PrototypePanel } from './PrototypePanel'
 import { PrototypeUpload } from './PrototypeUpload'
@@ -73,6 +73,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     ? <Alert variant="error">{query.error.summary}<Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
     : <Spinner />
 
+  const overviewPath = `/draft-books/${encodeURIComponent(worksetId)}`
   const worksetPath = `/worksets/${worksetId}`
   const currentDocument = workset.documents.find((document) => document.id === documentId)
   const documentMenuClick = (event: React.MouseEvent) => {
@@ -82,33 +83,17 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   return <div className="flex flex-col gap-5">
     <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: '/worksets' },
-      { label: workset.title, to: worksetPath },
+      { label: workset.title, to: overviewPath },
     ]} current={prototypeId ? selected?.title ?? t('prototypes.title') : documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')} />
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
         {!workbench && <div className="mb-2 text-sm text-muted-foreground"><Link to="/worksets">{t('worksets.title')}</Link></div>}
-        <div className="flex flex-wrap items-center gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold">
-          <button type="button" title={t('worksets.copyReference')} aria-description={t('worksets.copyReference')}
-            className="max-w-full cursor-pointer rounded-sm text-left hover:text-primary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(worksetUri(workset.id))
-                flash.success(t('worksets.referenceCopied'))
-              } catch {
-                flash.error(t('worksets.copyLinkFailed'))
-              }
-            }}>{workset.title}</button>
-        </h1><Badge variant={workset.status === 'completed' ? 'success' : 'accent'}>{t(`worksets.status.${workset.status}`)}</Badge></div>
-        <button type="button" title={t('worksets.copyLink')} aria-description={t('worksets.copyLink')}
-          className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(new URL(`/worksets/${encodeURIComponent(workset.id)}`, window.location.origin).href)
-              flash.success(t('worksets.linkCopied'))
-            } catch {
-              flash.error(t('worksets.copyLinkFailed'))
-            }
-          }}><code className="break-all text-left">{workset.id}</code><Copy aria-hidden className="size-3 shrink-0" /></button>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="min-w-0 break-words text-2xl font-semibold">{workset.title}</h1>
+          <Badge variant={workset.status === 'completed' ? 'success' : 'accent'}>{t(`worksets.status.${workset.status}`)}</Badge>
+          <ReferenceCopyMenu type="draft_book" id={workset.id} />
+        </div>
+        <code className="break-all text-xs text-muted-foreground">{workset.id}</code>
       </div>
       <div className="flex flex-wrap gap-2">
         {!workset.archived_at ? <><Button variant={workset.status === 'open' ? 'primary' : 'secondary'} disabled={busy} onClick={() => void toggleStatus()}>{workset.status === 'completed' ? <RotateCcw className="size-4" /> : <Check className="size-4" />}{t(workset.status === 'completed' ? 'worksets.reopen' : 'worksets.complete')}</Button><Button disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button></> : null}
@@ -119,7 +104,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     {workset.archived_at ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
     <WorkbenchPanel>
       <div className="flex flex-col gap-1 p-2">
-        <NavLink end to={worksetPath} className="workbench-filter" onClick={documentMenuClick}>{t('worksets.overview')}</NavLink>
+        <NavLink end to={overviewPath} className="workbench-filter" onClick={documentMenuClick}>{t('worksets.overview')}</NavLink>
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2 pt-2">
           <h2 className="min-w-0 font-sans text-xs">{t('worksets.documents')}</h2>
           <Button size="icon" variant="ghost" aria-label={t('worksets.newDocument')} title={t('worksets.newDocument')} disabled={!!workset.archived_at}
@@ -145,7 +130,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       </div>
     </WorkbenchPanel>
     {prototypeId ? selected ? <PrototypePanel key={selected.id} book={worksetId} prototype={selected} archived={!!workset.archived_at}
-      onAppended={prototypes.reload} onClose={() => navigate(worksetPath)} />
+      onAppended={prototypes.reload} onClose={() => navigate(overviewPath)} />
       : prototypes.status === 'loading' ? <Spinner /> : <Alert>{prototypes.error?.summary ?? t('prototypes.missing')}</Alert>
       : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}

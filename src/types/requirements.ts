@@ -7,10 +7,11 @@ export type RequirementSort = 'created' | 'updated' | 'priority'
 export type RequirementProject = Pick<ProjectSummary, 'id' | 'slug' | 'name' | 'status'>
 export type RequirementStatus = 'draft' | 'analyzed' | 'active' | 'completed' | 'cancelled'
 export type RequirementOverview = Requirement & { project: RequirementProject }
-export type RequirementDetail = RequirementOverview & {
+export type RequirementByIdDetail = Requirement & {
   documents: Document[]
   multica_issues: { issue_id: string; url: string | null }[]
 }
+export type RequirementDetail = RequirementByIdDetail & { project: RequirementProject }
 
 export interface Requirement {
   id: string

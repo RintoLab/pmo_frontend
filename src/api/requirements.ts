@@ -1,7 +1,7 @@
 import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type { Task } from '@/types/tasks'
-import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementSort } from '@/types/requirements'
+import type { Requirement, RequirementCreateInput, RequirementByIdDetail, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementSort } from '@/types/requirements'
 
 function collectionPath(slug: string) {
   return `/projects/${encodeURIComponent(slug)}/requirements`
@@ -58,5 +58,5 @@ export function archiveRequirement(slug: string, id: string) {
 }
 
 export function getRequirementById(id: string, signal?: AbortSignal) {
-  return api.get<DataResponse<RequirementDetail>>(`/requirements/${encodeURIComponent(id)}`, signal)
+  return api.get<DataResponse<RequirementByIdDetail>>(`/requirements/${encodeURIComponent(id)}`, signal)
 }
