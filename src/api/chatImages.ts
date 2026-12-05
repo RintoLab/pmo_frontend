@@ -8,6 +8,7 @@ const CHAT_RESOURCE_KEY = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 export async function uploadChatImage(file: File, signal: AbortSignal): Promise<string> {
   const result = await api.post<unknown>('/chat/attachments/uploads', {
     filename: file.name || undefined,
+    content_type: file.type || undefined,
   }, signal)
   const data = asRecord(asRecord(result)?.data)
   const grant = asRecord(data?.upload)
@@ -22,7 +23,8 @@ export async function uploadChatImage(file: File, signal: AbortSignal): Promise<
     if (typeof value !== 'string') throw new Error('Invalid chat image upload header')
     signedHeaders.set(name, value)
   }
-  if (signedHeaders.get('content-type') !== 'application/octet-stream') {
+  // The grant (not the declaration above) determines the header signed for PUT.
+  if (!signedHeaders.get('content-type')) {
     throw new Error('Missing signed chat image content type')
   }
   // Never use the authenticated PMO client for a storage-origin request.

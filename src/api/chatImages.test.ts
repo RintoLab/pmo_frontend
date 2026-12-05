@@ -13,20 +13,29 @@ const file = new File(['image'], 'pasted.png', { type: 'image/png' })
 const { signal } = new AbortController()
 
 describe('uploadChatImage', () => {
-  it('separates authenticated JSON from the opaque file PUT; returns only a stable key', async () => {
+  it.each([
+    ['image/png', 'image/png'],
+    ['image/jpeg', 'image/jpeg'],
+    ['image/webp', 'application/octet-stream'], // Existing grants still control the PUT.
+    ['', 'application/octet-stream'],
+  ])('declares %s while sending the storage-signed %s', async (declaredType, signedType) => {
+    const image = new File(['image bytes'], 'clipboard', { type: declaredType })
+    const headers = { ...upload.headers, 'content-type': signedType }
     const fetch = vi.fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(Response.json({ data: application }))
+      .mockResolvedValueOnce(Response.json({ data: { ...application, upload: { ...upload, headers } } }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetch)
-    expect(await uploadChatImage(file, signal)).toBe(resKey)
+    expect(await uploadChatImage(image, signal)).toBe(resKey)
     expect(fetch.mock.calls[0]).toEqual(['/api/v1/chat/attachments/uploads', expect.objectContaining({
-      method: 'POST', body: JSON.stringify({ filename: file.name }),
+      method: 'POST', body: JSON.stringify(declaredType
+        ? { filename: 'clipboard', content_type: declaredType }
+        : { filename: 'clipboard' }),
       headers: expect.objectContaining({ Authorization: 'Bearer pmo-only' }), signal,
     })])
     expect(fetch.mock.calls[1]).toEqual([url, expect.objectContaining({
-      method: 'PUT', body: file, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+      method: 'PUT', body: image, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
     })])
-    expect(Object.fromEntries(new Headers(fetch.mock.calls[1]?.[1]?.headers))).toEqual(upload.headers)
+    expect(Object.fromEntries(new Headers(fetch.mock.calls[1]?.[1]?.headers))).toEqual(headers)
   })
 
   it.each([

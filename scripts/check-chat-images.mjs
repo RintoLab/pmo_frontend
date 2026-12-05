@@ -38,7 +38,7 @@ try {
     const req = route.request(), key = new URL(req.url()).pathname.slice(1)
     const bytes = req.postDataBuffer()
     assert.equal(req.method(), 'PUT'); assert.ok(grants.includes(key))
-    assert.equal(req.headers()['content-type'], 'application/octet-stream'); assert.ok(!req.headers().authorization)
+    assert.equal(req.headers()['content-type'], key === grants[0] ? 'image/png' : 'image/jpeg'); assert.ok(!req.headers().authorization)
     assert.ok(!req.headers().cookie); assert.ok(!req.headers().referer)
     files.set(key, bytes)
     await route.fulfill({status:200, headers:{'access-control-allow-origin':'*'}})
@@ -55,11 +55,13 @@ try {
     if (path === '/chat/sessions/session-a') return data(session)
     if (path === '/chat/attachments/uploads') {
       assert.equal(req.method(), 'POST'); const meta = req.postDataJSON()
-      assert.deepEqual(Object.keys(meta), ['filename'])
+      assert.deepEqual(meta, grants.length === 0
+        ? {filename:'large.png',content_type:'image/png'}
+        : {filename:'clipboard.png',content_type:'image/jpeg'})
       const key = crypto.randomUUID(); grants.push(key)
       const expires = new Date(Date.now()+300_000).toISOString()
       return route.fulfill({status:201,json:{data:{res_key:key, uri:`rinto://attachment/${key}`, upload_expires_at:expires, bind_expires_at:expires,
-        upload:{method:'PUT',url:`${storage}/${key}?signature=fake`,headers:{'content-type':'application/octet-stream'}}}}})
+        upload:{method:'PUT',url:`${storage}/${key}?signature=fake`,headers:{'content-type':meta.content_type}}}}})
     }
     if (path === '/references/resolve') return data(req.postDataJSON().uris.map(uri => ({uri, type:'attachment',state:'ok',title:'Attachment'})))
     if (path === '/chat/sessions/session-a/messages') {
@@ -119,10 +121,13 @@ try {
   await pictures.nth(1).waitFor(); await pictures.evaluateAll(images=>Promise.all(images.map(img=>img.decode())))
   assert.equal(await pictures.count(),2); assert.equal(writes.length,1,'preview retry must not submit')
   // Pasting shares the validated upload flow. Removing a draft does not DELETE on PMO.
-  await composer.evaluate((el,b64)=>{
-    const transfer=new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(b64),s=>s.charCodeAt(0))],'clipboard.png',{type:'image/png'}))
+  await composer.evaluate(async el=>{
+    // Clipboard name and declared type both say PNG, but the bytes are JPEG.
+    const canvas=document.createElement('canvas')
+    const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'))
+    const transfer=new DataTransfer(); transfer.items.add(new File([jpeg],'clipboard.png',{type:'image/png'}))
     el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}))
-  },tinyPng.toString('base64'))
+  })
   await composer.fill('Unsent'); await page.waitForFunction(()=>!document.querySelector('button[aria-label="Send message"]').disabled)
   assert.equal(files.size,2); await page.getByRole('button',{name:'Remove image'}).click()
   assert.equal(writes.length,1); assert.deepEqual(problems,[])
