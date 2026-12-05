@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadRuntimeConfig } from '@/config'
-import { confirmFact, confirmHabit, confirmSkill, getKnowledge, listKnowledge } from '@/api/knowledge'
+import {
+  confirmFact, confirmHabit, confirmSkill, getFactApproval, getKnowledge, listKnowledge, rejectFact, requestFactExploration,
+} from '@/api/knowledge'
 
 function stubFetch(body: unknown, status = 200) {
   const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => Response.json(body, { status }))
@@ -60,9 +62,9 @@ describe('knowledge API', () => {
     ['confirm a habit', () => confirmHabit('habit/one', 7), '/habits/habit%2Fone/confirm',
       { expected_content_seq: 7 }, { id: 'habit/one', content_seq: 7 }],
     ['confirm a first revision', () => confirmFact('fact/one', 'candidate/one', null), '/facts/fact%2Fone/confirm',
-      { revision_id: 'candidate/one', expected_current_revision_id: null }, { fact_id: 'fact/one', current_revision_id: 'candidate/one' }],
+      { revision_id: 'candidate/one', expected_current_revision_id: null }, { fact_id: 'fact/one', revision_id: 'candidate/one', current_revision_id: 'candidate/one' }],
     ['confirm a correction', () => confirmFact('fact', 'seen-candidate', 'seen-current'), '/facts/fact/confirm',
-      { revision_id: 'seen-candidate', expected_current_revision_id: 'seen-current' }, { fact_id: 'fact', current_revision_id: 'seen-candidate' }],
+      { revision_id: 'seen-candidate', expected_current_revision_id: 'seen-current' }, { fact_id: 'fact', revision_id: 'seen-candidate', current_revision_id: 'seen-candidate' }],
     ['confirm a skill', () => confirmSkill('skill', 8), '/skills/skill/confirm',
       { expected_content_seq: 8 }, { skill_id: 'skill', content_seq: 8 }],
   ] as const
@@ -86,6 +88,44 @@ describe('knowledge API', () => {
       await expect(invoke()).rejects.toMatchObject({ status })
       expect(fetchMock).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it('reads the exact fact and revision with cache bypass, and refuses mismatched review targets', async () => {
+    const data = { fact_id: 'fact/one', revision_id: 'candidate/one', classification: 'current_pending',
+      current_revision_id: null, pending_revision_id: 'candidate/one', base_revision_id: null, archived_at: null,
+      reviewable: true, subject: 'Subject', applies_to: null, statement: 'Statement', evidence: null, proposed_at: '2026-12-04',
+      proposed_by: null, reviewed_at: null, reviewed_by: null, snapshot_backfilled: false }
+    const { signal } = new AbortController()
+    const mock = stubFetch(data)
+    await expect(getFactApproval(data.fact_id, data.revision_id, signal)).resolves.toEqual(data)
+    expect(mock).toHaveBeenCalledExactlyOnceWith('/api/v1/facts/fact%2Fone/revisions/candidate%2Fone/approval',
+      expect.objectContaining({ method: 'GET', cache: 'no-store', signal }))
+    for (const mismatch of [{ revision_id: 'another' }, { pending_revision_id: 'another' }, { reviewable: false }]) {
+      stubFetch({ ...data, ...mismatch })
+      await expect(getFactApproval(data.fact_id, data.revision_id)).rejects.toMatchObject({ code: 'invalid_response' })
+    }
+  })
+
+  it('rejects or requests exploration only for the exact displayed revision', async () => {
+    const target = { fact_id: 'F', revision_id: 'B' }
+    const reject = stubFetch({ ...target, status: 'rejected' })
+    await rejectFact('F', 'B')
+    expect(reject).toHaveBeenCalledExactlyOnceWith('/api/v1/facts/F/reject', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ revision_id: 'B' }),
+    }))
+    const explore = stubFetch({ ...target, exploration_request_id: 'exploration-id' })
+    await requestFactExploration('F', 'B', 'stable-id', 'What supports the claim?')
+    expect(explore).toHaveBeenCalledExactlyOnceWith('/api/v1/facts/F/explorations', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ revision_id: 'B', request_id: 'stable-id', question: 'What supports the claim?' }),
+    }))
+    stubFetch({ ...target, revision_id: 'C', status: 'rejected', exploration_request_id: 'other-id' })
+    await expect(rejectFact('F', 'B')).rejects.toMatchObject({ code: 'invalid_response' })
+    await expect(requestFactExploration('F', 'B', 'stable-id', 'What supports the claim?')).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('accepts the exact confirmation replay even if another formal revision is now current', async () => {
+    stubFetch({ fact_id: 'F', revision_id: 'B', current_revision_id: 'C', status: 'already_confirmed' })
+    await expect(confirmFact('F', 'B', 'A')).resolves.toBe('already_confirmed')
   })
 
   it('does not turn a mismatched response into success on another version', async () => {

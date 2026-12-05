@@ -15,13 +15,21 @@ const skill = { id: 's1', name: 'Evidence review', artifact_ref: 'sha256:fixture
   approved: false, approved_at: null, approved_by: null, recorded_at: time, recorded_via: source,
   sources: [{ habit_id: 'h1', content_seq: 7, latest_content_seq: 7, fully_covered: true, review_needed: false }] }
 const revision = (id, base = null, state = 'pending') => ({ id, base_revision_id: base, state,
-  statement: `Statement ${id}`, evidence: `https://example.test/${id}`, proposed_at: time, proposed_via: source,
+  subject: `Topic ${id}`, applies_to: '0.8.5', statement: `Statement ${id}`,
+  evidence: `https://example.test/${id}`, proposed_at: time, proposed_via: source,
   confirmed_at: ['current', 'historical'].includes(state) ? time : null, confirmed_by: null })
 const fact = (id, subject, current, pending) => ({ id, subject, applies_to: '0.8.5', registered_via: source,
   current_revision_id: current?.id ?? null, current, pending, history: [], archived_at: null, archived_by: null })
 const first = fact('first', 'First registration example', null, [revision('F')])
-const parallel = fact('parallel', 'Parallel correction example', revision('A', null, 'current'), [revision('B', 'A'), revision('C', 'A')])
+const parallel = fact('parallel', 'Parallel correction example', revision('A', null, 'current'), [revision('B', 'A')])
 parallel.history.push(revision('H', null, 'historical'))
+const latest = revision('A-prime', 'A')
+// These are occurrence snapshots from two deliveries. Open the newer notification first.
+const notice = rev => ({ fact_id: parallel.id, revision_id: rev, current_revision_id: 'A', pending_revision_id: rev })
+const noticePath = ({ fact_id, revision_id }) => `/facts?${new URLSearchParams({ fact: fact_id, review: revision_id })}`
+const classifications = { current: 'current_confirmed', pending: 'current_pending', historical: 'historical_confirmed', stale: 'superseded', rejected: 'rejected' }
+const explorationKeys = new Set()
+let explorationResponseLost = true
 const archived = { ...fact('archived', 'Archived fact with no current', null, []), archived_at: time, history: [revision('D', null, 'stale')] }
 const binding = new Set([habit.id, first.id, parallel.id, archived.id])
 const records = { habit: [habit], fact: [first, parallel, archived], skill: [skill] }
@@ -48,26 +56,43 @@ const server = createServer(async (req, res) => {
       const buffers = []
       for await (const data of req) buffers.push(data)
       const body = JSON.parse(Buffer.concat(buffers))
-      const m = /^\/api\/v1\/(habit|fact|skill)s\/([^/]+)\/confirm$/.exec(path)
+      const m = /^\/api\/v1\/(habit|fact|skill)s\/([^/]+)\/(confirm|reject|explorations)$/.exec(path)
       assert(m, 'Only review may write')
-      const [, tab, id] = m
+      const [, tab, id, action] = m
+      assert(tab === 'fact' || action === 'confirm')
       assert.equal(req.headers['x-rinto-approval-signature'], undefined)
       assert.equal(req.headers.cookie, undefined)
-      posts.push([tab, id, body])
+      posts.push([tab, id, body, ...(action === 'confirm' ? [] : [action])])
       const record = records[tab].find(record => record.id === id)
       if (tab === 'habit' && rejectHabit) {
         rejectHabit = false
         return send(401, { error: 'unauthorized' })
       }
       if (tab === 'fact') {
-        const candidate = record.pending.find(rev => rev.id === body.revision_id)
-        if (record.current_revision_id !== body.expected_current_revision_id || !candidate) return send(409, { error: 'fact_revision_conflict' })
+        const candidate = record.pending[0]
+        if (candidate?.id !== body.revision_id || (action === 'confirm' && record.current_revision_id !== body.expected_current_revision_id)) {
+          return send(409, { error: 'fact_revision_conflict' })
+        }
+        const target = { fact_id: id, revision_id: candidate.id }
+        if (action === 'explorations') {
+          assert.equal(body.question, 'What supports this claim?')
+          assert.match(body.request_id, /^[a-f0-9-]{36}$/)
+          explorationKeys.add(body.request_id)
+          if (explorationResponseLost) {
+            explorationResponseLost = false
+            return send(503, { error: 'unavailable' })
+          }
+          return send(200, { ...target, exploration_request_id: 'exploration-fixture' })
+        }
+        record.pending = []
+        if (action === 'reject') {
+          record.history.push({ ...candidate, state: 'rejected' })
+          return send(200, { ...target, current_revision_id: record.current_revision_id, status: 'rejected' })
+        }
         if (record.current) record.history.push({ ...record.current, state: 'historical' })
-        record.history.push(...record.pending.filter(rev => rev !== candidate).map(rev => ({ ...rev, state: 'stale' })))
         record.current = { ...candidate, state: 'current', confirmed_at: time }
         record.current_revision_id = candidate.id
-        record.pending = []
-        return send(200, { fact_id: id, current_revision_id: candidate.id, status: 'confirmed' })
+        return send(200, { ...target, current_revision_id: candidate.id, status: 'confirmed' })
       }
       if (record.content_seq !== body.expected_content_seq) return send(409, { error: 'knowledge_content_conflict' })
       const already = Boolean(record.approved || record.confirmed_at)
@@ -75,6 +100,18 @@ const server = createServer(async (req, res) => {
       else Object.assign(record, { approved: true, approved_at: time })
       return send(200, { [tab === 'habit' ? 'id' : 'skill_id']: id, content_seq: record.content_seq,
         status: already ? 'already_confirmed' : 'confirmed' })
+    }
+    const approval = /^\/api\/v1\/facts\/([^/]+)\/revisions\/([^/]+)\/approval$/.exec(path)
+    if (approval) {
+      const [, id, revId] = approval
+      assert.equal(req.method, 'GET')
+      const record = records.fact.find(f => f.id === id)
+      const target = record && [record.current, ...record.pending, ...record.history].find(rev => rev?.id === revId)
+      if (!target) return send(404, { error: 'not_found' })
+      return send(200, { ...target, fact_id: id, revision_id: revId, subject: `Fact version ${revId}`, applies_to: record.applies_to,
+        current_revision_id: record.current_revision_id, pending_revision_id: record.pending[0]?.id ?? null,
+        classification: classifications[target.state], archived_at: record.archived_at, reviewable: target.state === 'pending',
+        proposed_by: null, reviewed_by: null, reviewed_at: target.confirmed_at, snapshot_backfilled: false })
     }
     if (path === '/api/v1/knowledge-library') {
       const { tab, id, label_id, confirmed, archived } = Object.fromEntries(url.searchParams)
@@ -179,36 +216,81 @@ try {
   await checkText(main(page), 'Correction pending')
   await pick(page, 'Confirmation status', 'Not confirmed')
   await main(page).getByRole('link', { name: /First registration example/ }).click()
+  await main(page).getByRole('link', { name: 'Open candidate review' }).click()
   await confirm(page, 'fact').click()
-  await saved(page)
+  await checkText(main(page), 'This version was confirmed.')
   assert.deepEqual(posts.at(-1), ['fact', first.id, { revision_id: 'F', expected_current_revision_id: null }])
 
+  // The existing evidence permalink remains read-only and does not pick another candidate.
   await other.goto(`${origin}/facts?fact=parallel&evidence=H`)
   await other.locator('details[open]').getByRole('link', { name: 'https://example.test/H' }).waitFor()
-  const candidatePicker = other.getByLabel('Candidate revision to compare')
-  await candidatePicker.press('Enter')
-  await other.getByRole('menuitemradio', { name: /^C/ }).focus()
-  await other.keyboard.press('Enter')
-  await checkText(main(other), 'Statement C')
-  const currentBox = await main(other).getByText('Statement A', { exact: true }).first().boundingBox()
-  const candidateBox = await main(other).getByText('Statement C', { exact: true }).first().boundingBox()
+  assert.equal(await main(other).getByRole('link', { name: 'Open candidate review' }).count(), 0)
+
+  await other.goto(`${origin}/facts?fact=parallel`)
+  const comparison = main(other).getByRole('heading', { name: 'Field-by-field comparison' }).locator('..').locator('..')
+  await checkText(comparison, 'Statement B')
+  const currentBox = await comparison.getByText('Statement A', { exact: true }).boundingBox()
+  const candidateBox = await comparison.getByText('Statement B', { exact: true }).boundingBox()
   assert(currentBox && candidateBox && candidateBox.y >= currentBox.y + currentBox.height)
-  await page.goto(`${origin}/facts?fact=parallel&evidence=B`)
-  await checkText(main(page), 'Statement B')
-  await confirm(page, 'fact').click()
-  await saved(page)
-  await confirm(other, 'fact').click()
-  await checkText(main(other), 'The current statement changed. Compare the revisions again.')
-  assert(await confirm(other, 'fact').isDisabled())
-  await checkText(main(other), 'Statement C')
-  await capture(other, 'knowledge-fact-conflict-mobile')
-  await main(other).getByRole('button', { name: 'Reload and compare' }).click()
+  await main(other).getByRole('link', { name: 'Open candidate review' }).click()
+  await other.waitForURL(origin + noticePath(notice('B')))
+  await confirm(other, 'fact').waitFor()
+  parallel.history.push({ ...parallel.pending[0], state: 'stale' })
+  parallel.pending = [latest]
+  await page.goto(origin + noticePath(notice(latest.id)))
+  await confirm(page, 'fact').waitFor()
+  await capture(page, 'fact-current-review-desktop')
+  await confirm(other, 'fact').click() // old, unrefreshed page
+  await checkText(main(other), 'The approval state changed. This action was not applied. Check the latest status.')
+  await checkText(main(other), 'Superseded')
+  assert.equal(await confirm(other, 'fact').count(), 0)
+  assert.deepEqual(posts.at(-1), ['fact', parallel.id, { revision_id: 'B', expected_current_revision_id: 'A' }])
+  assert.equal(await main(other).evaluate(el => el.scrollWidth), await main(other).evaluate(el => el.clientWidth))
+  await capture(other, 'fact-conflict-mobile')
+
+  // Opening the late notification itself doesn't post, and never redirects to the new target.
+  const beforeLateOpen = posts.length
+  await other.goto(origin + noticePath(notice('B')))
+  await checkText(main(other), 'The linked revision is out of date and cannot be reviewed. Check the current review target.')
   await checkText(main(other), 'Statement B')
-  await checkText(main(other), 'Base revision changed')
-  assert.deepEqual(posts.slice(-2), [['fact', 'parallel', { revision_id: 'B', expected_current_revision_id: 'A' }],
-    ['fact', 'parallel', { revision_id: 'C', expected_current_revision_id: 'A' }]])
-  assert.equal(await main(other).getByRole('button', { name: 'Archive this fact' }).count(), 0)
-  assert(requests.some(path => path === 'GET /api/v1/knowledge-library?tab=fact&id=parallel'))
+  assert.equal(posts.length, beforeLateOpen)
+  assert.equal(await main(other).locator('[data-action-id^="fact."]').count(), 0)
+  await main(other).getByRole('link', { name: latest.id, exact: true }).press('Enter')
+  await main(other).getByRole('button', { name: 'Reject this version' }).click()
+  await checkText(main(other), 'Rejected')
+  assert.deepEqual(posts.at(-1), ['fact', parallel.id, { revision_id: latest.id }, 'reject'])
+  assert.equal(parallel.current_revision_id, 'A')
+  assert.equal(parallel.pending.length, 0)
+  await other.goto(origin + noticePath(notice('B')))
+  await checkText(main(other), 'Superseded')
+  await checkText(main(other), 'None')
+
+  const investigated = revision('E', 'A')
+  parallel.pending = [investigated]
+  await page.goto(origin + noticePath(notice(investigated.id)))
+  const openExploration = () => main(page).getByText('Request exploration', { exact: true }).press('Enter')
+  const question = main(page).getByRole('textbox', { name: /^Research question/ })
+  const explore = main(page).getByRole('button', { name: 'Send exploration request' })
+  await openExploration()
+  assert(await explore.isDisabled())
+  await question.fill('What supports this claim?')
+  await explore.scrollIntoViewIfNeeded()
+  await capture(page, 'fact-exploration-desktop')
+  await explore.click()
+  await checkText(main(page), 'The action result could not be confirmed. Check the record’s refreshed state.')
+  await openExploration()
+  assert.equal(await question.inputValue(), 'What supports this claim?')
+  await explore.click()
+  await checkText(main(page), 'Exploration requested. Manual review remains available.')
+  assert.equal(explorationKeys.size, 1)
+  assert.equal(parallel.current_revision_id, 'A')
+  await confirm(page, 'fact').click()
+  await checkText(main(page), 'This version was confirmed.')
+  assert.deepEqual(posts.at(-1), ['fact', parallel.id, { revision_id: investigated.id, expected_current_revision_id: 'A' }])
+  await page.goto(origin + noticePath(notice('A')))
+  await checkText(main(page), 'Previously confirmed')
+  assert.equal(await confirm(page, 'fact').count(), 0)
+  assert(requests.includes('GET /api/v1/facts/parallel/revisions/B/approval'))
   await page.goto(`${origin}/facts?label_id=invalid`)
   await checkText(main(page), 'HTTP 422 · validation_error')
   await pick(page, 'Filter by label', 'All')
@@ -270,5 +352,8 @@ try {
   console.log('PASS: navigation, filters, bookmarks, revision comparison, approval authorization/replay/conflict, mobile keyboard')
 } finally {
   await browser?.close()
-  await new Promise(done => server.close(done))
+  await new Promise(done => {
+    server.close(done)
+    server.closeAllConnections()
+  })
 }
