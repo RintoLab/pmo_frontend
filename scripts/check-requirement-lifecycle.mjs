@@ -1,4 +1,4 @@
-// Chromium against the real requirement list/card and v0.17 responses.
+// Chromium against the real requirement list/card and v0.18 responses.
 // Set CHROME_PATH and optionally LIFECYCLE_SCREENSHOTS. Live checks use check-requirement-lifecycle-live.mjs.
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
@@ -217,8 +217,8 @@ try {
   await done.page.getByRole('dialog').waitFor({ state: 'hidden' })
   await openCard(done.page, 'Reporting rollout')
   const aggregate = panelFor(done.page)
-  await aggregate.getByText('Full-duration estimates · open leaves', { exact: true }).waitFor()
-  await aggregate.getByText('Open leaves’ known PERT subtotal: 65 min', { exact: true }).waitFor()
+  await aggregate.getByText('Full-duration estimates · descendant leaves', { exact: true }).waitFor()
+  await aggregate.getByText('Known PERT subtotal: 65 min', { exact: true }).waitFor()
   await aggregate.getByText('Unestimated leaves: 1', { exact: true }).waitFor()
   await aggregate.getByText('Leaves completed: 1/3', { exact: true }).waitFor()
   assert.equal(await aggregate.getByText(/Difficulty:/).count(), 0)

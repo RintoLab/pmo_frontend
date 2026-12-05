@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
 
-const [port, parent, branch, leaf, archived, report, known] = process.argv.slice(2)
+const [port, parent, branch, leaf, archived, report, known, scenariosJson] = process.argv.slice(2)
 assert.match(port, /^\d{1,5}$/)
 const target = `http://127.0.0.1:${port}`
 const server = await createServer({ mode: 'test', cacheDir: 'node_modules/.vite-req-workbench-live',
@@ -103,7 +103,7 @@ try {
     const shot = (page, name) => dir && page.screenshot({ path: join(dir, `rinto-125-v14-${name}.png`) })
     const checkList = async (page) => {
       const article = page.getByRole('article')
-      await article.getByRole('heading', { name: '未估的开放叶子', level: 3, exact: true }).waitFor()
+      await article.getByRole('heading', { name: '未估叶子', level: 3, exact: true }).waitFor()
       for (const name of expected) await article.getByRole('button', { name, exact: true }).waitFor()
       assert.equal(await article.getByRole('button', { name: /导出可读报表|旧格式兼容|异常数据处理/ }).count(), 0)
     }
@@ -113,12 +113,12 @@ try {
     const row = mobile.locator(`[data-requirement-link="${report}"]:not([data-requirement-destination])`)
     await row.waitFor()
     const rowContent = row.locator('..')
-    await rowContent.getByText('实际 / 预估（分）', { exact: true }).waitFor()
+    await rowContent.getByText('实际 / 已知预估小计（分）', { exact: true }).waitFor()
     await row.click()
     const article = mobile.getByRole('article')
     const hint = article.getByText('超已知预估 22 分', { exact: true })
     await hint.waitFor()
-    await article.getByText('实际 / 预估（分）', { exact: true }).waitFor()
+    await article.getByText('实际 / 已知预估小计（分）', { exact: true }).waitFor()
     await article.getByText('(40/80/150)', { exact: true }).waitFor()
     const gap = article.getByRole('button', { name: '未估叶子：2', exact: true })
     const children = article.getByRole('button', { name: '子需求 · 4', exact: true })
@@ -167,6 +167,75 @@ try {
   }
 
   await verifyUnestimated()
+
+  const api = async (path, body) => {
+    const response = await fetch(`${target}/api/v1${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer test-actor-token', ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body && JSON.stringify(body),
+    })
+    assert.equal(response.status, 200, path)
+    return (await response.json()).data
+  }
+  for (const fixture of JSON.parse(scenariosJson)) {
+    const overviewPath = `/requirements/${fixture.parent}`
+    const minutes = fixture.estimated ? 100 : 40
+    const verifyRead = (tracking, completed) => {
+      assert.equal(tracking.kind, 'aggregate')
+      assert.equal(tracking.effective_minutes, 60)
+      assert.equal(tracking.missing_estimates, fixture.estimated ? 0 : 1)
+      assert.equal(tracking.total_leaves, 2)
+      assert.equal(tracking.completed_leaves, completed)
+      assert.deepEqual(tracking.estimate, { optimistic: minutes, likely: minutes, pessimistic: minutes, expected: minutes })
+    }
+    const views = await Promise.all([[1360, 900], [390, 844]].map(async ([width, height]) => {
+      const page = await browser.newPage({ viewport: { width, height }, locale: 'zh-CN', reducedMotion: 'reduce' })
+      page.setDefaultTimeout(9000)
+      await page.routeWebSocket('**/socket/**', () => {})
+      await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
+      return { page, width }
+    }))
+    const visit = async ({ page, width }, completed) => {
+      const marker = page.locator(`[data-requirement-link="${fixture.parent}"]:not([data-requirement-destination])`)
+      await page.goto(base)
+      await marker.waitFor()
+      const listRow = marker.locator('..')
+      await listRow.getByText(`60 / ${minutes}`, { exact: false }).last().waitFor()
+      if (!fixture.estimated) {
+        await listRow.getByText(width === 390 ? '实际 / 已知预估小计（分）' : '· 已知预估小计', { exact: true }).waitFor()
+      }
+      await marker.click()
+      const summary = width === 390 ? page.getByRole('article') : page.locator('#workbench-context')
+      await summary.getByText(`60 / ${minutes}`, { exact: false }).last().waitFor()
+      await summary.getByText(`子项 ${completed}/2 已完成`, { exact: true }).waitFor()
+      await summary.getByText(fixture.estimated ? '实际 / 全程预估（分）' : '实际 / 已知预估小计（分）', { exact: true }).waitFor()
+      assert.equal(await summary.locator('[data-slot="requirement-budget-bar"]').isVisible(), true)
+      if (fixture.estimated) {
+        assert.equal(await summary.getByText(/超.*预估/).count(), 0)
+      } else {
+        await summary.getByText('超已知预估 20 分', { exact: true }).waitFor()
+        const gap = summary.getByRole('button', { name: '未估叶子：1', exact: true })
+        await gap.click()
+        const result = page.getByRole('article').getByRole('button', { name: 'A · 已用 60 分', exact: true })
+        await result.waitFor()
+        if (completed) await result.locator('..').getByText('已完成', { exact: true }).waitFor()
+        assert.equal(await page.getByRole('article').getByRole('button', { name: 'B · 预估 40 分', exact: true }).count(), 0)
+      }
+      if (dir) await page.screenshot({ path: join(dir, `rinto-125-v018-${fixture.estimated ? 'full' : 'partial'}-${width}-${completed ? 'after' : 'before'}.png`) })
+    }
+    const before = await api(`${overviewPath}/tracking`)
+    verifyRead(before, 0)
+    for (const view of views) await visit(view, 0)
+    await api(`/requirements/${fixture.a}/transitions`, { command_id: crypto.randomUUID(), expected_sequence: 6, to_status: 'completed' })
+    const after = await api(`${overviewPath}/tracking`)
+    verifyRead(after, 1)
+    assert.equal(after.as_of, before.as_of, 'the observation cutoff must not advance')
+    const detail = await api(overviewPath)
+    verifyRead(detail.tracking, 1)
+    assert.equal(detail.status, 'waiting_analysis')
+    for (const view of views) { await visit(view, 1); await view.page.close() }
+    console.log(`PASS v0.18: ${fixture.name} 60 / ${minutes} before and after A completes, progress 0/2 → 1/2${fixture.estimated ? '' : ', A remains in both missing lists'}.`)
+  }
 
   const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' })
   page.setDefaultTimeout(9000)

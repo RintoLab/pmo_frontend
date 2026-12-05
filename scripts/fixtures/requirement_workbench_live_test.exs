@@ -100,6 +100,64 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     })
     |> json_response(200)
 
+    cutoff = DateTime.add(DateTime.utc_now(), 2, :day)
+
+    paired =
+      for {name, estimated?} <- [{"整项用时 · 已估", true}, {"整项用时 · 部分未估", false}] do
+        rollup = create.(%{project_slug: project.slug, title: name})
+        # Put A below an intermediate parent in both trees. It must contribute once.
+        intermediate = create.(%{parent_id: rollup, title: "中间父项"})
+        a = create.(%{parent_id: intermediate, title: "A · 已用 60 分"})
+        b = create.(%{parent_id: rollup, title: "B · 预估 40 分"})
+        # Both cases have the same future cutoff. The accepting interval is initially zero;
+        # the real completion command uses the same monotonic timestamp without advancing it.
+        for {status, sequence} <-
+              Enum.with_index(
+                ~w(analyzing waiting_execution executing waiting_acceptance accepting),
+                1
+              ) do
+          command = %{
+            command_id: Ecto.UUID.generate(),
+            expected_sequence: sequence,
+            to_status: status
+          }
+
+          command =
+            if status == "waiting_acceptance",
+              do:
+                Map.put(command, :review_evidence, %{
+                  issue_id: Ecto.UUID.generate(),
+                  evidence: "Fixture whole-item review"
+                }),
+              else: command
+
+          entry_id =
+            rest
+            |> post("/api/v1/requirements/#{a}/transitions", command)
+            |> json_response(200)
+            |> get_in(["data", "id"])
+
+          occurred_at = if sequence == 1, do: DateTime.add(cutoff, -60, :minute), else: cutoff
+
+          Repo.get!(StatusEntry, entry_id)
+          |> Ecto.Changeset.change(occurred_at: occurred_at)
+          |> Repo.update!()
+        end
+
+        for {id, minutes} <- if(estimated?, do: [{a, 60}, {b, 40}], else: [{b, 40}]) do
+          rest
+          |> put("/api/v1/requirements/#{id}/estimate", %{
+            optimistic: minutes,
+            likely: minutes,
+            pessimistic: minutes,
+            difficulty: 5
+          })
+          |> json_response(200)
+        end
+
+        %{parent: rollup, a: a, name: name, estimated: estimated?}
+      end
+
     listener =
       start_supervised!(
         {Bandit, plug: RintoPMOWeb.MCP.FixtureEndpoint, ip: {127, 0, 0, 1}, port: 0}
@@ -118,7 +176,8 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
           leaf,
           archived,
           report,
-          known
+          known,
+          JSON.encode!(paired)
         ],
         cd: System.fetch_env!("FRONTEND_ROOT"),
         stderr_to_stdout: true

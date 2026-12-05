@@ -41,14 +41,14 @@ try {
   assert.equal(aggregate.tracking.kind, 'aggregate')
   assert.equal(aggregate.tracking.completed_leaves, 1)
   assert.equal(aggregate.tracking.missing_estimates, 1)
-  assert.equal(aggregate.tracking.estimate, null) // completed leaf does not contribute to open-leaf totals
+  assert.deepEqual(aggregate.tracking.estimate, { optimistic: 30, likely: 60, pessimistic: 120, expected: 65 }) // the completed leaf remains in the total
   const { data: unestimated } = await api.createRequirement(slug, { parent_id: parent, title: 'Missing estimate', description: '' })
   assert.equal(unestimated.tracking.estimate, null)
   const points = { optimistic: 1, likely: 2, pessimistic: 3, difficulty: 3 }
   assert.deepEqual((await client.setRequirementEstimate(sibling, points)).data, { ...points, expected: 2 })
   const partial = (await client.getRequirementTracking(parent)).data
   assert.equal(partial.missing_estimates, 1)
-  assert.deepEqual(partial.estimate, { optimistic: 1, likely: 2, pessimistic: 3, expected: 2 })
+  assert.deepEqual(partial.estimate, { optimistic: 31, likely: 62, pessimistic: 123, expected: 67 })
   await assert.rejects(client.setRequirementEstimate(parent, points), { status: 422, code: 'requirement_not_leaf' })
   // Round after adding columns: each open estimate alone would round to zero.
   const small = { optimistic: 0, likely: 0, pessimistic: 2, difficulty: 1 }
@@ -56,7 +56,7 @@ try {
   await client.setRequirementEstimate(unestimated.id, small)
   const full = (await client.getRequirementTracking(parent)).data
   assert.equal(full.missing_estimates, 0)
-  assert.deepEqual(full.estimate, { optimistic: 0, likely: 0, pessimistic: 4, expected: 1 })
+  assert.deepEqual(full.estimate, { optimistic: 30, likely: 60, pessimistic: 124, expected: 66 })
   const command = { command_id: crypto.randomUUID(), expected_sequence: 1, to_status: 'analyzing' }
   const first = (await client.transitionRequirement(unestimated.id, command)).data
   assert.deepEqual((await client.transitionRequirement(unestimated.id, command)).data, first)
@@ -77,7 +77,7 @@ try {
   await page.route('**/api/v1/actors', route => route.fulfill({ json: { data: [] } }))
   await page.goto(new URL(`requirements/${leaf}`, vite.resolvedUrls.local[0]).href)
   const panel = page.locator('#workbench-context')
-  await panel.getByText('Actual / estimate (min)', { exact: true }).waitFor()
+  await panel.getByText('Actual / full-duration estimate (min)', { exact: true }).waitFor()
   await panel.getByText(/135 \/ 65/).waitFor()
   await panel.getByText('(30/60/120)', { exact: true }).waitFor()
   await panel.getByText('Difficulty: 5', { exact: true }).waitFor()

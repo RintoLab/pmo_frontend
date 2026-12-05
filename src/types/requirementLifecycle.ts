@@ -72,7 +72,7 @@ export interface RequirementAggregateTracking {
   completed_leaves: number
   cancelled_leaves: number
   missing_estimates: number
-  /** Sum of known full-duration estimates for open leaves; null if all open leaves are unestimated. */
+  /** Known full-duration estimates across the rollup's leaves, including completed ones; null if all are unestimated. */
   estimate: RequirementAggregateEstimate | null
   effective_minutes: number
 }

@@ -12,7 +12,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { isOpenRequirement, type RequirementStatusLog } from '@/types/requirementLifecycle'
+import type { RequirementStatusLog } from '@/types/requirementLifecycle'
 import type { RequirementDetail } from '@/types/requirements'
 import { LifecycleQuery, StatusHistory, historyPanelClass, historySummaryClass } from './RequirementLifecycleHistory'
 import { RequirementTimeValue } from './RequirementWorkbenchTree'
@@ -117,18 +117,19 @@ function RequirementBudgetSummary({ requirement, onUnestimated }: { requirement:
   const missingLabel = t('requirements.lifecycle.missing', { count: missing })
   return <div className="space-y-1 text-xs">
     <div className="flex flex-wrap items-center gap-x-1.5">
-      <span className="text-muted-foreground">{t('requirements.workbench.time')}</span>
+      <span className="text-muted-foreground">{t(missing > 0 && expected != null ? 'requirements.workbench.partialTime' : 'requirements.workbench.time')}</span>
       <RequirementTimeValue requirement={requirement} />
       {missing > 0 ? <Button size="icon" className="size-8 text-warning hover:text-warning" variant="ghost"
         aria-label={missingLabel} title={missingLabel} onClick={onUnestimated}><TriangleAlert aria-hidden className="size-4" /></Button> : null}
     </div>
     {expected != null ? <div className="flex items-center gap-2">
-      <div aria-hidden className="h-1 min-w-6 flex-1 overflow-hidden rounded bg-muted">
+      <div data-slot="requirement-budget-bar" aria-hidden className="h-1 min-w-6 flex-1 overflow-hidden rounded bg-muted">
         <div className={cn('h-full rounded', over ? 'bg-warning' : 'bg-primary')} style={{ width: `${expected === 0 && over ? 100 : percent}%` }} />
       </div>
       {overBy != null ? <span className="font-medium text-warning">{t(missing ? 'requirements.workbench.overKnown' : 'requirements.workbench.overEstimate', { value: overBy })}</span> : null}
     </div> : null}
     {tracking.kind === 'leaf' && tracking.estimate ? <p className="text-muted-foreground">{t('requirements.lifecycle.difficulty', { points: tracking.estimate.difficulty })}</p> : null}
+    {tracking.kind === 'aggregate' ? <p className="text-muted-foreground">{t('requirements.lifecycle.leafProgress', { count: tracking.completed_leaves, total: tracking.total_leaves })}</p> : null}
   </div>
 }
 
@@ -161,9 +162,12 @@ function UnestimatedLeaves({ requirement, onOpen }: { requirement: RequirementDe
         reachable.add(row.id)
         pending.push(row.id)
       }
-      const leaves = all.filter((row) => row.id !== requirement.id && reachable.has(row.id) && row.tracking.kind === 'leaf' && isOpenRequirement(row.status) && row.tracking.estimate === null)
+      // v0.18 keeps completed leaves in both the provider's missing count and this drill-down.
+      const leaves = all.filter((row) => row.id !== requirement.id && reachable.has(row.id) && row.tracking.kind === 'leaf' && row.status !== 'cancelled' && row.tracking.estimate === null)
       return leaves.length ? <ul className="divide-y divide-border">{leaves.map((row) => <li key={row.id} className="flex items-center justify-between gap-2 py-1">
-        <Button variant="ghost" onClick={() => onOpen(row.id)}>{row.title}</Button><ReferenceCopyMenu type="requirement" id={row.id} />
+        <div className="flex min-w-0 flex-wrap items-center">
+          <Button variant="ghost" onClick={() => onOpen(row.id)}>{row.title}</Button><RequirementStatusLabel status={row.status} />
+        </div><ReferenceCopyMenu type="requirement" id={row.id} />
       </li>)}</ul> : <p className="text-sm text-muted-foreground">{t('requirements.workbench.noUnestimatedLeaves')}</p>
     }}</LifecycleQuery>
   </section>

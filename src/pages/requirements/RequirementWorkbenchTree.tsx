@@ -75,8 +75,9 @@ export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions 
           <RequirementPriorityLabel priority={row.priority} className="col-start-2 row-start-2 lg:row-start-auto" />
           <RequirementStatusLabel status={row.status} className="col-start-3 row-start-2 lg:row-start-auto" />
           <span className="col-span-3 col-start-1 row-start-3 flex flex-wrap items-center gap-1.5 text-xs lg:col-span-1 lg:col-start-4 lg:row-start-auto">
-            <span className="text-muted-foreground lg:hidden">{t('requirements.workbench.time')}</span>
+            <span className="text-muted-foreground lg:hidden">{t(missing > 0 && tracking.estimate ? 'requirements.workbench.partialTime' : 'requirements.workbench.time')}</span>
             <RequirementTimeValue requirement={row} />
+            {missing > 0 && tracking.estimate ? <span className="hidden text-muted-foreground lg:inline">· {t('requirements.workbench.knownSubtotal')}</span> : null}
             {missing > 0 ? <Link to={requirementDetailPath(row.id, 'gaps')} data-requirement-link={row.id}
               data-requirement-destination="gaps" aria-label={missingLabel} title={missingLabel}
               onClick={(event) => follow(event, 'gaps')}
