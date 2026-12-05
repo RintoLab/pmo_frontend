@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { HomePage } from '@/pages/HomePage'
 
-import { requirementDetailPath, requirementListOrigin } from './requirementWorkspaceLocation'
+import { requirementDetailPath, requirementListOrigin, type OpenRequirement, type RequirementDestination } from './requirementWorkspaceLocation'
 
 /** Keep the actual list mounted while reading a requirement; it owns its expansion and loaded branches. */
 export function RequirementWorkspace() {
@@ -11,7 +11,7 @@ export function RequirementWorkspace() {
   const onList = location.pathname === '/'
   const origin = requirementListOrigin(location)
   const scroller = useRef<HTMLDivElement>(null)
-  const snapshot = useRef<{ key: string; scroll: number; rowId: string } | null>(null)
+  const snapshot = useRef<{ key: string; scroll: number; rowId: string; destination?: RequirementDestination } | null>(null)
 
   useLayoutEffect(() => {
     const list = scroller.current
@@ -19,15 +19,16 @@ export function RequirementWorkspace() {
     if (!onList || !list || !saved || saved.key !== location.key) return
     list.scrollTop = saved.scroll
     const links = Array.from(list.querySelectorAll<HTMLElement>('[data-requirement-link]'))
-    const row = links.find((link) => link.dataset.requirementLink === saved.rowId)
+    const row = links.find((link) => link.dataset.requirementLink === saved.rowId && link.dataset.requirementDestination === saved.destination)
+      ?? links.find((link) => link.dataset.requirementLink === saved.rowId)
     const target = row ?? list.querySelector<HTMLElement>('[data-requirement-list-heading]')
     target?.focus({ preventScroll: true })
   }, [onList, location.key])
 
-  function openRequirement(id: string) {
+  const openRequirement: OpenRequirement = (id, destination) => {
     const listOrigin = { key: location.key, search: location.search, hash: location.hash, rowId: id, depth: 1 }
-    snapshot.current = { key: location.key, scroll: scroller.current?.scrollTop ?? 0, rowId: id }
-    navigate(requirementDetailPath(id), { state: { requirementList: listOrigin } })
+    snapshot.current = { key: location.key, scroll: scroller.current?.scrollTop ?? 0, rowId: id, destination }
+    navigate(requirementDetailPath(id, destination), { state: { requirementList: listOrigin } })
   }
 
   return <>

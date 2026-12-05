@@ -20,28 +20,25 @@ import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementL
 
 type Section = 'description' | 'children' | 'gaps' | 'documents' | 'related'
 
-export function RequirementWorkspaceDetail({ requirement, title, actions, description, workflow, directChildren, related, documents, confirmation, errorPanel, readOnlyProject, onBack, onOpen }: {
+export function RequirementWorkspaceDetail({ requirement, title, actions, description, workflow, directChildren, related, documents, confirmation, errorPanel, readOnlyProject, initialSection, onBack, onOpen }: {
   requirement: RequirementDetail; title: ReactNode; actions: ReactNode; description: ReactNode; workflow: ReactNode;
   directChildren: ReactNode; related: ReactNode; documents: ReactNode; confirmation: ReactNode; errorPanel: ReactNode;
-  readOnlyProject: boolean; onBack: () => void; onOpen: (id: string) => void
+  readOnlyProject: boolean; initialSection: 'description' | 'gaps'; onBack: () => void; onOpen: (id: string) => void
 }) {
   const { t, locale } = useI18n()
   const workbench = useContext(WorkbenchContext)
-  const [section, setSection] = useState<Section>('description')
+  const [section, setSection] = useState<Section>(initialSection === 'gaps' && requirement.tracking.kind === 'aggregate' ? 'gaps' : 'description')
   const reader = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const viewHeading = useRef<HTMLHeadingElement>(null)
-  const { tracking, title: name } = requirement
-  const missing = tracking.kind === 'aggregate' ? tracking.missing_estimates : 0
-  const actual = tracking.effective_minutes
-  const expected = tracking.estimate?.expected
-  const over = expected != null && actual > expected
-  const percent = expected == null || expected <= 0 ? 0 : Math.min(100, actual / expected * 100)
-  const overBy = over ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(actual - expected) : null
+  const { title: name } = requirement
   const sectionLabel = t(section === 'description' ? 'requirements.form.description' : section === 'gaps' ? 'requirements.workbench.unestimatedLeaves'
     : section === 'children' ? 'requirements.children.title' : section === 'documents' ? 'requirements.documents.title' : 'requirements.workbench.related')
 
-  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [requirement.id])
+  useEffect(() => {
+    const target = initialSection === 'gaps' ? viewHeading.current : heading.current
+    target?.focus({ preventScroll: true })
+  }, [requirement.id, initialSection])
   function select(next: Section) {
     setSection(next)
     workbench?.dismissMobilePanel()
@@ -63,15 +60,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
         <div className="flex flex-wrap items-center gap-1">{actions}</div>
         {readOnlyProject ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
         <div className="space-y-1 border-t border-border pt-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-muted-foreground">{t('requirements.workbench.time')}</span>
-            <RequirementTimeValue requirement={requirement} />
-            {missing > 0 ? <Button size="icon" className="size-6 text-destructive" variant="ghost"
-              aria-label={t('requirements.lifecycle.missing', { count: missing })} onClick={() => select('gaps')}><TriangleAlert aria-hidden className="size-3.5" /></Button> : null}
-          </div>
-          {expected != null ? <div aria-hidden className="h-1 overflow-hidden rounded bg-muted"><div className={cn('h-full rounded', over ? 'bg-destructive' : 'bg-primary')} style={{ width: `${expected === 0 && over ? 100 : percent}%` }} /></div> : null}
-          {overBy != null ? <p className="text-destructive">{t(missing ? 'requirements.workbench.overKnown' : 'requirements.workbench.overEstimate', { value: overBy })}</p> : null}
-          {tracking.kind === 'leaf' && tracking.estimate ? <p className="text-muted-foreground">{t('requirements.lifecycle.difficulty', { points: tracking.estimate.difficulty })}</p> : null}
+          <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
           <p className="text-[11px] text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at}>{formatDateTime(requirement.updated_at, locale)}</time></p>
         </div>
       </section>
@@ -92,9 +81,15 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
         <h1 ref={heading} id="requirement-page-title" tabIndex={-1} className="min-w-0 break-words font-sans text-base font-semibold text-heading">{name}</h1>
       </header>
       <div className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border pb-3 min-[641px]:hidden">
-          <RequirementPriorityLabel priority={requirement.priority} /><RequirementStatusLabel status={requirement.status} />
-          <span className="text-xs text-muted-foreground"><RequirementTimeValue requirement={requirement} /></span>
+        <div className="space-y-2 border-b border-border pb-2 min-[641px]:hidden">
+          <div className="flex flex-wrap items-center gap-2">
+            <RequirementPriorityLabel priority={requirement.priority} /><RequirementStatusLabel status={requirement.status} />
+          </div>
+          <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
+          {requirement.child_count > 0 ? <Button variant="ghost" size="sm" className="min-h-8 w-full justify-start border-t border-border px-1"
+            aria-current={section === 'children' ? 'page' : undefined} onClick={() => select('children')}>
+            <GitBranch aria-hidden className="size-3.5" />{t('requirements.children.title')} · {requirement.child_count}
+          </Button> : null}
         </div>
         {errorPanel}
         {requirement.archived_at ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
@@ -108,6 +103,33 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
     </article>
     {confirmation}
   </>
+}
+
+function RequirementBudgetSummary({ requirement, onUnestimated }: { requirement: RequirementDetail; onUnestimated: () => void }) {
+  const { t, locale } = useI18n()
+  const { tracking } = requirement
+  const missing = tracking.kind === 'aggregate' ? tracking.missing_estimates : 0
+  const actual = tracking.effective_minutes
+  const expected = tracking.estimate?.expected
+  const over = expected != null && actual > expected
+  const percent = expected == null || expected <= 0 ? 0 : Math.min(100, actual / expected * 100)
+  const overBy = over ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(actual - expected) : null
+  const missingLabel = t('requirements.lifecycle.missing', { count: missing })
+  return <div className="space-y-1 text-xs">
+    <div className="flex flex-wrap items-center gap-x-1.5">
+      <span className="text-muted-foreground">{t('requirements.workbench.time')}</span>
+      <RequirementTimeValue requirement={requirement} />
+      {missing > 0 ? <Button size="icon" className="size-8 text-warning hover:text-warning" variant="ghost"
+        aria-label={missingLabel} title={missingLabel} onClick={onUnestimated}><TriangleAlert aria-hidden className="size-4" /></Button> : null}
+    </div>
+    {expected != null ? <div className="flex items-center gap-2">
+      <div aria-hidden className="h-1 min-w-6 flex-1 overflow-hidden rounded bg-muted">
+        <div className={cn('h-full rounded', over ? 'bg-warning' : 'bg-primary')} style={{ width: `${expected === 0 && over ? 100 : percent}%` }} />
+      </div>
+      {overBy != null ? <span className="font-medium text-warning">{t(missing ? 'requirements.workbench.overKnown' : 'requirements.workbench.overEstimate', { value: overBy })}</span> : null}
+    </div> : null}
+    {tracking.kind === 'leaf' && tracking.estimate ? <p className="text-muted-foreground">{t('requirements.lifecycle.difficulty', { points: tracking.estimate.difficulty })}</p> : null}
+  </div>
 }
 
 function RequirementLog({ requirement }: { requirement: RequirementDetail }) {

@@ -2,6 +2,8 @@
 defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
   use RintoPMOWeb.ConnCase, async: false
 
+  alias RintoPMO.{Repo, Requirements.StatusEntry}
+
   setup :set_mox_global
 
   test "v14 list-to-detail navigation uses the real provider and preserves position", %{
@@ -53,6 +55,51 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       create.(%{project_slug: project.slug, title: "Workbook fixture #{index}"})
     end
 
+    report =
+      create.(%{
+        project_slug: project.slug,
+        title: "报表能力交付",
+        description: "按日期范围导出报表，保持字段与源数据一致。"
+      })
+
+    known = create.(%{parent_id: report, title: "导出可读报表"})
+    group = create.(%{parent_id: report, title: "异常数据处理"})
+    create.(%{parent_id: group, title: "标记金额差异"})
+    create.(%{parent_id: report, title: "核验导出数据"})
+    closed = create.(%{parent_id: report, title: "旧格式兼容"})
+
+    transition = fn id, sequence, to_status ->
+      rest
+      |> post("/api/v1/requirements/#{id}/transitions", %{
+        command_id: Ecto.UUID.generate(),
+        expected_sequence: sequence,
+        to_status: to_status
+      })
+      |> json_response(200)
+      |> get_in(["data", "id"])
+    end
+
+    transition.(closed, 1, "cancelled")
+    start = DateTime.add(DateTime.utc_now(), -180, :minute)
+
+    # Script only the fixture clock. The real tracking read computes the 107 effective minutes.
+    for {sequence, status, minute} <- [{1, "analyzing", 0}, {2, "waiting_execution", 107}] do
+      known
+      |> transition.(sequence, status)
+      |> then(&Repo.get!(StatusEntry, &1))
+      |> Ecto.Changeset.change(occurred_at: DateTime.add(start, minute, :minute))
+      |> Repo.update!()
+    end
+
+    rest
+    |> put("/api/v1/requirements/#{known}/estimate", %{
+      optimistic: 40,
+      likely: 80,
+      pessimistic: 150,
+      difficulty: 5
+    })
+    |> json_response(200)
+
     listener =
       start_supervised!(
         {Bandit, plug: RintoPMOWeb.MCP.FixtureEndpoint, ip: {127, 0, 0, 1}, port: 0}
@@ -69,7 +116,9 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
           parent,
           branch,
           leaf,
-          archived
+          archived,
+          report,
+          known
         ],
         cd: System.fetch_env!("FRONTEND_ROOT"),
         stderr_to_stdout: true

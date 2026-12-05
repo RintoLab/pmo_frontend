@@ -193,6 +193,7 @@ export default {
   'requirements.workbench.browser': "需求浏览器",
   'requirements.workbench.time': "实际 / 预估（分）",
   'requirements.workbench.threePoints': "乐观 / 最可能 / 悲观",
+  'requirements.workbench.openUnestimated': "查看「{title}」的 {count} 个未估叶子",
   'requirements.workbench.unestimatedLeaves': "未估的开放叶子",
   'requirements.workbench.noUnestimatedLeaves': "没有未估的开放叶子。",
   'requirements.workbench.overKnown': "超已知预估 {value} 分",

@@ -19,10 +19,11 @@ import { RequirementForm } from './RequirementForm'
 import { RequirementList } from './RequirementList'
 import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { RequirementWorkbenchTree } from './RequirementWorkbenchTree'
+import type { OpenRequirement } from './requirementWorkspaceLocation'
 
 import { requirementStatuses as statuses } from '@/types/requirementLifecycle'
 
-export type RequirementListWorkbench = { active: boolean; search: string; openRequirement: (id: string) => void }
+export type RequirementListWorkbench = { active: boolean; search: string; openRequirement: OpenRequirement }
 
 export function RequirementListPage({ embedded = false, workbench }: { embedded?: boolean; workbench?: RequirementListWorkbench }) {
   const { t } = useI18n()

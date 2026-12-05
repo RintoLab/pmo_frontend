@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { Requirement } from '@/types/requirements'
 import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
-import { requirementDetailPath } from './requirementWorkspaceLocation'
+import { requirementDetailPath, type OpenRequirement, type RequirementDestination } from './requirementWorkspaceLocation'
 
 export function RequirementTimeValue({ requirement }: { requirement: Requirement }) {
   const { t, locale } = useI18n()
@@ -20,7 +20,7 @@ export function RequirementTimeValue({ requirement }: { requirement: Requirement
 }
 
 export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions }: {
-  rows: Requirement[]; all: Requirement[]; filtered: boolean; onOpen: (id: string) => void; actions?: React.ReactNode
+  rows: Requirement[]; all: Requirement[]; filtered: boolean; onOpen: OpenRequirement; actions?: React.ReactNode
 }) {
   const { t } = useI18n()
   const expansion = useTreeExpansion(false)
@@ -41,6 +41,13 @@ export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions 
     const subitems = childrenFor(row.id)
     const expanded = subitems.length > 0 && expansion.isExpanded(row.id)
     const tracking = row.tracking
+    const missing = tracking.kind === 'aggregate' ? tracking.missing_estimates : 0
+    const missingLabel = t('requirements.workbench.openUnestimated', { title: row.title, count: missing })
+    const follow = (event: React.MouseEvent<HTMLAnchorElement>, destination?: RequirementDestination) => {
+      if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      event.preventDefault()
+      onOpen(row.id, destination)
+    }
     const parent = filtered && legs.length === 0 && row.parent_id ? index.get(row.parent_id) : undefined
     return <li key={row.id}>
       <div className={cn('flex min-w-0 items-stretch border-b border-border/60 hover:bg-muted/50', expanded && !legs.length && 'bg-muted/65')}>
@@ -58,25 +65,26 @@ export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions 
             {expanded ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
           </button> : !legs.length ? <FileText aria-hidden className="mt-1 size-3.5 text-muted-foreground" /> : null}
         </div>
-        <Link to={requirementDetailPath(row.id)} data-requirement-link={row.id}
-          className={cn(columns, 'min-w-0 flex-1 px-1 py-2.5 text-inherit no-underline hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring')}
-          onClick={(event) => {
-            if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-            event.preventDefault()
-            onOpen(row.id)
-          }}>
-          <span className="col-span-3 min-w-0 break-words [overflow-wrap:anywhere] lg:col-span-1">
+        <div className={cn(columns, 'relative min-w-0 flex-1 px-1 py-2.5')}>
+          <Link to={requirementDetailPath(row.id)} data-requirement-link={row.id} onClick={follow}
+            className="col-span-3 min-w-0 break-words text-inherit no-underline outline-none [overflow-wrap:anywhere] after:absolute after:inset-0 hover:no-underline focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring lg:col-span-1">
             <span className={cn('text-heading', !legs.length && 'font-semibold')}>{row.title}</span>
             {row.child_count > 0 ? <span className="ml-2 inline-flex gap-1 rounded bg-muted px-1 text-xs text-muted-foreground"><GitBranch aria-hidden className="mt-0.5 size-3" />{row.child_count}</span> : null}
             {parent ? <span className="block text-xs text-muted-foreground">{parent.title}</span> : null}
-          </span>
+          </Link>
           <RequirementPriorityLabel priority={row.priority} className="col-start-2 row-start-2 lg:row-start-auto" />
           <RequirementStatusLabel status={row.status} className="col-start-3 row-start-2 lg:row-start-auto" />
           <span className="col-span-3 col-start-1 row-start-3 flex flex-wrap items-center gap-1.5 text-xs lg:col-span-1 lg:col-start-4 lg:row-start-auto">
+            <span className="text-muted-foreground lg:hidden">{t('requirements.workbench.time')}</span>
             <RequirementTimeValue requirement={row} />
-            {tracking.kind === 'aggregate' && tracking.missing_estimates > 0 ? <TriangleAlert role="img" aria-label={t('requirements.lifecycle.missing', { count: tracking.missing_estimates })} className="size-3.5 text-destructive" /> : null}
+            {missing > 0 ? <Link to={requirementDetailPath(row.id, 'gaps')} data-requirement-link={row.id}
+              data-requirement-destination="gaps" aria-label={missingLabel} title={missingLabel}
+              onClick={(event) => follow(event, 'gaps')}
+              className="relative z-[1] inline-grid size-8 shrink-0 place-items-center rounded text-warning outline-none hover:bg-warning-soft hover:text-warning focus-visible:ring-2 focus-visible:ring-ring lg:size-6">
+              <TriangleAlert aria-hidden className="size-4" />
+            </Link> : null}
           </span>
-        </Link>
+        </div>
       </div>
       {expanded ? <ul id={`workbench-children-${row.id}`}>{subitems.map((child, i) => branch(child, [...legs.slice(0, -1), ...(legs.length ? [!last] : []), false], i === subitems.length - 1))}</ul> : null}
     </li>

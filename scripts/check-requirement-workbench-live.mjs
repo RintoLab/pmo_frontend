@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
 
-const [port, parent, branch, leaf, archived] = process.argv.slice(2)
+const [port, parent, branch, leaf, archived, report, known] = process.argv.slice(2)
 assert.match(port, /^\d{1,5}$/)
 const target = `http://127.0.0.1:${port}`
 const server = await createServer({ mode: 'test', cacheDir: 'node_modules/.vite-req-workbench-live',
@@ -89,6 +89,84 @@ try {
   }
   await scenario('desktop', 1360, 900)
   await scenario('mobile', 390, 844)
+
+  async function verifyUnestimated() {
+    const title = '报表能力交付'
+    const expected = ['标记金额差异', '核验导出数据']
+    const context = async (viewport) => {
+      const page = await browser.newPage({ locale: 'zh-CN', viewport, reducedMotion: 'reduce' })
+      page.setDefaultTimeout(9000)
+      await page.routeWebSocket('**/socket/**', () => {})
+      await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
+      return page
+    }
+    const shot = (page, name) => dir && page.screenshot({ path: join(dir, `rinto-125-v14-${name}.png`) })
+    const checkList = async (page) => {
+      const article = page.getByRole('article')
+      await article.getByRole('heading', { name: '未估的开放叶子', level: 3, exact: true }).waitFor()
+      for (const name of expected) await article.getByRole('button', { name, exact: true }).waitFor()
+      assert.equal(await article.getByRole('button', { name: /导出可读报表|旧格式兼容|异常数据处理/ }).count(), 0)
+    }
+
+    const mobile = await context({ width: 390, height: 844 })
+    await mobile.goto(base)
+    const row = mobile.locator(`[data-requirement-link="${report}"]:not([data-requirement-destination])`)
+    await row.waitFor()
+    const rowContent = row.locator('..')
+    await rowContent.getByText('实际 / 预估（分）', { exact: true }).waitFor()
+    await row.click()
+    const article = mobile.getByRole('article')
+    const hint = article.getByText('超已知预估 22 分', { exact: true })
+    await hint.waitFor()
+    await article.getByText('实际 / 预估（分）', { exact: true }).waitFor()
+    await article.getByText('(40/80/150)', { exact: true }).waitFor()
+    const gap = article.getByRole('button', { name: '未估叶子：2', exact: true })
+    const children = article.getByRole('button', { name: '子需求 · 4', exact: true })
+    await Promise.all([gap.waitFor(), children.waitFor()])
+    assert.equal(await mobile.locator('#workbench-context').isVisible(), false)
+    for (const locator of [hint, children, gap]) {
+      const box = await locator.boundingBox()
+      assert.ok(box && box.y >= 0 && box.y + box.height < 844, 'summary actions must be visible in the first viewport')
+    }
+    await shot(mobile, 'mobile-parent-summary')
+    await gap.click()
+    await checkList(mobile)
+    await shot(mobile, 'mobile-parent-unestimated')
+    await children.click()
+    for (const name of ['导出可读报表', '核验导出数据', '异常数据处理', '旧格式兼容']) {
+      await article.getByRole('link', { name: new RegExp(name) }).waitFor()
+    }
+    assert.equal(await article.getByRole('link', { name: /标记金额差异/ }).count(), 0, 'the all-children view lists direct children')
+    await article.getByRole('link', { name: /导出可读报表/ }).click()
+    await mobile.waitForURL(`**/requirements/${known}`)
+    await article.getByText('难度：5', { exact: true }).waitFor()
+    assert.equal(await mobile.locator('#workbench-context').isVisible(), false)
+    await mobile.close()
+
+    const desktop = await context({ width: 1360, height: 900 })
+    await desktop.goto(base)
+    const target = desktop.getByRole('link', { name: `查看「${title}」的 2 个未估叶子`, exact: true })
+    const parentLink = desktop.getByRole('link', { name: new RegExp(`^${title}`) })
+    assert.equal(await parentLink.getByRole('link').count(), 0, 'the shortcut is not nested inside the title link')
+    await target.click()
+    await desktop.waitForURL((url) => url.pathname.endsWith(`/${report}`) && url.searchParams.get('view') === 'unestimated')
+    await checkList(desktop)
+    await desktop.getByRole('button', { name: '返回需求列表', exact: true }).click()
+    await desktop.waitForURL(base)
+    assert.ok(await target.evaluate((node) => node === document.activeElement), 'return focus to the actual shortcut')
+    await desktop.keyboard.press('Enter')
+    await checkList(desktop)
+    await shot(desktop, 'desktop-list-unestimated')
+    await desktop.getByRole('button', { name: '返回需求列表', exact: true }).click()
+    await desktop.waitForURL(base)
+    await parentLink.click()
+    await desktop.getByText('按日期范围导出报表，保持字段与源数据一致。', { exact: true }).waitFor()
+    assert.equal(new URL(desktop.url()).searchParams.get('view'), null)
+    await desktop.close()
+    console.log('PASS v14 refinements: mobile first-screen budget / direct children / difficulty; list gap shortcut by click and Enter; both entries show only the two open unestimated leaves.')
+  }
+
+  await verifyUnestimated()
 
   const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' })
   page.setDefaultTimeout(9000)

@@ -33,7 +33,7 @@ import { RequirementPriorityTag } from './RequirementPriorityTag'
 import { RequirementsTab } from './RequirementsTab'
 import { RequirementWorkspaceDetail } from './RequirementWorkspaceDetail'
 
-export function RequirementCard({ target: { slug, id, title }, page }: { target: RequirementCardTarget; page?: { onBack: () => void; onOpen: (id: string) => void } }) {
+export function RequirementCard({ target: { slug, id, title }, page }: { target: RequirementCardTarget; page?: { initialSection: 'description' | 'gaps'; onBack: () => void; onOpen: (id: string) => void } }) {
   const cards = useRequirementCards()
   const flash = useFlash()
   const openConversation = useConversationLauncher()
@@ -296,7 +296,7 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
 
   if (page) return <RequirementWorkspaceDetail requirement={requirement} title={titleContent} actions={headerActions}
     description={description} workflow={workflow} errorPanel={errorPanel}
-    readOnlyProject={project.status !== 'active'} onBack={page.onBack} onOpen={page.onOpen}
+    readOnlyProject={project.status !== 'active'} initialSection={page.initialSection} onBack={page.onBack} onOpen={page.onOpen}
     directChildren={<RequirementsTab project={project} parent={requirement} onOpen={page.onOpen} />}
     related={<>
       <RequirementMulticaIssues issues={requirement.multica_issues ?? []} />

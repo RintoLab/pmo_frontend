@@ -195,6 +195,7 @@ const dict: Record<MessageKey, string> = {
   'requirements.workbench.browser': "Requirement Browser",
   'requirements.workbench.time': "Actual / estimate (min)",
   'requirements.workbench.threePoints': "Optimistic / most likely / pessimistic",
+  'requirements.workbench.openUnestimated': "View unestimated leaves ({count}) for {title}",
   'requirements.workbench.unestimatedLeaves': "Unestimated open leaves",
   'requirements.workbench.noUnestimatedLeaves': "No unestimated open leaves.",
   'requirements.workbench.overKnown': "{value} min over the known estimate",

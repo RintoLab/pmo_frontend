@@ -23,7 +23,9 @@ export function RequirementReferencePage() {
   const navigate = useNavigate()
   const origin = requirementListOrigin(location)
   if (!workbench) return <RequirementDetail key={requirementId} id={requirementId} />
-  return <RequirementCard key={requirementId} target={{ slug: '', id: requirementId }} page={{
+  const initialSection = new URLSearchParams(location.search).get('view') === 'unestimated' ? 'gaps' : 'description'
+  return <RequirementCard key={`${requirementId}:${initialSection}`} target={{ slug: '', id: requirementId }} page={{
+    initialSection,
     onBack: () => { if (origin) navigate(-origin.depth); else navigate('/') },
     onOpen: (id) => navigate(requirementDetailPath(id), { state: origin ? { requirementList: { ...origin, depth: origin.depth + 1 } } : undefined }),
   }} />
