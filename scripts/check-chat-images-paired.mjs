@@ -82,7 +82,10 @@ try {
     if (lost) await page.getByText(/Delivery is unconfirmed/).waitFor()
     if (mode === 'rejected') await page.getByText('The chat service did not accept the message.',{exact:true}).waitFor()
     await page.getByRole('button',{name:'Retry this message'}).waitFor() // original chat failure UI; no automatic retry
+    // The retry action appears before history refresh finishes and the composer restores its draft.
+    await composer.filter({hasText:caption}).waitFor()
     assert.equal(await composer.textContent(),caption)
+    await page.locator(`.conv-composer img[alt="${filename}"][src^="blob:"]`).waitFor()
     if (!lost) assert.equal(await page.locator('[data-message-role="user"]').count(),0)
   }
   if (bound) {
