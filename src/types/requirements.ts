@@ -9,6 +9,7 @@ export type RequirementProject = Pick<ProjectSummary, 'id' | 'slug' | 'name' | '
 export type { RequirementStatus } from './requirementLifecycle'
 export type RequirementOverview = Requirement & { project: RequirementProject }
 export type RequirementByIdDetail = Requirement & {
+  project?: RequirementProject
   documents: Document[]
   multica_issues: { issue_id: string; url: string | null }[]
 }

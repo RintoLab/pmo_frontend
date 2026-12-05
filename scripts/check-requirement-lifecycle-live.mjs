@@ -76,17 +76,15 @@ try {
   // Actor menus are peripheral to this screen and the test endpoint injects an actor mock.
   await page.route('**/api/v1/actors', route => route.fulfill({ json: { data: [] } }))
   await page.goto(new URL(`requirements/${leaf}`, vite.resolvedUrls.local[0]).href)
-  const panel = page.getByRole('article').getByRole('region', { name: 'Lifecycle & estimates' })
-  await panel.getByText('Full-duration estimate', { exact: true }).waitFor()
-  await panel.getByText('Full-duration PERT: 65 min', { exact: true }).waitFor()
+  const panel = page.locator('#workbench-context')
+  await panel.getByText('Actual / estimate (min)', { exact: true }).waitFor()
+  await panel.getByText(/135 \/ 65/).waitFor()
+  await panel.getByText('(30/60/120)', { exact: true }).waitFor()
   await panel.getByText('Difficulty: 5', { exact: true }).waitFor()
-  for (const [label, amount] of [['Optimistic', 30], ['Most likely', 60], ['Pessimistic', 120]]) {
-    assert.equal(await panel.locator('dt').filter({ hasText: label }).evaluate(node => node.nextElementSibling.textContent), `${amount} min`)
-  }
-  await panel.getByText('135 min', { exact: true }).waitFor()
-  await panel.getByText('Status log', { exact: true }).click()
-  await panel.getByText('#10', { exact: true }).waitFor()
-  await panel.getByText(/Accepting → Executing/).waitFor()
+  const article = page.getByRole('article')
+  await article.getByText('Status log', { exact: true }).click()
+  await article.getByText('#10', { exact: true }).waitFor()
+  await article.getByText(/Accepting → Executing/).waitFor()
   if (process.env.LIFECYCLE_SCREENSHOTS) {
     await mkdir(process.env.LIFECYCLE_SCREENSHOTS, { recursive: true })
     await panel.scrollIntoViewIfNeeded()

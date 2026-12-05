@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
-export function useTreeExpansion() {
-  const [state, setState] = useState(() => ({ defaultExpanded: true, overrides: new Map<string, boolean>() }))
+export function useTreeExpansion(initialExpanded = true) {
+  const [state, setState] = useState(() => ({ defaultExpanded: initialExpanded, overrides: new Map<string, boolean>() }))
   return {
     allExpanded: state.defaultExpanded && ![...state.overrides.values()].includes(false),
     isExpanded: (id: string) => state.overrides.get(id) ?? state.defaultExpanded,

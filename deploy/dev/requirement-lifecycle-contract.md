@@ -8,6 +8,14 @@ Estimate semantics: v0.17; other lifecycle behavior: v0.12. The wire format is u
 - `src/api/requirementLifecycle.ts` returns `{data}` via authenticated REST. The API client supports `setRequirementEstimate(id, group)` (`PUT /estimate`); the UI reads, never initiates estimation. MCP writers use `requirement_set_estimate` if published and granted. No estimate requests, history, run status, retry or revision. A rejected write leaves the previous group in place.
 - `transitionRequirement` sends the caller's command UUID and observed sequence, plus `{issue_id, evidence}` for whole-item leaf review pass. No status PATCH. On 409 re-read before deciding what to do; replay an uncertain command with its original key and payload. `getRequirementStatusLog` supplies the ordered factual log and processing minutes at `as_of`; keep those cumulative minutes separate from the displayed full-duration estimate. Estimate minus actual can be negative and would be a budget difference, not remaining work; it is not stored.
 
+### Reproduce the v14 list-to-detail path
+
+The PMO Home workbench and `/requirements/:id` use the same authenticated tree/detail records as before. Title and status filter the full visible tree; a matching descendant can be a top-level search result with its parent name as context. Links enter a standard page. On return to the originating browser entry, the mounted list restores its expanded branches, scroll position and link focus. The legacy project-scoped card entry is still available for saved links.
+
+Use a fresh disposable backend test database. Copy `scripts/fixtures/requirement_workbench_live_test.exs` into `apps/rinto_pmo_web/test/` in that backend checkout and run `MIX_ENV=test mix test apps/rinto_pmo_web/test/requirement_workbench_live_test.exs` with `FRONTEND_ROOT` and `CHROME_PATH` as below. Set `REQUIREMENT_WORKBENCH_SCREENSHOTS` to save desktop and narrow viewport evidence. The test exercises real Phoenix data, including stable reference resolution, nested navigation, editing, commands and the status log. Delete the copied fixture after testing.
+
+Requirement labels, workset links, and root creation without explicit project scope are not part of this path. Existing create still requires the user to choose a project; the frontend does not choose one. Existing linked document actions continue through the document reader.
+
 ### Reproduce the live HTTP/MCP and page check
 
 Use a **disposable** backend test checkout at the compatible PR #48 revision you are verifying with a fresh pgvector test DB and normal `MIX_ENV=test` setup. Install frontend dependencies with `pnpm install --frozen-lockfile`, select Chromium via `CHROME_PATH` if necessary, and use the project's Node version. From the backend root:

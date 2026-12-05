@@ -15,7 +15,7 @@ import type { Requirement } from '@/types/requirements'
 import { RequirementForm } from './RequirementForm'
 import { RequirementList } from './RequirementList'
 
-export function RequirementsTab({ project, parent }: { project: Project; parent?: Requirement }) {
+export function RequirementsTab({ project, parent, onOpen }: { project: Project; parent?: Requirement; onOpen?: (id: string) => void }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
   const query = useAsync(async (signal) => (await listRequirements(project.slug, signal, parent?.id)).data, [project.slug, parent?.id, cards.revision])
@@ -46,7 +46,7 @@ export function RequirementsTab({ project, parent }: { project: Project; parent?
           <p className="max-w-prose text-[0.82rem] leading-relaxed text-muted-foreground">{t(parent ? 'requirements.children.emptyDescription' : 'requirements.emptyDescription')}</p>
         </div>
       </div> : null}
-      {query.data && query.data.length > 0 ? <RequirementList items={query.data.map((requirement) => ({ requirement, project }))} compact={Boolean(parent)} soft={!parent} /> : null}
+      {query.data && query.data.length > 0 ? <RequirementList items={query.data.map((requirement) => ({ requirement, project }))} compact={Boolean(parent)} soft={!parent} onOpen={onOpen} /> : null}
       <Modal open={creating} title={newLabel} onClose={() => !busy && setCreating(false)}>
         {parent ? <p className="mb-4 flex items-center gap-2 text-[0.82rem] text-muted-foreground"><GitBranch aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{parent.title}</span></p> : null}
         {creating ? <RequirementForm
@@ -58,7 +58,8 @@ export function RequirementsTab({ project, parent }: { project: Project; parent?
             const { data } = await createRequirement(project.slug, { ...input, ...(parent ? { parent_id: parent.id } : {}) })
             setCreating(false)
             cards.changed()
-            cards.open({ slug: project.slug, id: data.id, title: data.title })
+            if (onOpen) onOpen(data.id)
+            else cards.open({ slug: project.slug, id: data.id, title: data.title })
           }}
         /> : null}
       </Modal>

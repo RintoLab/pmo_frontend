@@ -1,4 +1,6 @@
 import { useId, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { requirementDetailPath } from './requirementWorkspaceLocation'
 import { useTreeExpansion } from '@/hooks/useTreeExpansion'
 import { TreeExpansionControls } from '@/components/ui/tree-expansion-controls'
 import { listRequirements } from '@/api/requirements'
@@ -17,7 +19,7 @@ import type { Requirement, RequirementProject, RequirementSort } from '@/types/r
 import { RequirementTrackingSummary } from './RequirementTrackingSummary'
 import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
 
-export function RequirementList({ items, compact = false, soft = false, showProject = false, presentation = 'summary', sort, renderHeader }: {
+export function RequirementList({ items, compact = false, soft = false, showProject = false, presentation = 'summary', sort, renderHeader, onOpen }: {
   items: { requirement: Requirement; project: RequirementProject }[]
   compact?: boolean
   soft?: boolean
@@ -25,6 +27,7 @@ export function RequirementList({ items, compact = false, soft = false, showProj
   presentation?: 'summary' | 'rows'
   sort?: RequirementSort
   renderHeader?: (expansionControl: ReactNode) => ReactNode
+  onOpen?: (id: string) => void
 }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
@@ -39,11 +42,18 @@ export function RequirementList({ items, compact = false, soft = false, showProj
   </div>
 
   const softSummary = soft && !compact
+  const RowTarget = onOpen ? Link : 'button'
 
   return <ul className={softSummary ? '@container/requirements space-y-1.5 rounded-[18px] border border-border/70 bg-muted/60 p-1.5' : cn('divide-y divide-border/70', compact ? '-mx-2' : 'overflow-hidden rounded-xl border border-border bg-card')}>
     {items.map(({ requirement, project }) => <li key={requirement.id} className={cn('flex items-center', softSummary && 'min-w-0 rounded-xl bg-card shadow-xs')}>
-      <button type="button" aria-haspopup="dialog"
-        onClick={() => cards.open({ slug: project.slug, id: requirement.id, title: requirement.title })}
+      <RowTarget to={onOpen ? requirementDetailPath(requirement.id) : undefined!} type={onOpen ? undefined : 'button'} aria-haspopup={onOpen ? undefined : 'dialog'}
+        onClick={(event) => {
+          if (!onOpen) cards.open({ slug: project.slug, id: requirement.id, title: requirement.title })
+          else if (event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+            event.preventDefault()
+            onOpen(requirement.id)
+          }
+        }}
         className={cn('group flex flex-1 min-w-0 cursor-pointer text-left items-center gap-3 text-inherit no-underline transition-colors outline-none hover:bg-muted/60 hover:no-underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', compact ? 'rounded-md px-2 py-3' : 'px-5 py-4', softSummary && 'rounded-xl px-4 hover:bg-muted/40')}
       >
         <div className="min-w-0 flex-1 space-y-1.5">
@@ -65,7 +75,7 @@ export function RequirementList({ items, compact = false, soft = false, showProj
           </div> : null}
         </div>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-heading" />
-      </button>
+      </RowTarget>
     </li>)}
   </ul>
 }

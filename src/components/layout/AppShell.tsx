@@ -46,12 +46,15 @@ export function AppShell() {
   const isSettings = pathname.startsWith('/settings')
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
   const isPlanning = pathname === '/planning'
-  const isFullBleed = pathname === '/' || isDocumentWorkspacePath(pathname) || pathname === '/conversations'
+  const isRequirementList = pathname === '/'
+  const isRequirementDetail = /^\/requirements\/[^/]+\/?$/.test(pathname)
+  const isFullBleed = isRequirementList || isRequirementDetail || isDocumentWorkspacePath(pathname) || pathname === '/conversations'
   const label = t(isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const [desktopPanel, setDesktopPanel] = useState<boolean | null>(null)
-  const hasRouteMenu = destination?.to === '/habits' || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
+  const hasRouteMenu = isRequirementList || isRequirementDetail || destination?.to === '/habits' || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
   const desktopOpen = hasRouteMenu && desktopPanel !== false
+  const panelLabel = isRequirementList ? t('requirements.workbench.browser') : isRequirementDetail ? t('requirements.meta.title') : label
   const [mobilePanelPath, setMobilePanelPath] = useState<string | null>(null)
   const mobileOpen = mobilePanelPath === pathname
   const mobileToggle = useRef<HTMLButtonElement>(null)
@@ -146,9 +149,9 @@ export function AppShell() {
                           title={t(desktopOpen ? 'nav.context.hide' : 'nav.context.show')} aria-label={t(desktopOpen ? 'nav.context.hide' : 'nav.context.show')}
                           aria-controls="workbench-context" onClick={toggleDesktopPanel}><PanelLeft aria-hidden /></button>
                         <button ref={mobileToggle} type="button" className="workbench-icon min-[641px]:hidden" aria-expanded={mobileOpen}
-                          title={t(isWorksetList ? 'nav.filters' : 'nav.context')} aria-label={t(isWorksetList ? 'nav.filters' : 'nav.context')}
+                          title={t(isRequirementList ? 'requirements.list.filters' : isWorksetList ? 'nav.filters' : 'nav.context')} aria-label={t(isRequirementList ? 'requirements.list.filters' : isWorksetList ? 'nav.filters' : 'nav.context')}
                           aria-controls="workbench-context" onClick={() => mobileOpen ? dismissMobilePanel() : setMobilePanelPath(pathname)}>
-                          {isWorksetList ? <Filter aria-hidden /> : <PanelLeft aria-hidden />}
+                          {isWorksetList || isRequirementList ? <Filter aria-hidden /> : <PanelLeft aria-hidden />}
                         </button>
                       </div>}
                     </header>
@@ -159,7 +162,7 @@ export function AppShell() {
                           mobileOpen ? 'flex' : 'hidden', desktopOpen ? 'min-[641px]:flex' : 'min-[641px]:hidden',
                         )}>
                         <div className="flex min-h-9 shrink-0 items-center justify-between gap-1 border-b border-border px-3">
-                          <h2 ref={panelHeading} tabIndex={-1} className="truncate font-sans text-[13px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{label}</h2>
+                          <h2 ref={panelHeading} tabIndex={-1} className="truncate font-sans text-[13px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{panelLabel}</h2>
                           <button type="button" className="workbench-icon shrink-0" title={t('nav.context.hide')} aria-label={t('nav.context.hide')}
                             onClick={() => {
                               if (window.matchMedia('(max-width: 640px)').matches) dismissMobilePanel()

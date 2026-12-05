@@ -13,6 +13,7 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
   } do
     # The application shell requests the actor directory on a separate HTTP process.
     stub(RintoPMO.ActorsMock, :list_actors, &RintoPMO.Actors.list_actors/0)
+    stub(RintoPMO.ProjectsMock, :get_project_by_slug!, &RintoPMO.Projects.get_project_by_slug!/1)
     project = insert(:project)
 
     create = fn attrs ->

@@ -1,4 +1,8 @@
-import { Link, useParams } from 'react-router-dom'
+import { useContext } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { RequirementCard } from './RequirementCard'
+import { requirementDetailPath, requirementListOrigin } from './requirementWorkspaceLocation'
 import { getRequirementById } from '@/api/requirements'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
@@ -11,10 +15,18 @@ import { useT } from '@/i18n/context'
 import { RequirementStatusBadge } from './RequirementStatusBadge'
 import { RequirementLifecyclePanel } from './RequirementLifecyclePanel'
 
-/** A shareable, read-only detail page, independent of the project editing workspace. */
+/** The stable by-ID URL is also the editable workbench view when mounted in the app shell. */
 export function RequirementReferencePage() {
   const { requirementId = '' } = useParams()
-  return <RequirementDetail key={requirementId} id={requirementId} />
+  const workbench = useContext(WorkbenchContext)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const origin = requirementListOrigin(location)
+  if (!workbench) return <RequirementDetail key={requirementId} id={requirementId} />
+  return <RequirementCard key={requirementId} target={{ slug: '', id: requirementId }} page={{
+    onBack: () => { if (origin) navigate(-origin.depth); else navigate('/') },
+    onOpen: (id) => navigate(requirementDetailPath(id), { state: origin ? { requirementList: { ...origin, depth: origin.depth + 1 } } : undefined }),
+  }} />
 }
 
 function RequirementDetail({ id }: { id: string }) {
