@@ -6,7 +6,7 @@ import { DocumentListPage } from '@/pages/documents/DocumentListPage'
 import { DocumentPage } from '@/pages/documents/DocumentPage'
 import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
 import { StableReferencePage } from '@/pages/StableReferencePage'
-import { HomePage } from '@/pages/HomePage'
+import { RequirementWorkspace } from '@/pages/requirements/RequirementWorkspace'
 import { HabitsPage, SkillsPage } from '@/pages/knowledge/HabitsPage'
 import { FactsPage } from '@/pages/knowledge/FactsPage'
 import { RequirementReferencePage } from '@/pages/requirements/RequirementReferencePage'
@@ -34,8 +34,10 @@ export default function App() {
       <Route path="projects/:slug" element={<Navigate to="/" replace />} />
       <Route path="projects/:slug/documents/:docId" element={<LegacyDocumentRedirect />} />
       <Route element={<AppShell />}>
-        <Route index element={<HomePage />} />
-        <Route path="requirements/:requirementId" element={<RequirementReferencePage />} />
+        <Route element={<RequirementWorkspace />}>
+          <Route index element={null} />
+          <Route path="requirements/:requirementId" element={<RequirementReferencePage />} />
+        </Route>
         {/* 临时：批注能力体验页（本地 mock，不持久化） */}
         <Route path="demo/annotations" element={<AnnotationDemoPage />} />
         {/* 临时：看板 backlog 列体验页（本地 mock，后端状态机就绪前） */}

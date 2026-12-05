@@ -1,11 +1,11 @@
 import { Navigate, useSearchParams } from 'react-router-dom'
-import { RequirementListPage } from '@/pages/requirements/RequirementListPage'
+import { RequirementListPage, type RequirementListWorkbench } from '@/pages/requirements/RequirementListPage'
 
-export function HomePage() {
+export function HomePage({ workbench }: { workbench: RequirementListWorkbench }) {
   const [params] = useSearchParams()
-  const view = params.get('view')
+  const view = workbench.active ? params.get('view') : null
   // Keep saved links to the former home views usable after moving them.
-  if (view === 'board' || view === 'gantt' || (!view && params.has('task'))) {
+  if (workbench.active && (view === 'board' || view === 'gantt' || (!view && params.has('task')))) {
     const next = new URLSearchParams(params)
     next.delete('view')
     next.set('tab', view === 'gantt' ? 'gantt' : 'board')
@@ -13,8 +13,6 @@ export function HomePage() {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto p-4 sm:px-7">
-      <RequirementListPage />
-    </div>
+    <RequirementListPage workbench={workbench} />
   )
 }

@@ -1,4 +1,5 @@
 import type { RequirementOverview } from '@/types/requirements'
+import { isOpenRequirement } from '@/types/requirementLifecycle'
 import type { Task } from '@/types/tasks'
 
 export interface PlanningRequirementGroup {
@@ -28,7 +29,7 @@ export function planningRequirementGroups(requirements: RequirementOverview[], b
   const groupedTaskIds = new Set<string>()
   function visit(requirement: RequirementOverview): PlanningRequirementGroup | null {
     if (requirement.archived_at || requirement.project.status !== 'active' ||
-      !['draft', 'analyzed', 'active'].includes(requirement.status)) return null
+      !isOpenRequirement(requirement.status)) return null
     const nested = (children.get(requirement.id) ?? [])
       .filter((child) => child.project_id === requirement.project_id)
       .map(visit).filter((group) => group !== null)

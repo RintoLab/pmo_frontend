@@ -15,7 +15,8 @@ const validation = 'Choose another display name.'
 const requirementProject = { id: 'p1', slug: 'alpha', name: 'Alpha', status: 'active' }
 const requirement = {
   id: 'example', project_id: 'p1', title: 'Fixture requirement', description: 'Original requirement description.',
-  parent_id: null, child_count: 0, priority: 3, status: 'draft', documents: [], archived_at: null,
+  parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', status_sequence: 1,
+  tracking: { kind: 'leaf', effective_minutes: 0, estimate: null, as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z' }, documents: [], archived_at: null,
   inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
     estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
@@ -59,6 +60,7 @@ try {
         : send({ data: [] })
       case '/api/v1/projects': return send({ data: [requirementProject] })
       case '/api/v1/projects/alpha': return send({ data: requirementProject })
+      case '/api/v1/requirements/example/transitions':
       case '/api/v1/projects/alpha/requirements/example': {
         const request = route.request()
         if (request.method() === 'GET') return send({ data: requirement })
@@ -196,7 +198,7 @@ try {
   await pageFits()
   const parentWorkset = trail.getByRole('link', { name: worksetTitle, exact: true })
   await parentWorkset.press('Enter')
-  await page.waitForURL('**/worksets/quarter')
+  await page.waitForURL('**/draft-books/quarter')
   await current.getByText('Overview', { exact: true }).waitFor()
   await trail.getByRole('link', { name: 'Draft Books', exact: true }).click()
   await page.waitForURL('**/worksets')
@@ -208,11 +210,12 @@ try {
   const modalFlash = card.locator('.workbench-flash-overlay')
   const modalStatus = modalFlash.getByRole('status')
   const modalClear = modalFlash.getByRole('button', { name: 'Clear', exact: true })
-  const expectRequirementFlash = async () => {
-    await modalStatus.getByText(requirementFailure, { exact: true }).waitFor()
+  const expectRequirementFlash = async (dialog = card) => {
+    const alert = dialog.locator('.workbench-flash-overlay')
+    await alert.getByRole('status').getByText(requirementFailure, { exact: true }).waitFor()
     assert.equal(await page.getByText(requirementFailure, { exact: true }).count(), 1)
-    assert.equal(await card.locator('[data-slot="dialog-body"]').getByText(requirementFailure, { exact: true }).count(), 0)
-    const box = await bounds(modalFlash)
+    assert.equal(await dialog.locator('[data-slot="dialog-body"]').getByText(requirementFailure, { exact: true }).count(), 0)
+    const box = await bounds(alert)
     assert.equal(box.y + box.height, 900, 'Modal feedback must appear in the workbench status row')
   }
   await card.getByRole('button', { name: 'Edit title', exact: true }).click()
@@ -228,16 +231,24 @@ try {
   await modalClear.waitFor({ state: 'detached' })
   assert.equal(await input.inputValue(), 'Draft title', 'Clear must preserve the failed draft')
   await card.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await card.getByRole('button', { name: requirement.title, exact: true }).waitFor()
+  await card.getByText(requirement.title, { exact: true }).waitFor()
 
   await card.getByRole('button', { name: /^Priority:/ }).click()
   await page.getByRole('menuitemradio', { name: 'P1 · High', exact: true }).click()
   await expectRequirementFlash()
   await modalClear.click()
-  await card.getByRole('button', { name: 'Draft', exact: true }).click()
-  await page.getByRole('menuitemradio', { name: 'Analyzed', exact: true }).click()
-  await expectRequirementFlash()
-  await modalClear.click()
+  await card.getByRole('button', { name: 'Change status: Waiting for analysis', exact: true }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Analyzing', exact: true }).click()
+  const statusDialog = page.getByRole('dialog', { name: 'Change requirement status', exact: true })
+  await statusDialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expectRequirementFlash(statusDialog)
+  await statusDialog.getByRole('button', { name: 'Clear', exact: true }).click()
+  await statusDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await statusDialog.waitFor({ state: 'hidden' })
+  await card.getByRole('button', { name: 'Actions', exact: true }).click()
+  assert.equal(await page.getByRole('menuitem', { name: 'Archive requirement', exact: true }).isDisabled(), true)
+  requirement.status = 'cancelled' // Mock a terminal requirement before testing archive failure.
+  await page.goto(`${origin}/?project=alpha&requirement=example&view=requirements`)
   await card.getByRole('button', { name: 'Actions', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Archive requirement', exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: 'Archive requirement', exact: true })
@@ -245,10 +256,12 @@ try {
   await confirmation.waitFor({ state: 'hidden' })
   await expectRequirementFlash()
   await modalClear.click()
+  const commandId = requirementWrites[2].body.command_id
+  assert.match(commandId, /^[0-9a-f-]{36}$/)
   assert.deepEqual(requirementWrites, [
     { method: 'PATCH', body: { title: 'Draft title' } },
     { method: 'PATCH', body: { priority: 2 } },
-    { method: 'PATCH', body: { status: 'analyzed' } },
+    { method: 'POST', body: { command_id: commandId, expected_sequence: 1, to_status: 'analyzing' } },
     { method: 'DELETE', body: null },
   ])
   assert.deepEqual(errors, [])

@@ -4,7 +4,7 @@ import type { RequirementOverview } from '@/types/requirements'
 import { planningRequirementGroups } from './planningRequirements'
 
 const requirement = (id: string, parent_id: string | null = null, overrides: Partial<RequirementOverview> = {}) => ({
-  id, parent_id, project_id: 'p1', title: id, status: 'draft', archived_at: null,
+  id, parent_id, project_id: 'p1', title: id, status: 'waiting_analysis', archived_at: null,
   project: { id: 'p1', name: 'Project', slug: 'project', status: 'active' },
   // Deliberately includes already scheduled work; never use this to preview an addition.
   workload: { task_count: 100, estimate: { remaining: { expected: 9999 } } },
@@ -17,10 +17,10 @@ const task = (id: string, requirement_id: string, overrides = {}) => parseTask({
 })!
 
 describe('planning requirement preview', () => {
-  it('includes draft, analyzed and active descendants, counting each pending task once', () => {
+  it('includes open descendants, counting each pending task once', () => {
     const { groups, ungrouped } = planningRequirementGroups([
-      requirement('root'), requirement('child', 'root', { status: 'analyzed' }),
-      requirement('leaf', 'child', { status: 'active' }),
+      requirement('root'), requirement('child', 'root', { status: 'analyzing' }),
+      requirement('leaf', 'child', { status: 'executing' }),
     ], [task('a', 'leaf'), task('b', 'leaf', { status: 'in_progress', estimate: null })])
     expect(groups[0]).toMatchObject({ pendingCount: 2, estimatedMinutes: 30, unestimatedCount: 1 })
     expect(groups[0].children[0].children[0].tasks.map((row) => row.id)).toEqual(['a', 'b'])

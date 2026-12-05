@@ -1,7 +1,21 @@
+import { hasLifecycleFields, invalidLifecycleResponse } from './requirementLifecycleResponse'
 import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type { Task } from '@/types/tasks'
 import type { Requirement, RequirementCreateInput, RequirementByIdDetail, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementSort } from '@/types/requirements'
+
+// A legacy response cannot safely drive a sequence-checked command or a tracking display.
+async function detail<T extends Requirement>(response: Promise<DataResponse<T>>) {
+  const body = await response
+  if (!hasLifecycleFields(body?.data)) invalidLifecycleResponse()
+  return body
+}
+
+async function list<T extends Requirement>(response: Promise<ListResponse<T>>) {
+  const body = await response
+  if (!Array.isArray(body?.data) || !body.data.every(hasLifecycleFields)) invalidLifecycleResponse()
+  return body
+}
 
 function collectionPath(slug: string) {
   return `/projects/${encodeURIComponent(slug)}/requirements`
@@ -16,7 +30,7 @@ export function listRequirementOverview(signal?: AbortSignal, sort?: Requirement
   if (sort) params.set('sort', sort)
   if (parentId) params.set('parent_id', parentId)
   const query = params.size ? `?${params}` : ''
-  return api.get<ListResponse<RequirementOverview>>(`/requirements${query}`, signal)
+  return list(api.get<ListResponse<RequirementOverview>>(`/requirements${query}`, signal))
 }
 
 export type RequirementScheduleResult = {
@@ -38,19 +52,19 @@ export function listRequirements(slug: string, signal?: AbortSignal, parentId?: 
   if (parentId) params.set('parent_id', parentId)
   if (sort) params.set('sort', sort)
   const query = params.size ? `?${params}` : ''
-  return api.get<ListResponse<Requirement>>(`${collectionPath(slug)}${query}`, signal)
+  return list(api.get<ListResponse<Requirement>>(`${collectionPath(slug)}${query}`, signal))
 }
 
 export function getRequirement(slug: string, id: string, signal?: AbortSignal) {
-  return api.get<DataResponse<RequirementDetail>>(requirementPath(slug, id), signal)
+  return detail(api.get<DataResponse<RequirementDetail>>(requirementPath(slug, id), signal))
 }
 
 export function createRequirement(slug: string, input: RequirementCreateInput) {
-  return api.post<DataResponse<RequirementDetail>>(collectionPath(slug), input)
+  return detail(api.post<DataResponse<RequirementDetail>>(collectionPath(slug), input))
 }
 
 export function updateRequirement(slug: string, id: string, input: RequirementUpdateInput) {
-  return api.patch<DataResponse<RequirementDetail>>(requirementPath(slug, id), input)
+  return detail(api.patch<DataResponse<RequirementDetail>>(requirementPath(slug, id), input))
 }
 
 export function archiveRequirement(slug: string, id: string) {
@@ -58,5 +72,5 @@ export function archiveRequirement(slug: string, id: string) {
 }
 
 export function getRequirementById(id: string, signal?: AbortSignal) {
-  return api.get<DataResponse<RequirementByIdDetail>>(`/requirements/${encodeURIComponent(id)}`, signal)
+  return detail(api.get<DataResponse<RequirementByIdDetail>>(`/requirements/${encodeURIComponent(id)}`, signal))
 }

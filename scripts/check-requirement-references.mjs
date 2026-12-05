@@ -87,7 +87,9 @@ try {
   const title = (id) => id === active ? 'Resolved login' : id === archived ? 'Archived login' : id
   const detail = (id) => ({
     id, project_id: project.id, title: title(id), description: `Body for ${id}`,
-    parent_id: null, child_count: 0, priority: 3, status: 'draft', documents: [],
+    parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', documents: [],
+    status_sequence: 1,
+    tracking: { kind: 'leaf', as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z', effective_minutes: 0, estimate: null },
     archived_at: id === archived ? '2026-10-01T00:00:00Z' : null,
     inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
     workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
@@ -126,8 +128,9 @@ try {
       }
       assert.equal(request.method(), 'GET', `Unexpected write: ${path}`)
       reads.push(path)
+      const [, , id, detailSection] = path.split('/')
+      if (path.startsWith('/requirements/') && detailSection === 'status-log') return route.fulfill({ json: { data: { requirement_id: id, status: 'waiting_analysis', status_sequence: 1, as_of: '2026-10-01T00:00:00Z', effective_minutes: 0, entries: [] } } })
       if (path.startsWith('/requirements/')) {
-        const id = path.split('/').at(-1)
         if (id === 'gone') return route.fulfill({ status: 404, json: { error: 'not_found', message: 'Requirement not found' } })
         return route.fulfill({ json: { data: detail(id) } })
       }
@@ -213,7 +216,8 @@ try {
   await page.getByText(`Body for ${archived}`, { exact: true }).waitFor()
   await page.getByText('This requirement is archived and is read-only.').waitFor()
   await page.goBack()
-  assert.deepEqual(reads, [`/requirements/${active}`, `/requirements/${archived}`])
+  assert.deepEqual(reads.filter((path) => path.split('/').length === 3), [`/requirements/${active}`, `/requirements/${archived}`])
+  assert.ok(reads.every((path) => new RegExp(`^/requirements/(?:${active}|${archived})(?:/status-log)?$`).test(path)))
 
   const count = batches.length
   await page.locator('#toggle').click()

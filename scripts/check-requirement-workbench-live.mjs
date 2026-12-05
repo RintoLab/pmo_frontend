@@ -1,0 +1,288 @@
+// Called by scripts/fixtures/requirement_workbench_live_test.exs with an isolated Phoenix test DB.
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+import { createServer } from 'vite'
+
+const [port, parent, branch, leaf, archived, report, known, scenariosJson] = process.argv.slice(2)
+assert.match(port, /^\d{1,5}$/)
+const target = `http://127.0.0.1:${port}`
+const server = await createServer({ mode: 'test', cacheDir: 'node_modules/.vite-req-workbench-live',
+  server: { host: '127.0.0.1', hmr: false, watch: null, proxy: { '/api': { target, changeOrigin: true } } } })
+let browser
+try {
+  await server.listen()
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+  const base = server.resolvedUrls.local[0]
+  const dir = process.env.REQUIREMENT_WORKBENCH_SCREENSHOTS
+  if (dir) await mkdir(dir, { recursive: true })
+  async function scenario(name, width, height) {
+    const page = await browser.newPage({ viewport: { width, height }, locale: 'en-US', reducedMotion: 'reduce' })
+    page.setDefaultTimeout(9000)
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.routeWebSocket('**/socket/**', () => {})
+    await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
+    const shot = (view) => dir && page.screenshot({ path: join(dir, `rinto-125-v14-${name}-${view}.png`) })
+    const rail = page.locator('#workbench-context')
+    const search = rail.getByRole('searchbox', { name: 'Search requirements by name' })
+    const link = (id) => page.locator(`[data-requirement-link="${id}"]`)
+    const scroll = page.locator('[data-requirement-list-scroll]')
+    const filterToggle = page.getByRole('button', { name: 'Filters', exact: true })
+    await page.goto(base)
+    if (name === 'mobile') {
+      assert.equal(await filterToggle.getAttribute('aria-expanded'), 'false')
+      await filterToggle.click()
+    }
+    await search.fill('Workbook').catch(async error => { throw new Error(`${page.url()}\n${await page.locator('body').innerText()}\n${errors.join('\n')}`, { cause: error }) })
+    await page.waitForURL((url) => url.searchParams.get('q') === 'Workbook')
+    await rail.getByRole('button', { name: 'Filter by status', exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'Waiting for analysis', exact: true }).click()
+    await page.waitForURL((url) => url.searchParams.get('status') === 'waiting_analysis' && url.searchParams.get('q') === 'Workbook').catch(async error => {
+      await shot('filter-debug')
+      throw new Error(`${page.url()} / ${await search.inputValue()} / ${await rail.getByRole('button', { name: 'Filter by status', exact: true }).textContent()}`, { cause: error })
+    })
+    await rail.getByRole('button', { name: 'Sort requirements', exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'Created: newest first', exact: true }).click()
+    if (name === 'mobile') await filterToggle.click()
+    const url = new URL(page.url())
+    assert.equal(url.searchParams.get('q'), 'Workbook')
+    assert.equal(url.searchParams.get('status'), 'waiting_analysis')
+    const expandParent = page.getByRole('button', { name: 'Expand Workbook parent', exact: true })
+    const expandBranch = page.getByRole('button', { name: 'Expand Workbook branch', exact: true })
+    await expandParent.press('Enter')
+    await expandBranch.press('Enter')
+    await link(leaf).scrollIntoViewIfNeeded()
+    const start = await scroll.evaluate(node => node.scrollTop)
+    assert.ok(start > 0)
+    assert.equal(await link(leaf).count(), 1)
+    await shot('tree')
+    await link(leaf).press('Enter')
+    await page.waitForURL(`**/requirements/${leaf}`)
+    const article = page.getByRole('article')
+    await article.getByRole('heading', { name: 'Workbook delivery leaf' }).waitFor()
+    await article.getByText('Stored requirement description.', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('dialog').count(), 0)
+    await article.getByText('Status log', { exact: true }).click()
+    await article.getByText('#1', { exact: true }).waitFor()
+    await shot('detail')
+    await article.getByRole('button', { name: 'Back to requirements', exact: true }).click()
+    await page.waitForURL(url.href)
+    assert.ok(await link(leaf).evaluate(node => node === document.activeElement))
+    assert.equal(await scroll.evaluate(node => node.scrollTop), start)
+    await page.getByRole('button', { name: 'Collapse Workbook branch', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Collapse Workbook parent', exact: true }).waitFor()
+    if (name === 'mobile') await filterToggle.click()
+    assert.equal(await search.inputValue(), 'Workbook')
+    if (name === 'mobile') await filterToggle.click()
+    await link(leaf).press('Enter')
+    await page.waitForURL(`**/requirements/${leaf}`)
+    await page.goBack()
+    await page.waitForURL(url.href)
+    assert.ok(await link(leaf).evaluate(node => node === document.activeElement))
+    assert.equal(await scroll.evaluate(node => node.scrollTop), start)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    assert.deepEqual(errors, [])
+    console.log(`PASS ${name}: filter, two levels, independent by-ID route, explicit return and browser Back restore ${start}px and original link focus.`)
+    await page.close()
+  }
+  await scenario('desktop', 1360, 900)
+  await scenario('mobile', 390, 844)
+
+  async function verifyUnestimated() {
+    const title = '报表能力交付'
+    const expected = ['标记金额差异', '核验导出数据']
+    const context = async (viewport) => {
+      const page = await browser.newPage({ locale: 'zh-CN', viewport, reducedMotion: 'reduce' })
+      page.setDefaultTimeout(9000)
+      await page.routeWebSocket('**/socket/**', () => {})
+      await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
+      return page
+    }
+    const shot = (page, name) => dir && page.screenshot({ path: join(dir, `rinto-125-v14-${name}.png`) })
+    const checkList = async (page) => {
+      const article = page.getByRole('article')
+      await article.getByRole('heading', { name: '未估叶子', level: 3, exact: true }).waitFor()
+      for (const name of expected) await article.getByRole('button', { name, exact: true }).waitFor()
+      assert.equal(await article.getByRole('button', { name: /导出可读报表|旧格式兼容|异常数据处理/ }).count(), 0)
+    }
+
+    const mobile = await context({ width: 390, height: 844 })
+    await mobile.goto(base)
+    const row = mobile.locator(`[data-requirement-link="${report}"]:not([data-requirement-destination])`)
+    await row.waitFor()
+    const rowContent = row.locator('..')
+    await rowContent.getByText('实际 / 已知预估小计（分）', { exact: true }).waitFor()
+    await row.click()
+    const article = mobile.getByRole('article')
+    const hint = article.getByText('超已知预估 22 分', { exact: true })
+    await hint.waitFor()
+    await article.getByText('实际 / 已知预估小计（分）', { exact: true }).waitFor()
+    await article.getByText('(40/80/150)', { exact: true }).waitFor()
+    const gap = article.getByRole('button', { name: '未估叶子：2', exact: true })
+    const children = article.getByRole('button', { name: '子需求 · 4', exact: true })
+    await Promise.all([gap.waitFor(), children.waitFor()])
+    assert.equal(await mobile.locator('#workbench-context').isVisible(), false)
+    for (const locator of [hint, children, gap]) {
+      const box = await locator.boundingBox()
+      assert.ok(box && box.y >= 0 && box.y + box.height < 844, 'summary actions must be visible in the first viewport')
+    }
+    await shot(mobile, 'mobile-parent-summary')
+    await gap.click()
+    await checkList(mobile)
+    await shot(mobile, 'mobile-parent-unestimated')
+    await children.click()
+    for (const name of ['导出可读报表', '核验导出数据', '异常数据处理', '旧格式兼容']) {
+      await article.getByRole('link', { name: new RegExp(name) }).waitFor()
+    }
+    assert.equal(await article.getByRole('link', { name: /标记金额差异/ }).count(), 0, 'the all-children view lists direct children')
+    await article.getByRole('link', { name: /导出可读报表/ }).click()
+    await mobile.waitForURL(`**/requirements/${known}`)
+    await article.getByText('难度：5', { exact: true }).waitFor()
+    assert.equal(await mobile.locator('#workbench-context').isVisible(), false)
+    await mobile.close()
+
+    const desktop = await context({ width: 1360, height: 900 })
+    await desktop.goto(base)
+    const target = desktop.getByRole('link', { name: `查看「${title}」的 2 个未估叶子`, exact: true })
+    const parentLink = desktop.getByRole('link', { name: new RegExp(`^${title}`) })
+    assert.equal(await parentLink.getByRole('link').count(), 0, 'the shortcut is not nested inside the title link')
+    await target.click()
+    await desktop.waitForURL((url) => url.pathname.endsWith(`/${report}`) && url.searchParams.get('view') === 'unestimated')
+    await checkList(desktop)
+    await desktop.getByRole('button', { name: '返回需求列表', exact: true }).click()
+    await desktop.waitForURL(base)
+    assert.ok(await target.evaluate((node) => node === document.activeElement), 'return focus to the actual shortcut')
+    await desktop.keyboard.press('Enter')
+    await checkList(desktop)
+    await shot(desktop, 'desktop-list-unestimated')
+    await desktop.getByRole('button', { name: '返回需求列表', exact: true }).click()
+    await desktop.waitForURL(base)
+    await parentLink.click()
+    await desktop.getByText('按日期范围导出报表，保持字段与源数据一致。', { exact: true }).waitFor()
+    assert.equal(new URL(desktop.url()).searchParams.get('view'), null)
+    await desktop.close()
+    console.log('PASS v14 refinements: mobile first-screen budget / direct children / difficulty; list gap shortcut by click and Enter; both entries show only the two open unestimated leaves.')
+  }
+
+  await verifyUnestimated()
+
+  const api = async (path, body) => {
+    const response = await fetch(`${target}/api/v1${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer test-actor-token', ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body && JSON.stringify(body),
+    })
+    assert.equal(response.status, 200, path)
+    return (await response.json()).data
+  }
+  async function mcpTracking(id) {
+    const version = '2026-07-28'
+    const name = 'requirement_tracking'
+    const response = await fetch(`http://localhost:${port}/mcp`, { method: 'POST', headers: {
+      Authorization: `Bearer ${process.env.FIXTURE_READ_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': version, 'Mcp-Method': 'tools/call', 'Mcp-Name': name,
+    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { id },
+      _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {} } } }) })
+    assert.equal(response.status, 200)
+    return JSON.parse((await response.json()).result.content[0].text)
+  }
+  for (const fixture of JSON.parse(scenariosJson)) {
+    const overviewPath = `/requirements/${fixture.parent}`
+    const minutes = fixture.estimated ? 100 : 40
+    const readComparison = async (completed) => {
+      const [tracking, detail, rows, mcp] = await Promise.all([
+        api(`${overviewPath}/tracking`), api(overviewPath), api('/requirements?parent_id=all'), mcpTracking(fixture.parent),
+      ])
+      assert.equal(detail.status, 'waiting_analysis')
+      for (const value of [detail.tracking, rows.find(row => row.id === fixture.parent).tracking, mcp]) assert.deepEqual(value, tracking)
+      assert.equal(tracking.kind, 'aggregate')
+      assert.equal(tracking.effective_minutes, 60)
+      assert.equal(tracking.missing_estimates, fixture.estimated ? 0 : 1)
+      assert.equal(tracking.total_leaves, 2)
+      assert.equal(tracking.completed_leaves, completed)
+      assert.deepEqual(tracking.estimate, { optimistic: minutes, likely: minutes, pessimistic: minutes, expected: minutes })
+      return tracking
+    }
+    const views = await Promise.all([[1360, 900], [390, 844]].map(async ([width, height]) => {
+      const page = await browser.newPage({ viewport: { width, height }, locale: 'zh-CN', reducedMotion: 'reduce' })
+      page.setDefaultTimeout(9000)
+      await page.routeWebSocket('**/socket/**', () => {})
+      await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
+      return { page, width }
+    }))
+    const visit = async ({ page, width }, completed) => {
+      const marker = page.locator(`[data-requirement-link="${fixture.parent}"]:not([data-requirement-destination])`)
+      await page.goto(base)
+      await marker.waitFor()
+      const listRow = marker.locator('..')
+      await listRow.getByText(`60 / ${minutes}`, { exact: false }).last().waitFor()
+      if (!fixture.estimated) {
+        await listRow.getByText(width === 390 ? '实际 / 已知预估小计（分）' : '· 已知预估小计', { exact: true }).waitFor()
+      }
+      await marker.click()
+      const summary = width === 390 ? page.getByRole('article') : page.locator('#workbench-context')
+      await summary.getByText(`60 / ${minutes}`, { exact: false }).last().waitFor()
+      await summary.getByText(`子项 ${completed}/2 已完成`, { exact: true }).waitFor()
+      await summary.getByText(fixture.estimated ? '实际 / 全程预估（分）' : '实际 / 已知预估小计（分）', { exact: true }).waitFor()
+      assert.equal(await summary.locator('[data-slot="requirement-budget-bar"]').isVisible(), true)
+      if (fixture.estimated) {
+        assert.equal(await summary.getByText(/超.*预估/).count(), 0)
+      } else {
+        await summary.getByText('超已知预估 20 分', { exact: true }).waitFor()
+        const gap = summary.getByRole('button', { name: '未估叶子：1', exact: true })
+        await gap.click()
+        const result = page.getByRole('article').getByRole('button', { name: 'A · 已用 60 分', exact: true })
+        await result.waitFor()
+        if (completed) await result.locator('..').getByText('已完成', { exact: true }).waitFor()
+        assert.equal(await page.getByRole('article').getByRole('button', { name: 'B · 预估 40 分', exact: true }).count(), 0)
+      }
+      if (dir) await page.screenshot({ path: join(dir, `rinto-125-v018-${fixture.layout}-${fixture.estimated ? 'full' : 'partial'}-${width}-${completed ? 'after' : 'before'}.png`) })
+      if (!fixture.estimated) {
+        await page.getByRole('article').getByRole('button', { name: 'A · 已用 60 分', exact: true }).click()
+        await page.waitForURL(`**/requirements/${fixture.a}`)
+        await page.getByRole('heading', { level: 1, name: 'A · 已用 60 分', exact: true }).waitFor()
+      }
+    }
+    const before = await readComparison(0)
+    for (const view of views) await visit(view, 0)
+    await api(`/requirements/${fixture.a}/transitions`, { command_id: crypto.randomUUID(), expected_sequence: 6, to_status: 'completed' })
+    const after = await readComparison(1)
+    assert.equal(after.as_of, before.as_of, 'the observation cutoff must not advance')
+    for (const view of views) { await visit(view, 1); await view.page.close() }
+    console.log(`PASS v0.18: ${fixture.name} 60 / ${minutes} before and after A completes, progress 0/2 → 1/2${fixture.estimated ? '' : ', A remains in both missing lists'}.`)
+  }
+
+  const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' })
+  page.setDefaultTimeout(9000)
+  await page.routeWebSocket('**/socket/**', () => {})
+  await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
+  await page.goto(new URL(`r/requirement/${parent}`, base).href)
+  await page.waitForURL(`**/requirements/${parent}`)
+  const rail = page.locator('#workbench-context')
+  await rail.getByRole('button', { name: /Sub-requirements · 1/ }).click()
+  await page.getByRole('article').getByRole('link', { name: /Workbook branch/ }).click()
+  await page.waitForURL(`**/requirements/${branch}`)
+  await rail.getByRole('button', { name: /Sub-requirements · 1/ }).click()
+  await page.getByRole('article').getByRole('link', { name: /Workbook delivery leaf/ }).click()
+  await page.waitForURL(`**/requirements/${leaf}`)
+  await page.getByRole('button', { name: 'Edit description', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Updated through the v14 page and persisted.')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Updated through the v14 page and persisted.', { exact: true }).waitFor()
+  await rail.getByRole('button', { name: 'Change status: Waiting for analysis', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Analyzing', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
+  await rail.getByRole('button', { name: 'Change status: Analyzing', exact: true }).waitFor()
+  await page.getByText('Status log', { exact: true }).click()
+  await page.getByText('#2', { exact: true }).waitFor()
+  await page.goto(new URL(`requirements/${archived}`, base).href)
+  await page.getByRole('heading', { name: 'Archived audit fixture' }).waitFor()
+  await page.getByText('This requirement is archived and is read-only.', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: /Edit title|Edit description|Change status:/ }).count(), 0)
+  console.log('PASS: stable link, child view, metadata edit, transition and archived read-only guard verified over Phoenix HTTP.')
+} finally {
+  await browser?.close()
+  await server.close()
+}

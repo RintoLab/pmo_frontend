@@ -1,13 +1,15 @@
 import type { ProjectSummary } from '@/types/api'
 import type { TaskPriority } from '@/types/tasks'
+import type { RequirementStatus, RequirementTracking } from './requirementLifecycle'
 import type { Document } from '@/types/docs'
 
 export type RequirementSort = 'created' | 'updated' | 'priority'
 
 export type RequirementProject = Pick<ProjectSummary, 'id' | 'slug' | 'name' | 'status'>
-export type RequirementStatus = 'draft' | 'analyzed' | 'active' | 'completed' | 'cancelled'
+export type { RequirementStatus } from './requirementLifecycle'
 export type RequirementOverview = Requirement & { project: RequirementProject }
 export type RequirementByIdDetail = Requirement & {
+  project?: RequirementProject
   documents: Document[]
   multica_issues: { issue_id: string; url: string | null }[]
 }
@@ -23,6 +25,8 @@ export interface Requirement {
   title: string
   description: string
   status: RequirementStatus
+  status_sequence: number
+  tracking: RequirementTracking
   stage: 'spec' | 'plan' | 'task' | null
   archived_at: string | null
   inserted_at: string
@@ -35,7 +39,7 @@ export interface RequirementInput {
   description: string
 }
 
-export type RequirementUpdateInput = Partial<RequirementInput> & { status?: 'draft' | 'analyzed' | 'active' | 'completed' }
+export type RequirementUpdateInput = Partial<RequirementInput> & { status?: never }
 
 /** Parent assignment is supported on creation only. */
 export type RequirementCreateInput = RequirementInput & { parent_id?: string | null }

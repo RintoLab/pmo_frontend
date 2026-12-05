@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Folder, Plus, Search } from 'lucide-react'
 import { listProjects } from '@/api/projects'
@@ -17,21 +17,32 @@ import { useI18n } from '@/i18n/context'
 import { loadRequirementSort, saveRequirementSort, requirementSortOptions } from '@/lib/requirementSort'
 import { RequirementForm } from './RequirementForm'
 import { RequirementList } from './RequirementList'
+import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
+import { RequirementWorkbenchTree } from './RequirementWorkbenchTree'
+import type { OpenRequirement } from './requirementWorkspaceLocation'
 
-const statuses = ['draft', 'analyzed', 'active', 'completed', 'cancelled'] as const
+import { requirementStatuses as statuses } from '@/types/requirementLifecycle'
 
-export function RequirementListPage({ embedded = false }: { embedded?: boolean }) {
+export type RequirementListWorkbench = { active: boolean; search: string; openRequirement: OpenRequirement }
+
+export function RequirementListPage({ embedded = false, workbench }: { embedded?: boolean; workbench?: RequirementListWorkbench }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [routeParams, setSearchParams] = useSearchParams()
+  const searchParams = workbench ? new URLSearchParams(workbench.search) : routeParams
+  const useAll = !!workbench
+  const latestWorkbenchSearch = useRef(workbench?.search ?? '')
+  useLayoutEffect(() => {
+    if (workbench?.active) latestWorkbenchSearch.current = workbench.search
+  }, [workbench?.active, workbench?.search])
   const projectSlug = searchParams.get('project') ?? ''
   const status = statuses.find((value) => value === searchParams.get('status')) ?? ''
   const titleQuery = searchParams.get('q') ?? ''
   const [sort, setSort] = useState(loadRequirementSort)
   const query = useAsync(async (signal) => {
-    const [requirements, projects] = await Promise.all([listRequirementOverview(signal, sort), listProjects(signal)])
+    const [requirements, projects] = await Promise.all([listRequirementOverview(signal, sort, useAll ? 'all' : undefined), listProjects(signal)])
     return { requirements: requirements.data, projects: projects.data }
-  }, [cards.revision, sort])
+  }, [cards.revision, sort, useAll])
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [createProjectSlug, setCreateProjectSlug] = useState('')
@@ -46,11 +57,12 @@ export function RequirementListPage({ embedded = false }: { embedded?: boolean }
     return (query.data?.requirements ?? []).flatMap((requirement) => {
       const project = requirement.project
       if (projectSlug && project.slug !== projectSlug && project.id !== projectSlug) return []
+      if (useAll && !status && !search && requirement.parent_id) return []
       if (status && requirement.status !== status) return []
       if (search && !requirement.title.toLocaleLowerCase().includes(search)) return []
       return [{ requirement, project }]
     })
-  }, [query.data, projectSlug, status, titleQuery])
+  }, [query.data, projectSlug, status, titleQuery, useAll])
 
 
   function updateFilters(project: string, nextStatus: string, q = titleQuery) {
@@ -62,8 +74,18 @@ export function RequirementListPage({ embedded = false }: { embedded?: boolean }
     setSearchParams(params, { replace: true })
   }
 
+  // A dropdown can finish an interaction with an earlier render's callback. Change only its own field.
+  function updateWorkbenchFilter(field: 'q' | 'status', value: string) {
+    const next = new URLSearchParams(latestWorkbenchSearch.current)
+    if (value) next.set(field, value)
+    else next.delete(field)
+    latestWorkbenchSearch.current = next.toString()
+    setSearchParams(next, { replace: true })
+  }
+
   function openCreate() {
-    setCreateProjectSlug(activeProjects.find((project) => project.slug === projectSlug || project.id === projectSlug)?.slug ?? '')
+    if (workbench) setCreateProjectSlug('')
+    else setCreateProjectSlug(activeProjects.find((project) => project.slug === projectSlug || project.id === projectSlug)?.slug ?? '')
     setCreating(true)
   }
 
@@ -81,6 +103,47 @@ export function RequirementListPage({ embedded = false }: { embedded?: boolean }
       }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} />
     </div>
   }
+
+  const createModal = <Modal open={creating} title={t('requirements.new')} onClose={() => !busy && setCreating(false)}>
+      {creating ? <div className="space-y-4">
+        <Field label={t('requirements.meta.project')}>
+          <Select aria-label={t('requirements.meta.project')} value={createProjectSlug} disabled={busy} onValueChange={setCreateProjectSlug} options={[
+            { value: '', label: t('requirements.list.selectProject') },
+            ...activeProjects.map((project) => ({ value: project.slug, label: project.name })),
+          ]} />
+        </Field>
+        <RequirementForm creating initial={{ title: '', description: '' }} submitDisabled={!selectedProject} onBusyChange={setBusy} onCancel={() => setCreating(false)} onSubmit={async (input) => {
+          if (!selectedProject) return
+          const { data } = await createRequirement(selectedProject.slug, input)
+          setCreating(false)
+          cards.changed()
+          cards.open({ slug: selectedProject.slug, id: data.id, title: data.title })
+        }} />
+      </div> : null}
+    </Modal>
+
+  if (workbench) return <div className="min-w-0">
+    {workbench.active ? <WorkbenchPanel><div className="space-y-3 px-3 py-3">
+      <Input type="search" aria-label={t('requirements.list.search')} placeholder={t('requirements.list.search')} value={titleQuery} onChange={(event) => updateWorkbenchFilter('q', event.target.value)} />
+      <Field label={t('requirements.list.status')}><Select aria-label={t('requirements.list.status')} value={status} onValueChange={(value) => updateWorkbenchFilter('status', value)} options={[
+        { value: '', label: t('requirements.list.allStatuses') }, ...statuses.map((value) => ({ value, label: t(`requirements.status.${value}`) })),
+      ]} /></Field>
+      <Field label={t('requirements.list.sort')}><Select aria-label={t('requirements.list.sort')} value={sort} onValueChange={(value) => {
+        const next = requirementSortOptions.find((option) => option === value)
+        if (next) { setSort(next); saveRequirementSort(next) }
+      }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} /></Field>
+    </div></WorkbenchPanel> : null}
+    <RequirementWorkbenchTree rows={items.map(({ requirement }) => requirement)}
+      all={(query.data?.requirements ?? []).filter(({ project }) => !projectSlug || project.slug === projectSlug || project.id === projectSlug)}
+      filtered={!!(status || titleQuery.trim())} onOpen={workbench.openRequirement}
+      actions={<Button variant="primary" size="sm" disabled={!activeProjects.length} onClick={openCreate}><Plus aria-hidden className="size-3.5" />{t('requirements.new')}</Button>} />
+    {workbench.active ? createModal : null}
+    {query.error ? <Alert variant="error" title={t('common.loadFailed')}>{query.error.summary}<Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert> : null}
+    {query.status === 'loading' && !query.data ? <Spinner /> : null}
+    {query.status === 'success' && items.length === 0 ? <div className="p-5"><EmptyState
+      title={t(query.data.requirements.length ? 'requirements.list.noMatches' : 'requirements.emptyTitle')}
+      action={projectSlug || status || titleQuery ? <Button onClick={() => updateFilters('', '', '')}>{t('requirements.list.clearFilters')}</Button> : undefined} /></div> : null}
+  </div>
 
   return <div className="flex flex-col gap-5">
     {embedded ? <div className="flex flex-wrap items-center justify-between gap-3">
@@ -117,22 +180,6 @@ export function RequirementListPage({ embedded = false }: { embedded?: boolean }
       />}
       {activeProjects.length === 0 ? <p className="text-sm text-muted-foreground">{t('requirements.list.noActiveProjects')}</p> : null}
     </> : null}
-    <Modal open={creating} title={t('requirements.new')} onClose={() => !busy && setCreating(false)}>
-      {creating ? <div className="space-y-4">
-        <Field label={t('requirements.meta.project')}>
-          <Select aria-label={t('requirements.meta.project')} value={createProjectSlug} disabled={busy} onValueChange={setCreateProjectSlug} options={[
-            { value: '', label: t('requirements.list.selectProject') },
-            ...activeProjects.map((project) => ({ value: project.slug, label: project.name })),
-          ]} />
-        </Field>
-        <RequirementForm creating initial={{ title: '', description: '' }} submitDisabled={!selectedProject} onBusyChange={setBusy} onCancel={() => setCreating(false)} onSubmit={async (input) => {
-          if (!selectedProject) return
-          const { data } = await createRequirement(selectedProject.slug, input)
-          setCreating(false)
-          cards.changed()
-          cards.open({ slug: selectedProject.slug, id: data.id, title: data.title })
-        }} />
-      </div> : null}
-    </Modal>
+    {createModal}
   </div>
 }
