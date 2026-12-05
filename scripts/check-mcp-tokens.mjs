@@ -41,6 +41,18 @@ const bulkDirectory = {
     { key: 'resource_template:record', kind: 'resource_template', name: 'record', description: '', aliases: ['project_record'] },
   ],
 }
+const scopedDirectory = {
+  ...directory,
+  tools: [
+    { key: 'tool:fact-list', name: 'fact-list', description: '列出已确认的事实。' },
+    { key: 'tool:sample_scope-list', name: 'sample_scope-list', description: '列出演示条目。', aliases: ['demo_list'] },
+    { key: 'tool:fact-list_candidates-preview', name: 'fact-list_candidates-preview', description: '查看待审核的候选事实。' },
+    { key: 'tool:sample_scope-show', name: 'sample_scope-show', description: '查看演示条目详情。' },
+    ...['legacy_tool', '-leading', 'trailing-'].map(name => ({ key: `tool:${name}`, name })),
+  ].map(tool => ({ kind: 'tool', description: '', aliases: [], ...tool })),
+  resources: [{ kind: 'resource', key: 'resource:project-summary', name: 'project-summary', description: '', aliases: [] }],
+  resource_templates: [{ kind: 'resource_template', key: 'resource:project-record', name: 'project-record', description: '', aliases: [] }],
+}
 // The real-mode browser-issued secrets are used only in memory, against the loopback MCP endpoint.
 async function invoke(token, method, params = {}) {
   const version = '2026-07-28'
@@ -325,6 +337,84 @@ try {
     await page.goBack()
     await page.getByRole('heading', { name: 'MCP Token', exact: true }).waitFor()
     await expectAbsent()
+    fixtureCatalog = scopedDirectory
+    await page.reload()
+    await page.setViewportSize({ width: 1440, height: 1280 })
+    await issue.click()
+    const actor = dialog.getByRole('group', { name: '本人', exact: true }).getByRole('radio').first()
+    await actor.check()
+    const checkbox = (name) => dialog.getByRole('checkbox', { name, exact: true })
+    const fact = checkbox('选择 fact 组全部 2 项工具')
+    const sample = checkbox('选择 sample_scope 组全部 2 项工具')
+    const list = checkbox('fact-list')
+    const candidates = checkbox('fact-list_candidates-preview')
+    const sampleList = checkbox('sample_scope-list')
+    const sampleShow = checkbox('sample_scope-show')
+    const mixed = (locator) => locator.evaluate(node => node.indeterminate)
+    const count = (label) => dialog.getByText(label, { exact: true }).waitFor()
+    const tools = dialog.getByRole('heading', { name: '工具 7', exact: true }).locator('..')
+    const filter = (query) => search.fill(query)
+    const batch = (name) => dialog.getByRole('button', { name, exact: true }).click()
+
+    assert.deepEqual(await tools.getByRole('heading', { level: 4 }).locator('code').allTextContents(), ['fact', 'sample_scope'])
+    assert.deepEqual(await tools.getByRole('listitem').locator('code.block').allTextContents(),
+      ['list', 'list_candidates-preview', 'list', 'show', 'legacy_tool', '-leading', 'trailing-'])
+    await tools.getByRole('heading', { name: '未分组' }).waitFor()
+    assert.equal(await tools.getByRole('checkbox').count(), 9) // No bulk control for the fallback heading.
+    for (const name of ['project-summary', 'project-record']) {
+      assert.equal(await checkbox(name).locator('..').locator('code').textContent(), name)
+    }
+    assert.ok(!await fact.isChecked() && !await mixed(fact))
+    await list.check()
+    assert.ok(!await sampleList.isChecked())
+    assert.ok(await mixed(fact) && !await mixed(sample))
+    await filter('  LIST_CANDIDATES-preview  ')
+    assert.equal(await list.count(), 0)
+    assert.equal(await sample.count(), 0)
+    await count('显示 1 项 · 操作整组 · 已选 1 / 2')
+    await fact.press('Space')
+    assert.ok(await fact.isChecked() && await candidates.isChecked() && !await mixed(fact))
+    await count('已选择 2 项')
+    await filter('tool:fact-list_candidates-preview')
+    await candidates.waitFor()
+    await filter('演示条目详情')
+    await sampleShow.waitFor()
+    await filter('demo_list')
+    await batch('全选匹配项')
+    await count('已选择 3 项')
+    await filter('  FACT  ')
+    assert.ok(await list.isChecked() && await candidates.isChecked())
+    await filter('')
+    assert.ok(await sampleList.isChecked() && !await sampleShow.isChecked() && await mixed(sample))
+    await dialog.getByRole('heading', { name: '工具 7' }).scrollIntoViewIfNeeded()
+    await screenshot('scope-picker-desktop')
+
+    await page.setViewportSize({ width: 320, height: 800 })
+    await filter('list_candidates-preview')
+    await fact.focus()
+    assert.equal(await fact.evaluate((node) => document.getElementById(node.getAttribute('aria-describedby'))?.textContent),
+      '显示 1 项 · 操作整组 · 已选 2 / 2')
+    assert.ok(await tools.evaluate(node => node.scrollWidth <= node.clientWidth), 'The tools panel should not overflow on a narrow screen')
+    await screenshot('scope-picker-mobile-filtered')
+    await fact.press('Space')
+    await count('已选择 1 项')
+    assert.ok(!await fact.isChecked() && !await candidates.isChecked())
+    await batch('全选匹配项')
+    assert.ok(await mixed(fact))
+    await batch('取消选择匹配项')
+    await count('已选择 1 项')
+    await filter('project')
+    assert.equal(await tools.getByRole('heading', { level: 4 }).count(), 0)
+    assert.equal(await tools.getByText('此组没有匹配的能力。', { exact: true }).count(), 1)
+    await filter('list_candidates-preview')
+    await fact.click()
+    await count('已选择 3 项')
+    expectedIssue = { actor_id: await actor.inputValue(), capability_keys: ['tool:sample_scope-list', 'tool:fact-list', 'tool:fact-list_candidates-preview'] }
+    await dialog.getByRole('button', { name: '签发 Token' }).click()
+    await plaintext.waitFor()
+    assert.deepEqual(fixtureRows[0].capability_keys, expectedIssue.capability_keys)
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+
     for (const [status, message] of [
       [404, '未找到 MCP Token 管理接口。请检查前后端版本是否匹配。'],
       [401, '需要有效的 PMO 网页凭据。业务 MCP Token 不能用于管理。'],
