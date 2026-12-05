@@ -1,0 +1,10 @@
+# RINTO-154: Fact revision review
+
+Contract: RINTO-148 《事实契约 v2》, approved in comment `01a242a3-d3ae-740c-b161-4ee0f657ea0d`. Approval API baseline: [pmo_backend #50](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/50), merged at `372028a5bd79a09fd5109841d75f18a28d78f80e`.
+
+- Fact details retain the read-only comparison and the `evidence` bookmark. **Open candidate review** opens `/facts?fact=<fact-id>&review=<revision-id>`. The same route is used by the paired Fact Feishu card change. Load this frontend before enabling the matching card renderer. No new runtime setting is required; the card uses the existing backend `RINTO_FRONTEND_ORIGIN`.
+- A review link pins a revision. The page reads the backend approval projection without caching and distinguishes current confirmed, current pending, historical confirmed, superseded and rejected. Its live pointer links deliberately navigate to other revisions; refreshing or receiving a conflict never implicitly changes the target.
+- Actions use the ordinary bearer transport: `fact.confirm` (`confirm`, with the displayed base), `fact.reject` (`reject`), `fact.request_exploration` (`explorations`). After a 409 the page rereads the same target and does not replay the action. Exploration requires a question, preserves the request key on an ambiguous retry of the same question in the open view, and does not decide the revision.
+- New Fact cards are links, not direct writes. Already-sent cards keep the existing scoped confirmation callback; server-side version checks still apply. Habit and Skill card behavior is unchanged.
+
+Verification: `pnpm lint`, `pnpm test`, `pnpm build`, then `node scripts/check-knowledge-confirmation.mjs`. The browser script serves the production build and an HTTP fixture on loopback and exercises desktop and 390px wide Chromium. Set `WORKBENCH_SCREENSHOTS` to an existing directory to save screenshots. The companion backend PR exercises the actual Fact receipt, rendered Feishu payload (stubbed outbound), protected approval read and legacy callback against an isolated database. No real Feishu card, production data or automation is required.

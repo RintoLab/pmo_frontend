@@ -1,26 +1,23 @@
-import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, GitCompareArrows, History, Stamp } from 'lucide-react'
-import { confirmFact, getKnowledge, listKnowledge, type Fact, type FactRevision } from '@/api/knowledge'
+import { getKnowledge, listKnowledge, type Fact, type FactRevision } from '@/api/knowledge'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { PageHeader } from '@/components/PageHeader'
-import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Field, Select } from '@/components/ui/field'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import {
-  AuditEvent, ConfirmationFeedback, Disclosure, KnowledgeError, KnowledgeLoading, RecordChanges, RecordLabels,
-  RecordSection, RecordBody, RevisionId, SourceDetails, TimeStamp,
+  AuditEvent, Disclosure, KnowledgeError, KnowledgeLoading, RecordChanges, RecordLabels,
+  RecordSection, RecordBody, RecordText, RevisionId, SourceDetails, TimeStamp,
 } from './KnowledgeUI'
 import { LibraryFilterPanel, LibraryResults } from './LibraryFilters'
 import { useLibraryFilters } from './useLibraryFilters'
 import { LibraryPanel } from './LibraryPanel'
-import { useConfirmationAction } from './useConfirmationAction'
+import { FactReview } from './FactReview'
 
 function factsUrl(params: URLSearchParams) {
   return params.size ? `/facts?${params}` : '/facts'
@@ -30,6 +27,7 @@ function factListUrl(params: URLSearchParams) {
   const next = new URLSearchParams(params)
   next.delete('fact')
   next.delete('evidence')
+  next.delete('review')
   return factsUrl(next)
 }
 
@@ -96,22 +94,27 @@ function RevisionDetails({ revision }: { revision: FactRevision }) {
   )
 }
 
-/** 对比面板：A=当前结论（中性），B=待确认候选（主色高亮）。窄屏上下排列时各自保留 A/B 标签。 */
-function ComparisonPane({ side, revision, field }: { side: 'A' | 'B'; revision: FactRevision | null; field: 'statement' | 'evidence' }) {
+const comparisonFields = {
+  subject: 'knowledge.review.subject',
+  applies_to: 'knowledge.fact.appliesTo',
+  statement: 'knowledge.fact.statement',
+  evidence: 'knowledge.fact.evidence',
+} as const
+
+function ComparisonPane({ current, revision, field }: { current: boolean; revision: FactRevision | null; field: keyof typeof comparisonFields }) {
   const t = useT()
-  const isA = side === 'A'
   return (
     <div className={cn(
       'flex min-w-0 flex-col gap-2 border-l-2 px-3 py-2',
-      isA ? 'border-border bg-muted/40' : 'border-primary/40 bg-primary-soft/40',
+      current ? 'border-border bg-muted/40' : 'border-primary/40 bg-primary-soft/40',
     )}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Badge variant={isA ? 'muted' : 'accent'}>{t(isA ? 'knowledge.fact.current' : 'knowledge.fact.candidate')}</Badge>
+        <Badge variant={current ? 'muted' : 'accent'}>{t(current ? 'knowledge.fact.current' : 'knowledge.fact.candidate')}</Badge>
         {revision && <RevisionId id={revision.id} />}
         {revision && <TimeStamp value={revision.proposed_at} />}
       </div>
       {revision
-        ? <RecordBody text={revision[field]} />
+        ? (field === 'statement' || field === 'evidence' ? <RecordBody text={revision[field]} /> : <RecordText text={revision[field]} />)
         : (
           <p className="m-0 rounded-md border border-dashed border-input px-3 py-4 text-center text-sm text-muted-foreground">
             {t('knowledge.fact.noCurrent')}
@@ -131,12 +134,12 @@ function Comparison({ current, candidate }: { current: FactRevision | null; cand
         </h3>
         <Badge variant="muted">{t('knowledge.fact.readonly')}</Badge>
       </div>
-      {(['statement', 'evidence'] as const).map((field) => (
+      {(Object.keys(comparisonFields) as (keyof typeof comparisonFields)[]).map((field) => (
         <div key={field} className="border-t border-border pt-2">
-          <h4 className="m-0 mb-3 text-[0.95rem]">{t(field === 'statement' ? 'knowledge.fact.statement' : 'knowledge.fact.evidence')}</h4>
+          <h4 className="m-0 mb-3 text-[0.95rem]">{t(comparisonFields[field])}</h4>
           <div className="grid gap-3 sm:grid-cols-2">
-            <ComparisonPane side="A" revision={current} field={field} />
-            <ComparisonPane side="B" revision={candidate} field={field} />
+            <ComparisonPane current revision={current} field={field} />
+            <ComparisonPane current={false} revision={candidate} field={field} />
           </div>
         </div>
       ))}
@@ -152,14 +155,11 @@ function Comparison({ current, candidate }: { current: FactRevision | null; cand
   )
 }
 
-function FactRecord({ id, evidence, back }: { id: string; evidence: string | null; back: string }) {
+function FactRecord({ id, evidence, back, revisionUrl }: { id: string; evidence: string | null; back: string; revisionUrl: (id: string) => string }) {
   const t = useT()
   const query = useAsync(signal => getKnowledge('fact', id, signal), [id])
-  const action = useConfirmationAction(query.reload)
-  const [candidateId, setCandidateId] = useState(evidence)
   const fact = query.data?.detail
-  const candidate = fact?.pending.find((revision) => revision.id === candidateId) ?? fact?.pending[0]
-  const disabled = query.status !== 'success' || action.disabled
+  const candidate = fact?.pending.find(revision => !evidence || revision.id === evidence)
 
   return (
     <div className="min-w-0 max-w-5xl space-y-4">
@@ -189,26 +189,6 @@ function FactRecord({ id, evidence, back }: { id: string; evidence: string | nul
               <AuditEvent label={t('knowledge.archived')} actor={fact.archived_by} timestamp={fact.archived_at} />
             )}
           </header>
-          {fact.pending.length > 1 && candidate && (
-            <Field label={t('knowledge.fact.selectCandidate')}>
-              <Select
-                className="sm:max-w-lg"
-                aria-label={t('knowledge.fact.selectCandidate')}
-                value={candidate.id}
-                disabled={action.busy}
-                onValueChange={setCandidateId}
-                options={fact.pending.map((revision) => ({
-                  value: revision.id,
-                  label: (
-                    <span className="flex flex-wrap items-center gap-2">
-                      <RevisionId id={revision.id} />
-                      <TimeStamp value={revision.proposed_at} />
-                    </span>
-                  ),
-                }))}
-              />
-            </Field>
-          )}
           {candidate ? <Comparison current={fact.current} candidate={candidate} /> : (
             <RecordSection title={t('knowledge.fact.current')}>
               {fact.current
@@ -216,30 +196,8 @@ function FactRecord({ id, evidence, back }: { id: string; evidence: string | nul
                 : <p className="m-0 text-sm text-muted-foreground">{t('knowledge.fact.noCurrent')}</p>}
             </RecordSection>
           )}
-          {candidate && !fact.archived_at && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary-soft/30 p-4">
-              <p className="m-0 flex min-w-0 flex-wrap items-center gap-2 text-sm text-card-foreground">
-                {t('knowledge.fact.confirmLead')}<RevisionId id={candidate.id} />
-              </p>
-              <Button
-                data-action-id="fact.confirm"
-                variant="primary"
-                disabled={disabled}
-                loading={action.busy}
-                onClick={() => void action.submit({
-                  id: 'fact.confirm',
-                  run: () => confirmFact(fact.id, candidate.id, fact.current_revision_id),
-                })}
-              >
-                {t('knowledge.action.confirmVersion')}
-              </Button>
-            </div>
-          )}
-          <ConfirmationFeedback state={action} back={back} />
-          {evidence === fact.current?.id && candidate && fact.current && (
-            <Alert variant="info" title={t('knowledge.fact.matchedEvidence', { revision: fact.current.id })}>
-              <RecordBody text={fact.current.evidence} />
-            </Alert>
+          {query.status === 'success' && candidate && !fact.archived_at && (
+            <Button asChild variant="primary"><Link to={revisionUrl(candidate.id)}>{t('knowledge.review.open')}</Link></Button>
           )}
           <RecordSection title={t('knowledge.fact.history')} icon={<History aria-hidden />}>
             {fact.history.length === 0
@@ -260,8 +218,9 @@ function FactRecord({ id, evidence, back }: { id: string; evidence: string | nul
                               <MarkdownSummary text={revision.statement} />
                             </span>
                             <span className="ml-auto flex items-center gap-1.5">
-                              {stale && <Badge variant="warning">{t('knowledge.fact.stale')}</Badge>}
-                              {revision.confirmed_at && <Badge variant="success">{t('knowledge.confirmed')}</Badge>}
+                              {stale && <Badge variant="warning">{t('knowledge.review.superseded')}</Badge>}
+                              {revision.state === 'rejected' && <Badge variant="muted">{t('knowledge.review.rejected')}</Badge>}
+                              {revision.confirmed_at && <Badge variant="success">{t('knowledge.review.historical')}</Badge>}
                             </span>
                           </>
                         }
@@ -320,6 +279,15 @@ export function FactsPage() {
   const [params] = useSearchParams()
   const id = params.get('fact')
   const evidence = params.get('evidence')
+  const review = params.get('review')
+  const detail = new URLSearchParams(params)
+  detail.delete('review')
+  const revisionUrl = (revisionId: string) => {
+    const next = new URLSearchParams(detail)
+    next.delete('evidence')
+    next.set('review', revisionId)
+    return factsUrl(next)
+  }
   // Retire project-scoped links without interpreting their filters as a global query.
   const retired = params.has('project') || params.has('project_id')
 
@@ -338,7 +306,9 @@ export function FactsPage() {
       ) : id ? (
         <>
           <LibraryPanel />
-          <FactRecord key={JSON.stringify([id, evidence])} id={id} evidence={evidence} back={factListUrl(params)} />
+          {review !== null
+            ? <FactReview key={JSON.stringify([id, review])} id={id} revisionId={review} back={factsUrl(detail)} revisionUrl={revisionUrl} />
+            : <FactRecord key={JSON.stringify([id, evidence])} id={id} evidence={evidence} back={factListUrl(params)} revisionUrl={revisionUrl} />}
         </>
       ) : <FactsLibrary />}
     </div>

@@ -202,10 +202,10 @@ export function ConfirmationFeedback({ state, back }: { state: ConfirmationActio
     <div className="space-y-2" aria-live="polite">
       {state.feedback?.kind === 'error' && <KnowledgeError error={state.feedback.error} back={back} />}
       {state.feedback?.kind === 'conflict' && (
-        <Alert variant="warning" title={t(state.feedback.actionId === 'fact.confirm' ? 'knowledge.fact.conflict' : 'knowledge.action.conflict')}>
+        <Alert variant="warning" title={t('knowledge.action.conflict')}>
           <p className="m-0 font-mono text-xs [overflow-wrap:anywhere]">HTTP 409 · {state.feedback.error.code}</p>
           <Button className="mt-2" size="sm" loading={state.busy} onClick={() => void state.reread()}>
-            {t(state.feedback.actionId === 'fact.confirm' ? 'knowledge.fact.compareAgain' : 'knowledge.action.reload')}
+            {t('knowledge.action.reload')}
           </Button>
         </Alert>
       )}

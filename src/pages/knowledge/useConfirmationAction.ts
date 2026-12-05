@@ -5,14 +5,14 @@ import { useFlash } from '@/components/ui/flashContext'
 import { useT } from '@/i18n/context'
 
 type ConfirmationAction = {
-  id: 'habit.confirm' | 'fact.confirm' | 'skill.confirm'
+  id: 'habit.confirm' | 'skill.confirm'
   run: () => Promise<ConfirmationStatus>
 }
 
 type Feedback =
   | { kind: 'unknown'; error: ApiError | null }
   | { kind: 'error'; error: ApiError }
-  | { kind: 'conflict'; error: ApiError; actionId: ConfirmationAction['id'] }
+  | { kind: 'conflict'; error: ApiError }
 
 export function useConfirmationAction(reload: () => Promise<void>) {
   const flash = useFlash()
@@ -37,7 +37,7 @@ export function useConfirmationAction(reload: () => Promise<void>) {
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 409) {
-          setFeedback({ kind: 'conflict', error, actionId: action.id })
+          setFeedback({ kind: 'conflict', error })
           return
         }
         if (error.status !== 0 && error.status < 500 && error.code !== 'invalid_response') {
