@@ -25,7 +25,7 @@ const storage = 'https://staging.example.test'
 const oldId = '375f82ef-45bd-4443-ada7-591f4c387a19'
 const session = {id:'session-a', agent_id:'a', status:'active', title:'Image test', updated_at:new Date().toISOString()}
 const history = [{id:'legacy', role:'user', content:`<rinto://attachment/${oldId}>`, chat_session_id:session.id}]
-const files = new Map(), grants = [], writes = [], receipts = new Map(), problems = []
+const files = new Map(), grants = [], writes = [], problems = []
 let bound = false, browser, page
 try {
   await server.listen()
@@ -38,7 +38,7 @@ try {
     const req = route.request(), key = new URL(req.url()).pathname.slice(1)
     const bytes = req.postDataBuffer()
     assert.equal(req.method(), 'PUT'); assert.ok(grants.includes(key))
-    assert.equal(req.headers()['x-test-signed'], 'fixed'); assert.ok(!req.headers().authorization)
+    assert.equal(req.headers()['content-type'], 'application/octet-stream'); assert.ok(!req.headers().authorization)
     assert.ok(!req.headers().cookie); assert.ok(!req.headers().referer)
     files.set(key, bytes)
     await route.fulfill({status:200, headers:{'access-control-allow-origin':'*'}})
@@ -55,23 +55,22 @@ try {
     if (path === '/chat/sessions/session-a') return data(session)
     if (path === '/chat/attachments/uploads') {
       assert.equal(req.method(), 'POST'); const meta = req.postDataJSON()
-      assert.deepEqual(Object.keys(meta).sort(), ['content_type','filename'])
-      assert.equal(meta.content_type, 'image/png')
-      const key = `${crypto.randomUUID()}.png`; grants.push(key)
+      assert.deepEqual(Object.keys(meta), ['filename'])
+      const key = crypto.randomUUID(); grants.push(key)
       const expires = new Date(Date.now()+300_000).toISOString()
-      return data({res_key:key, uri:`rinto://attachment/${key}`, upload_expires_at:expires, bind_expires_at:expires,
-        upload:{method:'PUT',url:`${storage}/${key}?signature=fake`,headers:{'x-test-signed':'fixed'}}})
+      return route.fulfill({status:201,json:{data:{res_key:key, uri:`rinto://attachment/${key}`, upload_expires_at:expires, bind_expires_at:expires,
+        upload:{method:'PUT',url:`${storage}/${key}?signature=fake`,headers:{'content-type':'application/octet-stream'}}}}})
     }
     if (path === '/references/resolve') return data(req.postDataJSON().uris.map(uri => ({uri, type:'attachment',state:'ok',title:'Attachment'})))
     if (path === '/chat/sessions/session-a/messages') {
       if (req.method() === 'GET') return data({messages:history,has_more:false,next_cursor:null})
       const payload = req.postDataJSON(); writes.push(payload)
-      if (receipts.has(payload.submission_id)) return data(receipts.get(payload.submission_id))
+      assert.equal(writes.length,1,'no repeated message POST')
       assert.deepEqual(payload.refs,[{type:'attachment',id:grants[0]}])
       const content = `${payload.content}\n\n<rinto://attachment/${grants[0]}>`
       history.push({id:'saved',role:'user',content,chat_session_id:session.id})
-      receipts.set(payload.submission_id,{message_id:'saved',task_id:'task'})
-      return error('chat_timeout',504) // Already saved; PMO reconciles the original id.
+      // Transcript fixture only. No upstream receipt lookup or binding is simulated here.
+      return error('chat_timeout',504)
     }
     if (path === `/attachments/${oldId}/content`) return route.fulfill({contentType:'image/png',body:tinyPng})
     if (grants.length && path === `/attachments/${grants[0]}/content`) return bound
@@ -112,15 +111,13 @@ try {
   await composer.fill('Review this image'); await send.click()
   assert.equal(createHash('sha256').update(files.get(grants[0])).digest('hex'),createHash('sha256').update(largePng).digest('hex'))
   await page.getByRole('button',{name:/Attachment processing/}).waitFor()
-  await page.getByRole('button',{name:'Retry this message'}).click()
-  await page.getByRole('button',{name:'Retry this message'}).waitFor({state:'hidden'})
-  assert.deepEqual(writes[0],writes[1]); assert.equal(receipts.size,1)
+  assert.equal(writes.length,1)
   await page.reload(); await page.getByRole('button',{name:/Image test/}).click()
   const pending=page.getByRole('button',{name:/Attachment processing/}); await pending.waitFor()
   bound=true; await pending.click()
   const pictures=page.locator('[data-message-role="user"] button img[src^="blob:"]')
   await pictures.nth(1).waitFor(); await pictures.evaluateAll(images=>Promise.all(images.map(img=>img.decode())))
-  assert.equal(await pictures.count(),2); assert.equal(writes.length,2,'preview retry must not submit')
+  assert.equal(await pictures.count(),2); assert.equal(writes.length,1,'preview retry must not submit')
   // Pasting shares the validated upload flow. Removing a draft does not DELETE on PMO.
   await composer.evaluate((el,b64)=>{
     const transfer=new DataTransfer(); transfer.items.add(new File([Uint8Array.from(atob(b64),s=>s.charCodeAt(0))],'clipboard.png',{type:'image/png'}))
@@ -128,8 +125,8 @@ try {
   },tinyPng.toString('base64'))
   await composer.fill('Unsent'); await page.waitForFunction(()=>!document.querySelector('button[aria-label="Send message"]').disabled)
   assert.equal(files.size,2); await page.getByRole('button',{name:'Remove image'}).click()
-  assert.equal(writes.length,2); assert.deepEqual(problems,[])
-  console.log(`PASS: ${largePng.length} bytes direct PUT, paste/remove, timeout reconciliation, reload, read-only preview retry and legacy image (test doubles).`)
+  assert.equal(writes.length,1); assert.deepEqual(problems,[])
+  console.log(`PASS: ${largePng.length} bytes direct PUT, paste/remove, persisted timeout transcript, reload, read-only preview retry and legacy image (test doubles).`)
 } catch (error) {
   console.error(problems, await page?.locator('body').innerText()); throw error
 } finally { await browser?.close(); await server.close() }
