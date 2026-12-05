@@ -119,8 +119,8 @@ function RequirementBudgetSummary({ requirement, onUnestimated }: { requirement:
     <div className="flex flex-wrap items-center gap-x-1.5">
       <span className="text-muted-foreground">{t(missing > 0 && expected != null ? 'requirements.workbench.partialTime' : 'requirements.workbench.time')}</span>
       <RequirementTimeValue requirement={requirement} />
-      {missing > 0 ? <Button size="icon" className="size-8 text-warning hover:text-warning" variant="ghost"
-        aria-label={missingLabel} title={missingLabel} onClick={onUnestimated}><TriangleAlert aria-hidden className="size-4" /></Button> : null}
+      {missing > 0 ? <Button size="sm" className="min-h-8 gap-1 px-1 text-warning hover:text-warning" variant="ghost"
+        aria-label={missingLabel} title={missingLabel} onClick={onUnestimated}><TriangleAlert aria-hidden className="size-4" />{missing}</Button> : null}
     </div>
     {expected != null ? <div className="flex items-center gap-2">
       <div data-slot="requirement-budget-bar" aria-hidden className="h-1 min-w-6 flex-1 overflow-hidden rounded bg-muted">

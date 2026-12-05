@@ -7,7 +7,8 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
   setup :set_mox_global
 
   test "v14 list-to-detail navigation uses the real provider and preserves position", %{
-    conn: rest
+    conn: rest,
+    current_actor: owner
   } do
     stub(RintoPMO.ActorsMock, :list_actors, &RintoPMO.Actors.list_actors/0)
     stub(RintoPMO.ProjectsMock, :list_projects, &RintoPMO.Projects.list_projects/0)
@@ -103,10 +104,16 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     cutoff = DateTime.add(DateTime.utc_now(), 2, :day)
 
     paired =
-      for {name, estimated?} <- [{"整项用时 · 已估", true}, {"整项用时 · 部分未估", false}] do
+      for {name, estimated?, layout} <- [
+            {"直接叶子", true, "direct"},
+            {"整项用时 · 已估", true, "nested"},
+            {"整项用时 · 部分未估", false, "nested"}
+          ] do
         rollup = create.(%{project_slug: project.slug, title: name})
-        # Put A below an intermediate parent in both trees. It must contribute once.
-        intermediate = create.(%{parent_id: rollup, title: "中间父项"})
+
+        intermediate =
+          if layout == "nested", do: create.(%{parent_id: rollup, title: "中间父项"}), else: rollup
+
         a = create.(%{parent_id: intermediate, title: "A · 已用 60 分"})
         b = create.(%{parent_id: rollup, title: "B · 预估 40 分"})
         # Both cases have the same future cutoff. The accepting interval is initially zero;
@@ -155,7 +162,7 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
           |> json_response(200)
         end
 
-        %{parent: rollup, a: a, name: name, estimated: estimated?}
+        %{parent: rollup, a: a, name: name, estimated: estimated?, layout: layout}
       end
 
     listener =
@@ -164,6 +171,11 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       )
 
     {:ok, {{127, 0, 0, 1}, port}} = ThousandIsland.listener_info(listener)
+
+    {:ok, _, read_token} =
+      RintoPMO.MCPCredentials.issue(owner, insert(:multica_agent).id, [
+        "tool:requirement_tracking"
+      ])
 
     {output, code} =
       System.cmd(
@@ -180,6 +192,7 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
           JSON.encode!(paired)
         ],
         cd: System.fetch_env!("FRONTEND_ROOT"),
+        env: [{"FIXTURE_READ_TOKEN", read_token}],
         stderr_to_stdout: true
       )
 

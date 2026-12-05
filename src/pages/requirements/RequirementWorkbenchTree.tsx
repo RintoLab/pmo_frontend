@@ -81,8 +81,8 @@ export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions 
             {missing > 0 ? <Link to={requirementDetailPath(row.id, 'gaps')} data-requirement-link={row.id}
               data-requirement-destination="gaps" aria-label={missingLabel} title={missingLabel}
               onClick={(event) => follow(event, 'gaps')}
-              className="relative z-[1] inline-grid size-8 shrink-0 place-items-center rounded text-warning outline-none hover:bg-warning-soft hover:text-warning focus-visible:ring-2 focus-visible:ring-ring lg:size-6">
-              <TriangleAlert aria-hidden className="size-4" />
+              className="relative z-[1] inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded text-warning outline-none hover:bg-warning-soft hover:text-warning focus-visible:ring-2 focus-visible:ring-ring lg:min-h-6">
+              <TriangleAlert aria-hidden className="size-4" />{missing}
             </Link> : null}
           </span>
         </div>

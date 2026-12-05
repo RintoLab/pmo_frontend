@@ -177,16 +177,33 @@ try {
     assert.equal(response.status, 200, path)
     return (await response.json()).data
   }
+  async function mcpTracking(id) {
+    const version = '2026-07-28'
+    const name = 'requirement_tracking'
+    const response = await fetch(`http://localhost:${port}/mcp`, { method: 'POST', headers: {
+      Authorization: `Bearer ${process.env.FIXTURE_READ_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+      'MCP-Protocol-Version': version, 'Mcp-Method': 'tools/call', 'Mcp-Name': name,
+    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { id },
+      _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {} } } }) })
+    assert.equal(response.status, 200)
+    return JSON.parse((await response.json()).result.content[0].text)
+  }
   for (const fixture of JSON.parse(scenariosJson)) {
     const overviewPath = `/requirements/${fixture.parent}`
     const minutes = fixture.estimated ? 100 : 40
-    const verifyRead = (tracking, completed) => {
+    const readComparison = async (completed) => {
+      const [tracking, detail, rows, mcp] = await Promise.all([
+        api(`${overviewPath}/tracking`), api(overviewPath), api('/requirements?parent_id=all'), mcpTracking(fixture.parent),
+      ])
+      assert.equal(detail.status, 'waiting_analysis')
+      for (const value of [detail.tracking, rows.find(row => row.id === fixture.parent).tracking, mcp]) assert.deepEqual(value, tracking)
       assert.equal(tracking.kind, 'aggregate')
       assert.equal(tracking.effective_minutes, 60)
       assert.equal(tracking.missing_estimates, fixture.estimated ? 0 : 1)
       assert.equal(tracking.total_leaves, 2)
       assert.equal(tracking.completed_leaves, completed)
       assert.deepEqual(tracking.estimate, { optimistic: minutes, likely: minutes, pessimistic: minutes, expected: minutes })
+      return tracking
     }
     const views = await Promise.all([[1360, 900], [390, 844]].map(async ([width, height]) => {
       const page = await browser.newPage({ viewport: { width, height }, locale: 'zh-CN', reducedMotion: 'reduce' })
@@ -221,18 +238,18 @@ try {
         if (completed) await result.locator('..').getByText('已完成', { exact: true }).waitFor()
         assert.equal(await page.getByRole('article').getByRole('button', { name: 'B · 预估 40 分', exact: true }).count(), 0)
       }
-      if (dir) await page.screenshot({ path: join(dir, `rinto-125-v018-${fixture.estimated ? 'full' : 'partial'}-${width}-${completed ? 'after' : 'before'}.png`) })
+      if (dir) await page.screenshot({ path: join(dir, `rinto-125-v018-${fixture.layout}-${fixture.estimated ? 'full' : 'partial'}-${width}-${completed ? 'after' : 'before'}.png`) })
+      if (!fixture.estimated) {
+        await page.getByRole('article').getByRole('button', { name: 'A · 已用 60 分', exact: true }).click()
+        await page.waitForURL(`**/requirements/${fixture.a}`)
+        await page.getByRole('heading', { level: 1, name: 'A · 已用 60 分', exact: true }).waitFor()
+      }
     }
-    const before = await api(`${overviewPath}/tracking`)
-    verifyRead(before, 0)
+    const before = await readComparison(0)
     for (const view of views) await visit(view, 0)
     await api(`/requirements/${fixture.a}/transitions`, { command_id: crypto.randomUUID(), expected_sequence: 6, to_status: 'completed' })
-    const after = await api(`${overviewPath}/tracking`)
-    verifyRead(after, 1)
+    const after = await readComparison(1)
     assert.equal(after.as_of, before.as_of, 'the observation cutoff must not advance')
-    const detail = await api(overviewPath)
-    verifyRead(detail.tracking, 1)
-    assert.equal(detail.status, 'waiting_analysis')
     for (const view of views) { await visit(view, 1); await view.page.close() }
     console.log(`PASS v0.18: ${fixture.name} 60 / ${minutes} before and after A completes, progress 0/2 → 1/2${fixture.estimated ? '' : ', A remains in both missing lists'}.`)
   }
