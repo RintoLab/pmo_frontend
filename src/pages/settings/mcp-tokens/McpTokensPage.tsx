@@ -9,6 +9,7 @@ import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
+import { EditTokenDialog } from './EditTokenDialog'
 import { IssueTokenDialog } from './IssueTokenDialog'
 import { RevokeTokenDialog } from './RevokeTokenDialog'
 import { CapabilityKeys, TokenDetails } from './TokenDetails'
@@ -20,6 +21,7 @@ export function McpTokensPage() {
   const catalog = useAsync(mcpTokens.catalog)
   const list = useAsync(mcpTokens.list)
   const [issuing, setIssuing] = useState(false)
+  const [editing, setEditing] = useState<McpCredential | null>(null)
   const [revoking, setRevoking] = useState<McpCredential | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
   const refresh = useRef<HTMLButtonElement>(null)
@@ -66,6 +68,13 @@ export function McpTokensPage() {
                       <div className="mt-2"><CapabilityKeys keys={credential.capability_keys} /></div>
                     </details>
                   </div>
+                  {credential.status === 'active' && (
+                    <Button size="sm" disabled={list.status !== 'success' || catalog.status !== 'success'}
+                      aria-label={t('mcpTokens.editLabel', { actor: credential.actor.name, id: credential.id })}
+                      onClick={(event) => { opener.current = event.currentTarget; setEditing(credential) }}>
+                      {t('mcpTokens.edit')}
+                    </Button>
+                  )}
                   {credential.status !== 'revoked' && (
                     <Button size="sm" variant="ghost" className="text-destructive" disabled={list.status !== 'success'}
                       aria-label={t('mcpTokens.revokeLabel', { actor: credential.actor.name, id: credential.id })}
@@ -81,6 +90,13 @@ export function McpTokensPage() {
       )}
       {issuing && catalog.data && <IssueTokenDialog catalog={catalog.data} close={closeIssue}
         restoreFocus={restoreFocus} refreshList={list.reload} />}
+      {editing && catalog.data && <EditTokenDialog credential={editing} catalog={catalog.data}
+        close={() => setEditing(null)} restoreFocus={restoreFocus} refreshList={list.reload}
+        onSaved={() => {
+          setEditing(null)
+          void list.reload()
+          flash.success(t('mcpTokens.editSuccess'))
+        }} />}
       {revoking && <RevokeTokenDialog credential={revoking} close={() => setRevoking(null)}
         restoreFocus={restoreFocus} refreshList={list.reload} onRevoked={() => {
           opener.current = null

@@ -93,6 +93,8 @@ async function verifyGrants(token, allowed, denied, tools) {
 }
 
 let writes = 0, deletes = 0, fixtureRows = [], failIssue = true, failRevoke = true, managementError
+const patches = []
+let failEdit = true
 let fixtureCatalog = bulkDirectory
 let expectedIssue
 let browser
@@ -153,6 +155,19 @@ try {
       fixtureRows.unshift(newRow)
       return send({ credential: newRow, token: randomUUID() }, 201)
     }
+    if (method === 'PATCH') {
+      const body = req.postDataJSON()
+      patches.push({ pathname: url.pathname, body })
+      const row = fixtureRows.find(item => url.pathname === `${path}/${item.id}`)
+      if (row?.status !== 'active') return send({ error: 'not_found' }, 404)
+      if (failEdit) {
+        failEdit = false
+        return send({ error: 'invalid_capability_keys' }, 422)
+      }
+      row.capability_keys = body.capability_keys
+      return send({ credential: row })
+    }
+    assert.equal(method, 'DELETE')
     if (failRevoke) {
       failRevoke = false
       return send({ error: 'mcp_token_store_unavailable' }, 503)
@@ -264,6 +279,60 @@ try {
   await page.getByText('已授予 1 项能力', { exact: true }).click()
   await page.getByText('tool:workset_list', { exact: true }).waitFor()
 
+  if (!backend) {
+    // Distinguish two active tokens for the same actor. Also exercise catalog drift.
+    const sibling = { ...agentCredential, id: 'sibling-public-id' }
+    fixtureRows.push(sibling, { ...sibling, id: 'unavailable-id', status: 'actor_unavailable' })
+    fixtureRows[0].capability_keys = [...agentCredential.capability_keys, 'tool:retired']
+    await page.reload()
+    const target = page.getByRole('listitem').filter({ has: page.getByText(agentCredential.id, { exact: true }) })
+    const edit = target.getByRole('button', { name: `编辑 ${agentCredential.actor.name} 的 Token 权限（${agentCredential.id}）` })
+    const save = dialog.getByRole('button', { name: '保存', exact: true })
+    const project = dialog.getByRole('checkbox', { name: 'project_list', exact: true })
+    const workset = dialog.getByRole('checkbox', { name: 'workset_list', exact: true })
+    await edit.waitFor()
+    assert.equal(await page.getByRole('button', { name: /编辑.*unavailable-id/ }).count(), 0)
+    await edit.click()
+    await dialog.getByText(agentCredential.id, { exact: true }).waitFor()
+    await dialog.getByText(agentCredential.actor.name, { exact: true }).waitFor()
+    await dialog.getByText('tool:retired', { exact: true }).waitFor()
+    await dialog.getByText(agentCredential.actor.id, { exact: true }).waitFor()
+    await expectAbsent()
+    assert.ok(await workset.isChecked() && !await project.isChecked())
+    await workset.uncheck()
+    await project.check()
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(patches.length, 0)
+
+    await edit.click()
+    assert.ok(await workset.isChecked() && !await project.isChecked())
+    await workset.uncheck()
+    await project.check()
+    await save.click()
+    await dialog.getByText(/所选能力已无效/).waitFor()
+    assert.ok(await save.isDisabled())
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+    await edit.click()
+    assert.ok(await workset.isChecked() && !await project.isChecked())
+    await workset.uncheck()
+    await project.check()
+    await save.click()
+    await dialog.waitFor({ state: 'hidden' })
+    await target.getByText('已授予 1 项能力').click()
+    await target.getByText('tool:project_list', { exact: true }).waitFor()
+    await edit.click()
+    assert.ok(await project.isChecked() && !await workset.isChecked() && await save.isDisabled())
+    await dialog.getByRole('button', { name: '取消全选', exact: true }).click()
+    await save.click()
+    await target.getByText('已授予 0 项能力').waitFor()
+    assert.deepEqual(patches, [['tool:project_list'], ['tool:project_list'], []].map(capability_keys => ({
+      pathname: `${path}/${agentCredential.id}`, body: { capability_keys },
+    })))
+    assert.deepEqual(sibling.capability_keys, ['tool:workset_list'])
+    await expectAbsent()
+  }
+
   // Drop the owner's reveal by reloading while it is still open.
   const humanId = await openForm('human')
   await screenshot('03-owner-desktop')
@@ -319,6 +388,7 @@ try {
   await dialog.getByRole('button', { name: '撤销', exact: true }).click()
   await page.getByText('已撤销', { exact: true }).waitFor()
   assert.equal(await revoke.count(), 0)
+  assert.equal(await page.getByRole('button', { name: `编辑 ${humanCredential.actor.name} 的 Token 权限（${humanCredential.id}）` }).count(), 0)
   await page.getByRole('button', { name: `撤销 ${agentCredential.actor.name} 的 Token（${agentCredential.id}）` }).waitFor()
   await screenshot('05-list-mobile')
   if (!backend) {
