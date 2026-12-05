@@ -12,6 +12,7 @@ import { DialogDescription } from '@/components/ui/dialog'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { CapabilityPicker } from './CapabilityPicker'
+import { useCapabilitySelection } from './useCapabilitySelection'
 import { tokenError } from './tokenError'
 
 export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: {
@@ -23,7 +24,7 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
   const t = useT()
   const formId = useId()
   const [actor, setActor] = useState('')
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
+  const { selected, onSetChecked } = useCapabilitySelection([])
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ReturnType<typeof tokenError> | null>(null)
   // Only this mounted dialog owns the plaintext. Do not pass it to the list,
@@ -147,14 +148,7 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
                 ))}
               </div>
             </fieldset>
-            <CapabilityPicker catalog={catalog} selected={selected} onSetChecked={(keys, checked) => setSelected((current) => {
-              const next = new Set(current)
-              for (const key of keys) {
-                if (checked) next.add(key)
-                else next.delete(key)
-              }
-              return next
-            })} />
+            <CapabilityPicker catalog={catalog} selected={selected} onSetChecked={onSetChecked} />
           </fieldset>
         </form>
       ) : (

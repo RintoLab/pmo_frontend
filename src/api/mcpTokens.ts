@@ -31,7 +31,7 @@ export interface IssuedMcpToken { credential: McpCredential; token: string }
 const root = '/mcp-tokens'
 const errorCodes = new Set([
   'unauthorized', 'not_found', 'invalid_mcp_token_request',
-  'invalid_capability_keys', 'ineligible_actor', 'mcp_token_store_unavailable',
+  'invalid_mcp_token_update_request', 'invalid_capability_keys', 'ineligible_actor', 'mcp_token_store_unavailable',
 ])
 const record = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 const strings = (x: unknown): x is string[] => Array.isArray(x) && x.every(v => typeof v === 'string')
@@ -85,6 +85,11 @@ function credential(x: unknown, status: number): McpCredential {
   return { id: x.id, actor: actorRef(x.actor, status), status: x.status, capability_keys: x.capability_keys, issued_at: x.issued_at, revoked_at: x.revoked_at }
 }
 
+function credentialPath(id: string) {
+  if (!id || id === '.' || id === '..') throw new TypeError('Invalid credential id')
+  return `/${encodeURIComponent(id)}`
+}
+
 export const mcpTokens = {
   async catalog(signal?: AbortSignal): Promise<McpTokenCatalog> {
     const data = await request('/catalog', 200, { signal })
@@ -107,8 +112,14 @@ export const mcpTokens = {
     if (!record(data) || typeof data.token !== 'string' || !data.token) return invalid(201)
     return { credential: credential(data.credential, 201), token: data.token }
   },
+  async replaceCapabilities(id: string, capability_keys: readonly string[], signal?: AbortSignal): Promise<McpCredential> {
+    const data = await request(credentialPath(id), 200, { method: 'PATCH', body: { capability_keys }, signal })
+    if (!record(data)) return invalid(200)
+    const updated = credential(data.credential, 200)
+    if (updated.id !== id) return invalid(200)
+    return updated
+  },
   async revoke(id: string, signal?: AbortSignal): Promise<void> {
-    if (!id || id === '.' || id === '..') throw new TypeError('Invalid credential id')
-    await request(`/${encodeURIComponent(id)}`, 204, { method: 'DELETE', signal })
+    await request(credentialPath(id), 204, { method: 'DELETE', signal })
   },
 }

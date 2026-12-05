@@ -71,6 +71,28 @@ describe('trusted webpage MCP credentials', () => {
     await expect(result).rejects.not.toThrow('sensitive-fixture')
   })
 
+  it.each([{ keys: ['tool:one'] }, { keys: [] }])('replaces one grant set by public ID, including clearing it ($keys)', async ({ keys }) => {
+    const id = 'public/id'
+    const updated = { ...credential, id, capability_keys: keys }
+    const signal = new AbortController().signal
+    const fetcher = serve(json({ credential: { ...updated, digest: 'ignored' }, token: 'ignored' }))
+    await expect(mcpTokens.replaceCapabilities(id, keys, signal)).resolves.toEqual(updated)
+    expect(fetcher).toHaveBeenCalledWith(root + '/public%2Fid', expect.objectContaining({ method: 'PATCH', signal,
+      headers: expect.objectContaining({ Authorization: 'Bearer browser-fixture', 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ capability_keys: keys }), redirect: 'error', cache: 'no-store' }))
+  })
+
+  it.each([[401, 'unauthorized'], [404, 'not_found'], [422, 'invalid_capability_keys'], [422, 'invalid_mcp_token_update_request'], [503, 'mcp_token_store_unavailable']] as const)('preserves PATCH failure %i %s without exposing response details', async (status, code) => {
+    const fetcher = serve(json({ error: code, details: { token: 'sensitive-fixture' } }, status))
+    await expect(mcpTokens.replaceCapabilities(credential.id, [])).rejects.toMatchObject({ status, code, body: null, details: undefined })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects an update result for a different credential', async () => {
+    serve(json({ credential: { ...credential, id: 'different-id' } }))
+    await expect(mcpTokens.replaceCapabilities(credential.id, [])).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
   it('revokes by public identifier without a request or response body', async () => {
     const fetcher = serve(new Response(null, { status: 204 }))
     await expect(mcpTokens.revoke('public/id')).resolves.toBeUndefined()
