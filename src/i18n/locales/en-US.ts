@@ -1784,6 +1784,7 @@ const dict: Record<MessageKey, string> = {
   'conv.image.uploadFailed': 'Upload failed',
   'conv.image.remove': 'Remove image',
   'conv.image.preview': 'Preview image',
+  'conv.image.processing': 'Attachment processing',
   'conv.image.loadFailed': 'Image failed to load',
   'conv.assistant.label': 'AI persona',
   'conv.assistant.placeholder': 'Choose an AI persona',

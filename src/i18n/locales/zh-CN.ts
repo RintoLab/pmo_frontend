@@ -1717,6 +1717,7 @@ export default {
   'conv.image.uploadFailed': '上传失败',
   'conv.image.remove': '移除图片',
   'conv.image.preview': '预览图片',
+  'conv.image.processing': '附件处理中',
   'conv.image.loadFailed': '图片加载失败',
   'conv.assistant.label': '对话的 AI',
   'conv.assistant.placeholder': '选择 AI 人格',

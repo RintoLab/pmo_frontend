@@ -282,7 +282,6 @@ export function ConversationChatPanel({
       onShortcutApplied={() => setRequestedShortcutLabel(null)}
       onPromptApplied={() => setRequestedPrompt(null)}
       humanAvatarUrl={human?.avatar_url}
-      attachmentActorId={human?.enabled ? human.id : undefined}
       mentionContext={mentionContext}
       onOpenAnnotation={onOpenAnnotation}
       onBack={showList}
@@ -290,10 +289,6 @@ export function ConversationChatPanel({
       expanded={expanded}
       onToggleExpanded={onToggleExpanded}
       onClosePanel={onClosePanel}
-      keepFailedAttachments={() => {
-        const current = controller.getState().view
-        return current.kind === 'session' && Boolean(current.sendFailure?.uncertain)
-      }}
       onRetrySend={session?.access === 'active' && session.sendFailure ? async () => {
         setActionProblem(null)
         try { await controller.retrySend(); setDraftResources([]) }
