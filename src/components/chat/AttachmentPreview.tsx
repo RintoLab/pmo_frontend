@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Image as ImageIcon, Loader2, RefreshCw } from 'lucide-react'
 import { getAttachmentContent } from '@/api/attachments'
-import { ApiError } from '@/api/errors'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
@@ -26,7 +25,7 @@ export function AttachmentPreview({
 }) {
   const t = useT()
   const [remoteSrc, setRemoteSrc] = useState<string | null>(null)
-  const [failure, setFailure] = useState<'processing' | 'failed' | null>(null)
+  const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   // 失败后允许用户点击重试；作为 effect 依赖，变化时重新拉取。
   const [attempt, setAttempt] = useState(0)
@@ -40,15 +39,15 @@ export function AttachmentPreview({
     let objectUrl: string | null = null
     let cancelled = false
     setRemoteSrc(null)
-    setFailure(null)
+    setFailed(false)
     getAttachmentContent(attachmentId, controller.signal)
       .then((blob) => {
         if (cancelled) return
         objectUrl = URL.createObjectURL(blob)
         setRemoteSrc(objectUrl)
       })
-      .catch((error: unknown) => {
-        if (!cancelled) setFailure(error instanceof ApiError && error.status === 409 && error.code === 'attachment_processing' ? 'processing' : 'failed')
+      .catch(() => {
+        if (!cancelled) setFailed(true)
       })
     return () => {
       cancelled = true
@@ -58,10 +57,8 @@ export function AttachmentPreview({
   }, [attachmentId, hasCustomTrigger, open, src, attempt])
 
   const label = alt?.trim() || t('conv.image.preview')
-  const failed = failure !== null
-  const failureLabel = t(failure === 'processing' ? 'conv.image.processing' : 'conv.image.loadFailed')
   const retry = () => {
-    setFailure(null)
+    setFailed(false)
     setAttempt((n) => n + 1)
   }
 
@@ -78,7 +75,7 @@ export function AttachmentPreview({
           className,
         )}
         disabled={!hasCustomTrigger && !imageSrc && !failed}
-        aria-label={failed && !hasCustomTrigger ? `${failureLabel} · ${t('common.retry')}` : label}
+        aria-label={label}
         // 文档内嵌大图本身已自明，hover 时不再弹原生 title 气泡
         title={isDocumentImage ? undefined : label}
         onClick={() => {
@@ -100,12 +97,12 @@ export function AttachmentPreview({
                 ? 'h-auto max-h-[70vh] max-w-full rounded-lg object-contain'
                 : 'size-full object-cover transition-transform group-hover:scale-105',
             )}
-            onError={() => setFailure('failed')}
+            onError={() => setFailed(true)}
           />
         ) : failed ? (
-          <span className={cn('flex flex-col items-center gap-1 px-1 text-[0.62rem] leading-tight', failure === 'processing' ? 'text-muted-foreground' : 'text-destructive')}>
+          <span className="flex flex-col items-center gap-1 px-1 text-[0.62rem] leading-tight text-destructive">
             <ImageIcon className="size-4" />
-            {failureLabel}
+            {t('conv.image.loadFailed')}
             <span className="inline-flex items-center gap-1 rounded border border-destructive/30 bg-destructive-soft/40 px-1.5 py-0.5 text-[0.6rem] font-medium">
               <RefreshCw className="size-3" />
               {t('common.retry')}
@@ -137,7 +134,7 @@ export function AttachmentPreview({
             className="flex min-h-40 w-full flex-col items-center justify-center gap-2 text-sm text-destructive"
           >
             <ImageIcon className="size-6" />
-            {failureLabel}
+            {t('conv.image.loadFailed')}
             <span className="inline-flex items-center gap-1 rounded border border-destructive/30 bg-destructive-soft/40 px-2 py-1 text-xs font-medium">
               <RefreshCw className="size-3.5" />
               {t('common.retry')}

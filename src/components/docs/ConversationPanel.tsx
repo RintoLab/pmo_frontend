@@ -590,7 +590,7 @@ export function ConversationDetail({
     for (const item of items) {
       item.controller.abort()
       if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
-      // PMO owns reclamation. A browser cannot tell whether a send committed.
+      // PMO reclaims unused grants; removing a draft must never delete a bound image.
     }
   }
 
@@ -707,8 +707,7 @@ export function ConversationDetail({
     const remaining = composerAttachmentsRef.current.filter(
       (current) => current.clientId !== clientId,
     )
-    composerAttachmentsRef.current = remaining
-    setComposerAttachments(remaining)
+    replaceAttachments(remaining)
   }
 
   async function submit(retry = false) {
@@ -740,7 +739,7 @@ export function ConversationDetail({
     submissionRef.current = submission
     followLatest()
     setSending(true)
-    // 输入立即移到消息区；上传资源暂由本次发送持有，失败后可完整恢复。
+    // Keep this draft locally until the chat send returns. Only history can add a message row.
     setComposer('')
     setComposerRefs([])
     composerAttachmentsRef.current = []

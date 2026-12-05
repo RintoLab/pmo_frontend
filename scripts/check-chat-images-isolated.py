@@ -87,17 +87,16 @@ try:
                             env=env, stdout=out, stderr=sp.STDOUT, stdin=sp.PIPE, start_new_session=True)
         wait_until(lambda: peer.poll() is not None or 'PAIR151_READY' in log.read_text(), 180)
         assert peer.poll() is None, 'Isolated migration/boot failed; verify backend dev dependencies'
-        for mode, tail in [('ready', '5'), ('pending', '6')]:
+        for mode, tail in [('accepted', '5'), ('lost', '6'), ('rejected', '7'), ('invalid', '8'), ('bindfail', '9')]:
             runner = {**local_env, 'CHROME_PATH': chrome, 'API_TOKEN': token, 'API_PROXY_TARGET': f'http://127.0.0.1:{port}',
                       'PMO_CHAT_TEST_SESSION': '018cccc4-7abf-7000-8000-00000000007' + tail,
-                      'PMO_CHAT_TEST_TITLE': 'Pair151 ' + mode, 'PMO_CHAT_EXPECT_PENDING': str(int(mode == 'pending')),
-                      'PMO_CHAT_CHECK_DISCARD': '1', 'PMO_CHAT_TEST_LEGACY_TITLE': 'Pair151 legacy'}
+                      'PMO_CHAT_TEST_CASE': mode}
             sp.run(['node', 'scripts/check-chat-images-paired.mjs'], cwd=frontend, env=runner, timeout=165, check=True)
         peer.communicate(input=b'verify\n', timeout=60)
         assert peer.returncode == 0 and 'PAIR151_CLEAN' in log.read_text()
         keys = [entry['Key'] for entry in s3.list_objects_v2(Bucket=bucket)['Contents']]
-        assert len(keys) == 3 and all(key.startswith('attachments/') for key in keys), 'Only three bound images should remain'
-        print('PASS private bucket: both abandoned applications/staging objects reclaimed; historical and sent images retained.')
+        assert len(keys) == 4 and all(key.startswith('attachments/') for key in keys), 'Only the four bound images should remain'
+        print('PASS: zero upstream POSTs on invalid/bind failure; rejected and accepted images retained; staging reclaimed; legacy image readable.')
 finally:
     if peer and peer.poll() is None:
         os.killpg(peer.pid, signal.SIGTERM)

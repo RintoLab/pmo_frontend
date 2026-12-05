@@ -120,8 +120,8 @@ services:
 ## 聊天图片隔离联调（RINTO-151）
 
 - `node scripts/check-chat-images.mjs`：真实浏览器，PMO 和对象存储均为替身。只验证前端行为。
-- `python3 scripts/check-chat-images-isolated.py ../pmo_backend`：在受信 Docker 宿主上，以后端分支 `rinto-151-chat-image-direct-upload`（基线 `72057a8`）创建临时 PostgreSQL 和私有 RustFS，迁移空库，用 Chromium 实际选图、直传、发送、重载及查询原提交。需安装项目依赖、后端开发依赖、Python `boto3`、Docker，以及 Playwright Chromium（或设置 `CHROME_PATH`）。脚本生成独立凭据，结束时删除容器和沙箱日志，不需要已有 PMO 或 Multica token。
-- 隔离后端的 **Multica 是替身**：一条消息正常应答，另一条在记录后返回错误，随后只读回执可查。检查每条消息只 POST 一次、补绑后重载预览、粘贴未发送图片的过期回收及裸 UUID 历史图片。不能由此认定实际 Multica 版本已支持回执，或据此切换线上入口。
+- `python3 scripts/check-chat-images-isolated.py ../pmo_backend`：在受信 Docker 宿主上，使用实现修订 5 的后端 checkout，创建临时 PostgreSQL 和私有 RustFS，迁移空库，用 Chromium 实际选图、直传、发送和重载预览。需安装项目依赖、后端开发依赖、Python `boto3`、Docker，以及 Playwright Chromium（或设置 `CHROME_PATH`）。脚本生成独立凭据，结束时删除容器和沙箱日志，不需要已有 PMO 或 Multica token。
+- 隔离后端的 **Multica 是替身**，分别模拟接纳、拒绝、已保存但响应丢失。测试在转发边界检查图片已能下载；暂存内容无效或数据库拒绝绑定时，上游不能收到消息。另检查未发送图片过期回收、旧 PUT 无法覆写正式图片、裸 UUID 历史图片可读，以及失败/不明确时不会为附件自动重发。
 
 ## 飞书通知联调
 

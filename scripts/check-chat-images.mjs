@@ -12,7 +12,7 @@ const oldId = '375f82ef-45bd-4443-ada7-591f4c387a19'
 const session = {id:'session-a', agent_id:'a', status:'active', title:'Image test', updated_at:new Date().toISOString()}
 const history = [{id:'legacy', role:'user', content:`<rinto://attachment/${oldId}>`, chat_session_id:session.id}]
 const files = new Map(), grants = [], writes = [], problems = []
-let bound = false, statusReads = 0, browser, page
+let browser, page
 try {
   await server.listen()
   browser = await chromium.launch({executablePath:process.env.CHROME_PATH})
@@ -53,20 +53,20 @@ try {
     if (path === '/chat/sessions/session-a/messages') {
       if (req.method() === 'GET') return data({messages:history,has_more:false,next_cursor:null})
       const payload = req.postDataJSON(); writes.push(payload)
-      assert.equal(writes.length,1,'no repeated message POST')
+      if (writes.length === 2) {
+        // The ordinary chat retry, explicitly requested below, reuses the exact submission.
+        assert.deepEqual(payload,writes[0]); return data({message_id:'saved',task_id:'task'})
+      }
+      assert.equal(writes.length,1,'no automatic message POST')
       assert.deepEqual(payload.refs,[{type:'attachment',id:grants[0]}])
       const content = `${payload.content}\n\n<rinto://attachment/${grants[0]}>`
       history.push({id:'saved',role:'user',content,chat_session_id:session.id})
-      return route.fulfill({status:202,json:{data:{submission_id:payload.submission_id,status:'pending_confirmation',attachment_status:'processing'}}})
-    }
-    if (writes.length && path === `/chat/sessions/session-a/submissions/${writes[0].submission_id}`) {
-      assert.equal(req.method(),'GET'); statusReads++
-      return data(bound ? {submission_id:writes[0].submission_id,status:'saved',message_id:'saved',task_id:'task',attachment_status:'ready'}
-        : {submission_id:writes[0].submission_id,status:'pending_confirmation',attachment_status:'processing'})
+      // Message accepted, response lost. No image-specific confirmation follows.
+      return error('chat_timeout',504)
     }
     if (path === `/attachments/${oldId}/content`) return route.fulfill({contentType:'image/png',body:tinyPng})
-    if (grants.length && path === `/attachments/${grants[0]}/content`) return bound
-      ? route.fulfill({contentType:'image/png',body:files.get(grants[0])}) : error('attachment_processing',409)
+    if (writes.length && path === `/attachments/${grants[0]}/content`)
+      return route.fulfill({contentType:'image/png',body:files.get(grants[0])})
     problems.push(`${req.method()} ${path}`); return error('unexpected',500)
   })
   await page.routeWebSocket('**/socket/websocket?**', ws => ws.onMessage(raw => {
@@ -100,19 +100,19 @@ try {
   assert.equal(grants.length,0)
   await page.getByRole('button',{name:'Remove image'}).click()
   await picker.setInputFiles({name:'large.png',mimeType:'image/png',buffer:largePng})
+  const preview=page.locator('.conv-composer img[alt="large.png"]')
+  await preview.waitFor(); assert.ok((await preview.getAttribute('src')).startsWith('blob:'))
   await composer.fill('Review this image'); await send.click()
   assert.equal(createHash('sha256').update(files.get(grants[0])).digest('hex'),createHash('sha256').update(largePng).digest('hex'))
-  await page.getByRole('button',{name:/Attachment processing/}).waitFor()
+  await page.getByText(/Delivery is unconfirmed/).waitFor()
   assert.equal(writes.length,1)
+  await page.getByRole('button',{name:'Retry this message'}).click()
+  await page.getByRole('button',{name:'Retry this message'}).waitFor({state:'hidden'})
+  assert.equal(writes.length,2); assert.equal(grants.length,1); assert.equal(files.size,1)
   await page.reload(); await page.getByRole('button',{name:/Image test/}).click()
-  const pending=page.getByRole('button',{name:/Attachment processing/}); await pending.waitFor()
-  const check=page.getByRole('button',{name:'Check submission status'})
-  await check.waitFor(); assert.equal(await page.getByRole('button',{name:'Retry this message'}).count(),0)
-  bound=true; await check.click(); await check.waitFor({state:'hidden'}); assert.ok(statusReads>0)
-  await pending.click()
   const pictures=page.locator('[data-message-role="user"] button img[src^="blob:"]')
   await pictures.nth(1).waitFor(); await pictures.evaluateAll(images=>Promise.all(images.map(img=>img.decode())))
-  assert.equal(await pictures.count(),2); assert.equal(writes.length,1,'preview retry must not submit')
+  assert.equal(await pictures.count(),2); assert.equal(writes.length,2,'reloading preview must not submit')
   // Pasting shares the validated upload flow. Removing a draft does not DELETE on PMO.
   await composer.evaluate(async el=>{
     // Clipboard name and declared type both say PNG, but the bytes are JPEG.
@@ -123,8 +123,8 @@ try {
   })
   await composer.fill('Unsent'); await page.waitForFunction(()=>!document.querySelector('button[aria-label="Send message"]').disabled)
   assert.equal(files.size,2); await page.getByRole('button',{name:'Remove image'}).click()
-  assert.equal(writes.length,1); assert.deepEqual(problems,[])
-  console.log(`PASS: ${largePng.length} bytes direct PUT, paste/remove, persisted timeout transcript, reload, read-only preview retry and legacy image (test doubles).`)
+  assert.equal(writes.length,2); assert.deepEqual(problems,[])
+  console.log(`PASS: ${largePng.length} bytes direct PUT, paste/remove, persisted timeout transcript, unconfirmed-send notice, explicit retry with original submission and attachment, reloaded preview and legacy image (test doubles).`)
 } catch (error) {
   console.error(problems, await page?.locator('body').innerText()); throw error
 } finally { await browser?.close(); await server.close() }
