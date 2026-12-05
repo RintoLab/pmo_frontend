@@ -32,7 +32,7 @@ import {
   SendHorizontal,
   X,
 } from 'lucide-react'
-import { deleteAttachment, uploadAttachment } from '@/api/attachments'
+import { uploadChatImage } from '@/api/chatImages'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
 import { ActorAvatar } from '@/components/ActorAvatar'
 import { AttachmentPreview } from '@/components/chat/AttachmentPreview'
@@ -85,10 +85,9 @@ import {
   parseInlineRefs,
   removeInlineRef,
 } from '@/lib/inlineRefs'
-import { isSvgImage, prepareImageUpload } from '@/lib/svgImage'
+import { prepareImageUpload } from '@/lib/svgImage'
 import { shownPromptShortcuts } from '@/lib/promptShortcuts'
 import { cn } from '@/lib/utils'
-import type { Attachment } from '@/types/api'
 import type {
   ConversationListItem,
   ConversationTurn,
@@ -346,9 +345,8 @@ type ComposerAttachment = {
   clientId: string
   file: File
   previewUrl: string
-  status: 'uploading' | 'ready' | 'error'
-  attachment?: Attachment
-}
+  controller: AbortController
+} & ({ status: 'uploading' | 'error' } | { status: 'ready'; resKey: string })
 
 /** 浮动话题窗口在列表、详情中共用的放大/还原按钮。 */
 export function ConversationPanelExpandButton({
@@ -402,7 +400,6 @@ export function ConversationDetail({
   interactionBusy = false,
   noticeSlot,
   onRetrySend,
-  keepFailedAttachments,
   connecting,
   streaming,
   channelError,
@@ -414,7 +411,6 @@ export function ConversationDetail({
   onPromptApplied,
   onShortcutApplied,
   agentControl,
-  attachmentActorId,
   humanAvatarUrl,
   mentionContext = { kind: 'global' },
   expanded = false,
@@ -431,7 +427,6 @@ export function ConversationDetail({
   interactionBusy?: boolean
   noticeSlot?: ReactNode
   onRetrySend?: () => Promise<void>
-  keepFailedAttachments?: () => boolean
   connecting?: boolean
   streaming?: boolean
   channelError?: string | null
@@ -449,8 +444,6 @@ export function ConversationDetail({
   onShortcutApplied?: () => void
   agentControl: ChatAgentControlState
   humanAvatarUrl?: string | null
-  /** Human actor credited for image uploads. */
-  attachmentActorId?: string | null
   /** @ 引用菜单按当前页面优先展示的资源范围。 */
   mentionContext?: ResourceMentionContext
   expanded?: boolean
@@ -484,9 +477,10 @@ export function ConversationDetail({
   const mentionMenuRef = useRef<ResourceMentionMenuHandle>(null)
   const attachmentInputRef = useRef<HTMLInputElement>(null)
   const composerAttachmentsRef = useRef<ComposerAttachment[]>([])
-  const cancelledUploadIdsRef = useRef(new Set<string>())
-  const possiblySentUploads = useRef(new Set<string>())
-  composerAttachmentsRef.current = composerAttachments
+  function replaceAttachments(items: ComposerAttachment[]) {
+    composerAttachmentsRef.current = items
+    setComposerAttachments(items)
+  }
   /** Escape 后把当前 @ 当普通文本；离开该 token 或删掉 @ 后才允许再次触发。 */
   const dismissedMentionStartRef = useRef<number | null>(null)
   const documentLinks = useDocumentLinkReferences(composer, composerRefs, editorRef, (content, refs) => {
@@ -594,12 +588,9 @@ export function ConversationDetail({
 
   function discardAttachments(items: ComposerAttachment[]) {
     for (const item of items) {
-      URL.revokeObjectURL(item.previewUrl)
-      if (item.status === 'uploading') {
-        cancelledUploadIdsRef.current.add(item.clientId)
-      } else if (item.attachment && !possiblySentUploads.current.has(item.clientId)) {
-        void deleteAttachment(item.attachment.id).catch(() => undefined)
-      }
+      item.controller.abort()
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl)
+      // PMO reclaims unused grants; removing a draft must never delete a bound image.
     }
   }
 
@@ -677,65 +668,32 @@ export function ConversationDetail({
   }, [isNewConversation, isEmpty, requestedPrompt, onPromptApplied])
 
   function addImages(files: FileList | readonly File[] | null) {
-    if (!files || !attachmentActorId || submissionRef.current) return
+    if (!files || composerReadOnly || connecting || interactionBusy || submissionRef.current) return
     for (const sourceFile of Array.from(files)) {
       const clientId = globalThis.crypto?.randomUUID?.() ??
         `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const controller = new AbortController()
       const item: ComposerAttachment = {
-        clientId,
-        file: sourceFile,
-        previewUrl: isSvgImage(sourceFile) ? '' : URL.createObjectURL(sourceFile),
-        status: 'uploading',
+        clientId, file: sourceFile, previewUrl: '', status: 'uploading', controller,
       }
-      setComposerAttachments((previous) => {
-        const next = [...previous, item]
-        composerAttachmentsRef.current = next
-        return next
-      })
-      void prepareImageUpload(sourceFile)
-        .then((file) => {
-          if (cancelledUploadIdsRef.current.delete(clientId)) return null
-          const previewUrl = item.previewUrl || URL.createObjectURL(file)
-          setComposerAttachments((previous) => {
-            const next = previous.map((current): ComposerAttachment =>
-              current.clientId === clientId
-                ? { ...current, file, previewUrl }
-                : current,
-            )
-            composerAttachmentsRef.current = next
-            return next
-          })
-          return uploadAttachment(attachmentActorId, file)
-        })
-        .then((response) => {
-          if (!response) return
-          const { data } = response
-          if (cancelledUploadIdsRef.current.delete(clientId)) {
-            void deleteAttachment(data.id).catch(() => undefined)
-            return
-          }
-          setComposerAttachments((previous) => {
-            const next = previous.map((current): ComposerAttachment =>
-              current.clientId === clientId
-                ? { ...current, status: 'ready', attachment: data }
-                : current,
-            )
-            composerAttachmentsRef.current = next
-            return next
-          })
-        })
-        .catch(() => {
-          if (cancelledUploadIdsRef.current.delete(clientId)) return
-          setComposerAttachments((previous) => {
-            const next = previous.map((current): ComposerAttachment =>
-              current.clientId === clientId
-                ? { ...current, status: 'error' }
-                : current,
-            )
-            composerAttachmentsRef.current = next
-            return next
-          })
-        })
+      replaceAttachments([...composerAttachmentsRef.current, item])
+      const update = (next: ComposerAttachment) => {
+        replaceAttachments(composerAttachmentsRef.current.map((current) =>
+          current.clientId === clientId ? next : current))
+      }
+      void (async () => {
+        let preview = item
+        try {
+          const file = await prepareImageUpload(sourceFile)
+          if (controller.signal.aborted) return
+          preview = { ...item, file, previewUrl: URL.createObjectURL(file) }
+          update(preview)
+          const resKey = await uploadChatImage(file, controller.signal)
+          if (!controller.signal.aborted) update({ ...preview, status: 'ready', resKey })
+        } catch {
+          if (!controller.signal.aborted) update({ ...preview, status: 'error' })
+        }
+      })()
     }
     if (attachmentInputRef.current) attachmentInputRef.current.value = ''
   }
@@ -745,17 +703,11 @@ export function ConversationDetail({
       (current) => current.clientId === clientId,
     )
     if (!item) return
-    URL.revokeObjectURL(item.previewUrl)
-    if (item.status === 'uploading') {
-      cancelledUploadIdsRef.current.add(clientId)
-    } else if (item.attachment && !possiblySentUploads.current.has(item.clientId)) {
-      void deleteAttachment(item.attachment.id).catch(() => undefined)
-    }
+    discardAttachments([item])
     const remaining = composerAttachmentsRef.current.filter(
       (current) => current.clientId !== clientId,
     )
-    composerAttachmentsRef.current = remaining
-    setComposerAttachments(remaining)
+    replaceAttachments(remaining)
   }
 
   async function submit(retry = false) {
@@ -780,14 +732,14 @@ export function ConversationDetail({
     ) return
     const compacted = compactInlineRefs(body, composerRefs)
     const attachmentRefs: MessageRefInput[] = composerAttachments.flatMap((item) =>
-      item.attachment ? [{ type: 'attachment', id: item.attachment.id }] : [],
+      item.status === 'ready' ? [{ type: 'attachment', id: item.resKey }] : [],
     )
     const submission = {}
     const sentAttachments = composerAttachmentsRef.current
     submissionRef.current = submission
     followLatest()
     setSending(true)
-    // 输入立即移到消息区；上传资源暂由本次发送持有，失败后可完整恢复。
+    // Keep this draft locally until the chat send returns. Only history can add a message row.
     setComposer('')
     setComposerRefs([])
     composerAttachmentsRef.current = []
@@ -803,10 +755,6 @@ export function ConversationDetail({
       failedDraft.current = null
       for (const item of sentAttachments) URL.revokeObjectURL(item.previewUrl)
     } catch {
-      // A lost response may still have persisted links; don't delete those uploads.
-      if (keepFailedAttachments?.() || submissionRef.current !== submission) {
-        for (const item of sentAttachments) possiblySentUploads.current.add(item.clientId)
-      }
       // 切换话题/卸载后，不把旧消息恢复到另一个话题的输入框。
       if (submissionRef.current === submission) {
         failedDraft.current = { text: composer, refs: composerRefs, attachments: sentAttachments }
@@ -1195,9 +1143,9 @@ export function ConversationDetail({
                 variant="ghost"
                 size="icon"
                 className="size-7 shrink-0"
-                disabled={composerReadOnly || Boolean(connecting) || sending || interactionBusy || !attachmentActorId}
+                disabled={composerReadOnly || Boolean(connecting) || sending || interactionBusy}
                 aria-label={t('conv.image.upload')}
-                title={attachmentActorId ? t('conv.image.upload') : t('conv.needActors')}
+                title={t('conv.image.upload')}
                 onClick={() => attachmentInputRef.current?.click()}
               >
                 <Paperclip className="size-3.5" />

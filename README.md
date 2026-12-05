@@ -117,6 +117,12 @@ services:
 - 浏览器回归（仅假 HTTP 数据）：`pnpm build && node scripts/check-knowledge-confirmation.mjs`。
 - 实服务联调：用 [pmo_backend PR #37](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/37) 的隔离 pgvector 实例。运行 `node scripts/check-knowledge-live.mjs`，设置 `KNOWLEDGE_SANDBOX=1`、回环 `API_PROXY_TARGET=http://127.0.0.1:<port>`、沙箱 `API_TOKEN` 和具备所需知识工具 grant 的沙箱 agent `KNOWLEDGE_MCP_TOKEN`。MCP 凭据不进入浏览器。脚本会创建测试数据，完成后销毁测试库。两套脚本可设置 `CHROME_PATH` 和 `WORKBENCH_SCREENSHOTS`。
 
+## 聊天图片隔离联调（RINTO-151）
+
+- `node scripts/check-chat-images.mjs`：真实浏览器，PMO 和对象存储均为替身。只验证前端行为。
+- `python3 scripts/check-chat-images-isolated.py ../pmo_backend`：在受信 Docker 宿主上，使用实现修订 5 的后端 checkout，创建临时 PostgreSQL 和私有 RustFS，迁移空库，用 Chromium 实际选图、直传、发送和重载预览。需安装项目依赖、后端开发依赖、Python `boto3`、Docker，以及 Playwright Chromium（或设置 `CHROME_PATH`）。脚本生成独立凭据，结束时删除容器和沙箱日志，不需要已有 PMO 或 Multica token。
+- 隔离后端的 **Multica 是替身**，分别模拟接纳、拒绝、已保存但响应丢失。测试在转发边界检查图片已能下载；暂存内容无效或数据库拒绝绑定时，上游不能收到消息。另检查未发送图片过期回收、旧 PUT 无法覆写正式图片、裸 UUID 历史图片可读，以及失败/不明确时不会为附件自动重发。
+
 ## 飞书通知联调
 
 RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a4f9a89`），接入后端 [PR #8](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/8) 的 `bd6ecf6e161fc8e980ecfde987f1f5d00ebf6127`。

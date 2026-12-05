@@ -1931,6 +1931,8 @@ const dict: Record<MessageKey, string> = {
   'chat.createUncertain': 'Could not confirm chat creation. Check the sessions below or discard this draft; do not resend to create another chat.',
   'chat.abandonDraft': 'Discard draft',
   'chat.loadOlder': 'Load older messages',
+  'chat.imageUnavailable': 'This upload is unavailable or expired. Remove the image and select it again.',
+  'chat.imageInvalid': 'The image format or dimensions are unsupported. The message was not sent.',
   'chat.sendUncertain': 'Delivery is unconfirmed. Retry only if you want to resend the same message.',
   'chat.retryMessage': 'Retry this message',
   'chat.problem.missing': 'This chat no longer exists in Multica.',

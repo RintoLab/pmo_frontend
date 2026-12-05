@@ -81,7 +81,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
     const image = new Image()
     image.decoding = 'async'
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('Unable to render SVG image'))
+    image.onerror = () => reject(new Error('Unable to render image'))
     image.src = url
   })
 }
@@ -122,8 +122,33 @@ export function svgRasterSize(width: number, height: number): {
   }
 }
 
+// Browser preview is a convenience, not the trust boundary: PMO validates the
+// staged bytes again before sending. Do not use File.type or a byte-size cap.
+async function rasterMime(file: File): Promise<string | undefined> {
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer())
+  const signature = String.fromCharCode(...bytes)
+  if (signature.startsWith('\x89PNG\r\n\x1a\n')) return PNG_MIME_TYPE
+  if (signature.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+  if (signature.startsWith('GIF87a') || signature.startsWith('GIF89a')) return 'image/gif'
+  if (signature.startsWith('RIFF') && signature.slice(8) === 'WEBP') return 'image/webp'
+}
+
 export async function prepareImageUpload(file: File): Promise<File> {
-  if (!isSvgImage(file)) return file
+  const mime = await rasterMime(file)
+  if (mime) {
+    const raster = file.type === mime ? file : new File([file], file.name, { type: mime, lastModified: file.lastModified })
+    const url = URL.createObjectURL(raster)
+    try {
+      const { naturalWidth, naturalHeight } = await loadImage(url)
+      if (!naturalWidth || !naturalHeight || Math.max(naturalWidth, naturalHeight) > MAX_IMAGE_DIMENSION) {
+        throw new Error('Unsupported image dimensions')
+      }
+      return raster
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+  if (!isSvgImage(file)) throw new Error('Unsupported image format')
 
   const sanitized = sanitizeSvg(await file.text())
   const svgBlob = new Blob([sanitized], { type: SVG_MIME_TYPE })

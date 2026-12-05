@@ -1858,6 +1858,8 @@ export default {
   'chat.createUncertain': '未能确认会话是否已创建。请核对下方同一 Agent 的会话或放弃草稿，不要重发来另建会话。',
   'chat.abandonDraft': '放弃草稿',
   'chat.loadOlder': '加载更早的消息',
+  'chat.imageUnavailable': '图片不可用或申请已过期，请移除后重新选择。',
+  'chat.imageInvalid': '图片格式或像素尺寸不符合要求，消息未发送。',
   'chat.sendUncertain': '未能确认消息是否送达。确定要重发同一条消息时再重试。',
   'chat.retryMessage': '重试这条消息',
   'chat.problem.missing': '此会话在 Multica 中已不存在。',

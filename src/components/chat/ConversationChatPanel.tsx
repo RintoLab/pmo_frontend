@@ -41,6 +41,8 @@ function problemLabel(problem: ChatProblem, t: ReturnType<typeof useT>) {
     case 'chat_unauthorized': return t('chat.problem.upstreamAuth')
     case 'unauthorized': return t('chat.problem.pmoAuth')
     case 'chat_forbidden': return t('chat.problem.forbidden')
+    case 'chat_image_not_ready': return t('chat.imageUnavailable')
+    case 'chat_image_invalid': return t('chat.imageInvalid')
     case 'chat_timeout': return t('chat.problem.timeout')
     case 'network_error':
     case 'chat_unavailable': return t('chat.problem.unavailable')
@@ -282,7 +284,6 @@ export function ConversationChatPanel({
       onShortcutApplied={() => setRequestedShortcutLabel(null)}
       onPromptApplied={() => setRequestedPrompt(null)}
       humanAvatarUrl={human?.avatar_url}
-      attachmentActorId={human?.enabled ? human.id : undefined}
       mentionContext={mentionContext}
       onOpenAnnotation={onOpenAnnotation}
       onBack={showList}
@@ -290,10 +291,6 @@ export function ConversationChatPanel({
       expanded={expanded}
       onToggleExpanded={onToggleExpanded}
       onClosePanel={onClosePanel}
-      keepFailedAttachments={() => {
-        const current = controller.getState().view
-        return current.kind === 'session' && Boolean(current.sendFailure?.uncertain)
-      }}
       onRetrySend={session?.access === 'active' && session.sendFailure ? async () => {
         setActionProblem(null)
         try { await controller.retrySend(); setDraftResources([]) }
