@@ -3,30 +3,16 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { chromium } from 'playwright-core'
-import { createServer } from 'vite'
+import { chatImageServer } from './fixtures/chat-image-vite.mjs'
 
-const html = `<main id="root"></main><script type="module">
-import React from 'react'; import {createRoot} from 'react-dom/client';
-import {MemoryRouter} from 'react-router-dom';
-import {ConversationChatPanel} from '/src/components/chat/ConversationChatPanel.tsx';
-import {I18nContext} from '/src/i18n/context.ts'; import {translate} from '/src/i18n/index.ts';
-import {loadRuntimeConfig} from '/src/config.ts'; import '/src/index.css';
-await loadRuntimeConfig(); const h=React.createElement;
-createRoot(root).render(h(MemoryRouter,null,h(I18nContext.Provider,{value:{locale:'en-US',t:k=>translate('en-US',k)}},h(ConversationChatPanel,{splitLayout:true}))));
-</script>`
-const server = await createServer({mode:'test', server:{host:'127.0.0.1', port:0}, plugins:[{
-  name:'chat-images-check', configureServer(vite) { vite.middlewares.use(async (req,res,next) => {
-    if (req.url !== '/check') return next()
-    res.setHeader('Content-Type','text/html'); res.end(await vite.transformIndexHtml('/check', html))
-  }) },
-}]})
+const server = await chatImageServer()
 const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=','base64')
 const storage = 'https://staging.example.test'
 const oldId = '375f82ef-45bd-4443-ada7-591f4c387a19'
 const session = {id:'session-a', agent_id:'a', status:'active', title:'Image test', updated_at:new Date().toISOString()}
 const history = [{id:'legacy', role:'user', content:`<rinto://attachment/${oldId}>`, chat_session_id:session.id}]
 const files = new Map(), grants = [], writes = [], problems = []
-let bound = false, browser, page
+let bound = false, statusReads = 0, browser, page
 try {
   await server.listen()
   browser = await chromium.launch({executablePath:process.env.CHROME_PATH})
@@ -71,8 +57,12 @@ try {
       assert.deepEqual(payload.refs,[{type:'attachment',id:grants[0]}])
       const content = `${payload.content}\n\n<rinto://attachment/${grants[0]}>`
       history.push({id:'saved',role:'user',content,chat_session_id:session.id})
-      // Transcript fixture only. No upstream receipt lookup or binding is simulated here.
-      return error('chat_timeout',504)
+      return route.fulfill({status:202,json:{data:{submission_id:payload.submission_id,status:'pending_confirmation',attachment_status:'processing'}}})
+    }
+    if (writes.length && path === `/chat/sessions/session-a/submissions/${writes[0].submission_id}`) {
+      assert.equal(req.method(),'GET'); statusReads++
+      return data(bound ? {submission_id:writes[0].submission_id,status:'saved',message_id:'saved',task_id:'task',attachment_status:'ready'}
+        : {submission_id:writes[0].submission_id,status:'pending_confirmation',attachment_status:'processing'})
     }
     if (path === `/attachments/${oldId}/content`) return route.fulfill({contentType:'image/png',body:tinyPng})
     if (grants.length && path === `/attachments/${grants[0]}/content`) return bound
@@ -116,7 +106,10 @@ try {
   assert.equal(writes.length,1)
   await page.reload(); await page.getByRole('button',{name:/Image test/}).click()
   const pending=page.getByRole('button',{name:/Attachment processing/}); await pending.waitFor()
-  bound=true; await pending.click()
+  const check=page.getByRole('button',{name:'Check submission status'})
+  await check.waitFor(); assert.equal(await page.getByRole('button',{name:'Retry this message'}).count(),0)
+  bound=true; await check.click(); await check.waitFor({state:'hidden'}); assert.ok(statusReads>0)
+  await pending.click()
   const pictures=page.locator('[data-message-role="user"] button img[src^="blob:"]')
   await pictures.nth(1).waitFor(); await pictures.evaluateAll(images=>Promise.all(images.map(img=>img.decode())))
   assert.equal(await pictures.count(),2); assert.equal(writes.length,1,'preview retry must not submit')

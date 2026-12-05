@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createChatSession, listChatAgents, listChatMessages, listChatSessions, sendChatMessage } from '@/api/chat'
+import { createChatSession, getImageSubmission, listChatAgents, listChatMessages, listChatSessions, sendChatMessage } from '@/api/chat'
 import { decodeChatEvent } from '@/api/chatChannel'
 
 const session = { id: 'session/one', status: 'active', agent_id: 'agent-1' }
@@ -55,6 +55,24 @@ describe('Multica REST contract', () => {
     expect(fetch).toHaveBeenNthCalledWith(2, '/api/v1/chat/sessions/session%2Fone/messages', expect.objectContaining({
       method: 'POST', body: JSON.stringify(submission),
     }))
+  })
+
+  it('decodes pending and saved image submissions and only GETs their original receipt', async () => {
+    const submission = { submission_id: 'original', content: 'Review', refs: [{ type: 'attachment', id: 'key' }] }
+    const pending = { submission_id: 'original', status: 'pending_confirmation', attachment_status: 'processing' }
+    const saved = { submission_id: 'original', status: 'saved', message_id: 'm', task_id: 't', attachment_status: 'processing' }
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ data: pending }, 202))
+      .mockResolvedValueOnce(response({ data: saved }))
+      .mockResolvedValueOnce(response({ data: { ...saved, submission_id: 'foreign' } }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(sendChatMessage(session.id, submission)).resolves.toEqual(pending)
+    await expect(getImageSubmission(session.id, 'original')).resolves.toMatchObject(saved)
+    await expect(getImageSubmission(session.id, 'original')).rejects.toMatchObject({ code: 'chat_unexpected_response' })
+    for (const [path, options] of fetch.mock.calls.slice(1)) {
+      expect(path).toBe('/api/v1/chat/sessions/session%2Fone/submissions/original')
+      expect(options.method).toBe('GET')
+    }
   })
 
   it('does not round the older-page cursor or accept a foreign session row', async () => {

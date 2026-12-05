@@ -48,7 +48,7 @@ export function AttachmentPreview({
         setRemoteSrc(objectUrl)
       })
       .catch((error: unknown) => {
-        if (!cancelled) setFailure(error instanceof ApiError && error.code === 'attachment_processing' ? 'processing' : 'failed')
+        if (!cancelled) setFailure(error instanceof ApiError && error.status === 409 && error.code === 'attachment_processing' ? 'processing' : 'failed')
       })
     return () => {
       cancelled = true

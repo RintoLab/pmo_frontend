@@ -51,6 +51,13 @@ export type ChatSubmissionReceipt = {
   queued?: boolean
 }
 
+export type ImageSubmissionStatus =
+  | { submission_id: string; status: 'pending_confirmation'; attachment_status: 'processing' }
+  | ({ submission_id: string; status: 'saved'; attachment_status: 'ready' | 'processing' } & ChatSubmissionReceipt)
+  | { submission_id: string; status: 'rejected'; error: string }
+
+export type ChatSendResult = ChatSubmissionReceipt | Exclude<ImageSubmissionStatus, { status: 'rejected' }>
+
 export type ChatFragment = { seq: number; content: string }
 export type ChatPending = {
   task_id: string

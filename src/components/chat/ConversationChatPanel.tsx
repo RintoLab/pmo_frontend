@@ -41,6 +41,8 @@ function problemLabel(problem: ChatProblem, t: ReturnType<typeof useT>) {
     case 'chat_unauthorized': return t('chat.problem.upstreamAuth')
     case 'unauthorized': return t('chat.problem.pmoAuth')
     case 'chat_forbidden': return t('chat.problem.forbidden')
+    case 'chat_image_not_ready': return t('chat.imageUnavailable')
+    case 'chat_image_invalid': return t('chat.imageInvalid')
     case 'chat_timeout': return t('chat.problem.timeout')
     case 'network_error':
     case 'chat_unavailable': return t('chat.problem.unavailable')
@@ -218,7 +220,7 @@ export function ConversationChatPanel({
   const initialProblem = view.kind === 'draft' ? view.problem : null
   const session = view.kind === 'session' ? view : null
   const chatError = session?.access === 'missing' ? t('chat.problem.missing')
-    : [actionProblem, session?.sendFailure?.problem, initialProblem, session?.historyProblem, session?.metadataProblem]
+    : [actionProblem, session?.imageProblem, session?.sendFailure?.problem, initialProblem, session?.historyProblem, session?.metadataProblem]
         .find(Boolean)
   const notice = view.kind === 'draft' && view.uncertainCreate ? (
     <Alert variant="warning">
@@ -246,6 +248,10 @@ export function ConversationChatPanel({
           {t(session.loadingOlder ? 'common.loading' : 'chat.loadOlder')}
         </Button>
         {session.olderProblem ? <p role="alert" className="text-xs text-destructive">{problemLabel(session.olderProblem, t)}</p> : null}
+      </div> : null}
+      {session.pendingImages.length > 0 ? <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span>{t('chat.imagePending')}</span>
+        <Button size="sm" variant="ghost" disabled={sending} onClick={() => void controller.refresh()}>{t('chat.checkSubmission')}</Button>
       </div> : null}
       {session.sendFailure?.uncertain ? <p role="status" className="text-xs text-muted-foreground">{t('chat.sendUncertain')}</p> : null}
     </div>

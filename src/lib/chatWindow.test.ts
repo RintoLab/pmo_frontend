@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/errors'
 import { chatProblem, ChatWindowController } from '@/lib/chatWindow'
-import type { ChatChannelEvent, ChatMessage, ChatMessagePage, ChatSession, ChatSubmission, ChatSubmissionReceipt } from '@/types/chat'
+import type { ChatChannelEvent, ChatMessage, ChatMessagePage, ChatSession, ChatSubmission, ChatSendResult, ImageSubmissionStatus } from '@/types/chat'
 
 const first: ChatSession = { status: 'active', agent_id: 'agent', id: 'one' }
 const second: ChatSession = { ...first, id: 'two' }
@@ -25,18 +25,20 @@ function setup() {
   const getSession = vi.fn(async (id: string) => id === first.id ? first : second)
   const listSessions = vi.fn(async () => [first])
   const listMessages = vi.fn(async (_id: string): Promise<ChatMessagePage> => empty)
-  const sendMessage = vi.fn(async (_id: string, _body: ChatSubmission): Promise<ChatSubmissionReceipt> => receipt)
+  const sendMessage = vi.fn(async (_id: string, _body: ChatSubmission): Promise<ChatSendResult> => receipt)
+  const getImageSubmission = vi.fn(async (_session: string, id: string): Promise<ImageSubmissionStatus> =>
+    ({ status: 'pending_confirmation', submission_id: id, attachment_status: 'processing' }))
   const submissionId = vi.fn(() => 'submission-1')
   const subscribe = vi.fn((id: string, receive: (event: ChatChannelEvent) => void) => {
     listeners.set(id, receive)
     return { leave, sync }
   })
   const controller = new ChatWindowController({ createSession, getSession, listSessions, listMessages,
-    sendMessage, submissionId, subscribe })
+    sendMessage, getImageSubmission, submissionId, subscribe })
   const view = () => controller.getState().view
   const emit = (id: string, event: ChatChannelEvent) => listeners.get(id)?.(event)
   return { controller, view, emit, leave, sync, createSession, getSession, listSessions, listMessages,
-    sendMessage, submissionId, subscribe }
+    sendMessage, getImageSubmission, submissionId, subscribe }
 }
 
 describe('chat window application flow', () => {
@@ -53,7 +55,7 @@ describe('chat window application flow', () => {
 
   it('retains the new session and immutable first-send payload after a timeout; reconciles before explicit retry', async () => {
     const { controller, view, createSession, listMessages, sendMessage, submissionId } = setup()
-    const composerRefs = [{ type: 'attachment', id: 'file' }, { type: 'project', slug: 'one' }]
+    const composerRefs = [{ type: 'document', id: 'doc' }, { type: 'project', slug: 'one' }]
     const page = { type: 'document', id: 'page-a' }
     sendMessage.mockImplementationOnce(async (id) => {
       expect(id).toBe(first.id)
@@ -77,6 +79,38 @@ describe('chat window application flow', () => {
     }]))
     expect(createSession).toHaveBeenCalledTimes(1)
     expect(submissionId).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['lost-response', '202'])('reconciles an image after %s with GET only, even across 404', async mode => {
+    const { controller, view, sendMessage, getImageSubmission, listMessages } = setup()
+    const pending = { status: 'pending_confirmation', submission_id: 'submission-1', attachment_status: 'processing' } as const
+    if (mode === '202') sendMessage.mockResolvedValueOnce(pending)
+    else sendMessage.mockRejectedValueOnce(timeout)
+    getImageSubmission.mockRejectedValue(new ApiError({ status: 404, code: 'chat_submission_not_found', message: 'not confirmed' }))
+    controller.startDraft(agent)
+    await expect(controller.send('Image', [{ type: 'attachment', id: 'key' }])).resolves.toEqual(mode === '202'
+      ? pending : { status: 'delivery_unknown', submission_id: 'submission-1' })
+    await controller.refresh()
+    expect(view()).toMatchObject({ pendingImages: ['submission-1'], sendFailure: null })
+    await expect(controller.retrySend()).rejects.toMatchObject({ code: 'chat_no_submission' })
+    getImageSubmission.mockResolvedValue({ status: 'saved', submission_id: 'submission-1', attachment_status: 'ready', ...receipt })
+    listMessages.mockResolvedValue({ ...empty, messages: [{ id: receipt.message_id, role: 'user', content: 'Image', chat_session_id: first.id }] })
+    await controller.refresh()
+    expect(view()).toMatchObject({ pendingImages: [], thread: { messages: [{ id: receipt.message_id }] } })
+    expect(getImageSubmission).toHaveBeenCalledWith(first.id, 'submission-1', expect.any(AbortSignal))
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('surfaces a confirmed rejection without leaving a retryable send behind', async () => {
+    const { controller, view, sendMessage, getImageSubmission } = setup()
+    sendMessage.mockResolvedValueOnce({ submission_id: 'submission-1', status: 'pending_confirmation', attachment_status: 'processing' })
+    controller.startDraft(agent)
+    await controller.send('Image', [{ type: 'attachment', id: 'key' }])
+    getImageSubmission.mockResolvedValue({ submission_id: 'submission-1', status: 'rejected', error: 'chat_rejected' })
+    await controller.refresh()
+    expect(view()).toMatchObject({ pendingImages: [], imageProblem: { code: 'chat_rejected' }, sendFailure: null })
+    await expect(controller.retrySend()).rejects.toMatchObject({ code: 'chat_no_submission' })
+    expect(sendMessage).toHaveBeenCalledTimes(1)
   })
 
   it('does not retry an ambiguous write if the history reconciliation is still failing', async () => {

@@ -10,6 +10,8 @@ import type {
   ChatPending,
   ChatRealtime,
   ChatSession,
+  ChatSendResult,
+  ImageSubmissionStatus,
   ChatSubmission,
   ChatSubmissionReceipt,
 } from '@/types/chat'
@@ -167,6 +169,36 @@ export function listChatMessages(id: string, cursor?: ChatCursor, signal?: Abort
   return data(api.get(`${sessionPath(id)}/messages${query}`, chatSignal(signal)), (raw) => chatMessagePage(raw, id))
 }
 
-export function sendChatMessage(id: string, submission: ChatSubmission): Promise<ChatSubmissionReceipt> {
-  return data(api.post(`${sessionPath(id)}/messages`, submission, chatSignal()), receipt)
+function imageStatus(raw: unknown, submissionId: string): ImageSubmissionStatus | undefined {
+  const row = asRecord(raw)
+  if (!row || row.submission_id !== submissionId) return
+  const submission_id = submissionId
+  switch (row.status) {
+    case 'pending_confirmation':
+      if (row.attachment_status === 'processing') return { submission_id, status: row.status, attachment_status: row.attachment_status }
+      break
+    case 'rejected':
+      if (typeof row.error === 'string') return { submission_id, status: row.status, error: row.error }
+      break
+    case 'saved': {
+      const saved = receipt(row)
+      if (saved && (row.attachment_status === 'processing' || row.attachment_status === 'ready')) {
+        return { ...saved, submission_id, status: row.status, attachment_status: row.attachment_status }
+      }
+    }
+  }
+}
+
+export function getImageSubmission(id: string, submissionId: string, signal?: AbortSignal): Promise<ImageSubmissionStatus> {
+  return data(api.get(`${sessionPath(id)}/submissions/${encodeURIComponent(submissionId)}`, chatSignal(signal)),
+    raw => imageStatus(raw, submissionId))
+}
+
+export function sendChatMessage(id: string, submission: ChatSubmission): Promise<ChatSendResult> {
+  return data(api.post(`${sessionPath(id)}/messages`, submission, chatSignal()), raw => {
+    // Plain messages retain the existing upstream receipt shape.
+    if (asRecord(raw)?.status === undefined) return receipt(raw)
+    const status = imageStatus(raw, submission.submission_id)
+    return status?.status === 'rejected' ? undefined : status
+  })
 }

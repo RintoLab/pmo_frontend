@@ -1,10 +1,13 @@
-import { createChatSession, getChatSession, listChatMessages, listChatSessions, sendChatMessage } from '@/api/chat'
+import { createChatSession, getImageSubmission, getChatSession, listChatMessages, listChatSessions, sendChatMessage } from '@/api/chat'
 import { subscribeChat, type ChatSubscription } from '@/api/chatChannel'
 import { ApiError } from '@/api/errors'
+import { PendingChatImages } from '@/lib/pendingChatImages'
 import { appendPageRefs } from '@/lib/chatReferences'
 import { applyChatEvent, emptyChatThread, mergeChatPage, sameChatCursor, type ChatThread } from '@/lib/chatThread'
-import type { ChatAgent, ChatChannelEvent, ChatRealtime, ChatSession, ChatSubmission, ChatSubmissionReceipt } from '@/types/chat'
+import type { ChatAgent, ChatChannelEvent, ChatRealtime, ChatSession, ChatSubmission, ChatSendResult } from '@/types/chat'
 import type { MessageRefInput } from '@/types/conversations'
+
+type WindowSendResult = ChatSendResult | { status: 'delivery_unknown'; submission_id: string }
 
 export type ChatProblem = { code: string; message?: string }
 
@@ -28,6 +31,8 @@ type ThreadView = {
   metadataProblem: ChatProblem | null
   realtimeProblem: ChatProblem | null
   olderProblem: ChatProblem | null
+  pendingImages: readonly string[]
+  imageProblem: ChatProblem | null
   sendFailure: { problem: ChatProblem; uncertain: boolean; reconciled: boolean } | null
 }
 
@@ -62,6 +67,7 @@ const defaults = {
   listSessions: listChatSessions,
   listMessages: listChatMessages,
   sendMessage: sendChatMessage,
+  getImageSubmission,
   subscribe: subscribeChat,
   submissionId,
 }
@@ -76,8 +82,8 @@ export function chatProblem(error: unknown): ChatProblem {
 
 function couldHaveCommitted(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true
-  if (['chat_not_configured', 'chat_unauthorized'].includes(error.code)) return false
-  return error.status === 0 || error.status >= 500 || error.status === 429 ||
+  if (['chat_not_configured', 'chat_unauthorized', 'chat_image_snapshot_unavailable'].includes(error.code)) return false
+  return error.status === 0 || error.status >= 500 || error.status === 408 || error.status === 429 ||
     error.code === 'chat_conflict' || error.code === 'invalid_response'
 }
 
@@ -96,6 +102,7 @@ export class ChatWindowController {
   private state: ChatWindowState = { view: { kind: 'list' }, sending: false, listRevision: 0 }
   private listeners = new Set<() => void>()
   private attempts = new Map<string, Attempt>()
+  private pendingImages = new PendingChatImages()
   private generation = 0
   private reading: AbortController | null = null
   private latestRead = 0
@@ -180,6 +187,7 @@ export class ChatWindowController {
       kind: 'session', session, thread: emptyChatThread(), access: session.status, realtime: 'connecting',
       loadingHistory: true, loadingOlder: false, historyProblem: null, metadataProblem: null,
       realtimeProblem: null, olderProblem: null, sendFailure: this.failure(session.id),
+      pendingImages: this.pendingImages.list(session.id), imageProblem: null,
     } })
     this.join(generation)
     return generation
@@ -250,8 +258,38 @@ export class ChatWindowController {
       const generation = this.generation
       this.join(generation)
       this.channel?.sync()
-      await Promise.all([this.refreshMetadata(generation), this.readLatest(generation)])
+      await Promise.all([this.refreshMetadata(generation), this.refreshImageHistory(generation)])
     }
+  }
+
+  /** Read the original submission only. A 404 can race its initial write. */
+  private async readImageStatus(session: string, id: string, generation: number) {
+    try {
+      const status = await this.deps.getImageSubmission(session, id, this.reading?.signal)
+      if (!this.sessionView(generation) || !this.pendingImages.list(session).includes(id)) return
+      if (status.status === 'rejected' || (status.status === 'saved' && status.attachment_status === 'ready')) {
+        this.pendingImages.set(session, id, false)
+      }
+      this.patchSession({ pendingImages: this.pendingImages.list(session),
+        ...(status.status === 'rejected' ? { imageProblem: { code: status.error } } : {}) })
+      return status
+    } catch (error) {
+      if (this.sessionView(generation) && this.pendingImages.list(session).includes(id) &&
+        !(error instanceof ApiError && error.code === 'chat_submission_not_found')) {
+        this.patchSession({ imageProblem: chatProblem(error) })
+      }
+    }
+  }
+
+  private async refreshImageHistory(generation: number): Promise<void> {
+    const view = this.sessionView(generation)
+    if (!view) return
+    const session = view.session.id
+    const pending = this.pendingImages.list(session)
+    if (pending.length) this.patchSession({ imageProblem: null })
+    await Promise.all(pending.map(id => this.readImageStatus(session, id, generation)))
+    // Fetch canonical rows, merged by message ID, not by matching body text.
+    await this.readLatest(generation)
   }
 
   private async refreshMetadata(generation: number): Promise<void> {
@@ -355,16 +393,16 @@ export class ChatWindowController {
     content: string,
     composerRefs: readonly MessageRefInput[] = [],
     pageRefs: readonly MessageRefInput[] = [],
-  ): Promise<ChatSubmissionReceipt> {
+  ): Promise<WindowSendResult> {
     return this.submit({ content, refs: structuredClone(appendPageRefs(composerRefs, pageRefs)) })
   }
 
   /** Explicitly retry the original payload, including the page refs at the time of the attempt. */
-  async retrySend(): Promise<ChatSubmissionReceipt> {
+  async retrySend(): Promise<WindowSendResult> {
     return this.submit()
   }
 
-  private async submit(input?: Pick<ChatSubmission, 'content' | 'refs'>): Promise<ChatSubmissionReceipt> {
+  private async submit(input?: Pick<ChatSubmission, 'content' | 'refs'>): Promise<WindowSendResult> {
     let { view } = this.state
     if (this.state.sending) throw new ChatActionError('chat_send_in_progress')
     if (view.kind === 'list') throw new ChatActionError('chat_no_session')
@@ -402,7 +440,7 @@ export class ChatWindowController {
   }
 
   private async submitToSession(view: ThreadView, generation: number,
-    input?: Pick<ChatSubmission, 'content' | 'refs'>): Promise<ChatSubmissionReceipt> {
+    input?: Pick<ChatSubmission, 'content' | 'refs'>): Promise<WindowSendResult> {
     const id = view.session.id
     if (view.access !== 'active') {
       throw new ChatActionError(view.access === 'missing' ? 'chat_session_not_found' : 'chat_archived')
@@ -424,11 +462,30 @@ export class ChatWindowController {
       if (attempt.needsHistory) throw new ChatActionError('chat_send_unresolved')
     }
     if (this.sessionView(generation)?.access !== 'active') throw new ChatActionError('chat_session_not_writable')
-    let result: ChatSubmissionReceipt
+    const payload = attempt.payload
+    const imageSend = payload.refs?.some(ref => ref.type === 'attachment') || /rinto:\/\/attachment\//i.test(payload.content)
+    // Record the lookup key before dispatch so a page reload cannot lose it.
+    if (imageSend) this.pendingImages.set(id, payload.submission_id, true)
+    let result: ChatSendResult
     try {
       result = await this.deps.sendMessage(id, attempt.payload)
     } catch (error) {
       const uncertain = couldHaveCommitted(error)
+      if (imageSend && this.attempts.get(id) === attempt) this.attempts.delete(id)
+      if (imageSend && uncertain) {
+        // Lost PMO response: keep only the read handle. Do not restore a sendable
+        // draft or expose the plain-message retry action for this submission.
+        if (this.sessionView(generation)) {
+          this.patchSession({ pendingImages: this.pendingImages.list(id), imageProblem: null, sendFailure: null })
+          const status = await this.readImageStatus(id, payload.submission_id, generation)
+          await this.readLatest(generation)
+          if (status?.status === 'rejected') throw new ChatActionError(status.error)
+          if (status) return status
+        }
+        // Local uncertainty, not evidence that PMO has accepted the submission.
+        return { status: 'delivery_unknown', submission_id: payload.submission_id }
+      }
+      if (imageSend) this.pendingImages.set(id, payload.submission_id, false)
       attempt.uncertain ||= uncertain
       attempt.needsHistory ||= uncertain
       attempt.problem = chatProblem(error)
@@ -450,8 +507,11 @@ export class ChatWindowController {
       throw error
     }
     if (this.attempts.get(id) === attempt) this.attempts.delete(id)
+    if (imageSend || 'attachment_status' in result) {
+      this.pendingImages.set(id, payload.submission_id, 'attachment_status' in result && result.attachment_status === 'processing')
+    }
     if (this.sessionView(generation)?.access === 'active') {
-      this.patchSession({ sendFailure: null })
+      this.patchSession({ sendFailure: null, pendingImages: this.pendingImages.list(id), imageProblem: null })
       this.channel?.sync()
       // The receipt is not a canonical message (e.g. refs are resolved upstream).
       // A read failure must not turn a successful POST into a retryable failure.
