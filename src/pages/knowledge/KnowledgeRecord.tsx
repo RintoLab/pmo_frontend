@@ -203,6 +203,9 @@ function RevisionHistory({ data, link }: { data: RecordData; link: (rid: string)
     ? data.detail.revisions.map(r => ({ ...r, statement: r.body }))
     : [...(data.detail.current ? [data.detail.current] : []), ...data.detail.pending, ...data.detail.history]
       .map(r => ({ ...r, revision_id: r.id, classification: factStatuses[r.state] }))
+  // Both projections return UTC timestamps; preserve sub-millisecond precision on ties.
+  rows.sort((a, b) => Date.parse(b.proposed_at) - Date.parse(a.proposed_at) ||
+    b.proposed_at.replace(/Z$/, '').localeCompare(a.proposed_at.replace(/Z$/, '')) || b.revision_id.localeCompare(a.revision_id))
   return rows.length ? <ul className="m-0 list-none divide-y divide-border border-y border-border p-0">
     {rows.map(row => <li key={row.revision_id}>
       <Link to={link(row.revision_id)} className="block space-y-1 py-3 text-inherit no-underline hover:bg-muted/50 hover:no-underline">

@@ -22,7 +22,11 @@ const fact = (id, subject, current, pending) => ({ id, subject, applies_to: '0.8
   current_revision_id: current?.id ?? null, current, pending, history: [], archived_at: null, archived_by: null })
 const first = fact('first', 'First registration example', null, [revision('F')])
 const parallel = fact('parallel', 'Parallel correction example', revision('A', null, 'current'), [revision('B', 'A')])
-parallel.history.push(revision('H', null, 'historical'))
+Object.assign(parallel.pending[0], { proposed_at: '2026-11-29T06:40:00.000300Z' })
+parallel.history.push(
+  { ...revision('H', null, 'historical'), proposed_at: '2026-11-29T06:39:00.000000Z' },
+  { ...revision('J', 'A', 'rejected'), proposed_at: '2026-11-29T06:40:00.000100Z' },
+)
 const latest = revision('A-prime', 'A')
 // These are occurrence snapshots from two deliveries. Open the newer notification first.
 const notice = rev => ({ fact_id: parallel.id, revision_id: rev, current_revision_id: 'A', pending_revision_id: rev })
@@ -33,10 +37,12 @@ const habitVersion = (id, content_seq, state, base = null, extra = {}) => ({
   ...revision(id, base, state), revision_id: id, body: 'Preserve the reasoning behind the decision.',
   content_seq, classification: classifications[state], subject: '', evidence: null, applies_to: null, ...extra,
 })
-const hBase = habitVersion('base', 2, 'current', null, { evidence: 'Original guidance' })
-const hCandidate = habitVersion('candidate', 4, 'pending', 'base', { evidence: 'Updated guidance', applies_to: 'Desktop only' })
+const hBase = habitVersion('base', 2, 'current', null, { evidence: 'Original guidance', proposed_at: '2026-11-29T06:40:00.000000Z' })
+const hCandidate = habitVersion('candidate', 4, 'pending', 'base', { evidence: 'Updated guidance', applies_to: 'Desktop only', proposed_at: '2026-11-29T06:40:00.000300Z' })
 const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, reference: 'RECORD-LEVEL-ONLY',
-  current_revision_id: 'base', pending_revision_id: 'candidate', revisions: [hCandidate, habitVersion('other', 3, 'rejected'), hBase] }
+  current_revision_id: 'base', pending_revision_id: 'candidate', revisions: [hCandidate,
+    habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
+    habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
 Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
 const binding = new Set([habit.id, first.id, parallel.id, archived.id])
 const records = { habit: [habit, activeHabit], fact: [first, parallel, archived], skill: [skill] }
@@ -258,6 +264,29 @@ try {
   await confirm(page, 'fact').click()
   await checkText(main(page), 'This version was confirmed.')
   assert.deepEqual(posts.at(-1), ['fact', first.id, { revision_id: 'F', expected_current_revision_id: null }])
+
+  // Fact's sharded projection and Habit's version list expose the same history rules.
+  for (const [kind, path, expected] of [
+    ['fact', '/facts?fact=parallel&view=history', ['B', 'J', 'A', 'H']],
+    ['habit', '/habits/h2?view=history', ['candidate', 'other', 'base', 'older']],
+  ]) {
+    const before = posts.length
+    await page.goto(origin + path)
+    await main(page).getByRole('heading', { name: 'Revision history' }).waitFor()
+    const rows = main(page).getByRole('link')
+    assert.deepEqual(await rows.evaluateAll(links => links.map(link => new URL(link.href).searchParams.get('review'))), expected)
+    await capture(page, `${kind}-history-desktop`)
+    assert.equal(await confirm(page, kind).count(), 0)
+    await rows.nth(2).click()
+    await checkText(main(page), 'Read-only')
+    assert.equal(new URL(page.url()).searchParams.get('review'), expected[2])
+    assert.equal(await confirm(page, kind).count(), 0)
+    await page.goto(origin + path)
+    await rows.first().click()
+    await confirm(page, kind).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('review'), expected[0])
+    assert.equal(posts.length, before)
+  }
 
   // The existing evidence permalink remains read-only and does not pick another candidate.
   await other.goto(`${origin}/facts?fact=parallel&evidence=H`)
