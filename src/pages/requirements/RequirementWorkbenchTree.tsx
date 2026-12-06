@@ -98,7 +98,7 @@ export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions 
       <div className="flex items-center gap-2">{showExpansion ? <TreeExpansionControls {...expansion} /> : null}{actions}</div>
     </header>
     {rows.length ? <div aria-hidden className={cn(columns, 'hidden border-b border-border bg-muted/65 py-2 pr-2 pl-9 text-xs text-muted-foreground lg:grid')}>
-      <span>{t('requirements.form.title')}</span><span>{t('task.priority')}</span><span>{t('requirements.list.status')}</span><span>{t('requirements.workbench.time')}</span>
+      <span>{t('requirements.form.title')}</span><span>{t('task.priority')}</span><span>{t('requirements.filters.status')}</span><span>{t('requirements.workbench.time')}</span>
     </div> : null}
     </div>
     <ul aria-label={t('requirements.title')} className="px-1 sm:px-2">{roots.map((row, i) => branch(row, [], i === roots.length - 1))}</ul>

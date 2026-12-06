@@ -36,7 +36,7 @@ type TrailProps = { ancestors?: WorkbenchAncestor[]; current: string; onWorkspac
 export function WorkbenchTrail({ ancestors = [], current, onWorkspaceSelect, rootLabel }: TrailProps) {
   const t = useT()
   const workspace: WorkbenchAncestor = { label: rootLabel ?? t('nav.workspace'), ...(onWorkspaceSelect ? { onSelect: onWorkspaceSelect } : { to: '/' }) }
-  return <nav aria-label={t('nav.location')} className="workbench-trail">
+  return <nav aria-label={t('nav.location')} className="workbench-trail" data-requirement-trail={ancestors.some(a => 'currentContext' in a) || undefined}>
     <ol>
       {[workspace, ...ancestors].map((item, index) => <Fragment key={index}>
         <li className="workbench-crumb">{'to' in item

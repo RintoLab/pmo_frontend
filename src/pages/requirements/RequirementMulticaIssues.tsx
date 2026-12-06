@@ -2,12 +2,12 @@ import { ExternalLink } from 'lucide-react'
 import { useI18n } from '@/i18n/context'
 import type { RequirementDetail } from '@/types/requirements'
 
-export function RequirementMulticaIssues({ issues }: { issues: RequirementDetail['multica_issues'] }) {
+export function RequirementMulticaIssues({ issues, inNavigation = false }: { issues: RequirementDetail['multica_issues']; inNavigation?: boolean }) {
   const { t } = useI18n()
 
   return <section aria-labelledby="requirement-multica-issues" className="space-y-3 border-t border-border pt-5">
     <h2 id="requirement-multica-issues" className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground">
-      {t('requirements.multicaIssues.title')}
+      {t(inNavigation ? 'requirements.workbench.issues' : 'requirements.multicaIssues.title')} {inNavigation ? <span className="text-muted-foreground">{issues.length}</span> : null}
     </h2>
     {issues.length === 0
       ? <p className="text-[0.82rem] leading-relaxed text-muted-foreground">{t('requirements.multicaIssues.empty')}</p>

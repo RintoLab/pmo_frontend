@@ -39,16 +39,39 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     })
     |> json_response(200)
 
+    for {value, ids} <- [{"API", [parent, branch, leaf]}, {"UI", [parent, leaf]}] do
+      {:ok, label} = RintoPMO.Knowledge.Labels.create("area", value)
+      for id <- ids do
+        rest |> put("/api/v1/requirements/#{id}/labels/#{label.id}", %{}) |> json_response(200)
+      end
+    end
+
+    create_target = fn title, markdown ->
+      rest |> post("/api/v1/documents", %{title: title, kind: "rfc", requirement_id: parent,
+        markdown: markdown, actor_id: owner.id}) |> json_response(201) |> get_in(["data", "id"])
+    end
+    indirect = create_target.("Indirect policy", "Not a direct reference.")
+    target = create_target.("Shared policy", "Policy body.\n\n[Indirect](rinto://document/#{indirect})")
     for {title, kind, markdown} <- [
           {"Alpha plan", "plan", "First committed body."},
           {"Beta spec", "spec", "Second committed body."}
         ] do
       rest
       |> post("/api/v1/documents", %{
-        title: title, kind: kind, requirement_id: leaf, markdown: markdown, actor_id: owner.id
+        title: title, kind: kind, requirement_id: leaf,
+        markdown: markdown <> "\n\n[Shared](rinto://document/#{target})", actor_id: owner.id
       })
       |> json_response(201)
     end
+
+    refs_path = "/api/v1/requirements/#{leaf}/document-references"
+    assert [%{"id" => ^target}] = rest |> get(refs_path) |> json_response(200) |> Map.fetch!("data")
+    denied = build_conn() |> get(refs_path) |> json_response(401)
+    refute Map.has_key?(denied, "data")
+    refute JSON.encode!(denied) =~ target
+
+    rest |> post("/api/v1/documents", %{title: "Unassigned fixture", kind: "plan", project_id: project.id,
+      markdown: "A document available for explicit linking.", actor_id: owner.id}) |> json_response(201)
 
     archived = create.(%{project_slug: project.slug, title: "Archived audit fixture"})
 
@@ -210,6 +233,7 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
 
     assert code == 0, output
     IO.puts(output)
+    assert ^parent = rest |> get("/api/v1/documents/#{target}") |> json_response(200) |> get_in(["data", "requirement_id"])
 
     assert %{
              "data" => %{
