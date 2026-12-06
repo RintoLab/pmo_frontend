@@ -71,6 +71,10 @@ try {
   })
   const button = (name, within = page) => within.getByRole('button', { name, exact: true })
   const dialog = page.getByRole('dialog')
+  const goToRules = async () => {
+    await button('显示上下文面板').click()
+    await page.getByRole('navigation', { name: '通知系统' }).getByRole('link', { name: '通知规则', exact: true }).click()
+  }
   await page.goto(`${origin}/settings/publish-webhooks`)
   await page.getByText('待停用的旧发布 Webhook', { exact: true }).waitFor()
   assert.equal(new URL(page.url()).pathname, '/notifications')
@@ -88,10 +92,7 @@ try {
     await dialog.getByRole('checkbox', { name: /统一接收器/ }).check()
     await button('保存规则', dialog).click()
   }
-  await page
-    .getByRole('button', { name: /通知规则/ })
-    .first()
-    .click()
+  await goToRules()
   await draft()
   await dialog.getByText(/请先在「输出目标」停用/).waitFor()
   assert.equal(await dialog.getByRole('textbox', { name: '规则名称' }).inputValue(), '发布订阅')
@@ -106,10 +107,7 @@ try {
   assert.equal(retired, 1)
   await page.getByText('查看旧发送历史', { exact: true }).click()
   await page.getByText('近期投递', { exact: true }).waitFor()
-  await page
-    .getByRole('button', { name: /通知规则/ })
-    .first()
-    .click()
+  await goToRules()
   await draft()
   await dialog.waitFor({ state: 'hidden' })
   await page.getByRole('article', { name: '发布订阅' }).waitFor()

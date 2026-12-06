@@ -164,7 +164,7 @@ try {
   // Bookmarks redirect; only the unified Targets screen renders the bot UI.
   await page.goto(`${origin}${legacyPath}`)
   await page.waitForURL(`${origin}${targetsPath}`)
-  await page.getByRole('heading', { name: '通知系统', exact: true }).waitFor()
+  await page.getByRole('main').getByRole('heading', { name: '输出目标', exact: true }).waitFor()
   await text('还没有此类目标。').last().waitFor()
   assert.equal(await page.getByText(/读取失败/).count(), 0)
   await openRegistration()
