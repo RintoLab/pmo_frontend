@@ -25,17 +25,18 @@ export function emptyChatThread(): ChatThread {
   return { messages: [], olderCursor: null, pageIds: new Set(), runs: new Map(), finishedTasks: new Set() }
 }
 
-/** Date.parse drops fractional precision after milliseconds. Use the remainder for ties. */
+/** Compare known Multica timestamps without losing precision beyond milliseconds. */
+export function compareChatTimestamps(left: string, right: string): number | null {
+  const leftTime = Date.parse(left)
+  const rightTime = Date.parse(right)
+  if (!Number.isFinite(leftTime) || !Number.isFinite(rightTime)) return null
+  if (leftTime !== rightTime) return leftTime - rightTime
+  const subMs = (time: string) => /\.(\d+)/.exec(time)?.[1]?.padEnd(9, '0').slice(3, 9) ?? '000000'
+  return subMs(left).localeCompare(subMs(right))
+}
+
 function comparePositions(left: ChatCursor, right: ChatCursor): number {
-  const leftTime = Date.parse(left.created_at)
-  const rightTime = Date.parse(right.created_at)
-  if (Number.isFinite(leftTime) && Number.isFinite(rightTime)) {
-    if (leftTime !== rightTime) return leftTime - rightTime
-    const subMs = (time: string) => /\.(\d+)/.exec(time)?.[1]?.padEnd(9, '0').slice(3, 9) ?? '000000'
-    const extra = subMs(left.created_at).localeCompare(subMs(right.created_at))
-    if (extra !== 0) return extra
-  }
-  return left.id.localeCompare(right.id)
+  return compareChatTimestamps(left.created_at, right.created_at) || left.id.localeCompare(right.id)
 }
 
 function mergeMessages(thread: ChatThread, rows: readonly ChatMessage[], older = false): ChatThread {

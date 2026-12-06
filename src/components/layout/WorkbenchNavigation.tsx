@@ -4,7 +4,7 @@ import { Link, type To } from 'react-router-dom'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { useT } from '@/i18n/context'
 
-export type WorkbenchAncestor = { label: string } & ({ to: To; state?: unknown } | { onSelect: () => void } | { currentContext: true })
+export type WorkbenchAncestor = { label: string } & ({ to: To; state?: unknown } | { onSelect: () => void; disabled?: boolean } | { currentContext: true })
 
 export function WorkbenchPanel({ children }: { children: ReactNode }) {
   const workbench = useContext(WorkbenchContext)
@@ -35,13 +35,13 @@ type TrailProps = { ancestors?: WorkbenchAncestor[]; current: string; onWorkspac
 
 export function WorkbenchTrail({ ancestors = [], current, onWorkspaceSelect, rootLabel }: TrailProps) {
   const t = useT()
-  const workspace = { label: rootLabel ?? t('nav.workspace'), ...(onWorkspaceSelect ? { onSelect: onWorkspaceSelect } : { to: '/' }) }
+  const workspace: WorkbenchAncestor = { label: rootLabel ?? t('nav.workspace'), ...(onWorkspaceSelect ? { onSelect: onWorkspaceSelect } : { to: '/' }) }
   return <nav aria-label={t('nav.location')} className="workbench-trail">
     <ol>
       {[workspace, ...ancestors].map((item, index) => <Fragment key={index}>
         <li className="workbench-crumb">{'to' in item
           ? <Link to={item.to} state={'state' in item ? item.state : undefined} title={item.label}>{item.label}</Link>
-          : 'onSelect' in item ? <button type="button" title={item.label} onClick={item.onSelect}>{item.label}</button>
+          : 'onSelect' in item ? <button type="button" title={item.label} disabled={item.disabled} onClick={item.onSelect}>{item.label}</button>
           : <span title={item.label}>{item.label}</span>}</li>
         <li aria-hidden className="workbench-trail-separator">/</li>
       </Fragment>)}

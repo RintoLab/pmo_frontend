@@ -60,7 +60,7 @@ export function AppShell() {
   const factParams = pathname === '/facts' || pathname === '/facts/' ? new URLSearchParams(search) : null
   const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
     Boolean(factParams?.get('fact') && !factParams.has('project') && !factParams.has('project_id'))
-  const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || pathname === '/conversations'
+  const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
   const label = t(isRequirementList || isRequirementDetail ? 'requirements.title' : isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const narrow = useSyncExternalStore(subscribeToDrawerMedia, isDrawerViewport, () => false)
@@ -80,6 +80,10 @@ export function AppShell() {
   const [trail, setTrail] = useState<HTMLDivElement | null>(null)
   const [chatActions, setChatActions] = useState<HTMLDivElement | null>(null)
   const [statusEnd, setStatusEnd] = useState<HTMLDivElement | null>(null)
+
+  const showMobilePanel = useCallback(() => {
+    if (narrow) setDrawerPath(pathname)
+  }, [narrow, pathname])
 
   const dismissMobilePanel = useCallback(() => {
     if (!mobileOpen) return
@@ -120,7 +124,7 @@ export function AppShell() {
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
             <WorkbenchContext value={{
-              panel, setHasPanel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, dismissMobilePanel,
+              panel, setHasPanel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, showMobilePanel, dismissMobilePanel,
             }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
@@ -151,7 +155,7 @@ export function AppShell() {
                         onClick={() => {
                           if (!narrow) setDesktopPreference(!desktopOpen)
                           else if (mobileOpen) dismissMobilePanel()
-                          else setDrawerPath(pathname)
+                          else showMobilePanel()
                         }}><PanelIcon aria-hidden /></button>}
                       <div className={cn('min-w-0 flex-1', !hasPanel && 'pl-1.5')}>
                         <div ref={setTrail} className="workbench-location-slot" />

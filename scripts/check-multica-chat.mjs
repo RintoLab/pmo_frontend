@@ -9,10 +9,13 @@ import { chromium } from 'playwright-core'
 const html = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><main id="root"></main><script type="module">
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { AppShell } from '/src/components/layout/AppShell.tsx';
 import { ConversationChatPanel } from '/src/components/chat/ConversationChatPanel.tsx';
 import { I18nContext } from '/src/i18n/context.ts';
 import { translate } from '/src/i18n/index.ts';
+import { ThemeProvider } from '/src/theme/ThemeProvider.tsx';
+import { FlashProvider } from '/src/components/ui/flash.tsx';
 import '/src/index.css';
 const h = React.createElement;
 function Fixture() {
@@ -20,10 +23,12 @@ function Fixture() {
   const page = { key: 'document:' + id, type: 'document', id, title: id === 'page-a' ? 'Plan A' : 'Plan B', ref: { type: 'document', id } };
   return h('div', {className:'mx-auto flex h-dvh max-w-5xl flex-col bg-background'},
     h('button', {onClick: () => setId('page-b'), className:'self-start p-2 text-xs text-muted-foreground'}, 'Open page B'),
-    h(ConversationChatPanel, {splitLayout: true, pageResources:[page]}));
+    h(ConversationChatPanel, {layout: 'workbench', pageResources:[page]}));
 }
-createRoot(document.getElementById('root')).render(h(MemoryRouter, null,
-  h(I18nContext.Provider, {value:{locale:'en-US', setLocale(){}, t:(key, params)=>translate('en-US',key,params)}}, h(Fixture))));
+createRoot(document.getElementById('root')).render(h(MemoryRouter, {initialEntries:['/conversations']},
+  h(I18nContext.Provider, {value:{locale:'en-US', setLocale(){}, t:(key, params)=>translate('en-US',key,params)}},
+    h(ThemeProvider, null, h(FlashProvider, null,
+      h(Routes, null, h(Route, {element:h(AppShell)}, h(Route, {path:'/conversations', element:h(Fixture)}))))))));
 </script></html>`
 
 const server = await createServer({ mode: 'test', server: { host: '127.0.0.1', port: 0 }, plugins: [{
@@ -216,9 +221,11 @@ try {
   await selected('Test Observer').waitFor()
   assert.equal(await selected('Test Observer').getAttribute('aria-describedby'), null)
   assert.equal(await composerShell.locator('span[tabindex="0"]').count(), 0)
-  await page.getByRole('button', { name: 'Back to topics' }).click()
+  const back = page.getByRole('navigation', { name: 'Workbench path' }).getByRole('button', { name: 'Topics', exact: true })
+  const list = page.getByRole('complementary', { name: 'Context panel' })
+  await back.click()
   assert.deepEqual(calls, [], 'selecting then canceling a draft does not write')
-  await page.getByRole('button', { name: /new topic/i }).click()
+  await list.getByRole('button', { name: 'New topic', exact: true }).click()
   await choose.press('Enter')
   await mei.press('Enter')
   const composer = page.getByRole('textbox')
@@ -282,8 +289,9 @@ try {
   activeSocket.push('deleted', { error: 'chat_session_not_found' })
   await page.getByText('This chat no longer exists in Multica.', { exact: true }).waitFor()
   assert.equal(await send.isDisabled(), true)
-  await page.getByRole('button', { name: 'Back to topics' }).click()
-  assert.equal(await page.getByRole('button', { name: /Release handoff/ }).count(), 0)
+  await back.click()
+  await list.waitFor()
+  assert.equal(await list.getByRole('button', { name: /Release handoff/ }).count(), 0)
   for (const sample of sampleSessions) {
     await page.getByRole('button', { name: new RegExp(sample.title) }).click()
     await assistantBubble.getByText('Sample reply.', { exact: true }).waitFor()
@@ -294,7 +302,7 @@ try {
       await expectBot(assistantBubble) // missing URL or HTTP 404
       await expectBot(composerShell)
     }
-    await page.getByRole('button', { name: 'Back to topics' }).click()
+    await back.click()
   }
   await page.getByRole('button', { name: /Archived elsewhere/ }).click()
   await page.getByText('Archived Agent', { exact: true }).waitFor()

@@ -25,7 +25,6 @@ import {
   Maximize2,
   MessageCircle,
   MessageSquare,
-  MessageSquarePlus,
   Minimize2,
   Paperclip,
   Plus,
@@ -133,8 +132,6 @@ export function ConversationList({
   onNew,
   showFooterNewAction = true,
   activeId = null,
-  showDraftItem = false,
-  draftActive = false,
   disabled = false,
 }: {
   items: ConversationListItem[]
@@ -142,8 +139,6 @@ export function ConversationList({
   onNew: () => void
   showFooterNewAction?: boolean
   activeId?: string | null
-  showDraftItem?: boolean
-  draftActive?: boolean
   disabled?: boolean
 }) {
   const { t, locale } = useI18n()
@@ -178,7 +173,7 @@ export function ConversationList({
     })
   }, [groups, twoDaysAgoKey])
 
-  if (groups.length === 0 && !showDraftItem) {
+  if (groups.length === 0) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
@@ -201,24 +196,6 @@ export function ConversationList({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-card py-1">
-        {showDraftItem ? (
-          <button
-            type="button"
-            onClick={onNew}
-            disabled={disabled}
-            className={cn(
-              'relative flex min-h-14 min-w-0 w-full cursor-pointer items-center gap-2.5 overflow-hidden border-0 border-b border-border/60 px-3 py-2 text-left transition-colors before:absolute before:inset-y-2.5 before:left-0 before:w-[3px] before:rounded-r-full before:bg-transparent',
-              draftActive
-                ? 'bg-primary-soft/60 text-primary before:bg-primary'
-                : 'bg-card text-heading hover:bg-muted/45',
-            )}
-          >
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
-              <MessageSquarePlus className="size-3.5" />
-            </span>
-            <span className="min-w-0 flex-1 truncate font-semibold">{t('conv.new')}</span>
-          </button>
-        ) : null}
         {groups.map((group, groupIndex) => {
           const heading =
             group.key === todayKey
@@ -282,7 +259,7 @@ export function ConversationList({
                     disabled={disabled}
                     className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-2 text-left"
                   >
-                    <StatusIcon status={c.status} />
+                    <ConversationStatusIcon status={c.status} />
                     <span className="min-w-0 flex-1 overflow-hidden">
                       <span className="flex min-w-0 items-center gap-1.5">
                         <span className="block min-w-0 flex-1 truncate text-[0.82rem] font-medium text-heading">
@@ -312,7 +289,7 @@ export function ConversationList({
   )
 }
 
-function StatusIcon({ status }: { status: ConversationUiStatus | 'ready' }) {
+export function ConversationStatusIcon({ status, active = false }: { status: ConversationUiStatus | 'ready'; active?: boolean }) {
   const { t } = useI18n()
   const label = t(`conv.status.${conversationDisplayStatus(status)}`)
   const wrap = 'flex size-4 shrink-0 items-center justify-center'
@@ -332,7 +309,7 @@ function StatusIcon({ status }: { status: ConversationUiStatus | 'ready' }) {
   }
   return (
     <span
-      className={cn(wrap, 'text-muted-foreground')}
+      className={cn(wrap, active ? 'text-primary' : 'text-muted-foreground')}
       title={label}
       aria-label={label}
     >
@@ -857,7 +834,7 @@ export function ConversationDetail({
             </Button>
           ) : null}
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <StatusIcon status={activityStatus} />
+            <ConversationStatusIcon status={activityStatus} />
             <h2 className="min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-heading">
               {conversationTitle(conversation, t('conv.untitled'))}
             </h2>
