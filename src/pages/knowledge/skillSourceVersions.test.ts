@@ -23,7 +23,7 @@ const habit: HabitDetail = {
 
 describe('skill source versions', () => {
   it('uses the exact covered sequence and confirmed pointer, not adjacent history or latest proposal', () => {
-    expect(skillSourceVersions(source, habit)).toMatchObject({ covered: v2, current: v4 })
+    expect(skillSourceVersions(source, habit)).toMatchObject({ covered: v2, current: v4, label: v4.body })
   })
 
   it('does not manufacture historical text when there is no confirmed snapshot at the covered sequence', () => {

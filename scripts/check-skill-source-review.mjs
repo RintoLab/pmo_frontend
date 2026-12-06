@@ -68,6 +68,13 @@ try {
         return send({ error: 'not_expected' }, 500)
       }
       if (['/api/v1/actors', '/api/v1/chat/sessions', '/api/v1/chat/agents'].includes(url.pathname)) return send({ data: [] })
+      if (url.pathname === '/api/v1/habits/regression/revisions/regression-4/approval') {
+        const current = regression.revisions.find(row => row.revision_id === regression.current_revision_id)
+        return send({ ...current, habit_id: regression.id, current_revision_id: regression.current_revision_id,
+          pending_revision_id: regression.pending_revision_id, base_revision_id: 'regression-3',
+          archived_at: null, reviewed_at: time, proposed_by: null, reviewed_by: null,
+          applies_to: null, evidence: null, snapshot_backfilled: false, reviewable: false })
+      }
       if (url.pathname !== '/api/v1/knowledge-library') {
         unexpected.push(url.pathname)
         return send({ error: 'not_expected' }, 500)
@@ -75,7 +82,10 @@ try {
       const { id, tab } = Object.fromEntries(url.searchParams)
       if (!id) {
         if (tab === 'skill') skillListQueries.push(url.search)
-        return send({ tab, records: tab === 'skill' && empty ? [] : records[tab], labels: [] })
+        const confirmed = url.searchParams.get('confirmed')
+        const rows = tab === 'habit' && confirmed !== null
+          ? records.habit.filter(row => String(Boolean(row.confirmed_at)) === confirmed) : records[tab]
+        return send({ tab, records: tab === 'skill' && empty ? [] : rows, labels: [] })
       }
       if (id === gap.id && failGap) {
         failGap = false
@@ -128,21 +138,33 @@ try {
   await main(desktop).locator('[data-action-id="skill.confirm"]').waitFor()
   assert.equal(await main(desktop).getByRole('link', { name: release.artifact_ref }).count(), 0)
   for (const text of ['来源审计', '变更记录', '领域 = 发布']) await exact(main(desktop), text).waitFor()
-  await panel(desktop).getByRole('link', { name: /发布说明归档.*已归档/ }).waitFor()
-  await panel(desktop).getByRole('link', { name: /上线复核人数/ }).waitFor()
+  await panel(desktop).getByRole('link', { name: /发布说明应保存到团队文档.*已归档/ }).waitFor()
+  await panel(desktop).getByRole('link', { name: /上线至少由两人复核/ }).waitFor()
   assert.equal(await panel(desktop).getByRole('link').count(), 5)
   assert.equal(await panel(desktop).getByRole('link').nth(1).getAttribute('href'), '/skills/release?source=regression')
   await main(desktop).getByRole('link', { name: '查看差异' }).press('Enter')
   await assertPair(desktop, false)
-  assert.equal(await main(desktop).getByRole('link', { name: '查看原习惯' }).getAttribute('href'), '/habits/regression?view=current')
+  await exact(panel(desktop), regression.body).waitFor()
+  assert.equal(await panel(desktop).getByText('回归测试要求', { exact: true }).count(), 0)
+  await main(desktop).getByRole('heading', { name: regression.body, exact: true }).waitFor()
   await capture(desktop, 'desktop-comparison')
-  await panel(desktop).getByRole('link', { name: /发布说明归档/ }).click()
-  await main(desktop).getByRole('heading', { name: '发布说明归档' }).waitFor()
+  const habitLink = main(desktop).getByRole('link', { name: '查看原习惯' })
+  assert.equal(await habitLink.getAttribute('href'), '/habits/regression?view=current')
+  await habitLink.click()
+  await exact(crumb(desktop), regression.body).waitFor()
+  await crumb(desktop).getByRole('link', { name: '习惯', exact: true }).click()
+  await panel(desktop).getByRole('button', { name: '确认状态' }).click()
+  await desktop.getByRole('menuitemradio', { name: '全部', exact: true }).click()
+  await exact(main(desktop).locator('a[href="/habits/regression?confirmed=all"]'), regression.body).waitFor()
+  await capture(desktop, 'desktop-habit-list')
+  await desktop.goto(`${origin}/skills/release?source=regression`)
+  await panel(desktop).getByRole('link', { name: /发布说明应保存到团队文档/ }).click()
+  await main(desktop).getByRole('heading', { name: archive.body, exact: true }).waitFor()
   assert.equal(await compare(desktop).getByText('发布说明应保存到团队文档。').count(), 2)
   assert.equal(await main(desktop).locator('del, ins').count(), 0)
   assert.equal(await exact(main(desktop), '需复核').count(), 0)
   assert.equal(await exact(panel(desktop), '需复核').count(), 2)
-  await panel(desktop).getByRole('link', { name: /上线复核人数/ }).click()
+  await panel(desktop).getByRole('link', { name: /上线至少由两人复核/ }).click()
   await exact(main(desktop), '缺少历史正文，无法对照').waitFor()
   failGap = true
   await desktop.reload()
@@ -170,7 +192,7 @@ try {
   await mobile.goto(`${origin}/skills/release`)
   await main(mobile).locator('[data-action-id="skill.confirm"]').waitFor()
   await toggle(mobile).press('Enter')
-  const mobileSource = panel(mobile).getByRole('link', { name: /回归测试要求/ })
+  const mobileSource = panel(mobile).getByRole('link', { name: /发布前，须完成全部用户流程/ })
   await mobileSource.waitFor()
   await capture(mobile, 'mobile-drawer')
   await mobileSource.press('Enter')
@@ -191,7 +213,7 @@ try {
   assert(skillListQueries.length > 0 && skillListQueries.every(query => query === '?tab=skill'))
   assert.deepEqual(writes, [])
   assert.deepEqual(unexpected, [])
-  console.log('PASS: Skill library, exact v2/v4, archive only, missing history, retry, read-only selection, keyboard and drawer')
+  console.log('PASS: Skill library, shared Habit naming, exact v2/v4, archive only, missing history, retry, read-only selection, keyboard and drawer')
 } finally {
   await browser?.close()
   await new Promise(done => {

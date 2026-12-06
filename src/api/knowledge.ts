@@ -40,7 +40,7 @@ export type Skill = {
 export type HabitDetail = Habit & {
   current_revision_id: string | null
   pending_revision_id: string | null
-  revisions: (Pick<HabitApproval, 'revision_id' | 'classification' | 'content_seq' | 'proposed_at' | 'body'> & { subject?: string })[]
+  revisions: Pick<HabitApproval, 'revision_id' | 'classification' | 'content_seq' | 'proposed_at' | 'body'>[]
   skills: Skill[]
 }
 export type SkillDetail = Skill & {

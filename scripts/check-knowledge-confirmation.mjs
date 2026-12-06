@@ -506,7 +506,8 @@ try {
   await confirm(other, 'skill').click()
   await saved(other, 'This version was already confirmed.')
   assert.deepEqual(posts.slice(-3).map(([, , body]) => body.expected_content_seq), [7, 8, 8])
-  await main(page).getByRole('link', { name: /h1/ }).click()
+  await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
+  await page.waitForURL('**/habits/h1')
   await panel(page).getByText('Record materials', { exact: true }).click()
   await checkText(panel(page), 'SCENE-42')
 
