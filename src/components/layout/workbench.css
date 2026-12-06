@@ -178,7 +178,7 @@
   }
 }
 
-.workbench-context:has(.conv-workbench-list) {
+.workbench-context:has(.conv-workbench-list, .workset-context) {
   background-color: color-mix(in srgb, var(--bg-muted) 35%, var(--bg-elevated));
 }
 

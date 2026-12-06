@@ -26,6 +26,8 @@ const worksetTitle = 'Quarterly planning workspace with a very long title for a 
 const documentTitle = 'Review notes for week four and additional follow-up material'
 const worksetDocument = { id: 'notes', title: documentTitle, markdown: 'Example notes', version: 1, updated_at: '2026-11-30T12:00:00Z' }
 const workset = { id: 'quarter', title: worksetTitle, status: 'open', description: 'Example workspace', documents: [worksetDocument] }
+const prototype = { id: 'demo', workset_id: workset.id, title: 'SMS login prototype', ready: true, entry_path: 'index.html', file_count: 1, byte_size: 120 }
+const previewUrl = 'https://preview.example.test/workbench-fixture/index.html'
 let browser
 
 try {
@@ -36,10 +38,13 @@ try {
   const errors = []
   const writes = []
   const requirementWrites = []
+  let createdPrototype
+  let createdDocument
   page.on('pageerror', error => errors.push(error.message))
   await page.routeWebSocket('**/socket/**', () => {})
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
+    if (url.href === previewUrl) return route.fulfill({ contentType: 'text/html', body: '<h2>Mobile sign-in</h2><label>Phone number <input type="tel"></label> <button>Get code</button>' })
     if (url.origin !== origin) return route.abort()
     const send = (json, status = 200) => route.fulfill({ json, status })
     switch (url.pathname) {
@@ -72,6 +77,22 @@ try {
       case '/api/v1/worksets': return send({ data: [{ ...workset, document_count: 1, updated_at: worksetDocument.updated_at }] })
       case '/api/v1/worksets/quarter': return send({ data: workset })
       case '/api/v1/worksets/quarter/documents/notes': return send({ data: worksetDocument })
+      case '/api/v1/worksets/quarter/documents/new-notes': return send({ data: createdDocument })
+      case '/api/v1/worksets/quarter/documents': {
+        assert.equal(route.request().method(), 'POST')
+        createdDocument = { ...worksetDocument, ...route.request().postDataJSON(), id: 'new-notes' }
+        workset.documents.push(createdDocument)
+        return send({ data: createdDocument }, 201)
+      }
+      case '/api/v1/worksets/quarter/prototypes': {
+        if (route.request().method() === 'GET') return send({ data: [prototype, createdPrototype].filter(Boolean) })
+        assert.equal(route.request().method(), 'POST')
+        const { title, entry_path } = route.request().postDataJSON()
+        createdPrototype = { ...prototype, id: 'new-demo', title, entry_path }
+        return send({ data: createdPrototype }, 201)
+      }
+      case '/api/v1/worksets/quarter/prototypes/demo/preview':
+      case '/api/v1/worksets/quarter/prototypes/new-demo/preview': return send({ data: { url: previewUrl } })
       default: return url.pathname.startsWith('/api/v1/') ? send({ data: [] }) : route.continue()
     }
   })
@@ -214,9 +235,10 @@ try {
   const menu = page.getByRole('complementary', { name: 'Context panel' })
   const reader = page.locator('main')
   const book = reader.getByRole('link', { name: worksetTitle, exact: true })
-  const search = reader.getByRole('searchbox')
+  const search = menu.getByRole('searchbox', { name: 'Keyword' })
   const listCrumb = trail.getByRole('link', { name: 'Draft Books', exact: true })
   const menuPosition = () => Promise.all([toggle, trail].map(bounds))
+  assert.equal(await reader.getByRole('searchbox').count(), 0)
   await search.fill('Quarterly')
   await page.waitForURL('**/worksets?q=Quarterly')
   await book.waitFor()
@@ -236,14 +258,43 @@ try {
   assert.ok(await toggle.locator('svg').evaluate(svg => svg.classList.contains('lucide-panel-left-open')))
   assert.ok(await toggle.evaluate(button => button.matches(':focus-visible')))
   await shot('rinto-170-desktop-folded')
+  await page.keyboard.press('Control+k')
+  await search.and(page.locator(':focus')).waitFor()
+  assert.equal(await search.inputValue(), 'Quarterly')
+  await toggle.press('Space')
+  await menu.waitFor({ state: 'hidden' })
   await book.click()
   await page.waitForURL('**/draft-books/quarter')
   await toggle.and(topbar.getByRole('button', { expanded: false })).waitFor()
   await toggle.press('Enter')
-  const notesLink = menu.getByRole('link', { name: documentTitle, exact: true })
-  await notesLink.waitFor()
-  assert.equal(await menu.getByRole('group', { name: 'Completion status' }).count(), 0)
+  const directory = menu.getByRole('navigation', { name: 'Draft book contents' })
+  const notesLink = directory.getByRole('link', { name: documentTitle, exact: true })
+  const prototypeLink = directory.getByRole('link', { name: prototype.title, exact: true })
+  const selected = directory.locator('[aria-current="page"]')
+  const expectSelection = async (link, title) => {
+    await link.and(selected).waitFor()
+    assert.equal(await selected.count(), 1)
+    await current.getByText(title, { exact: true }).waitFor()
+  }
+  await expectSelection(directory.getByRole('link', { name: 'Overview' }), 'Overview')
+  assert.equal(await menu.getByRole('searchbox').count(), 0)
+  assert.equal(await directory.getByRole('link', { name: workset.title, exact: true }).count(), 0)
   await shot('rinto-170-desktop-draft-book')
+  const directoryNode = await directory.elementHandle()
+  await notesLink.click()
+  await expectSelection(notesLink, documentTitle)
+  await reader.getByRole('heading', { name: documentTitle }).waitFor()
+  await shot('rinto-199-desktop-document')
+  await toggle.press('Space')
+  await menu.waitFor({ state: 'hidden' })
+  assert.ok(page.url().endsWith('/documents/notes'))
+  await toggle.press('Space')
+  await expectSelection(notesLink, documentTitle)
+  await prototypeLink.click()
+  await expectSelection(prototypeLink, prototype.title)
+  assert.ok(await directoryNode.evaluate(el => el.isConnected), 'Switching within the same book must not replace the directory')
+  await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  await shot('rinto-199-desktop-prototype')
   await listCrumb.click()
   assert.equal(await search.inputValue(), 'Quarterly')
 
@@ -252,6 +303,11 @@ try {
   const foldedReader = await bounds(reader)
   const narrowPosition = await menuPosition()
   await shot('rinto-170-mobile-folded')
+  await page.keyboard.press('Meta+k')
+  await search.and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Escape')
+  await menu.waitFor({ state: 'hidden' })
+  await toggle.and(page.locator(':focus')).waitFor()
   await toggle.press('Enter')
   await menu.waitFor()
   assert.deepEqual(await bounds(reader), foldedReader)
@@ -269,15 +325,59 @@ try {
   await toggle.press('Space')
   await notesLink.press('Enter')
   await page.waitForURL('**/worksets/quarter/documents/notes')
-  await toggle.waitFor({ state: 'detached' })
-  await trail.getByRole('link', { name: worksetTitle, exact: true }).click()
-  await toggle.and(topbar.getByRole('button', { expanded: false })).waitFor()
+  await menu.waitFor({ state: 'hidden' })
+  await toggle.and(page.locator(':focus')).waitFor()
   await toggle.press('Enter')
-  await menu.waitFor()
+  await expectSelection(notesLink, documentTitle)
+  await shot('rinto-199-mobile-directory')
+  const newDoc = directory.getByRole('button', { name: 'New draft book document' })
+  const newPrototype = directory.getByRole('button', { name: 'New prototype' })
+  for (const add of [newDoc, newPrototype]) {
+    await add.press('Enter')
+    await page.getByRole('dialog').waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    await add.and(page.locator(':focus')).waitFor()
+  }
+  await prototypeLink.press('Enter')
+  await page.waitForURL('**/worksets/quarter/prototypes/demo')
+  await menu.waitFor({ state: 'hidden' })
+  await toggle.and(page.locator(':focus')).waitFor()
+  await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  await shot('rinto-199-mobile-prototype')
+  await toggle.press('Enter')
+  await expectSelection(prototypeLink, prototype.title)
   await listCrumb.click()
   await menu.waitFor({ state: 'hidden' })
+  await toggle.press('Enter')
   assert.equal(await search.inputValue(), 'Quarterly')
+  await page.keyboard.press('Escape')
   await pageFits()
+
+  await page.goto(`${origin}/worksets/quarter/prototypes/demo`)
+  await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  await toggle.press('Enter')
+  await expectSelection(prototypeLink, prototype.title)
+  await pageFits()
+
+  // Successful directory creation must focus new content, not the hidden mobile trigger.
+  const createDialog = page.getByRole('dialog')
+  await newPrototype.press('Enter')
+  await createDialog.getByLabel('Prototype title').fill('Second prototype')
+  await createDialog.locator('input[type=file]').setInputFiles({ name: 'index.html', mimeType: 'text/html', buffer: Buffer.from('<h2>Mobile sign-in</h2>') })
+  await createDialog.getByRole('button', { name: 'Save', exact: true }).press('Enter')
+  await page.waitForURL('**/prototypes/new-demo')
+  await menu.waitFor({ state: 'hidden' })
+  await reader.getByRole('heading', { name: 'Second prototype', exact: true }).and(page.locator(':focus')).waitFor()
+  await shot('rinto-199-mobile-created-prototype-focus')
+  await toggle.press('Enter')
+  await newDoc.press('Enter')
+  await createDialog.getByLabel('Document title', { exact: true }).fill('Second document')
+  await createDialog.getByRole('button', { name: 'Create', exact: true }).press('Enter')
+  await page.waitForURL('**/documents/new-notes?edit=true')
+  await menu.waitFor({ state: 'hidden' })
+  await reader.getByRole('heading', { name: 'Second document', exact: true }).and(page.locator(':focus')).waitFor()
+  await shot('rinto-199-mobile-created-document-focus')
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(`${origin}/?q=Fixture&status=waiting_analysis`)
