@@ -1,18 +1,13 @@
 import { ConversationChatPanel } from '@/components/chat/ConversationChatPanel'
 import { useT } from '@/i18n/context'
 
-/** 持久化 Conversation 的集中入口；与全局浮窗使用同一套数据和交互。 */
+/** Multica Chat 的完整页面，与全局浮窗共用对话数据来源。 */
 export function ConversationsPage() {
   const t = useT()
   return (
-    <div className="flex min-h-0 min-w-0 w-full flex-1">
+    <>
       <h1 className="sr-only">{t('conv.tab')}</h1>
-      <div className="flex min-h-0 min-w-0 w-full flex-1">
-        <ConversationChatPanel
-          mentionContext={{ kind: 'global' }}
-          splitLayout
-        />
-      </div>
-    </div>
+      <ConversationChatPanel layout="workbench" />
+    </>
   )
 }

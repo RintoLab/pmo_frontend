@@ -104,10 +104,11 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  .workbench-trail a:hover, .workbench-trail button:hover {
+  .workbench-trail a:hover, .workbench-trail button:enabled:hover {
     background: var(--bg-hover);
     color: var(--text-h);
   }
+  .workbench-trail button:disabled { cursor: not-allowed; opacity: 0.65; }
   .workbench-trail a:focus-visible, .workbench-trail button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
@@ -177,8 +178,11 @@
   }
 }
 
-/* The full-page conversation view keeps its own layout; only the dock
- * compacts the shared transcript, detail header, and composer. */
+.workbench-context:has(.conv-workbench-list) {
+  background-color: color-mix(in srgb, var(--bg-muted) 35%, var(--bg-elevated));
+}
+
+/* Only the dock compacts the shared transcript, detail header, and composer. */
 .workbench-chat .conv-detail-header {
   background-color: var(--bg-elevated);
 }
