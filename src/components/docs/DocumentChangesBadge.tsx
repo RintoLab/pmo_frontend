@@ -8,7 +8,7 @@ export function DocumentChangesBadge({ documentId }: { documentId: string }) {
   const { t } = useI18n()
   const changesQuery = useAsync(
     async (signal) =>
-      (await listProposals(documentId, { status: 'live' }, signal)).data.length,
+      (await listProposals(documentId, signal)).data.length,
     [documentId],
   )
 

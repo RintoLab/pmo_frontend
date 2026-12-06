@@ -20,6 +20,11 @@ export function WorkbenchPanel({ children }: { children: ReactNode }) {
   return workbench ? panel && createPortal(children, panel) : children
 }
 
+export function WorkbenchStatus({ children }: { children: ReactNode }) {
+  const target = useContext(WorkbenchContext)?.status
+  return target ? createPortal(children, target) : null
+}
+
 /** Route-specific controls after the shared language and theme selectors. */
 export function WorkbenchStatusEnd({ children }: { children: ReactNode }) {
   const target = useContext(WorkbenchContext)?.statusEnd

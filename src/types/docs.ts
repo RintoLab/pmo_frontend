@@ -128,159 +128,77 @@ export type DocumentCreateInput = {
 
 // ---- 提案 / 争用 / 发布 ------------------------------------------------------
 
-export type ProposalStatus = 'live' | 'accepted' | 'rejected' | 'superseded'
-export type ProposalScope = 'block' | 'title'
 export type ProposalOperation = 'update' | 'insert' | 'delete' | 'move'
 
-/** 提案对当前正文还成不成立；服务端每次读时算，不存。 */
-export type ProposalState =
-  | 'applicable'
-  | 'already_applied'
-  | 'needs_confirmation'
-  | 'not_applicable'
-
-export type ProposalStateReason =
-  | 'content_diverged'
-  | 'title_diverged'
-  | 'target_rewritten'
-  | 'target_deleted'
-  | 'anchor_missing'
-  | 'base_unreadable'
-
-/**
- * 一条局部改动。
- *
- * scope/operation/block_id/after_block_id/content/base_revision_id 是固定载荷：
- * 写下来就不再变，因为聊天里引用了这个 id 的消息必须一直展开成同一份东西。
- * 改主意是新提一条，不是改这一条。
- */
-export interface BlockProposal {
+export interface DocumentProposal {
   id: string
   document_id: string
-  scope: ProposalScope
-  operation: ProposalOperation
-  /** scope=title 时为 null；insert 时是它将要创建的那个 block 的 id。 */
-  block_id: string | null
-  /** insert / move 的落点；null 表示文档开头。 */
-  after_block_id: string | null
-  /** 同一次提案写进同一个空隙的若干插入共用一个 run，按 run_ordinal 排written 顺序。 */
-  run_id: string | null
-  run_ordinal: number | null
   actor_id: string
-  /** update / insert 有内容；delete / move 没有。 */
-  content: string | null
-  change_summary: string | null
   base_revision_id: string
-  /** 勾选框，仅此而已：不解决冲突，也不决定发布内容。 */
-  staged: boolean
-  status: ProposalStatus
-  accepted_revision_id: string | null
-  supersedes_id: string | null
-  decided_by_actor_id: string | null
-  decided_at: string | null
-  decided_reason: string | null
-  inserted_at: string
-  updated_at: string
-  /** 以下为读取时派生，写不进去。 */
-  state: ProposalState
-  reason: ProposalStateReason | null
-  /** 有人选过它，而且那次选择针对的东西至今没变。 */
-  adopted: boolean
-  /** 选过，但选的时候看的那段话已经变了 —— 要重新选一次。 */
-  adoption_stale: boolean
-  /** 和它claim同一件事、不能同时成立的 live 提案。两两关系，不传递。 */
-  conflicting_proposal_ids: string[]
-}
-
-/** 生成输入。整篇 markdown 只是输入格式，回来的是若干条局部提案。 */
-export type ProposalInput =
-  | { kind: 'document'; content: string; base_revision_id: string }
-  | { kind: 'block'; block_id: string; content: string; base_revision_id: string }
-  | { kind: 'title'; content: string; base_revision_id: string }
-
-export type BlockProposalCreateInput = {
-  agent_id: string
-  change_summary?: string | null
-  input: ProposalInput
-}
-
-export type ProposalOperationSummary = {
-  changed: number
-  added: number
-  removed: number
-  moved: number
-}
-
-export type ProposalContentionSummary = {
-  proposal_id: string
-  conflicting_proposal_ids: string[]
-}
-
-export type ProposedResponse = {
-  data: BlockProposal[]
-  summary: ProposalOperationSummary
-  superseded: string[]
-  contended: ProposalContentionSummary[]
-}
-
-export type ContentionReason =
-  | 'competing_text'
-  | 'competing_deletion'
-  | 'competing_position'
-  | 'competing_insertion'
-  | 'competing_title'
-
-/** 两两一对：这两条不能同时成立，以及为什么。不是分组。 */
-export type Contention = {
-  reason: ContentionReason
-  proposal_ids: string[]
-  scope: ProposalScope
   block_id: string | null
+  operation: ProposalOperation | 'title'
+  before: string | null
+  after: string | null
+  after_block_id?: string | null
+  before_after_block_id?: string | null
+  anchors?: (string | null)[]
+  gap_ordinal?: number
+  computed_at: string
+  captured_at: string | null
+  published_revision_id: string | null
 }
 
+export type ReviewProposal = DocumentProposal & { conflicting_proposal_ids: string[] }
 export type ProposalListResponse = {
-  data: BlockProposal[]
-  /** 整份列表是对着哪一版正文算出来的；和 data 来自同一次读。 */
+  data: ReviewProposal[]
   meta: { current_revision_id: string }
 }
-
-export type ProposalResponse = {
-  data: BlockProposal
-  meta: { current_revision_id: string }
-}
-
 export type ProposalCommitInput = {
   base_revision_id: string
-  /** 本次明确选择的提案。必填，且是发布内容的全部 —— 服务端不推断任何东西。 */
   proposal_ids: string[]
   confirm_annotation_ids?: string[]
-  change_summary?: string | null
+  change_summary?: string
 }
-
-export type ProposalCommitMeta = {
-  result: 'published' | 'already_applied'
-  document_id: string
-  current_revision_id: string
-  accepted_proposal_ids: string[]
-  superseded_proposal_ids: string[]
-  already_applied_proposal_ids: string[]
-}
-
-/** data 为 null = 选中的都已经生效，什么也没写。 */
 export type ProposalCommitResponse = {
-  data: DocRevision | null
-  meta: ProposalCommitMeta
+  data: DocRevision
+  meta: { accepted_proposal_ids: string[] }
 }
-
-
-/** 一次整体评审最多收的文档数；超了服务端整批拒，前端在选择器里就该挡住 */
 export const REVIEW_MAX_DOCUMENTS = 8
 
-
-/** POST /commits 的单条 = 单篇发布入参 + document_id */
-export type BatchCommitEntry = ProposalCommitInput & {
-  document_id: string
+export type WorkingBlock = Pick<ApiDocumentBlock, 'block_id' | 'content'>
+export type PendingChange = {
+  id: string
+  base_revision_id: string
+  reason: string
+  change: { operation: DocumentProposal['operation']; before: string | null; after: string | null }
 }
+export type WorkingCopy = {
+  id: string | null
+  actor_id: string
+  base_revision_id: string
+  title: string
+  version: number
+  blocks: WorkingBlock[]
+  pending: PendingChange[]
+}
+
+export type BlockOperation =
+  | { op: 'update'; block_id: string; content: string }
+  | { op: 'delete'; block_id: string }
+  | { op: 'move_after'; block_id: string; after_block_id: string | null }
+  | { op: 'insert_after'; block_id: string; after_block_id: string | null; content: string }
+
+export type ContentUpdate = {
+  base_revision_id: string
+  working_copy_version?: number
+  title?: string
+  block_ops?: BlockOperation[]
+  resolve_pending_ids?: string[]
+}
+
+export type ContentUpdateResult =
+  | { outcome: 'published'; revision: DocRevision }
+  | { outcome: 'working_copy_saved'; working_copy: WorkingCopy }
 
 /** 列表筛选：全部 / 某项目 / 未归属；可选按生命周期 status 过滤 */
 export type DocumentListFilter = (
@@ -391,7 +309,19 @@ export interface AnnotationReply {
   updated_at: string
 }
 
-export interface Annotation {
+export type AnnotationSelection = { start: number; end: number }
+export type AnnotationTarget =
+  | { revision_id: string; block_id?: string; selection?: AnnotationSelection }
+  | { proposal_id: string; side?: 'before' | 'after'; selection?: AnnotationSelection }
+
+type AnnotationVersion = {
+  revision_id?: string | null
+  proposal_id?: string | null
+  side?: 'before' | 'after' | null
+  selection?: AnnotationSelection | null
+}
+
+export interface Annotation extends AnnotationVersion {
   id: string
   document_id: string
   actor_id: string
@@ -429,6 +359,7 @@ export type AnnotationCreateInput = {
   body: string
   kind?: AnnotationKind
   anchors: AnnotationAnchorInput[]
+  target?: AnnotationTarget
   actor_id?: string
 }
 
@@ -438,7 +369,7 @@ export type AnnotationReplyInput = {
 }
 
 /** API 原始 summary / detail（归一前） */
-export type ApiAnnotation = {
+export type ApiAnnotation = AnnotationVersion & {
   id: string
   document_id: string
   actor_id: string

@@ -39,7 +39,7 @@ const doc = {
 }
 const base = '/api/v1/documents/reader'
 const annotation = (id, fields) => ({
-  id, document_id: doc.id, actor_id: actor.id, block_id: null, block_text: null, selected_text: null,
+  id, document_id: doc.id, actor_id: actor.id, revision_id: revision.id, block_id: null, block_text: null, selected_text: null,
   confirmed_at: null, confirmed_by_revision_id: null, replies: [], inserted_at: date, updated_at: date, ...fields,
 })
 const notes = [
@@ -48,10 +48,9 @@ const notes = [
   annotation('a2', { confirmed_at: date, content: '操作范围与下节定义一致。' }),
 ]
 const proposal = {
-  id: 'p1', document_id: doc.id, scope: 'title', operation: 'update', block_id: null,
-  content: `${title}（修订）`, base_revision_id: revision.id, actor_id: actor.id, status: 'live',
-  change_summary: 'Clarify title', state: 'applicable', conflicting_proposal_ids: [],
-  inserted_at: date, updated_at: date, staged: false, adopted: false,
+  id: 'p1', document_id: doc.id, operation: 'title', block_id: null,
+  before: title, after: `${title}（修订）`, base_revision_id: revision.id, actor_id: actor.id,
+  conflicting_proposal_ids: [], computed_at: date, captured_at: null, published_revision_id: null,
 }
 const screenshotDir = process.env.DOCUMENT_READER_SCREENSHOTS
 const webOrigin = 'https://pmo.example.test:8443'
@@ -112,6 +111,10 @@ try {
         doc.status = 'applied'
         return reply([])
       }
+      if (pathname === `${base}/proposals/p1/pin`) {
+        proposal.captured_at = date
+        return reply(proposal)
+      }
       if (pathname === `${base}/annotations`) {
         const created = annotation('a3', request.postDataJSON())
         notes.push(created)
@@ -165,9 +168,10 @@ try {
   const hideNotes = button('Hide annotations')
   const readSettings = button('Reading', footer)
   const markSelector = 'article mark[data-ann-mark]'
+  await showNotes(2).click()
   await rail.getByText(notes[0].content).waitFor()
   await page.waitForFunction(title => document.querySelector('.workbench-trail-current')?.title === title, title)
-  assert.equal(await body.getByText(title, { exact: true }).count(), 0)
+  assert.equal(await body.getByRole('heading', { name: title, exact: true }).count(), 1)
   assert.equal(await showInfo.getAttribute('aria-expanded'), 'false')
   assert.equal(await hideNotes.getAttribute('aria-expanded'), 'true')
   assert.ok((await bounds(toc)).x < (await bounds(body)).x)
@@ -175,7 +179,7 @@ try {
   const originalTocY = (await bounds(toc)).y
   const originalWidth = (await bounds(body)).width
   await waitForCount(markSelector, 1)
-  await button('Show 1 confirmed', rail).click()
+  await rail.getByText('Show 1 confirmed', { exact: true }).click()
   await rail.getByText(notes[1].content).waitFor()
   await page.mouse.move(720, 30)
   await screenshot('documents-v8-implemented-info-closed-notes-open')
@@ -204,7 +208,10 @@ try {
   assert.ok(await body.evaluate(element => element.scrollTop > 0))
   await button('Overview', toc).click()
   assert.equal(await body.evaluate(element => element.scrollTop), 0)
-  assert.ok(await toc.evaluate(element => element.scrollHeight > element.clientHeight))
+  assert.ok(await toc.evaluate(element => {
+    const panel = element.closest('#workbench-context')
+    return panel && panel.scrollHeight > panel.clientHeight
+  }))
 
   for (const name of ['Topics', 'New topic', 'New topic options']) await button(name, footer).waitFor()
   await footer.getByRole('button', { name: /^Switch language/ }).waitFor()
@@ -223,7 +230,7 @@ try {
   await showNotes(2).click()
   await waitForCount(markSelector, 1)
   await rail.getByText(notes[1].content).waitFor() // Confirmed section state survives folding.
-  await button('Global approve', rail).click()
+  await button('Annotate current revision', rail).click()
   await rail.getByPlaceholder('Write your feedback…').fill('Reader smoke-test note')
   await hideNotes.click()
   await showNotes(2).click()
@@ -241,9 +248,9 @@ try {
   await button('Open 0 backlinks', info).click()
   await page.getByRole('dialog', { name: 'Backlinks' }).waitFor()
   await page.keyboard.press('Escape')
-  await button('1 revisions', info).click()
+  await button('1 revisions').click()
   await page.getByRole('region', { name: 'Revision history' }).waitFor()
-  await button('Back to reading').click()
+  await button('Read').click()
   await body.waitFor()
   await button('Edit document type', info).click()
   await page.getByRole('menuitemradio', { name: 'Spec' }).click()
@@ -271,13 +278,14 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   doc.archived_at = date
   await loadReader()
-  await hideNotes.click()
+  await button('Show context panel').click()
   await showInfo.click()
   await info.getByText('Archived', { exact: true }).waitFor()
   assert.equal(await button('Edit document type', info).count(), 0)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
   assert.ok((await bounds(body)).height > 400)
   await hideInfo.click()
+  await button('Hide context panel').click()
   await showNotes(3).click()
   await rail.waitFor()
   await readSettings.click()
@@ -285,10 +293,12 @@ try {
   await page.keyboard.press('Escape')
   await hideNotes.click()
   await screenshot('documents-v8-implemented-mobile')
-  await showInfo.click()
-  await button('Review and commit', info).click()
+  doc.status = 'formal'
+  await loadReader()
+  await button('Show context panel').click()
+  await button('Review and publish', page).click()
   await page.waitForURL('**/documents/reader/review')
-  await page.getByRole('navigation', { name: 'Workbench path' }).getByText('Review and commit').waitFor()
+  await page.getByRole('navigation', { name: 'Workbench path' }).getByText('Review and publish').waitFor()
   assert.deepEqual(writes, [
     ['POST', `${base}/annotations`], ['POST', `${base}/annotations/a3/confirm`],
     ['PATCH', base], ['POST', `${base}/formalize`], ['POST', `${base}/file_breakdown`],
@@ -377,7 +387,7 @@ try {
   await page.getByRole('alert').getByText('The linked block could not be found in this document.').waitFor()
 
   await go('/documents/reader/proposals/p1')
-  await page.getByRole('heading', { name: proposal.content, exact: true }).waitFor()
+  await page.locator('ins').getByText('（修订）', { exact: true }).waitFor()
   const proposalCopy = button('Copy proposal links')
   failResolution = true
   await proposalCopy.press('Enter')
@@ -430,6 +440,7 @@ try {
       assert.equal(await region.getByRole('link', { name: rawSource, exact: true }).getAttribute('href'), rawSource)
       assert.equal(await region.locator('code').filter({ hasText: '<rinto://block/code-example>' }).count(), 1)
     } else {
+      await showNotes(3).click()
       for (const name of ['Annotation evidence', 'Reply evidence']) {
         assert.equal(await rail.getByRole('link', { name }).getAttribute('href'), expectedRoute)
       }

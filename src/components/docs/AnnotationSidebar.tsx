@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, MessageSquarePlus, MessagesSquare, X } from 'lucide-react'
 import { AnnotationCard } from '@/components/docs/AnnotationCard'
 import { Button } from '@/components/ui/button'
@@ -6,7 +6,6 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useI18n } from '@/i18n/context'
-import { partitionAnnotations } from '@/lib/annotations'
 import { cn } from '@/lib/utils'
 import type { Annotation } from '@/types/docs'
 
@@ -39,6 +38,11 @@ export function AnnotationSidebar({
   onClearReviewFilter,
   /** 空态入口：让 AI 通读一遍（冷启动最自然的方式） */
   onRequestReview,
+  tools,
+  composeLabel,
+  describeThread,
+  isHistorical,
+  error,
   presentation = 'card',
   className,
 }: {
@@ -63,44 +67,66 @@ export function AnnotationSidebar({
   reviewFilter?: ReadonlySet<string> | null
   onClearReviewFilter?: () => void
   onRequestReview?: () => void
+  tools?: ReactNode
+  composeLabel?: string
+  describeThread?: (ann: Annotation) => ReactNode
+  isHistorical?: (ann: Annotation) => boolean
+  error?: string | null
   presentation?: 'card' | 'rail'
   className?: string
 }) {
   const { t } = useI18n()
   const [showConfirmed, setShowConfirmed] = useState(false)
   const [composeOpen, setComposeOpen] = useState(false)
+  const composeTarget = useRef<{ create: NonNullable<typeof onCreateDocLevel>; label?: string } | null>(null)
   const [body, setBody] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const highlight = highlightedIds ?? new Set<string>()
 
-  const { unconfirmed, confirmed } = useMemo(
-    () => partitionAnnotations(annotations),
-    [annotations],
-  )
-
-  // 「本次评审的 N 条」：过滤只影响列表，不动确认/未确认的分区逻辑。
-  // 一批里可能混着已确认的（用户边看边确认），两组都要能显示。
   const filtering = Boolean(reviewFilter && reviewFilter.size > 0)
-  const visibleUnconfirmed = filtering
-    ? unconfirmed.filter((ann) => reviewFilter?.has(ann.id))
-    : unconfirmed
-  const visibleConfirmed = filtering
-    ? confirmed.filter((ann) => reviewFilter?.has(ann.id))
-    : confirmed
-  const revealConfirmed = !!revealId && visibleConfirmed.some((ann) => ann.id === revealId)
+  const visible = annotations.filter((ann) => !filtering || reviewFilter?.has(ann.id))
+  const historical = isHistorical ? visible.filter(isHistorical) : []
+  const current = isHistorical ? visible.filter((ann) => !isHistorical(ann)) : visible
+  const unconfirmed = current.filter((ann) => !ann.confirmed_at)
+  const confirmed = current.filter((ann) => !!ann.confirmed_at)
+  const [showHistory, setShowHistory] = useState(false)
+  const revealHistorical = !!revealId && historical.some((ann) => ann.id === revealId)
+  const revealConfirmed = !!revealId && confirmed.some((ann) => ann.id === revealId)
   useEffect(() => {
+    if (revealHistorical) setShowHistory(true)
     if (revealConfirmed) setShowConfirmed(true)
-  }, [revealConfirmed, revealId, revealKey])
+  }, [revealHistorical, revealConfirmed, revealId, revealKey])
 
+  const renderCard = (ann: Annotation, collapsed = false) => <div key={ann.id}>
+    {describeThread && <div className="mb-1 break-words px-1 text-xs text-muted-foreground">{describeThread(ann)}</div>}
+    <AnnotationCard
+      annotation={ann}
+      active={activeId === ann.id || highlight.has(ann.id)}
+      defaultCollapsed={collapsed}
+      revealKey={revealId === ann.id ? revealKey : undefined}
+      showCopyLinks={showCopyLinks}
+      onFocus={onSelectAnnotation}
+      onHover={onHoverAnnotation}
+      onConfirm={onConfirm}
+      onUnconfirm={onUnconfirm}
+      onReply={onReply}
+      onOpenChat={onOpenChat}
+      onDeleteReply={onDeleteReply}
+      onDelete={onDelete}
+      busy={busyId === ann.id}
+    />
+  </div>
 
   async function submitDocLevel() {
-    if (!onCreateDocLevel || !body.trim()) return
+    if (!composeTarget.current || !body.trim() || submitting) return
     setSubmitting(true)
     try {
-      await onCreateDocLevel(body.trim())
+      await composeTarget.current.create(body.trim())
       setBody('')
       setComposeOpen(false)
+    } catch {
+      // The caller reports the error. Keep the unsent draft.
     } finally {
       setSubmitting(false)
     }
@@ -131,16 +157,20 @@ export function AnnotationSidebar({
             {annotations.length}
           </span>
           <div className="ml-auto flex items-center gap-1">
-            <Button
+            {onCreateDocLevel && <Button
               size="icon"
               variant="ghost"
-              onClick={() => setComposeOpen(true)}
-              title={t('ann.compose.docLevel')}
-              aria-label={t('ann.compose.docLevel')}
+              onClick={() => {
+                if (composeOpen) return
+                composeTarget.current = { create: onCreateDocLevel, label: composeLabel }
+                setComposeOpen(true)
+              }}
+              title={composeLabel ?? t('ann.compose.docLevel')}
+              aria-label={composeLabel ?? t('ann.compose.docLevel')}
               className="size-8"
             >
               <MessageSquarePlus className="size-3.5" />
-            </Button>
+            </Button>}
           </div>
         </header>
 
@@ -165,7 +195,7 @@ export function AnnotationSidebar({
         {composeOpen ? (
           <div className="shrink-0 border-b border-border px-3.5 py-3">
             <p className="mb-1.5 text-[0.8rem] text-muted-foreground">
-              {t('ann.compose.docLevelHint')}
+              {composeTarget.current?.label ?? t('ann.compose.docLevelHint')}
             </p>
             <Textarea
               value={body}
@@ -200,11 +230,13 @@ export function AnnotationSidebar({
         ) : null}
 
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
+          {tools}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {loading ? (
             <div className="flex justify-center py-8">
               <Spinner />
             </div>
-          ) : visibleUnconfirmed.length === 0 && visibleConfirmed.length === 0 ? (
+          ) : visible.length === 0 && !error ? (
             filtering ? (
               <p className="px-3 py-6 text-center text-[0.82rem] text-muted-foreground">
                 {t('ann.reviewBatch.empty')}
@@ -214,73 +246,28 @@ export function AnnotationSidebar({
                 title={t('ann.empty.title')}
                 description={t('ann.empty.desc')}
                 className={presentation === 'rail' ? 'bg-transparent' : undefined}
-                action={
-                  onRequestReview ? (
-                    <Button size="sm" variant="secondary" onClick={onRequestReview}>
-                      <Bot />
-                      {t('docs.review.action')}
-                    </Button>
-                  ) : undefined
-                }
+                action={onRequestReview ? <Button size="sm" variant="secondary" onClick={onRequestReview}>
+                  <Bot />{t('docs.review.action')}
+                </Button> : undefined}
               />
             )
           ) : (
             <>
-              {visibleUnconfirmed.map((ann) => (
-                <AnnotationCard
-                  key={ann.id}
-                  annotation={ann}
-                  active={activeId === ann.id || highlight.has(ann.id)}
-                  revealKey={revealId === ann.id ? revealKey : undefined}
-                  showCopyLinks={showCopyLinks}
-                  onFocus={onSelectAnnotation}
-                  onHover={onHoverAnnotation}
-                  onConfirm={onConfirm}
-                  onUnconfirm={onUnconfirm}
-                  onReply={onReply}
-                  onOpenChat={onOpenChat}
-                  onDeleteReply={onDeleteReply}
-                  onDelete={onDelete}
-                  busy={busyId === ann.id}
-                />
-              ))}
-
-              {visibleConfirmed.length > 0 ? (
-                <div className="mt-2 border-t border-border pt-2">
-                  <button
-                    type="button"
-                    className="w-full cursor-pointer rounded-md px-2 py-1.5 text-left text-[0.82rem] text-muted-foreground hover:bg-muted hover:text-heading"
-                    onClick={() => setShowConfirmed((visible) => !visible)}
-                  >
-                    {showConfirmed
-                      ? t('ann.section.hideConfirmed')
-                      : t('ann.section.showConfirmed', { n: visibleConfirmed.length })}
-                  </button>
-                  {showConfirmed ? (
-                    <div className="mt-2 flex flex-col gap-2">
-                      {visibleConfirmed.map((ann) => (
-                        <AnnotationCard
-                          key={ann.id}
-                          annotation={ann}
-                          active={activeId === ann.id}
-                          defaultCollapsed
-                          revealKey={revealId === ann.id ? revealKey : undefined}
-                          showCopyLinks={showCopyLinks}
-                          onFocus={onSelectAnnotation}
-                          onHover={onHoverAnnotation}
-                          onConfirm={onConfirm}
-                          onUnconfirm={onUnconfirm}
-                          onReply={onReply}
-                          onOpenChat={onOpenChat}
-                          onDeleteReply={onDeleteReply}
-                          onDelete={onDelete}
-                          busy={busyId === ann.id}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
+              {unconfirmed.map((ann) => renderCard(ann))}
+              {confirmed.length > 0 && <details className="space-y-2 border-t border-border pt-2"
+                open={showConfirmed} onToggle={(event) => setShowConfirmed(event.currentTarget.open)}>
+                <summary className="cursor-pointer text-sm text-muted-foreground">
+                  {t('ann.section.showConfirmed', { n: confirmed.length })}
+                </summary>
+                {showConfirmed && confirmed.map((ann) => renderCard(ann, true))}
+              </details>}
+              {historical.length > 0 && <details className="space-y-2 border-t border-border pt-2"
+                open={showHistory} onToggle={(event) => setShowHistory(event.currentTarget.open)}>
+                <summary className="cursor-pointer text-sm text-muted-foreground">
+                  {t('docReview.historical', { n: historical.length })}
+                </summary>
+                {showHistory && historical.map((ann) => renderCard(ann, true))}
+              </details>}
             </>
           )}
         </div>

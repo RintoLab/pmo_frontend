@@ -10,6 +10,7 @@ import {
   type HighlightedLine,
 } from '@/lib/codeHighlight'
 import { resolveShikiTheme } from '@/lib/codeThemes'
+import { INLINE_DIFF_CLASSES } from '@/lib/documentReview'
 import { parseMarkdownSegments } from '@/lib/markdownSegments'
 import { cn } from '@/lib/utils'
 import { useTheme } from '@/theme/context'
@@ -35,7 +36,7 @@ function slicePresentation(presentation: BlockPresentation, start: number, end: 
     ...presentation,
     highlights: presentation.highlights
       ?.filter((range) => range.start < end && start < range.end)
-      .map((range) => ({ start: Math.max(0, range.start - start), end: Math.min(end, range.end) - start })),
+      .map((range) => ({ ...range, start: Math.max(0, range.start - start), end: Math.min(end, range.end) - start })),
   }
 }
 
@@ -53,10 +54,11 @@ function LiteralContent({ content, presentation }: { content: string; presentati
   const parts = []
   for (const [index, range] of (presentation.highlights ?? []).entries()) {
     parts.push(content.slice(offset, range.start))
+    const Tag = range.change === 'del' ? 'del' : range.change === 'add' ? 'ins' : 'mark'
     parts.push(
-      <mark key={index} className={cn('rounded-[3px] px-0.5', presentation.highlightClassName)}>
+      <Tag key={index} className={cn('rounded-[3px] px-0.5', range.change ? INLINE_DIFF_CLASSES[range.change] : presentation.highlightClassName)}>
         {content.slice(range.start, range.end)}
-      </mark>,
+      </Tag>,
     )
     offset = range.end
   }
@@ -393,9 +395,10 @@ export function BlockView({
   const segmentPresentation = (segment: typeof segments[number]) => {
     const sliced = slicePresentation(presentation, segment.contentStart, segment.contentStart + segment.content.length)
     // Heading syntax is hidden by rendering, so mark its text on a level-only edit.
-    if (!sliced.highlights?.length && presentation.highlights?.some(
+    const headingChange = presentation.highlights?.find(
       (range) => range.start < segment.contentStart && segment.sourceStart < range.end,
-    )) sliced.highlights = [{ start: 0, end: segment.content.length }]
+    )
+    if (!sliced.highlights?.length && headingChange) sliced.highlights = [{ start: 0, end: segment.content.length, change: headingChange.change }]
     return sliced
   }
   if (segments.length === 1) {

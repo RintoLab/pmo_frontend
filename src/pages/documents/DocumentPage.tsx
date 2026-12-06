@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -31,22 +32,15 @@ import {
   listRevisions,
 } from '@/api/documents'
 import { ApiError } from '@/api/errors'
-import {
-  adoptProposal,
-  commitProposalSelection,
-  listContentions,
-  listProposals,
-  rejectProposal,
-  unadoptProposal,
-  updateProposalStaged,
-} from '@/api/proposals'
+import { commitProposalSelection, getProposal, listProposals } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { listProjects } from '@/api/projects'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
 import { DocumentAnnotationRail } from '@/components/docs/DocumentAnnotationRail'
 import { ConversationDock } from '@/components/chat/ConversationDock'
-import { WorkbenchLocation, WorkbenchStatusEnd } from '@/components/layout/WorkbenchNavigation'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel, WorkbenchStatus, WorkbenchStatusEnd } from '@/components/layout/WorkbenchNavigation'
 import { workbenchListReturn } from '@/components/layout/workbenchListReturn'
 import { ConversationChatPanel, type ConversationChatPanelHandle } from '@/components/chat/ConversationChatPanel'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
@@ -67,10 +61,10 @@ import {
   getDocumentReaderStyle,
 } from '@/components/docs/documentReaderStyles'
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
-import {
-  ProposalReviewDialog,
-  type ProposalCommitDraft,
-} from '@/components/docs/ProposalReviewDialog'
+import { BlockReviewPreview } from '@/components/docs/BlockReviewPreview'
+import { DiscussionSnapshot, ProposalDiscussionComposer } from '@/components/docs/DiscussionTarget'
+import { DocumentContentEditor } from '@/components/docs/DocumentContentEditor'
+import { DocumentReviewPanel } from '@/components/docs/DocumentReviewPanel'
 import { SelectionActionMenu, type SelectionAction } from '@/components/docs/SelectionActionMenu'
 import { SelectionComposer } from '@/components/docs/SelectionComposer'
 import { TextHighlight } from '@/components/docs/TextHighlight'
@@ -102,6 +96,8 @@ import {
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
 import { uniqueIds } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
+import { discussionIsHistorical, proposalsAtBlocks, selectionForQuote } from '@/lib/documentReview'
+import { requirementHomeLocation } from '@/lib/requirementLocation'
 import { formatDateTime } from '@/lib/format'
 import {
   documentTocHeadings,
@@ -112,7 +108,10 @@ import type { MessageRefInput } from '@/types/conversations'
 import type {
   Annotation,
   AnnotationKind,
-  BlockProposal,
+  AnnotationTarget,
+  DocumentProposal,
+  ProposalCommitInput,
+  ReviewProposal,
 } from '@/types/docs'
 import {
   documentBlocks,
@@ -121,7 +120,7 @@ import {
   revisionBlocks,
 } from '@/types/docs'
 
-type Mode = 'read' | 'history'
+type Mode = 'read' | 'history' | 'edit'
 type HistoryDisplay = 'snapshot' | 'diff'
 
 /**
@@ -143,15 +142,22 @@ function detailString(details: unknown, key: string): string | null {
 
 export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPageProps = {}) {
   const { docId: routeDocId = '' } = useParams()
+  const docId = forcedDocId || routeDocId
+  return <DocumentReader key={docId} docId={docId} reviewMode={reviewMode} />
+}
+
+function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: boolean }) {
   const [searchParams] = useSearchParams()
   const { key: locationKey, state: listState } = useLocation()
   const listBack = workbenchListReturn('/documents', listState)
-  const docId = forcedDocId || routeDocId
   const isDemo = isDemoAnnotationDoc(docId)
   const { t, locale } = useI18n()
   const flash = useFlash()
+  const dismissMobilePanel = useContext(WorkbenchContext)?.dismissMobilePanel
   const navigate = useNavigate()
-  const deepLinkBlockId = reviewMode ? null : searchParams.get('block')
+  const linkedRevisionId = reviewMode ? null : searchParams.get('revision')
+  const linkedProposalDiscussion = searchParams.get('discussion')
+  const deepLinkBlockId = reviewMode || linkedRevisionId ? null : searchParams.get('block')
   const deepLinkAnnotationId = reviewMode ? null : searchParams.get('annotation')
   // 深链接指的是**一条提案**，不是一个段落：同一段可以同时挂着改写和移动，
   // 说「去看第 3 段」并没有说去看哪一条。
@@ -159,6 +165,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   function openProposalReview(proposalId?: string | null) {
     const query = proposalId ? `?proposal=${encodeURIComponent(proposalId)}` : ''
+    setMode('read')
     navigate(`/documents/${encodeURIComponent(docId)}/review${query}`, { state: listState })
   }
 
@@ -190,8 +197,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const proposalsQuery = useAsync(
     async (signal) =>
       isDemo
-        ? { data: [] as BlockProposal[], meta: { current_revision_id: '' } }
-        : await listProposals(docId, { status: 'live' }, signal),
+        ? { data: [] as ReviewProposal[], meta: { current_revision_id: '' } }
+        : await listProposals(docId, signal),
     [docId, isDemo],
   )
   const reloadAnnotationList = annotationsQuery.reload
@@ -205,20 +212,16 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }, [reloadAnnotationList, reloadUnconfirmedAnnotations],
   )
   const reloadProposals = proposalsQuery.reload
-  const contentionsQuery = useAsync(
-    async (signal) =>
-      isDemo ? [] : await listContentions(docId, signal),
-    [docId, isDemo],
-  )
-  const reloadContentions = contentionsQuery.reload
+  const reloadDocument = docQuery.reload
+  const reloadRevisions = revisionsQuery.reload
+  const reloadReview = useCallback(async () => {
+    await Promise.all([reloadDocument(), reloadRevisions(), reloadProposals(), reloadAnnotations()])
+  }, [reloadDocument, reloadRevisions, reloadProposals, reloadAnnotations])
 
-  // Proposal creation has no document-channel event. Returning to this page is
-  // therefore an explicit refresh boundary.
   useEffect(() => {
     if (isDemo) return
     const refresh = () => {
-      if (document.visibilityState !== 'visible') return
-      void Promise.all([reloadProposals(), reloadContentions()])
+      if (document.visibilityState === 'visible') void reloadReview()
     }
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
@@ -226,12 +229,15 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [isDemo, reloadProposals, reloadContentions])
-
+  }, [isDemo, reloadReview])
 
   const { settings, updateSettings } = useDocReaderSettings()
-  const [mode, setMode] = useState<Mode>('read')
-  const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null)
+  const [mode, setMode] = useState<Mode>(linkedRevisionId ? 'history' : 'read')
+  const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(linkedRevisionId)
+  const [discussionScope, setDiscussionScope] = useState<{ blockId?: string | null; proposal?: DocumentProposal } | null>(null)
+  const [proposalComposerOpen, setProposalComposerOpen] = useState(false)
+  const [revealDiscussion, setRevealDiscussion] = useState<{ id: string; key: number } | null>(null)
+  const [previewReset, setPreviewReset] = useState<{ id: string; key: number } | null>(null)
   const [historyDisplay, setHistoryDisplay] = useState<HistoryDisplay>('snapshot')
 
   const [composeDrafts, setComposeDrafts] = useState<SelectionAnchorDraft[]>([])
@@ -247,7 +253,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const [composerOpen, setComposerOpen] = useState(false)
   const overlayOpenRef = useRef(false)
   overlayOpenRef.current = actionMenuOpen || composerOpen
-  const [showAnnMarks, setShowAnnMarks] = useState(true)
+  const [showAnnMarks, setShowAnnMarks] = useState(isDemo)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [deleteAnnotationTarget, setDeleteAnnotationTarget] =
     useState<Annotation | null>(null)
@@ -264,6 +270,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const composeDraftsRef = useRef<SelectionAnchorDraft[]>([])
   composeDraftsRef.current = composeDrafts
   const selectedTextRef = useRef('')
+  const selectionTargetRef = useRef<AnnotationTarget | null>(null)
   const selectionActionLockRef = useRef(false)
   useEffect(() => {
     setDeleteAnnotationTarget(null)
@@ -282,8 +289,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   const linkedDocumentReady = doc?.id === docId
   // Following a new link to this same reader can happen while history is open.
   useEffect(() => {
-    if (deepLinkBlockId || deepLinkAnnotationId) setMode('read')
-  }, [locationKey, deepLinkBlockId, deepLinkAnnotationId])
+    if (linkedRevisionId) {
+      setSelectedRevisionId(linkedRevisionId)
+      setHistoryDisplay('snapshot')
+      setMode('history')
+    } else if (deepLinkBlockId || deepLinkAnnotationId) setMode('read')
+  }, [locationKey, deepLinkBlockId, deepLinkAnnotationId, linkedRevisionId])
   const orderedBlockIds = useMemo(() => blocks.map((b) => b.id), [blocks])
 
   useEffect(() => {
@@ -328,7 +339,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       await formalizeDocument(docId)
       setFormalizeConfirmOpen(false)
       flash.success(t('docs.formalize.success'))
-      await docQuery.reload()
+      await reloadReview()
     } catch (err) {
       flash.error(
         err instanceof ApiError ? err.summary : t('docs.formalize.failed'),
@@ -336,7 +347,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     } finally {
       setFormalizeBusy(false)
     }
-  }, [docId, formalizeBusy, isDemo, docQuery, flash, t])
+  }, [docId, formalizeBusy, isDemo, reloadReview, flash, t])
 
   const handleFileBreakdown = useCallback(async () => {
     if (!docId || fileBusy || isDemo) return
@@ -396,49 +407,34 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }, [docId, fileBusy, isDemo, docQuery, projectsQuery.data, flash, t, navigate])
 
-  const liveProposals = useMemo(
-    () => proposalsQuery.data?.data ?? [],
-    [proposalsQuery.data],
+  const currentRevisionId = doc?.latest_revision.id ?? ''
+  const proposalReviewRevisionId = proposalsQuery.data?.meta.current_revision_id ?? ''
+  const liveProposals = useMemo(() => {
+    if (doc?.status !== 'formal' || proposalsQuery.error || proposalReviewRevisionId !== currentRevisionId) return []
+    return (proposalsQuery.data?.data ?? []).filter((p) => p.document_id === docId && p.base_revision_id === currentRevisionId)
+  }, [docId, doc?.status, currentRevisionId, proposalReviewRevisionId, proposalsQuery.data, proposalsQuery.error])
+  const proposalsByBlock = useMemo(() => proposalsAtBlocks(blocks, liveProposals), [blocks, liveProposals])
+  const activeProposals = useMemo(() => new Set(liveProposals.map((p) => p.id)), [liveProposals])
+  const isHistorical = useCallback((ann: Annotation) => !isDemo && discussionIsHistorical(ann, currentRevisionId, activeProposals),
+    [activeProposals, currentRevisionId, isDemo])
+  const actorIndex = useMemo(() => new Map((actorsQuery.data ?? []).map((actor) => [actor.id, actor])), [actorsQuery.data])
+  const snapshotDiscussionQuery = useAsync(async (signal) =>
+    linkedProposalDiscussion ? (await getProposal(docId, linkedProposalDiscussion, signal)).data : null,
+    [docId, linkedProposalDiscussion],
   )
-  const proposalReviewRevisionId =
-    proposalsQuery.data?.meta.current_revision_id || doc?.latest_revision.id || ''
-  const contentions = useMemo(() => contentionsQuery.data ?? [], [contentionsQuery.data])
-  /**
-   * 每一段上有几条改动、其中有没有还没人选的争用。
-   *
-   * 争用是两两关系，所以「这一段有冲突」的意思是：挂在这一段上的某条改动，和
-   * 另一条 live 的改动抢同一件事，而且还没有人在其中选过。
-   */
-  const contendedProposalIds = useMemo(
-    () =>
-      new Set(
-        contentions
-          .flatMap((contention) => contention.proposal_ids)
-          .filter((proposalId) => {
-            const proposal = liveProposals.find((item) => item.id === proposalId)
-            return proposal ? !proposal.adopted : false
-          }),
-      ),
-    [contentions, liveProposals],
-  )
-  const proposalsByBlock = useMemo(() => {
-    const map = new Map<string, BlockProposal[]>()
-    for (const proposal of liveProposals) {
-      if (proposal.scope !== 'block' || !proposal.block_id) continue
-      const list = map.get(proposal.block_id) ?? []
-      list.push(proposal)
-      map.set(proposal.block_id, list)
-    }
-    return map
-  }, [liveProposals])
-  // 一条提案就是一处改动。段落数早就不是数量了：同一段可以同时挂着改写和移动。
-  const proposalSlotCount = liveProposals.length
+  useEffect(() => {
+    const proposal = snapshotDiscussionQuery.data
+    if (!linkedProposalDiscussion || proposal?.id !== linkedProposalDiscussion) return
+    setDiscussionScope({ proposal })
+    setShowAnnMarks(true)
+  }, [linkedProposalDiscussion, snapshotDiscussionQuery.data])
+
   const revisions = useMemo(() => revisionsQuery.data ?? [], [revisionsQuery.data])
   const selectedRevisionSummary = useMemo(
     () =>
-      revisions.find((revision) => revision.id === selectedRevisionId) ??
-      revisions[0] ??
-      null,
+      selectedRevisionId
+        ? revisions.find((revision) => revision.id === selectedRevisionId) ?? null
+        : revisions[0] ?? null,
     [revisions, selectedRevisionId],
   )
   const previousRevisionSummary = useMemo(
@@ -515,6 +511,13 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     () => sortByDocumentOrder(annotationsQuery.data ?? [], orderedBlockIds),
     [annotationsQuery.data, orderedBlockIds],
   )
+  const annotationCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const annotation of annotations) {
+      if (annotation.block_id) counts.set(annotation.block_id, (counts.get(annotation.block_id) ?? 0) + 1)
+    }
+    return counts
+  }, [annotations])
   const human = findHumanProfile(actorsQuery.data ?? [])
   const contextAnnIdSet = useMemo(() => new Set(contextAnnotationIds), [contextAnnotationIds])
   const project = useMemo(() => {
@@ -528,8 +531,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     },
     ...(reviewMode ? reviewTopicProposalIds.map((id): ComposerResourceRef => ({
       key: `proposal:${id}`, type: 'proposal', id,
-      title: liveProposals.find((proposal) => proposal.id === id)?.change_summary || t('conv.ref.proposal'),
-      href: `/documents/${encodeURIComponent(doc.id)}/review?proposal=${encodeURIComponent(id)}`,
+      title: t('conv.ref.proposal'),
+      href: `/documents/${encodeURIComponent(doc.id)}/proposals/${encodeURIComponent(id)}`,
       ref: { type: 'proposal', id, document_id: doc.id },
     })) : []),
   ] : []
@@ -543,8 +546,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   annotationByIdRef.current = annotationById
 
   const visibleAnnotations = useMemo(
-    () => partitionAnnotations(annotations).unconfirmed,
-    [annotations],
+    () => partitionAnnotations(annotations).unconfirmed.filter((ann) => !ann.proposal_id && !isHistorical(ann)),
+    [annotations, isHistorical],
   )
 
   const marksByBlock = useMemo(() => {
@@ -701,6 +704,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   const clearComposeSelection = useCallback(() => {
     selectedTextRef.current = ''
+    selectionTargetRef.current = null
     setComposeDrafts([])
     setSelectionRect(null)
     setActionMenuOpen(false)
@@ -716,8 +720,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   }, [])
 
   useEffect(() => {
-    if (mode !== 'read') {
-      clearComposeSelection()
+    if (mode !== 'read') clearComposeSelection()
+    if (mode === 'edit') {
       setFocusedAnnotationId(null)
       setHoveredAnnotationId(null)
     }
@@ -730,7 +734,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       const root = articleRef.current
       if (!root) return
       const target = event.target as HTMLElement | null
-      if (target?.closest?.('[data-ann-composer]')) return
+      if (target?.closest?.('[data-ann-composer], [data-review-preview], [data-review-controls]')) return
 
       requestAnimationFrame(() => {
         const sel = window.getSelection()
@@ -746,6 +750,12 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         const drafts = orderDrafts(anchorsFromSelection(root, sel), orderedBlockIds)
         if (drafts.length === 0) return
         const range = sel.getRangeAt(0)
+        if (Array.from(root.querySelectorAll('[data-review-preview]')).some((el) => range.intersectsNode(el))) return
+        const draft = drafts[0]
+        const source = blocks.find((block) => block.id === draft.block_id)?.content
+        const raw = sel.toString()
+        const selection = drafts.length === 1 && source ? selectionForQuote(source, raw) : undefined
+        selectionTargetRef.current = { revision_id: currentRevisionId, block_id: draft.block_id, selection }
         // 批注锚点会折叠空白；复制保留原始换行，并避开菜单持焦/高亮重绘导致的选区丢失。
         selectedTextRef.current = sel.toString()
         setFocusedAnnotationId(null)
@@ -760,7 +770,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
     document.addEventListener('mouseup', onMouseUp)
     return () => document.removeEventListener('mouseup', onMouseUp)
-  }, [mode, orderedBlockIds, clearComposeSelection])
+  }, [mode, orderedBlockIds, blocks, currentRevisionId, clearComposeSelection])
 
   const measureFocusToolbar = useCallback((annId: string | null) => {
     if (!annId) {
@@ -805,6 +815,13 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }, [focusedAnnotationId, measureFocusToolbar, marksByBlock])
 
+  function bodyTarget(): AnnotationTarget | undefined {
+    if (isDemo) return undefined
+    const target = selectionTargetRef.current
+    if (!target || !target.selection) throw new Error(t('docReview.unlocatableSelection'))
+    return target
+  }
+
   function draftsAsAnchors(drafts: SelectionAnchorDraft[] = composeDraftsRef.current) {
     return drafts.map((d) => ({
       block_id: d.block_id,
@@ -844,19 +861,21 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       setComposerOpen(false)
       setComposeDrafts([])
       setFocusedAnnotationId(ann.id)
+      if (ann.proposal_id || isHistorical(ann)) return
 
       const liveIds = ann.anchors.filter((a) => !a.stale).map((a) => a.block_id)
       if (scroll && liveIds.length > 0) {
         const el = articleRef.current?.querySelector(
           `[data-block-id="${CSS.escape(liveIds[0])}"]`,
         )
-        el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        el?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' })
       }
+      if (liveIds[0]) setPreviewReset((old) => ({ id: liveIds[0], key: (old?.key ?? 0) + 1 }))
       requestAnimationFrame(() => {
         requestAnimationFrame(() => measureFocusToolbar(ann.id))
       })
     },
-    [measureFocusToolbar, clearFocusedAnnotation],
+    [measureFocusToolbar, clearFocusedAnnotation, isHistorical],
   )
 
   useEffect(() => {
@@ -864,7 +883,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       handledAnnotationDeepLinkRef.current = null
       return
     }
-    if (mode !== 'read' || !linkedDocumentReady) return
+    if (!linkedDocumentReady || (mode !== 'read' && mode !== 'history')) return
     const deepLinkKey = `${locationKey}:${docId}:${deepLinkAnnotationId}`
     if (handledAnnotationDeepLinkRef.current === deepLinkKey) return
     const annotation = annotationById.get(deepLinkAnnotationId)
@@ -874,8 +893,15 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     if (chatPanel.current?.showList() !== false) setTopicPanelOpen(false)
     setShowAnnMarks(true)
     focusAnnotation(annotation, { toggle: false, scroll: false })
+    if (annotation.revision_id && !annotation.proposal_id && isHistorical(annotation)) {
+      setSelectedRevisionId(annotation.revision_id)
+      setHistoryDisplay('snapshot')
+      setMode('history')
+    }
 
-    const blockId = annotation.anchors.find((anchor) => !anchor.stale)?.block_id
+    setRevealDiscussion((old) => ({ id: annotation.id, key: (old?.key ?? 0) + 1 }))
+    const blockId = !annotation.proposal_id && !isHistorical(annotation)
+      ? annotation.anchors.find((anchor) => !anchor.stale)?.block_id : undefined
     let measureFrame = 0
     const frame = requestAnimationFrame(() => {
       if (blockId) {
@@ -905,6 +931,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     deepLinkAnnotationId,
     docId,
     focusAnnotation,
+    isHistorical,
     linkedDocumentReady,
     locationKey,
     measureFocusToolbar,
@@ -944,6 +971,9 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       if (!focused) return
       fromFocusedId = focused.id
       drafts = draftsFromAnnotation(focused)
+      if (focused.revision_id && focused.block_id && !focused.proposal_id) {
+        selectionTargetRef.current = { revision_id: focused.revision_id, block_id: focused.block_id, selection: focused.selection ?? undefined }
+      }
       rect = focusToolbarRect
       restoreFocusMenu = true
     } else if (drafts.length === 0) {
@@ -974,6 +1004,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         kind: kind === 'chat' ? 'comment' : kind,
         body: kind === 'chat' ? '' : t(`ann.kind.${kind}.defaultBody`) || t(`ann.kind.${kind}`),
         anchors: draftsAsAnchors(drafts),
+        target: bodyTarget(),
         actor_id: actorId,
       })
       setComposeDrafts([])
@@ -1021,6 +1052,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
         kind: 'comment',
         body,
         anchors: draftsAsAnchors(drafts),
+        target: bodyTarget(),
         actor_id: actorId,
       })
       clearComposeSelection()
@@ -1034,22 +1066,22 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }
 
-  async function handleDocLevelCreate(body: string) {
+  async function handleDiscussionCreate(body: string, target?: AnnotationTarget) {
     try {
       const actorId = await requireHumanActorId()
       if (!actorId) throw new Error(t('conv.needActors'))
       const created = await createAnnotation(docId, {
-        kind: 'comment',
-        body,
-        anchors: [],
-        actor_id: actorId,
+        kind: 'comment', body, anchors: [], actor_id: actorId,
+        target: isDemo ? undefined : target ?? {
+          revision_id: currentRevisionId, block_id: discussionScope?.blockId ?? undefined,
+        },
       })
       await reloadAnnotations()
       setFocusedAnnotationId(created.data.id)
+      setRevealDiscussion((old) => ({ id: created.data.id, key: (old?.key ?? 0) + 1 }))
     } catch (err) {
-      flash.error(
-        err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'),
-      )
+      flash.error(err instanceof ApiError ? err.summary : err instanceof Error ? err.message : t('common.saveFailed'))
+      if (err instanceof ApiError && err.code === 'proposal_expired') void reloadReview()
       throw err
     }
   }
@@ -1132,23 +1164,28 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     }
   }
 
-  function revealAnnotationInMarks(annId: string) {
-    const ann = annotationById.get(annId)
-    if (!ann) return
-    setFocusedAnnotationId(ann.id)
-    const liveIds = ann.anchors.filter((a) => !a.stale).map((a) => a.block_id)
-    if (liveIds.length > 0) {
-      const el = articleRef.current?.querySelector(
-        `[data-block-id="${liveIds[0]}"]`,
-      )
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  function selectDiscussion(ann: Annotation | null, revealCard = false) {
+    if (revealCard && ann) {
+      setDiscussionScope(null)
+      setProposalComposerOpen(false)
+      setShowAnnMarks(true)
+      setRevealDiscussion((old) => ({ id: ann.id, key: (old?.key ?? 0) + 1 }))
+    } else {
+      setRevealDiscussion(null)
     }
-    requestAnimationFrame(() => {
-      document
-        .getElementById(`annotation-${ann.id}`)
-        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-      requestAnimationFrame(() => measureFocusToolbar(ann.id))
-    })
+    focusAnnotation(ann, { toggle: !revealCard })
+    if (!ann || ann.proposal_id) return
+    const historical = ann.revision_id && isHistorical(ann)
+    if (historical) {
+      setSelectedRevisionId(ann.revision_id!)
+      setHistoryDisplay('snapshot')
+      if (!reviewMode) setMode('history')
+    }
+    if (reviewMode || (mode === 'history' && !historical)) {
+      const params = new URLSearchParams({ annotation: ann.id })
+      if (historical) params.set('revision', ann.revision_id!)
+      navigate(`/documents/${encodeURIComponent(docId)}?${params}`, { state: listState })
+    }
   }
 
   function setChatOpen(open: boolean) {
@@ -1183,115 +1220,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
     setTopicPanelOpen(true)
   }
 
-  /**
-   * 存勾选框，仅此而已。
-   *
-   * 它不解决冲突，也不决定发布内容 —— 发布送的是那一刻明确选中的 id。所以存不上
-   * 最多是少一个勾，不会让发布的内容变成别的。
-   */
-  async function handleStageProposal(proposalId: string, staged: boolean) {
-    await updateProposalStaged(docId, proposalId, staged)
-    await proposalsQuery.reload()
-  }
-
-  /** 在互相竞争的候选里选这一条。落选的仍然 live，只是掉了勾选。 */
-  async function handleAdoptProposal(proposalId: string) {
-    if (!proposalReviewRevisionId) return
-    try {
-      await adoptProposal(docId, proposalId, proposalReviewRevisionId)
-      await Promise.all([proposalsQuery.reload(), contentionsQuery.reload()])
-    } catch (err) {
-      flash.error(
-        err instanceof ApiError
-          ? err.summary
-          : err instanceof Error
-            ? err.message
-            : t('proposal.adoptFailed'),
-      )
-      throw err
-    }
-  }
-
-  /** 收回选择。不恢复拒绝，也不恢复别人当初的勾选 —— 只是把这场争论重新打开。 */
-  async function handleUnadoptProposal(proposalId: string) {
-    try {
-      await unadoptProposal(docId, proposalId)
-      await Promise.all([proposalsQuery.reload(), contentionsQuery.reload()])
-    } catch (err) {
-      flash.error(
-        err instanceof ApiError
-          ? err.summary
-          : err instanceof Error
-            ? err.message
-            : t('proposal.adopt.failed'),
-      )
-      throw err
-    }
-  }
-
-  async function handleRejectProposal(proposalId: string) {
-    try {
-      await rejectProposal(docId, proposalId)
-      await Promise.all([
-        proposalsQuery.reload(),
-        contentionsQuery.reload(),
-      ])
-      flash.success(t('proposal.reject.success'))
-    } catch (err) {
-      flash.error(
-        err instanceof ApiError
-          ? err.summary
-          : err instanceof Error
-            ? err.message
-            : t('proposal.reject.failed'),
-      )
-      throw err
-    }
-  }
-
-  async function handleCommitProposals(input: ProposalCommitDraft) {
-    const count = input.proposal_ids.length
-    try {
-      const { meta } = await commitProposalSelection(docId, input)
-      await Promise.all([
-        docQuery.reload(),
-        revisionsQuery.reload(),
-        reloadAnnotations(),
-        proposalsQuery.reload(),
-        contentionsQuery.reload(),
-      ])
-      // 全都已经生效时什么也没写 —— 说清楚，而不是报告「发布了 3 处改动」。
-      if (meta.result === 'already_applied') {
-        flash.success(
-          t('proposal.review.alreadyApplied', {
-            n: meta.already_applied_proposal_ids.length,
-          }),
-        )
-      } else {
-        flash.success(
-          t('proposal.review.success', { n: meta.accepted_proposal_ids.length || count }),
-        )
-      }
-    } catch (err) {
-      // 正文在这期间变了：重新读一遍，让人看到新的对比，而不是把同一份选择换个
-      // 更新的 id 再发一次。
-      if (err instanceof ApiError && err.code === 'stale_document') {
-        await Promise.all([
-          docQuery.reload(),
-          revisionsQuery.reload(),
-          proposalsQuery.reload(),
-          contentionsQuery.reload(),
-        ])
-      }
-      flash.error(
-        err instanceof ApiError
-          ? err.summary
-          : err instanceof Error
-            ? err.message
-            : t('proposal.review.failed'),
-      )
-      throw err
-    }
+  async function handleCommitProposals(input: ProposalCommitInput) {
+    const { meta } = await commitProposalSelection(docId, input)
+    flash.success(t('proposal.review.success', { n: meta.accepted_proposal_ids.length }))
+    await reloadReview()
   }
 
   if (docQuery.status === 'loading' && !doc) {
@@ -1346,45 +1278,157 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       ? t('docs.history.initialVersion')
       : t('docs.history.revisionNumber', { n: previousRevisionNumber })
 
+  const pagePath = `/documents/${encodeURIComponent(docId)}`
+  const ancestor = doc.requirement_id && project && typeof listBack === 'string'
+    ? { label: t('docs.classification.requirement'), to: requirementHomeLocation(new URLSearchParams({
+        project: project.slug, requirement: doc.requirement_id,
+      }).toString()) }
+    : { label: t('nav.documents'), to: listBack }
+
+  function returnToRead() {
+    setMode('read')
+    dismissMobilePanel?.()
+    if (reviewMode || linkedRevisionId) navigate(pagePath, { state: listState })
+  }
+
+  function openAllDiscussions() {
+    setDiscussionScope(null)
+    setProposalComposerOpen(false)
+    setShowAnnMarks(true)
+    if (mode !== 'read') setMode('read')
+    if (linkedRevisionId) navigate(pagePath, { state: listState })
+    dismissMobilePanel?.()
+  }
+
+  function showDiscussions(blockId?: string | null, proposal?: DocumentProposal) {
+    setDiscussionScope({ blockId, proposal })
+    setShowAnnMarks(true)
+    setProposalComposerOpen(!!proposal)
+    setRevealDiscussion(null)
+    clearFocusedAnnotation()
+  }
+
+  const scopedAnnotations = discussionScope?.proposal
+    ? annotations.filter((ann) => ann.proposal_id === discussionScope.proposal?.id)
+    : discussionScope?.blockId ? annotations.filter((ann) => ann.block_id === discussionScope.blockId) : annotations
+  const selectedDiscussion = focusedAnnotationId ? annotationById.get(focusedAnnotationId) : undefined
+  const revisionName = (id: string) => {
+    const index = revisions.findIndex((rev) => rev.id === id)
+    return index >= 0 ? `v${revisions.length - index}` : id.slice(0, 8)
+  }
+  const proposalAuthor = (id: string) => {
+    const p = liveProposals.find((row) => row.id === id) ?? (discussionScope?.proposal?.id === id ? discussionScope.proposal : undefined)
+    return p ? actorIndex.get(p.actor_id)?.name ?? p.actor_id.slice(0, 8) : id.slice(0, 8)
+  }
+  const discussionTools = <>
+    {discussionScope && <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+      <span>{discussionScope.proposal ? t('docReview.discussChange') : t('docReview.thisBlock')}</span>
+      <button type="button" className="min-h-8 text-primary underline" onClick={openAllDiscussions}>{t('docReview.allDiscussions')}</button>
+    </div>}
+    {selectedDiscussion?.proposal_id && <DiscussionSnapshot docId={docId} annotation={selectedDiscussion} />}
+    {discussionScope?.proposal && !proposalComposerOpen && (
+      <button type="button" className="min-h-8 text-sm text-primary underline" onClick={() => setProposalComposerOpen(true)}>
+        {t('docReview.discussChange')}
+      </button>
+    )}
+    {proposalComposerOpen && discussionScope?.proposal && (
+      <ProposalDiscussionComposer key={discussionScope.proposal.id} proposal={discussionScope.proposal}
+        onCreate={handleDiscussionCreate} onClose={() => setProposalComposerOpen(false)} />
+    )}
+  </>
+
+  const discussionRail = (
+          <DocumentAnnotationRail open={showAnnMarks} count={scopedAnnotations.length} onToggle={() => {
+            if (showAnnMarks) {
+              clearFocusedAnnotation()
+              setHoveredAnnotationId(null)
+            }
+            setShowAnnMarks(!showAnnMarks)
+          }}>
+              <AnnotationSidebar
+                presentation="rail"
+                key={discussionScope?.proposal?.id ?? discussionScope?.blockId ?? 'all'}
+                annotations={scopedAnnotations}
+                error={annotationsQuery.error?.summary ?? null}
+                isHistorical={isDemo ? undefined : isHistorical}
+                describeThread={isDemo ? undefined : (ann) => ann.proposal_id
+                  ? <>{t(isHistorical(ann) ? 'docReview.fixedDiscussion' : 'docReview.currentDiscussion')} · {proposalAuthor(ann.proposal_id)}{ann.side && ` · ${t(`docReview.${ann.side}`)}`}</>
+                  : ann.revision_id ? t('docReview.bodyDiscussion', { version: revisionName(ann.revision_id) })
+                    : t('docReview.legacyDiscussion')}
+                composeLabel={discussionScope?.blockId ? t('docReview.addBlockNote', { version: revisionName(currentRevisionId) })
+                  : isDemo ? undefined : t('docReview.addRevisionNote')}
+                tools={discussionTools}
+                loading={
+                  annotationsQuery.status === 'loading' && !annotationsQuery.data
+                }
+                activeId={focusedAnnotationId}
+                revealId={revealDiscussion?.id}
+                revealKey={revealDiscussion ? `${locationKey}:${revealDiscussion.key}` : undefined}
+                showCopyLinks={!isDemo && linkedDocumentReady}
+                highlightedIds={contextAnnIdSet}
+                onSelectAnnotation={selectDiscussion}
+                onHoverAnnotation={(ann) =>
+                  setHoveredAnnotationId(ann?.id ?? null)
+                }
+                onCreateDocLevel={discussionScope?.proposal || mode !== 'read' ? undefined : handleDiscussionCreate}
+                onConfirm={(annotation) => void handleConfirm(annotation)}
+                onUnconfirm={setUnconfirmAnnotationTarget}
+                onReply={handleReply}
+                onOpenChat={(annotation) =>
+                  handleNewConversation([
+                    {
+                      type: 'annotation',
+                      id: annotation.id,
+                      document_id: annotation.document_id,
+                    },
+                  ])
+                }
+                onDeleteReply={handleDeleteReply}
+                onDelete={setDeleteAnnotationTarget}
+                busyId={busyId}
+                onRequestReview={discussionScope || mode !== 'read' ? undefined : () => { void handleNewConversation([], { shortcutLabel: '通读文档' }) }}
+                className="h-full"
+              />
+          </DocumentAnnotationRail>
+  )
+
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
-      <WorkbenchLocation ancestors={isDemo ? [] : [
-        { label: t('nav.documents'), to: listBack },
-        ...(reviewMode ? [{ label: title, to: `/documents/${docId}`, state: listState }] : []),
-      ]} current={reviewMode ? t('proposal.review.title') : title} />
-      {(!reviewMode || isDemo) && (
-        <WorkbenchStatusEnd>
-          {!isDemo && linkedDocumentReady && <ReferenceCopyMenu type="document" id={doc.id} className="workbench-status-action h-full rounded-none text-white hover:bg-black/20 hover:text-white" />}
-          <ReaderSettings value={settings} onChange={updateSettings} />
-        </WorkbenchStatusEnd>
-      )}
-      <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
-      {reviewMode && !isDemo ? (
-        <ProposalReviewDialog
-          presentation="page"
-          open
-          initialProposalId={reviewProposalId}
-          proposals={liveProposals}
-          blocks={blocks}
-          actors={actorsQuery.data ?? []}
-          annotations={annotations}
-          baseRevisionId={proposalReviewRevisionId}
-          documentTitle={title}
-          onOpenChange={(open) => {
-            if (!open) navigate(`/documents/${encodeURIComponent(docId)}`, { state: listState })
-          }}
-          onStage={handleStageProposal}
-          onAdopt={handleAdoptProposal}
-          onUnadopt={handleUnadoptProposal}
-          onReject={handleRejectProposal}
-          onTopicProposalIdsChange={setReviewTopicProposalIds}
-          onCommit={handleCommitProposals}
-        />
-      ) : (
-        <>
-      <div className="flex min-h-0 flex-1 flex-col min-[641px]:flex-row">
+      <WorkbenchPanel>
         <aside aria-label={t('docs.info.navigation')}
-          className="flex min-h-0 max-h-[36dvh] shrink-0 flex-col border-b border-border bg-muted/50 min-[641px]:max-h-none min-[641px]:w-[var(--wb-context-width)] min-[641px]:border-r min-[641px]:border-b-0">
+          className="flex min-h-0 flex-col">
+          <nav aria-label={t('docs.info.navigation')} className="space-y-0.5 border-b border-border p-2">
+              <button type="button" aria-pressed={!reviewMode && mode === 'read'} className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={returnToRead}>
+                <DocumentInfoCount label={t('docReview.read')} action />
+              </button>
+              {!isDemo && !archived && doc.status !== 'applied' && !reviewMode && mode === 'read' && (
+                <button type="button" className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={() => { setMode('edit'); dismissMobilePanel?.() }}>
+                  <DocumentInfoCount label={t('docReview.edit')} action />
+                </button>
+              )}
+              <button type="button" className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={openAllDiscussions}>
+                <DocumentInfoCount label={t('ann.sidebar.title')} count={annotations.length} action />
+              </button>
+              {revisions.length > 0 && (
+                <button type="button" aria-pressed={!reviewMode && mode === 'history'}
+                  aria-label={t('docs.reader.revisions', { n: revisions.length })}
+                  className={DOCUMENT_INFO_ACTION_CLASS_NAME}
+                  onClick={() => {
+                    setMode('history')
+                    setHistoryDisplay('snapshot')
+                    dismissMobilePanel?.()
+                    if (reviewMode) navigate(pagePath, { state: listState })
+                  }}>
+                  <DocumentInfoCount label={t('docs.info.revisions')} count={revisions.length} action />
+                </button>
+              )}
+              {!isDemo && doc.status === 'formal' && (
+                <button type="button" onClick={() => { openProposalReview(); dismissMobilePanel?.() }}
+                  aria-label={t('proposal.review.title')} className={DOCUMENT_INFO_ACTION_CLASS_NAME}>
+                  <DocumentInfoCount label={t('docs.info.changes')} count={liveProposals.length} action />
+                </button>
+              )}
+          </nav>
           <DocumentInfo key={docId} toggleRef={infoHeaderRef}>
             <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-1.5 pb-2">
               {isDemo && <Badge variant="accent">{t('demo.ann.badge')}</Badge>}
@@ -1411,24 +1455,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               {archived && <Badge variant="muted">{t('docs.reader.archived')}</Badge>}
             </div>
             <div className="py-1">
-              {revisions.length > 0 && (
-                <button type="button" aria-pressed={mode === 'history'}
-                  aria-label={t('docs.reader.revisions', { n: revisions.length })}
-                  className={DOCUMENT_INFO_ACTION_CLASS_NAME}
-                  onClick={() => {
-                    setMode('history')
-                    setHistoryDisplay('snapshot')
-                  }}>
-                  <DocumentInfoCount label={t('docs.info.revisions')} count={revisions.length} action />
-                </button>
-              )}
               {!isDemo && <BacklinksDialog documentId={docId} />}
-              {!isDemo && liveProposals.length > 0 && (
-                <button type="button" onClick={() => openProposalReview()}
-                  aria-label={t('proposal.bar.review')} className={DOCUMENT_INFO_ACTION_CLASS_NAME}>
-                  <DocumentInfoCount label={t('docs.info.changes')} count={proposalSlotCount} action />
-                </button>
-              )}
               {unconfirmedCount > 0 && (
                 <div className={DOCUMENT_INFO_ROW_CLASS_NAME}>
                   <DocumentInfoCount label={t('docs.info.unconfirmed')} count={unconfirmedCount} />
@@ -1439,7 +1466,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   <DocumentRequirement document={doc} project={project} />
                 </div>
               )}
-              {mode === 'read' && !isDemo && !archived && doc.status === 'formal' && doc.requirement_id && (
+              {!reviewMode && mode === 'read' && !isDemo && !archived && doc.status === 'formal' && doc.requirement_id && (
                 <button type="button" disabled={fileBusy} aria-haspopup="dialog" title={t('docs.file.hint')}
                   className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={() => setFileConfirmOpen(true)}>
                   <PackageCheck className="size-3.5 shrink-0" aria-hidden />
@@ -1448,15 +1475,35 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               )}
             </div>
           </DocumentInfo>
-          {mode === 'read' ? <DocumentToc headings={tocHeadings} scrollContainerRef={docColumnRef} /> : (
-            <button type="button" onClick={() => {
-              setMode('read')
-              infoHeaderRef.current?.focus()
-            }} className="workbench-filter">
-              <ArrowLeft aria-hidden />{t('docs.history.backToReading')}
-            </button>
-          )}
+          {!reviewMode && mode === 'read' && <DocumentToc headings={tocHeadings} scrollContainerRef={docColumnRef} />}
         </aside>
+      </WorkbenchPanel>
+      <WorkbenchLocation ancestors={isDemo ? [] : [
+        ancestor,
+        ...(reviewMode ? [{ label: title, to: pagePath, state: listState }] : []),
+      ]} current={reviewMode ? t('proposal.review.title') : title} />
+      {!isDemo && <WorkbenchStatus>
+        {t(`docs.status.${doc.status}`)} · {revisionName(mode === 'history' ? selectedRevisionSummary?.id ?? currentRevisionId : currentRevisionId)}
+      </WorkbenchStatus>}
+      {(!reviewMode || isDemo) && (
+        <WorkbenchStatusEnd>
+          {!isDemo && linkedDocumentReady && <ReferenceCopyMenu type="document" id={doc.id} className="workbench-status-action h-full rounded-none text-white hover:bg-black/20 hover:text-white" />}
+          <ReaderSettings value={settings} onChange={updateSettings} />
+        </WorkbenchStatusEnd>
+      )}
+      <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
+      {reviewMode && !isDemo ? (
+        <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+          <DocumentReviewPanel docId={docId} proposals={liveProposals} base={proposalReviewRevisionId}
+            visibleRevision={currentRevisionId} loading={proposalsQuery.status === 'loading' || docQuery.status === 'loading'}
+            error={proposalsQuery.error?.summary ?? docQuery.error?.summary ?? null}
+            archived={archived || doc.status !== 'formal'} actors={actorIndex} blocks={blocks} initialProposalId={reviewProposalId}
+            onCommit={handleCommitProposals} onRefresh={reloadReview} onSelectionChange={setReviewTopicProposalIds}
+            onDiscuss={(proposal) => showDiscussions(undefined, proposal)} />
+          {discussionRail}
+        </div>
+      ) : (
+      <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="empty:hidden">
       {linkedDocumentReady && mode === 'read' && (
@@ -1507,7 +1554,14 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
       ) : null}
       </div>
 
-      {mode === 'history' ? (
+      {mode === 'edit' && !isDemo ? (
+        <DocumentContentEditor docId={docId} formal={doc.status === 'formal'} onClose={() => setMode('read')}
+          onSaved={async (result) => {
+            flash.success(t(result.outcome === 'published' ? 'docReview.draftSaved' : 'docReview.copySaved'))
+            await reloadReview()
+          }} />
+      ) : mode === 'history' ? (
+        <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
         <section
           aria-label={t('docs.reader.historyRegion')}
           className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,2fr)] overflow-hidden bg-card lg:grid-cols-[minmax(11rem,19rem)_minmax(0,1fr)] lg:grid-rows-1"
@@ -1652,8 +1706,10 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                   }
                   className="min-h-0 flex-1 overflow-y-auto bg-background outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                 >
-                  {selectedRevisionQuery.status === 'loading' &&
-                  !selectedRevisionQuery.data ? (
+                  {selectedRevisionId && revisionsQuery.status === 'success' && !selectedRevisionSummary ? (
+                    <Alert variant="warning">{t('docReview.missingRevision')}</Alert>
+                  ) : selectedRevisionQuery.status === 'loading' &&
+                  selectedRevisionQuery.data?.id !== selectedRevisionSummary?.id ? (
                     <div className="flex justify-center py-10">
                       <Spinner />
                     </div>
@@ -1683,7 +1739,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                         <DiffView diff={revisionDiff} />
                       </div>
                     )
-                  ) : selectedRevisionQuery.data ? (
+                  ) : selectedRevisionQuery.data && selectedRevisionQuery.data.id === selectedRevisionSummary?.id ? (
                     <ReferenceResolutionProvider sources={selectedRevisionBlocks}>
                       <article
                         className={cn(
@@ -1697,8 +1753,17 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                         </h2>
                         {selectedRevisionBlocks.length > 0 ? (
                           selectedRevisionBlocks.map((block) => (
-                            <div key={block.id} data-block-id={block.id}>
-                              <BlockView block={block} />
+                            <div key={block.id} data-block-id={block.id} ref={(el) => {
+                              if (el && selectedDiscussion?.revision_id === selectedRevisionQuery.data?.id &&
+                                  selectedDiscussion?.block_id === block.id) el.scrollIntoView({ block: 'center' })
+                            }}>
+                              <TextHighlight marks={selectedDiscussion?.revision_id === selectedRevisionQuery.data?.id &&
+                                selectedDiscussion?.block_id === block.id && selectedDiscussion.selected_text ? [{
+                                  needle: selectedDiscussion.selected_text, annotationId: selectedDiscussion.id,
+                                  className: annotationMarkClass('comment', 'focus'),
+                                }] : []} contentKey={`${selectedRevisionQuery.data?.id}:${block.id}:${selectedDiscussion?.id}`}>
+                                <BlockView block={block} />
+                              </TextHighlight>
                             </div>
                           ))
                         ) : (
@@ -1715,6 +1780,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
             </>
           )}
         </section>
+        {discussionRail}
+        </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
           <div
@@ -1814,24 +1881,36 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
               if (!nextId) return
               const ann = annotationById.get(nextId)
               if (!ann) return
+              if (!isDemo) {
+                setDiscussionScope(null)
+                setProposalComposerOpen(false)
+                setShowAnnMarks(true)
+                setRevealDiscussion((old) => ({ id: ann.id, key: (old?.key ?? 0) + 1 }))
+              }
               focusAnnotation(ann)
               document
                 .getElementById(`annotation-${ann.id}`)
                 ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
             }}
           >
+            {proposalsQuery.error && doc.status === 'formal' && <Alert variant="warning">
+              {proposalsQuery.error.summary}{' '}
+              <button type="button" className="underline" onClick={() => void reloadReview()}>{t('docReview.refresh')}</button>
+            </Alert>}
+            {linkedProposalDiscussion && snapshotDiscussionQuery.error && <Alert variant="warning">
+              {snapshotDiscussionQuery.error.code === 'proposal_expired' ? t('docReview.expiredLink') : snapshotDiscussionQuery.error.summary}
+            </Alert>}
+            {!isDemo && <h1 className="mb-5 font-serif text-[1.85rem] font-medium text-heading">{title}</h1>}
+            {(proposalsByBlock.get(null)?.length ?? 0) > 0 && <BlockReviewPreview proposals={proposalsByBlock.get(null) ?? []}
+              actors={actorIndex} blocks={blocks} version={revisionName(currentRevisionId)}
+              onDiscuss={(proposal) => showDiscussions(undefined, proposal)} />}
             {!hasContent && liveProposals.length === 0 && (
               <EmptyState title={t('doc.empty.title')} description={t('doc.empty.desc')} />
             )}
             {blocks.map((block) => {
               const marks = marksByBlock.get(block.id) ?? []
               const blockProposals = proposalsByBlock.get(block.id) ?? []
-              const proposalCount = blockProposals.length
-              // 这一段上有没有还没人选过的争用。数量不是判据：同一段的改写和移动
-              // 是两条不冲突的改动。
-              const proposalContended = blockProposals.some((proposal) =>
-                contendedProposalIds.has(proposal.id),
-              )
+              const discussionCount = isDemo ? 0 : annotationCounts.get(block.id) ?? 0
               const focusedHere =
                 Boolean(focusedAnnotationId) &&
                 marks.some(
@@ -1863,30 +1942,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                     <ReferenceCopyMenu type="block" id={block.id}
                       className="absolute top-0 -right-6 z-10 size-6 text-muted-foreground sm:-right-7 [@media(hover:hover)]:opacity-0 group-hover/block:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100" />
                   )}
-                  {proposalCount > 0 ? (
-                    <button
-                      type="button"
-                      aria-label={
-                        proposalContended
-                          ? t('proposal.marker.contention', { n: proposalCount })
-                          : t('proposal.marker.change')
-                      }
-                      title={
-                        proposalContended
-                          ? t('proposal.marker.contention', { n: proposalCount })
-                          : t('proposal.marker.change')
-                      }
-                      onClick={() => openProposalReview(blockProposals[0]?.id ?? null)}
-                      className={cn(
-                        'absolute top-1 -left-8 z-10 inline-flex size-6 cursor-pointer items-center justify-center rounded-full border bg-card text-[0.65rem] font-bold shadow-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-                        proposalContended
-                          ? 'border-destructive/45 text-destructive hover:bg-destructive-soft'
-                          : 'border-primary/35 text-primary hover:bg-primary-soft',
-                      )}
-                    >
-                      {proposalCount}
-                    </button>
-                  ) : null}
+                  <BlockReviewPreview key={previewReset?.id === block.id ? previewReset.key : 0}
+                    proposals={blockProposals} actors={actorIndex} blocks={blocks}
+                    headingIds={headingIdsByBlock.get(block.id)}
+                    version={revisionName(currentRevisionId)} discussionCount={discussionCount}
+                    onDiscuss={(proposal) => showDiscussions(block.id, proposal)}>
                   <TextHighlight
                     marks={marks}
                     contentKey={`${block.id}:${block.content}:${marks.map((m) => `${m.annotationId}:${m.className}`).join('|')}`}
@@ -1896,61 +1956,19 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
                       headingIds={headingIdsByBlock.get(block.id)}
                     />
                   </TextHighlight>
+                  </BlockReviewPreview>
                 </div>
               )
             })}
             </article>
             </ReferenceResolutionProvider>
-
           </div>
 
-          <DocumentAnnotationRail open={showAnnMarks} count={annotations.length} onToggle={() => {
-            if (showAnnMarks) {
-              clearFocusedAnnotation()
-              setHoveredAnnotationId(null)
-            }
-            setShowAnnMarks(!showAnnMarks)
-          }}>
-              <AnnotationSidebar
-                presentation="rail"
-                annotations={annotations}
-                loading={
-                  annotationsQuery.status === 'loading' && !annotationsQuery.data
-                }
-                activeId={focusedAnnotationId}
-                revealId={showAnnMarks && focusedAnnotationId === deepLinkAnnotationId ? deepLinkAnnotationId : null}
-                revealKey={locationKey}
-                showCopyLinks={!isDemo && linkedDocumentReady}
-                highlightedIds={contextAnnIdSet}
-                onSelectAnnotation={focusAnnotation}
-                onHoverAnnotation={(ann) =>
-                  setHoveredAnnotationId(ann?.id ?? null)
-                }
-                onCreateDocLevel={handleDocLevelCreate}
-                onConfirm={(annotation) => void handleConfirm(annotation)}
-                onUnconfirm={setUnconfirmAnnotationTarget}
-                onReply={handleReply}
-                onOpenChat={(annotation) =>
-                  handleNewConversation([
-                    {
-                      type: 'annotation',
-                      id: annotation.id,
-                      document_id: annotation.document_id,
-                    },
-                  ])
-                }
-                onDeleteReply={handleDeleteReply}
-                onDelete={setDeleteAnnotationTarget}
-                busyId={busyId}
-                onRequestReview={() => { void handleNewConversation([], { shortcutLabel: '通读文档' }) }}
-                className="h-full"
-              />
-          </DocumentAnnotationRail>
+          {discussionRail}
         </div>
       )}
         </div>
       </div>
-        </>
       )}
 
       <ConversationDock
@@ -1975,7 +1993,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           onOpenAnnotation={(id) => {
             setChatOpen(false)
             setShowAnnMarks(true)
-            revealAnnotationInMarks(id)
+            selectDiscussion(annotationById.get(id) ?? null, true)
           }}
         />
       </ConversationDock>
@@ -1987,6 +2005,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           // 时才成立。整段锚定的批注造出来的还是整段锚定，正文里分不出是哪
           // 条；删除侧栏卡片上本来就有，所以这种情况整个菜单不出。
           (Boolean(focusedAnnotationId) &&
+            visibleAnnotations.some((ann) => ann.id === focusedAnnotationId) &&
             hasLocatableSelection(annotationById.get(focusedAnnotationId!)) &&
             !actionMenuOpen &&
             !composerOpen)
