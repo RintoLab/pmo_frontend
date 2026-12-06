@@ -1,0 +1,154 @@
+import { diffWords } from '@/lib/lineDiff'
+import { parseMarkdownSegments } from '@/lib/markdownSegments'
+import type {
+  Annotation, BlockOperation, ContentUpdate, DocBlock, DocumentProposal, ReviewProposal, WorkingBlock, WorkingCopy,
+} from '@/types/docs'
+
+export function proposalsAtBlocks(blocks: DocBlock[], proposals: ReviewProposal[]) {
+  const ids = new Set(blocks.map((block) => block.id))
+  const at = new Map<string | null, ReviewProposal[]>()
+  for (const proposal of proposals) {
+    if (proposal.operation === 'title') continue
+    const anchor = proposal.operation === 'insert'
+      ? (proposal.anchors ?? [proposal.after_block_id ?? null])
+          .find((id) => id === null || ids.has(id)) ?? null
+      : proposal.block_id
+    if (anchor !== null && !ids.has(anchor)) continue
+    const group = at.get(anchor) ?? []
+    group.push(proposal)
+    at.set(anchor, group)
+  }
+  return at
+}
+
+export function conflictsInSelection(proposals: ReviewProposal[], selected: ReadonlySet<string>) {
+  return proposals.filter((p) => selected.has(p.id) &&
+    p.conflicting_proposal_ids.some((id) => selected.has(id)))
+}
+
+export function discussionIsHistorical(ann: Annotation, revisionId: string, activeProposals: ReadonlySet<string>) {
+  if (ann.proposal_id) return !activeProposals.has(ann.proposal_id)
+  return ann.revision_id !== revisionId
+}
+
+export function selectionForQuote(source: string, quote: string) {
+  const start = source.indexOf(quote)
+  if (!quote || start < 0 || source.indexOf(quote, start + 1) >= 0) return undefined
+  return utf8Selection(source, start, start + quote.length)
+}
+
+export function utf8Selection(source: string, start: number, end: number) {
+  const encoder = new TextEncoder()
+  return { start: encoder.encode(source.slice(0, start)).length, end: encoder.encode(source.slice(0, end)).length }
+}
+
+export function textareaSelection(source: string, start: number, end: number) {
+  // HTML textareas normalize CRLF/CR to LF. Convert those displayed offsets
+  // back to the source used by the server before encoding UTF-8 byte offsets.
+  if (!source.includes('\r')) return utf8Selection(source, start, end)
+  let rawStart = 0
+  let rawEnd = 0
+  for (let i = 0; i < end; i++) {
+    rawEnd += source[rawEnd] === '\r' && source[rawEnd + 1] === '\n' ? 2 : 1
+    if (i + 1 === start) rawStart = rawEnd
+  }
+  return utf8Selection(source, rawStart, rawEnd)
+}
+
+export type ChangeHighlight = { start: number; end: number; change: 'add' | 'del' }
+
+export const INLINE_DIFF_CLASSES = {
+  add: 'bg-emerald-500/15 text-emerald-900 underline decoration-emerald-700 underline-offset-2 dark:text-emerald-200',
+  del: 'bg-rose-500/15 text-rose-900 line-through dark:text-rose-200',
+}
+
+export function blockDiffPresentation(before: string, after: string) {
+  const leftSegments = parseMarkdownSegments(before)
+  const rightSegments = parseMarkdownSegments(after)
+  const extra = leftSegments.length && leftSegments.every((s, i) => s.kind === rightSegments[i]?.kind)
+    ? rightSegments[leftSegments.length] : undefined
+  const rightPrefix = extra ? after.slice(0, extra.sourceStart).trimEnd() : after
+  const wordDiff = diffWords(before, rightPrefix)
+  if (extra) wordDiff.after.push({ changed: true, text: after.slice(rightPrefix.length) })
+  function separate(text: string, side: 'before' | 'after') {
+    let start = 0
+    const highlights = wordDiff[side].flatMap((word): ChangeHighlight[] => {
+      const offset = start
+      start += word.text.length
+      return word.changed ? [{ start: offset, end: start, change: side === 'before' ? 'del' : 'add' }] : []
+    })
+    return { text, highlights }
+  }
+  const parts = { before: separate(before, 'before'), after: separate(after, 'after') }
+  let text = ''
+  const highlights: ChangeHighlight[] = []
+  const push = (value: string, change: ChangeHighlight['change']) => {
+    if (!value) return
+    highlights.push({ start: text.length, end: text.length + value.length, change })
+    text += value
+  }
+  const left = wordDiff.before.map((word) => ({ ...word }))
+  const right = wordDiff.after.map((word) => ({ ...word }))
+  let i = 0
+  let j = 0
+  while (i < left.length || j < right.length) {
+    const old = left[i]
+    const next = right[j]
+    const removed = old?.changed ? old.text : ''
+    const inserted = next?.changed ? next.text : ''
+    // Don't synthesize malformed Markdown when replacing syntax or block structure.
+    if (removed && /[\n\r`*_\\[\]<>|#~!]/u.test(removed) && (inserted || after)) {
+      return { ...parts, inline: null }
+    }
+    push(removed, 'del')
+    push(inserted, 'add')
+    if (removed) i++
+    if (inserted) j++
+    if (removed || inserted) continue
+    const count = Math.min(old?.text.length ?? 0, next?.text.length ?? 0)
+    if (!count || old.text.slice(0, count) !== next.text.slice(0, count)) return { ...parts, inline: null }
+    text += old.text.slice(0, count)
+    old.text = old.text.slice(count)
+    next.text = next.text.slice(count)
+    if (!old.text) i++
+    if (!next.text) j++
+  }
+  return { ...parts, inline: { text, highlights } }
+}
+
+export function documentContentUpdate(
+  copy: WorkingCopy, title: string, blocks: WorkingBlock[], resolve: string[],
+): ContentUpdate {
+  const original = new Map(copy.blocks.map((block) => [block.block_id, block.content]))
+  const kept = new Set(blocks.map((block) => block.block_id))
+  const order = copy.blocks.map((block) => block.block_id).filter((id) => kept.has(id))
+  const ops: BlockOperation[] = copy.blocks.filter((block) => !kept.has(block.block_id))
+    .map(({ block_id }) => ({ op: 'delete', block_id }))
+  blocks.forEach(({ block_id, content }, index) => {
+    const after_block_id = blocks[index - 1]?.block_id ?? null
+    const oldIndex = order.indexOf(block_id, index)
+    if (oldIndex < 0) {
+      ops.push({ op: 'insert_after', block_id, content, after_block_id })
+    } else {
+      if (original.get(block_id) !== content) ops.push({ op: 'update', block_id, content })
+      if (oldIndex !== index) {
+        ops.push({ op: 'move_after', block_id, after_block_id })
+        order.splice(oldIndex, 1)
+      }
+    }
+    if (oldIndex !== index) order.splice(index, 0, block_id)
+  })
+  return {
+    base_revision_id: copy.base_revision_id,
+    working_copy_version: copy.version,
+    ...(title === copy.title ? {} : { title }),
+    ...(ops.length || resolve.length ? { block_ops: ops } : {}),
+    ...(resolve.length ? { resolve_pending_ids: resolve } : {}),
+  }
+}
+
+export function proposalBlockLabel(proposal: DocumentProposal, blocks: DocBlock[]) {
+  const id = proposal.operation === 'move' || proposal.operation === 'insert'
+    ? proposal.after_block_id : proposal.block_id
+  return id ? blocks.findIndex((b) => b.id === id) + 1 : 0
+}

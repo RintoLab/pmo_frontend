@@ -113,6 +113,21 @@ describe('annotation REST API', () => {
     expect(result.data.replies).toEqual([])
   })
 
+  it('submits a version or fixed proposal target rather than a mutable excerpt', async () => {
+    const selection = { start: 3, end: 7 }
+    const target = { proposal_id: 'p1', side: 'after' as const, selection }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/actors')) return jsonResponse({ data: [] })
+      return jsonResponse({ data: { ...rawAnnotation, revision_id: 'r1', ...target } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { data } = await createAnnotation('doc-1', { actor_id: 'human-1', body: 'Note', anchors: [], target })
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/documents/doc-1/annotations', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ actor_id: 'human-1', content: 'Note', ...target }),
+    }))
+    expect(data).toMatchObject({ revision_id: 'r1', ...target })
+  })
+
   it('encodes confirmation and block filters', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)

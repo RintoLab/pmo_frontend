@@ -3,7 +3,10 @@ import { RintoReference } from '@/components/docs/ReferenceResolution'
 import { cn } from '@/lib/utils'
 import { BARE_WORKSET_URI_SOURCE, worksetIdFromUri } from '@/lib/worksetLinks'
 
-export type InlineHighlight = { start: number; end: number }
+import { INLINE_DIFF_CLASSES } from '@/lib/documentReview'
+
+export type InlineHighlight = { start: number; end: number; change?: 'add' | 'del' }
+
 
 /**
  * 行内 Markdown 渲染：加粗、斜体、删除线、行内代码、链接。
@@ -193,8 +196,8 @@ export function InlineMarkdown({
 }) {
   const { text: maskedText, restore, sourceOffsets, escapes } = maskMarkdownEscapes(text)
   const parts = maskedText.split(linkifyBareHttp && renderLinks === true ? INLINE_WITH_HTTP_RE : INLINE_RE)
-  const overlaps = (start: number, end: number) =>
-    highlights.some((range) => range.start < end && start < range.end)
+  const overlap = (start: number, end: number) =>
+    highlights.find((range) => range.start < end && start < range.end)
   let offset = 0
 
   const renderPart = (part: string, i: number) => {
@@ -207,26 +210,27 @@ export function InlineMarkdown({
       if (highlights.length === 0) return restore(maskedText.slice(start, end))
 
       // A formatting-only edit still needs a visible mark on its formatted contents.
-      const syntaxChanged = !overlaps(sourceOffsets[start], sourceOffsets[end]) && (
-        overlaps(sourceOffsets[partStart], sourceOffsets[start]) ||
-        overlaps(sourceOffsets[end], sourceOffsets[partEnd])
+      const syntax = overlap(sourceOffsets[start], sourceOffsets[end]) ? undefined : (
+        overlap(sourceOffsets[partStart], sourceOffsets[start]) ??
+        overlap(sourceOffsets[end], sourceOffsets[partEnd])
       )
-      const runs: { text: string; changed: boolean }[] = []
+      const runs: { text: string; mark?: 'add' | 'del' | 'highlight' }[] = []
       for (let cursor = start; cursor < end;) {
         const escape = escapes.get(cursor)
         const value = escape?.text ?? String.fromCodePoint(maskedText.codePointAt(cursor)!)
         const next = cursor + (escape?.length ?? value.length)
-        const changed = syntaxChanged || overlaps(sourceOffsets[cursor], sourceOffsets[next])
+        const range = syntax ?? overlap(sourceOffsets[cursor], sourceOffsets[next])
+        const mark = range ? range.change ?? 'highlight' : undefined
         const last = runs.at(-1)
-        if (last?.changed === changed) last.text += value
-        else runs.push({ text: value, changed })
+        if (last && last.mark === mark) last.text += value
+        else runs.push({ text: value, mark })
         cursor = next
       }
-      return runs.map((run, key) => run.changed ? (
-        <mark key={key} className={cn('rounded-[3px] px-0.5', highlightClassName)}>
-          {run.text}
-        </mark>
-      ) : <Fragment key={key}>{run.text}</Fragment>)
+      return runs.map((run, key) => {
+        if (!run.mark) return <Fragment key={key}>{run.text}</Fragment>
+        const Tag = run.mark === 'del' ? 'del' : run.mark === 'add' ? 'ins' : 'mark'
+        return <Tag key={key} className={cn('rounded-[3px] px-0.5', run.mark === 'highlight' ? highlightClassName : INLINE_DIFF_CLASSES[run.mark])}>{run.text}</Tag>
+      })
     }
 
     return i % 2 === 1
