@@ -123,6 +123,7 @@ try {
       }
       return route.fulfill({ status: 404, json: { error: 'unexpected_write' } })
     }
+    if (pathname === '/api/v1/documents') return reply([{ ...doc, requirement_id: null }])
     if (pathname === base) { detailReads++; return reply(doc) }
     if (pathname === `${base}/revisions`) return reply([revision])
     if (pathname === `${base}/revisions/r1`) return reply(doc.latest_revision)
@@ -146,6 +147,12 @@ try {
   }
   const hasFocus = locator => locator.evaluate(element => element === document.activeElement)
   const waitForCount = (selector, count) => page.waitForFunction(({ selector, count }) => document.querySelectorAll(selector).length === count, { selector, count })
+  await page.goto(new URL('/documents?q=Agent&status=draft', server.resolvedUrls.local[0]).href)
+  await page.getByRole('link', { name: new RegExp(`^${title}`) }).press('Enter')
+  await page.waitForURL('**/documents/reader')
+  const documentsCrumb = page.getByRole('navigation', { name: 'Workbench path' }).getByRole('link', { name: 'Documents' })
+  await documentsCrumb.click()
+  await page.waitForURL('**/documents?q=Agent&status=draft')
   await loadReader()
   const toc = page.getByRole('navigation', { name: 'Contents' })
   const info = page.getByRole('region', { name: 'Document info' })

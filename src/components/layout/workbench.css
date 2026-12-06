@@ -2,7 +2,7 @@
   .workbench {
     --wb-activity-width: 4.75rem;
     --wb-context-width: 220px;
-    --wb-topbar-height: 36px;
+    --wb-topbar-height: 44px;
   }
   .workbench, .workbench-flash-overlay { --wb-status-height: 24px; }
 
@@ -64,6 +64,8 @@
   }
   .workbench-icon { width: 28px; height: 28px; border-radius: 3px; }
   .workbench-icon svg { width: 15px; height: 15px; }
+  .workbench-panel-toggle { width: 44px; height: 44px; }
+  .workbench-panel-toggle svg { width: 16px; height: 16px; stroke-width: 1.75; }
   .workbench-location-slot:empty,
   .workbench-location-slot:not(:empty):not(.hidden) + .workbench-location-fallback { display: none; }
   .workbench-status-tools { height: var(--wb-status-height); }
@@ -157,12 +159,11 @@
   }
   .workbench-chat-overlay { bottom: calc(var(--wb-status-height) + env(safe-area-inset-bottom)); }
 
-  @media (641px <= width <= 900px) {
+  @media (640px < width <= 900px) {
     .workbench { --wb-context-width: 190px; }
   }
 
   @media (width <= 640px) {
-    .workbench { --wb-topbar-height: 44px; }
     .workbench, .workbench-flash-overlay { --wb-status-height: 44px; }
     .workbench-context {
       position: absolute;

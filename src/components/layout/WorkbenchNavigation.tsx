@@ -1,14 +1,23 @@
-import { Fragment, useContext, type ReactNode } from 'react'
+import { Fragment, useContext, useLayoutEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, type To } from 'react-router-dom'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { useT } from '@/i18n/context'
 
-export type WorkbenchAncestor = { label: string } & ({ to: To } | { onSelect: () => void })
+export type WorkbenchAncestor = { label: string } & ({ to: To; state?: unknown } | { onSelect: () => void })
 
 export function WorkbenchPanel({ children }: { children: ReactNode }) {
   const workbench = useContext(WorkbenchContext)
-  return workbench ? workbench.panel && createPortal(children, workbench.panel) : children
+  const panel = workbench?.panel
+  const setHasPanel = workbench?.setHasPanel
+  // Only the current level supplies a menu. Its controls stay mounted while folded.
+  useLayoutEffect(() => {
+    if (!panel || !setHasPanel) return
+    panel.parentElement?.scrollTo(0, 0)
+    setHasPanel(true)
+    return () => setHasPanel(false)
+  }, [panel, setHasPanel])
+  return workbench ? panel && createPortal(children, panel) : children
 }
 
 /** Route-specific controls after the shared language and theme selectors. */
@@ -17,13 +26,16 @@ export function WorkbenchStatusEnd({ children }: { children: ReactNode }) {
   return target ? createPortal(children, target) : null
 }
 
-export function WorkbenchTrail({ ancestors = [], current }: { ancestors?: WorkbenchAncestor[]; current: string }) {
+export function WorkbenchTrail({ ancestors = [], current, onWorkspaceSelect }: {
+  ancestors?: WorkbenchAncestor[]; current: string; onWorkspaceSelect?: () => void
+}) {
   const t = useT()
+  const workspace = { label: t('nav.workspace'), ...(onWorkspaceSelect ? { onSelect: onWorkspaceSelect } : { to: '/' }) }
   return <nav aria-label={t('nav.location')} className="workbench-trail">
     <ol>
-      {[{ label: t('nav.workspace'), to: '/' }, ...ancestors].map((item, index) => <Fragment key={index}>
+      {[workspace, ...ancestors].map((item, index) => <Fragment key={index}>
         <li className="workbench-crumb">{'to' in item
-          ? <Link to={item.to} title={item.label}>{item.label}</Link>
+          ? <Link to={item.to} state={'state' in item ? item.state : undefined} title={item.label}>{item.label}</Link>
           : <button type="button" title={item.label} onClick={item.onSelect}>{item.label}</button>}</li>
         <li aria-hidden className="workbench-trail-separator">/</li>
       </Fragment>)}
@@ -33,10 +45,11 @@ export function WorkbenchTrail({ ancestors = [], current }: { ancestors?: Workbe
 }
 
 /** Route-owned names, using the existing page data and navigation handlers. */
-export function WorkbenchLocation({ ancestors, current }: {
-  ancestors: WorkbenchAncestor[]
+export function WorkbenchLocation({ ancestors = [], current, onWorkspaceSelect }: {
+  ancestors?: WorkbenchAncestor[]
   current: string
+  onWorkspaceSelect?: () => void
 }) {
   const workbench = useContext(WorkbenchContext)
-  return workbench?.trail ? createPortal(<WorkbenchTrail ancestors={ancestors} current={current} />, workbench.trail) : null
+  return workbench?.trail ? createPortal(<WorkbenchTrail ancestors={ancestors} current={current} onWorkspaceSelect={onWorkspaceSelect} />, workbench.trail) : null
 }

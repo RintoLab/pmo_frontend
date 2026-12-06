@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { getWorksetDocument, getWorksetRevision, listWorksetRevisions, updateWorksetDocument } from '@/api/worksets'
@@ -30,6 +30,7 @@ function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: 
   const { t, locale } = useI18n()
   const flash = useFlash()
   const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
   const [current, setCurrent] = useState(initial)
   const [recovered] = useState(() => readWorksetDraft(initial.id))
   const [draft, setDraft] = useState(() => recovered ?? documentDraft(initial))
@@ -56,7 +57,7 @@ function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: 
     try {
       const { data } = await updateWorksetDocument(worksetId, current.id, { ...draft, title: draft.title.trim(), base_version: baseVersion })
       setCurrent(data); setDraft(documentDraft(data)); setEditing(false); setPreview(false); setConflict(false); setLatest(null)
-      setParams((previous) => { const next = new URLSearchParams(previous); next.delete('edit'); return next }, { replace: true })
+      setParams((previous) => { const next = new URLSearchParams(previous); next.delete('edit'); return next }, { replace: true, state })
       await onSaved()
     } catch (err) {
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))

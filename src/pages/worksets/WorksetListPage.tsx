@@ -1,9 +1,11 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Archive, CheckCircle2, Circle, Layers, List, Plus, Search } from 'lucide-react'
 import { createWorkset, listWorksets } from '@/api/worksets'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
+import { workbenchListState } from '@/components/layout/workbenchListReturn'
 import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -20,6 +22,7 @@ export function WorksetListPage() {
   const workbench = useContext(WorkbenchContext)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
+  const listState = workbenchListState(useLocation())
   const statusParam = params.get('status')
   const status = statusParam === 'completed' || statusParam === 'all' ? statusParam : 'open'
   const q = params.get('q') ?? ''
@@ -51,7 +54,7 @@ export function WorksetListPage() {
     if (key !== 'q') workbench?.dismissMobilePanel()
   }
 
-  const filters = <div className="flex flex-col gap-3 px-2 pb-3">
+  const filters = <div className="flex flex-col gap-3 px-2 py-3">
     <div role="group" aria-label={t('worksets.status')}>
       <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.status')}</p>
       {[
@@ -79,7 +82,7 @@ export function WorksetListPage() {
         <Plus aria-hidden className="size-3.5" /><span className="hidden min-[641px]:inline">{t('worksets.new')}</span>
       </Button>
     </header>
-    {workbench ? workbench.panel && createPortal(filters, workbench.panel) : filters}
+    <WorkbenchPanel>{filters}</WorkbenchPanel>
     {workbench?.status && createPortal(resultCount, workbench.status)}
     <div className="flex min-h-[42px] items-center justify-between gap-3 border-y border-border bg-card px-2.5 min-[641px]:px-4">
       <div className="relative w-full max-w-[360px]">
@@ -115,7 +118,7 @@ export function WorksetListPage() {
             <div className="flex min-w-0 items-center gap-2">
               <Layers aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
-                <Link className="block truncate font-semibold text-heading no-underline after:absolute after:inset-0" to={`/draft-books/${workset.id}`} title={workset.title}>{workset.title}</Link>
+                <Link className="block truncate font-semibold text-heading no-underline after:absolute after:inset-0" to={`/draft-books/${workset.id}`} state={listState} title={workset.title}>{workset.title}</Link>
                 <p className="truncate text-[11px] text-muted-foreground" title={workset.description}>{workset.description ? <MarkdownSummary text={workset.description} /> : t('worksets.noDescription')}</p>
               </div>
             </div>
@@ -132,7 +135,7 @@ export function WorksetListPage() {
     }}>
       {creating ? <WorksetForm initial={{ title: '', description: '' }} onBusyChange={setBusy} onCancel={() => setCreating(false)} onSubmit={async (input) => {
         const { data } = await createWorkset(input)
-        navigate(`/draft-books/${data.id}`)
+        navigate(`/draft-books/${data.id}`, { state: listState })
       }} /> : null}
     </Modal>
   </div>

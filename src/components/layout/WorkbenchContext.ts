@@ -2,6 +2,7 @@ import { createContext } from 'react'
 
 export const WorkbenchContext = createContext<{
   panel: HTMLDivElement | null
+  setHasPanel: (present: boolean) => void
   desktopPanelOpen: boolean
   mobilePanelOpen: boolean
   status: HTMLDivElement | null

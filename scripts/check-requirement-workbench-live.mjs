@@ -29,7 +29,7 @@ try {
     const search = rail.getByRole('searchbox', { name: 'Search requirements by name' })
     const link = (id) => page.locator(`[data-requirement-link="${id}"]`)
     const scroll = page.locator('[data-requirement-list-scroll]')
-    const filterToggle = page.getByRole('button', { name: 'Filters', exact: true })
+    const filterToggle = page.getByRole('button', { name: /^(Show|Hide) context panel$/ })
     await page.goto(base)
     if (name === 'mobile') {
       assert.equal(await filterToggle.getAttribute('aria-expanded'), 'false')
@@ -67,7 +67,7 @@ try {
     await article.getByText('Status log', { exact: true }).click()
     await article.getByText('#1', { exact: true }).waitFor()
     await shot('detail')
-    await article.getByRole('button', { name: 'Back to requirements', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Workbench path' }).getByRole('button', { name: 'Workspace', exact: true }).click()
     await page.waitForURL(url.href)
     assert.ok(await link(leaf).evaluate(node => node === document.activeElement))
     assert.equal(await scroll.evaluate(node => node.scrollTop), start)

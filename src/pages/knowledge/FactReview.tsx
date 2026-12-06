@@ -26,10 +26,11 @@ type Feedback =
   | { kind: 'conflict' | 'unknown' }
   | { kind: 'error'; error: ApiError }
 
-export function FactReview({ id, revisionId, back, revisionUrl }: {
+export function FactReview({ id, revisionId, back, listBack, revisionUrl }: {
   id: string
   revisionId: string
   back: string
+  listBack: string
   revisionUrl: (id: string) => string
 }) {
   const t = useT()
@@ -87,7 +88,10 @@ export function FactReview({ id, revisionId, back, revisionUrl }: {
 
   return (
     <div className="min-w-0 max-w-5xl space-y-4">
-      <WorkbenchLocation ancestors={[{ label: t('knowledge.facts'), to: '/facts' }]} current={t('knowledge.review.title')} />
+      <WorkbenchLocation ancestors={[
+        { label: t('knowledge.facts'), to: listBack },
+        { label: query.data?.subject ?? id, to: back },
+      ]} current={t('knowledge.review.title')} />
       <Link to={back} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground no-underline hover:text-primary">
         <ChevronLeft aria-hidden className="size-4" />{t('knowledge.review.back')}
       </Link>
