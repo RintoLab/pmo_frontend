@@ -19,6 +19,12 @@ export function RequirementStatusLabel({ status, className }: { status: Requirem
   </span>
 }
 
+export function RequirementDifficultyBadge({ tracking }: Pick<Requirement, 'tracking'>) {
+  const { t } = useI18n()
+  if (tracking.kind !== 'leaf') return null
+  return <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{tracking.estimate ? t('requirements.lifecycle.difficulty', { points: tracking.estimate.difficulty }) : t('requirements.workbench.difficultyUnknown')}</span>
+}
+
 export function RequirementPriorityLabel({ priority, className }: { priority: Requirement['priority']; className?: string }) {
   const { t } = useI18n()
 

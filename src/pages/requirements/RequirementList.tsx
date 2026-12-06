@@ -17,7 +17,7 @@ import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { Requirement, RequirementProject, RequirementSort } from '@/types/requirements'
 import { RequirementTrackingSummary } from './RequirementTrackingSummary'
-import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
+import { RequirementPriorityLabel, RequirementStatusLabel, RequirementDifficultyBadge } from './RequirementListIndicators'
 
 export function RequirementList({ items, compact = false, soft = false, showProject = false, presentation = 'summary', sort, renderHeader, onOpen }: {
   items: { requirement: Requirement; project: RequirementProject }[]
@@ -67,8 +67,8 @@ export function RequirementList({ items, compact = false, soft = false, showProj
               <Badge variant="muted" title={t(`task.priority.${requirement.priority}`)}>{formatPriority(requirement.priority)}</Badge>
             </>}
           </div>
-          <p className="line-clamp-1 break-words text-[0.8rem] text-muted-foreground"><MarkdownSummary text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} /></p>
-          <RequirementTrackingSummary tracking={requirement.tracking} />
+          {compact && onOpen ? <RequirementDifficultyBadge tracking={requirement.tracking} /> : <><p className="line-clamp-1 break-words text-[0.8rem] text-muted-foreground"><MarkdownSummary text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} /></p>
+          <RequirementTrackingSummary tracking={requirement.tracking} /></>}
           {showProject || requirement.child_count > 0 ? <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.75rem] text-muted-foreground">
             {showProject ? <span className="flex min-w-0 items-center gap-1.5"><Folder aria-hidden className="size-3 shrink-0" /><span className="truncate">{project.name}</span></span> : null}
             {requirement.child_count > 0 ? <span className="flex items-center gap-1.5"><GitBranch aria-hidden className="size-3" />{t('requirements.children.count', { count: requirement.child_count })}</span> : null}

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Folder, Plus, Search } from 'lucide-react'
+import { TASK_PRIORITIES } from '@/types/tasks'
+import { formatPriority } from '@/components/board/format'
 import { listProjects } from '@/api/projects'
 import { createRequirement, listRequirementOverview } from '@/api/requirements'
 import { PageHeader } from '@/components/PageHeader'
@@ -23,6 +25,10 @@ import type { OpenRequirement } from './requirementWorkspaceLocation'
 
 import { requirementStatuses as statuses } from '@/types/requirementLifecycle'
 
+function FilterRow({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-xs"><span>{label}</span>{children}</div>
+}
+
 export type RequirementListWorkbench = { active: boolean; search: string; openRequirement: OpenRequirement }
 
 export function RequirementListPage({ embedded = false, workbench }: { embedded?: boolean; workbench?: RequirementListWorkbench }) {
@@ -37,6 +43,7 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
   }, [workbench?.active, workbench?.search])
   const projectSlug = searchParams.get('project') ?? ''
   const status = statuses.find((value) => value === searchParams.get('status')) ?? ''
+  const priority = useAll && TASK_PRIORITIES.find((p) => String(p) === searchParams.get('priority'))
   const titleQuery = searchParams.get('q') ?? ''
   const [sort, setSort] = useState(loadRequirementSort)
   const query = useAsync(async (signal) => {
@@ -57,17 +64,18 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
     return (query.data?.requirements ?? []).flatMap((requirement) => {
       const project = requirement.project
       if (projectSlug && project.slug !== projectSlug && project.id !== projectSlug) return []
-      if (useAll && !status && !search && requirement.parent_id) return []
+      if (priority && requirement.priority !== priority) return []
+      if (useAll && !status && !search && !priority && requirement.parent_id) return []
       if (status && requirement.status !== status) return []
       if (search && !requirement.title.toLocaleLowerCase().includes(search)) return []
       return [{ requirement, project }]
     })
-  }, [query.data, projectSlug, status, titleQuery, useAll])
+  }, [query.data, projectSlug, status, priority, titleQuery, useAll])
 
 
   function updateFilters(project: string, nextStatus: string, q = titleQuery) {
     const params = new URLSearchParams(searchParams)
-    for (const key of ['project', 'status', 'q', 'task']) params.delete(key)
+    for (const key of ['project', 'status', 'q', 'priority', 'task']) params.delete(key)
     if (project) params.set('project', project)
     if (nextStatus) params.set('status', nextStatus)
     if (q) params.set('q', q)
@@ -75,7 +83,7 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
   }
 
   // A dropdown can finish an interaction with an earlier render's callback. Change only its own field.
-  function updateWorkbenchFilter(field: 'q' | 'status', value: string) {
+  function updateWorkbenchFilter(field: 'q' | 'status' | 'priority', value: string) {
     const next = new URLSearchParams(latestWorkbenchSearch.current)
     if (value) next.set(field, value)
     else next.delete(field)
@@ -124,25 +132,28 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
 
   if (workbench) return <div className="min-w-0">
     {workbench.active ? <WorkbenchPanel><div className="space-y-3 px-3 py-3">
-      <Input type="search" aria-label={t('requirements.list.search')} placeholder={t('requirements.list.search')} value={titleQuery} onChange={(event) => updateWorkbenchFilter('q', event.target.value)} />
-      <Field label={t('requirements.list.status')}><Select aria-label={t('requirements.list.status')} value={status} onValueChange={(value) => updateWorkbenchFilter('status', value)} options={[
+      <FilterRow label={t('requirements.form.title')}><Input type="search" aria-label={t('requirements.list.search')} placeholder={t('requirements.list.search')} value={titleQuery} onChange={(event) => updateWorkbenchFilter('q', event.target.value)} /></FilterRow>
+      <FilterRow label={t('task.priority')}><Select aria-label={t('task.priority')} value={priority ? String(priority) : ''} onValueChange={(value) => updateWorkbenchFilter('priority', value)} options={[
+        { value: '', label: t('requirements.list.allPriorities') }, ...TASK_PRIORITIES.map((p) => ({ value: String(p), label: formatPriority(p) })),
+      ]} /></FilterRow>
+      <FilterRow label={t('requirements.list.status')}><Select aria-label={t('requirements.list.status')} value={status} onValueChange={(value) => updateWorkbenchFilter('status', value)} options={[
         { value: '', label: t('requirements.list.allStatuses') }, ...statuses.map((value) => ({ value, label: t(`requirements.status.${value}`) })),
-      ]} /></Field>
-      <Field label={t('requirements.list.sort')}><Select aria-label={t('requirements.list.sort')} value={sort} onValueChange={(value) => {
+      ]} /></FilterRow>
+      <FilterRow label={t('requirements.list.sort')}><Select aria-label={t('requirements.list.sort')} value={sort} onValueChange={(value) => {
         const next = requirementSortOptions.find((option) => option === value)
         if (next) { setSort(next); saveRequirementSort(next) }
-      }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} /></Field>
+      }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} /></FilterRow>
     </div></WorkbenchPanel> : null}
     <RequirementWorkbenchTree rows={items.map(({ requirement }) => requirement)}
       all={(query.data?.requirements ?? []).filter(({ project }) => !projectSlug || project.slug === projectSlug || project.id === projectSlug)}
-      filtered={!!(status || titleQuery.trim())} onOpen={workbench.openRequirement}
+      filtered={!!(status || priority || titleQuery.trim())} onOpen={workbench.openRequirement}
       actions={<Button variant="primary" size="sm" disabled={!activeProjects.length} onClick={openCreate}><Plus aria-hidden className="size-3.5" />{t('requirements.new')}</Button>} />
     {workbench.active ? createModal : null}
     {query.error ? <Alert variant="error" title={t('common.loadFailed')}>{query.error.summary}<Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert> : null}
     {query.status === 'loading' && !query.data ? <Spinner /> : null}
     {query.status === 'success' && items.length === 0 ? <div className="p-5"><EmptyState
       title={t(query.data.requirements.length ? 'requirements.list.noMatches' : 'requirements.emptyTitle')}
-      action={projectSlug || status || titleQuery ? <Button onClick={() => updateFilters('', '', '')}>{t('requirements.list.clearFilters')}</Button> : undefined} /></div> : null}
+      action={projectSlug || status || titleQuery || priority ? <Button onClick={() => updateFilters('', '', '')}>{t('requirements.list.clearFilters')}</Button> : undefined} /></div> : null}
   </div>
 
   return <div className="flex flex-col gap-5">

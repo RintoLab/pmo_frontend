@@ -32,9 +32,10 @@ import { RequirementLifecyclePanel } from './RequirementLifecyclePanel'
 import { RequirementTasks } from './RequirementTasks'
 import { RequirementPriorityTag } from './RequirementPriorityTag'
 import { RequirementsTab } from './RequirementsTab'
+import type { OpenRequirement } from './requirementWorkspaceLocation'
 import { RequirementWorkspaceDetail } from './RequirementWorkspaceDetail'
 
-export function RequirementCard({ target: { slug, id, title }, page }: { target: RequirementCardTarget; page?: { initialSection: 'description' | 'gaps'; onBack: () => void; onOpen: (id: string) => void } }) {
+export function RequirementCard({ target: { slug, id, title }, page }: { target: RequirementCardTarget; page?: { initialSection: 'default' | 'gaps' | 'children'; onBack: () => void; onOpen: OpenRequirement } }) {
   const cards = useRequirementCards()
   const flash = useFlash()
   const openConversation = useConversationLauncher()
@@ -299,11 +300,8 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
   if (page) return <RequirementWorkspaceDetail requirement={requirement} title={titleContent} actions={headerActions}
     description={description} workflow={workflow} errorPanel={errorPanel}
     readOnlyProject={project.status !== 'active'} initialSection={page.initialSection} onBack={page.onBack} onOpen={page.onOpen}
-    directChildren={<RequirementsTab project={project} parent={requirement} onOpen={page.onOpen} />}
-    related={<>
-      <RequirementMulticaIssues issues={requirement.multica_issues ?? []} />
-      <RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />
-    </>}
+    project={project}
+    related={<RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />}
     documents={<RequirementDocuments project={project} requirement={requirement} onChanged={refresh} />}
     confirmation={confirmation} />
 

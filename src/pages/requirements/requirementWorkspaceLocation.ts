@@ -1,10 +1,10 @@
 import type { Location } from 'react-router-dom'
 
-export type RequirementDestination = 'gaps'
+export type RequirementDestination = 'gaps' | 'children'
 export type OpenRequirement = (id: string, destination?: RequirementDestination) => void
 
 export function requirementDetailPath(id: string, destination?: RequirementDestination) {
-  return `/requirements/${encodeURIComponent(id)}${destination === 'gaps' ? '?view=unestimated' : ''}`
+  return `/requirements/${encodeURIComponent(id)}${destination === 'gaps' ? '?view=unestimated' : destination === 'children' ? '?view=children' : ''}`
 }
 
 type ListOrigin = { key: string; search: string; hash: string; rowId: string; depth: number }

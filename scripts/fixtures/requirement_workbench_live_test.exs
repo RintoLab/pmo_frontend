@@ -11,8 +11,9 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     current_actor: owner
   } do
     stub(RintoPMO.ActorsMock, :list_actors, &RintoPMO.Actors.list_actors/0)
-    stub(RintoPMO.ProjectsMock, :list_projects, &RintoPMO.Projects.list_projects/0)
-    stub(RintoPMO.ProjectsMock, :get_project_by_slug!, &RintoPMO.Projects.get_project_by_slug!/1)
+    stub_with(RintoPMO.ProjectsMock, RintoPMO.Projects)
+    stub_with(RintoPMO.TasksMock, RintoPMO.Tasks)
+    stub_with(RintoPMO.DocumentsMock, RintoPMO.Documents)
     project = insert(:project)
 
     create = fn attrs ->
@@ -37,6 +38,17 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       difficulty: 5
     })
     |> json_response(200)
+
+    for {title, kind, markdown} <- [
+          {"Alpha plan", "plan", "First committed body."},
+          {"Beta spec", "spec", "Second committed body."}
+        ] do
+      rest
+      |> post("/api/v1/documents", %{
+        title: title, kind: kind, requirement_id: leaf, markdown: markdown, actor_id: owner.id
+      })
+      |> json_response(201)
+    end
 
     archived = create.(%{project_slug: project.slug, title: "Archived audit fixture"})
 

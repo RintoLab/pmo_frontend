@@ -1,11 +1,11 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, BookOpen, FileText, GitBranch, Link2, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, TriangleAlert } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { listRequirements } from '@/api/requirements'
+import { getRequirementById, listRequirements } from '@/api/requirements'
 import { getRequirementStatusLog } from '@/api/requirementLifecycle'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { useAsync } from '@/hooks/useAsync'
@@ -14,102 +14,108 @@ import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { RequirementStatusLog } from '@/types/requirementLifecycle'
 import type { RequirementDetail } from '@/types/requirements'
-import { LifecycleQuery, StatusHistory, historyPanelClass, historySummaryClass } from './RequirementLifecycleHistory'
+import { documentTitle } from '@/types/docs'
+import type { Project } from '@/types/api'
+import type { OpenRequirement } from './requirementWorkspaceLocation'
+import { requirementUpdatedTime } from './requirementUpdatedTime'
+import { RequirementDocumentReader } from './RequirementDocumentReader'
+import { RequirementMulticaIssues } from './RequirementMulticaIssues'
+import { RequirementsTabContent } from './RequirementsTab'
+import { useDirectRequirements } from './useDirectRequirements'
+import { LifecycleQuery, StatusHistory } from './RequirementLifecycleHistory'
 import { RequirementTimeValue } from './RequirementWorkbenchTree'
-import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
+import { RequirementPriorityLabel, RequirementStatusLabel, RequirementDifficultyBadge } from './RequirementListIndicators'
 
-type Section = 'description' | 'children' | 'gaps' | 'documents' | 'related'
+type Section = 'default' | 'children' | 'gaps' | 'manage' | 'history' | { documentId: string }
 
-export function RequirementWorkspaceDetail({ requirement, title, actions, description, workflow, directChildren, related, documents, confirmation, errorPanel, readOnlyProject, initialSection, onBack, onOpen }: {
-  requirement: RequirementDetail; title: ReactNode; actions: ReactNode; description: ReactNode; workflow: ReactNode;
-  directChildren: ReactNode; related: ReactNode; documents: ReactNode; confirmation: ReactNode; errorPanel: ReactNode;
-  readOnlyProject: boolean; initialSection: 'description' | 'gaps'; onBack: () => void; onOpen: (id: string) => void
+export function RequirementWorkspaceDetail({ requirement, project, title, actions, description, workflow, related, documents, confirmation, errorPanel, readOnlyProject, initialSection, onBack, onOpen }: {
+  requirement: RequirementDetail; project: Project; title: ReactNode; actions: ReactNode; description: ReactNode; workflow: ReactNode;
+  related: ReactNode; documents: ReactNode; confirmation: ReactNode; errorPanel: ReactNode;
+  readOnlyProject: boolean; initialSection: 'default' | 'children' | 'gaps'; onBack: () => void; onOpen: OpenRequirement
 }) {
   const { t, locale } = useI18n()
   const workbench = useContext(WorkbenchContext)
-  const [section, setSection] = useState<Section>(initialSection === 'gaps' && requirement.tracking.kind === 'aggregate' ? 'gaps' : 'description')
+  const children = useDirectRequirements(project.slug, requirement.id)
+  const parent = useAsync(async signal => requirement.parent_id ? (await getRequirementById(requirement.parent_id, signal)).data : null, [requirement.parent_id])
+  const owned = [...requirement.documents].sort((a, b) => documentTitle(a).localeCompare(documentTitle(b), locale) || a.id.localeCompare(b.id))
+  const [selection, setSection] = useState<Section>(() => initialSection === 'default' && owned[0] ? { documentId: owned[0].id } : initialSection)
+  const doc = typeof selection === 'object' ? owned.find(d => d.id === selection.documentId) : undefined
+  const section = (selection === 'gaps' && requirement.tracking.kind !== 'aggregate') || (typeof selection === 'object' && !doc) ? 'default' : selection
+  const selectedDoc = section === 'default' ? owned[0] : doc
+  const label = selectedDoc ? documentTitle(selectedDoc) : t(section === 'gaps' ? 'requirements.workbench.unestimatedLeaves'
+    : section === 'children' ? 'requirements.children.title' : section === 'history' ? 'requirements.lifecycle.statusHistory'
+    : section === 'manage' ? 'requirements.workbench.manage' : 'requirements.workbench.ownedDocs')
   const reader = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  const viewHeading = useRef<HTMLHeadingElement>(null)
-  const focusAfterDrawer = useRef(false)
+  const pendingFocus = useRef(false)
   const mobilePanelOpen = workbench?.mobilePanelOpen
-  const { title: name } = requirement
-  const sectionLabel = t(section === 'description' ? 'requirements.form.description' : section === 'gaps' ? 'requirements.workbench.unestimatedLeaves'
-    : section === 'children' ? 'requirements.children.title' : section === 'documents' ? 'requirements.documents.title' : 'requirements.workbench.related')
-
-  useEffect(() => {
-    const target = initialSection === 'gaps' ? viewHeading.current : heading.current
-    target?.focus({ preventScroll: true })
-  }, [requirement.id, initialSection])
+  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [requirement.id])
   useLayoutEffect(() => {
-    if (!mobilePanelOpen && focusAfterDrawer.current) {
-      focusAfterDrawer.current = false
-      viewHeading.current?.focus({ preventScroll: true })
+    if (!mobilePanelOpen && pendingFocus.current) {
+      pendingFocus.current = false
+      heading.current?.focus({ preventScroll: true })
     }
   }, [mobilePanelOpen])
   function select(next: Section) {
     setSection(next)
     if (reader.current) reader.current.scrollTop = 0
-    // The reader is inert until the narrow drawer has closed.
     if (mobilePanelOpen) {
-      focusAfterDrawer.current = true
+      pendingFocus.current = true
       workbench?.dismissMobilePanel()
-    } else viewHeading.current?.focus({ preventScroll: true })
+    } else heading.current?.focus({ preventScroll: true })
   }
-  const entries = [
-    { id: 'description', icon: BookOpen, label: t('requirements.form.description') },
-    { id: 'children', icon: GitBranch, label: `${t('requirements.children.title')} · ${requirement.child_count}` },
-    { id: 'documents', icon: FileText, label: t('requirements.documents.title') },
-    { id: 'related', icon: Link2, label: t('requirements.workbench.related') },
-  ] as const
-
+  function entry(name: string, next: Section, active: boolean, detail?: ReactNode) {
+    return <button type="button" aria-current={active ? 'page' : undefined} onClick={() => select(next)}
+      className={cn('flex min-h-8 w-full items-center justify-between gap-1 rounded px-2 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring', active && 'bg-primary/10 font-medium text-primary')}>
+      <span className="min-w-0 break-words">{name}</span>{detail}
+    </button>
+  }
+  const childRows = children.status === 'success' ? children.data : null
+  const childProgress = childRows?.length ? `${childRows.filter(child => child.status === 'completed').length} / ${childRows.length}` : undefined
+  const ancestor = parent.data
   return <>
-    <WorkbenchLocation current={name} onWorkspaceSelect={onBack} />
+    <WorkbenchLocation current={label} rootLabel={t('requirements.title')} onWorkspaceSelect={onBack} ancestors={[
+      ...(ancestor ? [{ label: ancestor.title, onSelect: () => onOpen(ancestor.id, 'children') }] : []),
+      { label: requirement.title, currentContext: true },
+    ]} />
     <WorkbenchPanel>
-      <section aria-label={t('requirements.meta.title')} className="space-y-2 border-b border-border px-3 py-3">
-        {title}
-        <div className="flex flex-wrap items-center gap-1">{actions}</div>
-        {readOnlyProject ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
-        <div className="space-y-1 border-t border-border pt-2 text-xs">
-          <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
-          <p className="text-[11px] text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at}>{formatDateTime(requirement.updated_at, locale)}</time></p>
+      <section className="space-y-2 border-b border-border px-3 py-3">
+        <h2 className="break-words text-base font-semibold text-heading">{requirement.title}</h2>
+        <div className="flex flex-wrap items-center gap-1"><h3 className="mr-auto font-medium">{t('requirements.workbench.basic')}</h3>
+          <RequirementPriorityLabel priority={requirement.priority} />
+          <RequirementDifficultyBadge tracking={requirement.tracking} />
         </div>
+        <RequirementStatusLabel status={requirement.status} />
+        {readOnlyProject ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
+        <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
+        <p className="text-xs text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at} title={formatDateTime(requirement.updated_at, locale)}>{requirementUpdatedTime(requirement.updated_at, locale)}</time></p>
+        {entry(t('requirements.workbench.manage'), 'manage', section === 'manage')}
       </section>
-      <nav aria-label={t('requirements.workbench.sections')} className="space-y-0.5 border-b border-border p-2">
-        {entries.map(({ id, icon: Icon, label }) => {
-          const current = id === section || (id === 'children' && section === 'gaps')
-          return <button key={id} type="button" aria-current={current ? 'page' : undefined} onClick={() => select(id)}
-            className={cn('flex w-full items-center gap-2 rounded px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring', current && 'bg-primary/10 font-medium text-primary')}>
-            <Icon aria-hidden className="size-3.5 shrink-0" />{label}
-          </button>
-        })}
+      <nav aria-label={t('requirements.workbench.sections')} className="space-y-2 divide-y divide-border px-2 py-2">
+        <section><h3 className="px-2 font-medium">{t('requirements.workbench.ownedDocs')}</h3>
+          {owned.length ? <ul>{owned.map(d => <li key={d.id}>{entry(documentTitle(d), { documentId: d.id }, selectedDoc?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}</ul>
+            : <p className="px-2 text-xs text-muted-foreground">{t('requirements.workbench.noDocs')}</p>}
+        </section>
+        {entry(t('requirements.children.title'), 'children', section === 'children', childProgress)}
+        <RequirementMulticaIssues issues={requirement.multica_issues ?? []} />
+        {entry(t('requirements.lifecycle.statusHistory'), 'history', section === 'history')}
       </nav>
-      <div className="p-3">{workflow}</div>
     </WorkbenchPanel>
     <article ref={reader} className="min-h-0 flex-1 overflow-auto" aria-labelledby="requirement-page-title">
       <header className="flex min-h-11 flex-wrap items-center gap-2 border-b border-border px-3 sm:px-5">
         <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft aria-hidden className="size-4" />{t('requirements.back')}</Button>
-        <h1 ref={heading} id="requirement-page-title" tabIndex={-1} className="min-w-0 break-words font-sans text-base font-semibold text-heading">{name}</h1>
+        <h1 ref={heading} id="requirement-page-title" tabIndex={-1} className="min-w-0 break-words font-sans text-base font-semibold text-heading">{label}</h1>
       </header>
       <div className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
-        <div className="space-y-2 border-b border-border pb-2 min-[641px]:hidden">
-          <div className="flex flex-wrap items-center gap-2">
-            <RequirementPriorityLabel priority={requirement.priority} /><RequirementStatusLabel status={requirement.status} />
-          </div>
-          <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
-          {requirement.child_count > 0 ? <Button variant="ghost" size="sm" className="min-h-8 w-full justify-start border-t border-border px-1"
-            aria-current={section === 'children' ? 'page' : undefined} onClick={() => select('children')}>
-            <GitBranch aria-hidden className="size-3.5" />{t('requirements.children.title')} · {requirement.child_count}
-          </Button> : null}
-        </div>
         {errorPanel}
+        {parent.error ? <Alert variant="error">{parent.error.summary}<Button onClick={() => void parent.reload()}>{t('common.retry')}</Button></Alert> : null}
         {requirement.archived_at ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
-        <h2 ref={viewHeading} tabIndex={-1} className="sr-only">{sectionLabel}</h2>
-        {section === 'description' ? <>{description}<RequirementLog requirement={requirement} /></> : null}
-        {section === 'children' ? directChildren : null}
+        {selectedDoc ? <RequirementDocumentReader key={`${selectedDoc.id}:${selectedDoc.latest_revision.id}`} id={selectedDoc.id} requirementId={requirement.id} /> : null}
+        {section === 'default' && !selectedDoc ? <p>{t('requirements.workbench.noDocs')}</p> : null}
+        {section === 'children' ? <RequirementsTabContent project={project} parent={requirement} onOpen={onOpen} query={children} /> : null}
         {section === 'gaps' ? <UnestimatedLeaves requirement={requirement} onOpen={onOpen} /> : null}
-        {section === 'documents' ? documents : null}
-        {section === 'related' ? related : null}
+        {section === 'history' ? <RequirementLog requirement={requirement} /> : null}
+        {section === 'manage' ? <>{title}<div className="flex flex-wrap gap-1">{actions}</div>{description}{workflow}{documents}{related}</> : null}
       </div>
     </article>
     {confirmation}
@@ -139,20 +145,12 @@ function RequirementBudgetSummary({ requirement, onUnestimated }: { requirement:
       </div>
       {overBy != null ? <span className="font-medium text-warning">{t(missing ? 'requirements.workbench.overKnown' : 'requirements.workbench.overEstimate', { value: overBy })}</span> : null}
     </div> : null}
-    {tracking.kind === 'leaf' && tracking.estimate ? <p className="text-muted-foreground">{t('requirements.lifecycle.difficulty', { points: tracking.estimate.difficulty })}</p> : null}
-    {tracking.kind === 'aggregate' ? <p className="text-muted-foreground">{t('requirements.lifecycle.leafProgress', { count: tracking.completed_leaves, total: tracking.total_leaves })}</p> : null}
   </div>
 }
 
 function RequirementLog({ requirement }: { requirement: RequirementDetail }) {
-  const { t } = useI18n()
-  const [opened, setOpened] = useState(false)
-  const query = useAsync(async (signal) => opened ? (await getRequirementStatusLog(requirement.id, signal)).data : null,
-    [opened, requirement.id, requirement.status_sequence])
-  return <details className={historyPanelClass} onToggle={(event) => setOpened(event.currentTarget.open)}>
-    <summary className={historySummaryClass}>{t('requirements.lifecycle.statusHistory')}</summary>
-    <div className="mt-2"><LifecycleQuery<RequirementStatusLog> query={query}>{(log) => <StatusHistory log={log} />}</LifecycleQuery></div>
-  </details>
+  const query = useAsync(async (signal) => (await getRequirementStatusLog(requirement.id, signal)).data, [requirement.id, requirement.status_sequence])
+  return <LifecycleQuery<RequirementStatusLog> query={query}>{(log) => <StatusHistory log={log} />}</LifecycleQuery>
 }
 
 function UnestimatedLeaves({ requirement, onOpen }: { requirement: RequirementDetail; onOpen: (id: string) => void }) {
