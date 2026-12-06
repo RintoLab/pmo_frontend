@@ -1,6 +1,6 @@
 import { LegacyPublicationError } from './legacyPublication'
-import { useState } from 'react'
-import { ArrowRight, Bell, Bot, FileText, Pencil, Search, Webhook } from 'lucide-react'
+import { Fragment, useState } from 'react'
+import { ArrowRight, Pencil, Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -12,46 +12,32 @@ import { eventKey, eventName, eventScope, type InboundSource, type Rule, type Ta
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { small, Status } from './shared'
 
+// The actions column grows to fit its controls, whose labels are wider in some locales (R190-1).
+const ruleColumns = '@min-[40rem]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(10.5rem,auto)]'
+
+function FlowLabels({ items }: { items: { id: string; label: string }[] }) {
+  const { locale } = useI18n()
+  const separator = locale === 'zh-CN' ? '、' : ', '
+  return items.map(({ id, label }, index) => (
+    <Fragment key={id}>{index > 0 && separator}<span>{label}</span></Fragment>
+  ))
+}
+
 export function RuleFlow({ rule, targets, sources }: { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
   const t = useI18n().t
-  const box = 'min-w-0 space-y-2 rounded-md border border-border bg-muted p-3'
-  const chip =
-    'inline-flex max-w-full items-center gap-1 break-all rounded border border-border bg-card px-2 py-1 text-xs [&_svg]:size-3 [&_svg]:shrink-0'
   return (
-    <div className="grid gap-1 sm:grid-cols-[1fr_26px_1fr] sm:items-stretch">
-      <div className={box}>
-        <p className={small}>{t('notifications.any')}</p>
-        <div className="flex flex-wrap gap-1">
-          {rule.events.map((e) => (
-            <span key={eventKey(e)} className={chip}>
-              <FileText />
-              {[eventScope(e, sources, t), eventName(e, t)].filter(Boolean).join(' · ')}
-            </span>
-          ))}
-        </div>
-      </div>
-      <ArrowRight
-        aria-hidden
-        className="size-4 self-center justify-self-center rotate-90 text-muted-foreground sm:rotate-0"
-      />
-      <div className={box}>
-        <p className={small}>
-          <Bell aria-hidden className="mr-1 inline size-3" />
-          {t('notifications.all', { n: rule.targetIds.length })}
-        </p>
-        <div className="flex flex-wrap gap-1">
-          {rule.targetIds.map((id) => {
-            const x = targets.find((x) => x.id === id)
-            return (
-              <span key={id} className={chip}>
-                {x?.kind === 'bot' ? <Bot /> : <Webhook />}
-                {x?.name ?? id}
-              </span>
-            )
-          })}
-        </div>
-      </div>
-    </div>
+    <p className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
+      <span className="sr-only">{t('notifications.any')}{' '}</span>
+      <FlowLabels items={rule.events.map((event) => ({
+        id: eventKey(event),
+        label: [eventScope(event, sources, t), eventName(event, t)].filter(Boolean).join(' · '),
+      }))} />
+      <ArrowRight aria-hidden className="mx-1.5 inline size-3.5 align-text-bottom" />
+      <span className="sr-only">{t('notifications.all', { n: rule.targetIds.length })}{' '}</span>
+      <span className="text-foreground">
+        <FlowLabels items={rule.targetIds.map((id) => ({ id, label: targets.find((target) => target.id === id)?.name ?? id }))} />
+      </span>
+    </p>
   )
 }
 function RuleCard({
@@ -78,11 +64,29 @@ function RuleCard({
     }
   }
   return (
-    <article aria-label={rule.name} className="min-w-0 space-y-3 px-4 py-4">
-      <div className="flex items-center gap-2">
-        <h3 className="m-0 min-w-0 break-all text-sm">{rule.name}</h3>
-        <Status value={!rule.enabled ? 'disabled' : rule.latest ? rule.latest.state : 'idle'} />
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+    <article aria-label={rule.name} className={`${ruleColumns} grid grid-cols-[minmax(0,1fr)_auto] @max-[17rem]:grid-cols-1 items-start gap-x-4 gap-y-2 px-2 py-3`}>
+      <div className="col-span-full min-w-0 space-y-1 @min-[40rem]:col-span-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h2 className="m-0 min-w-0 text-sm [overflow-wrap:anywhere]">{rule.name}</h2>
+          <Status value={rule.enabled ? 'enabled' : 'disabled'} />
+        </div>
+        <RuleFlow rule={rule} targets={targets} sources={sources} />
+      </div>
+      <div className="space-y-1">
+        <span className="block text-xs text-muted-foreground @min-[40rem]:sr-only">{t('notifications.latestDelivery')}</span>
+        <Status value={rule.latest?.state ?? 'idle'} />
+        {rule.latest && (
+          <p className={`${small} text-pretty`}>
+            {t('notifications.successCount', { n: rule.latest.succeeded, total: rule.latest.total })}
+            <time className="block" dateTime={rule.latest.at}>{formatDateTime(rule.latest.at, locale)}</time>
+          </p>
+        )}
+      </div>
+      <div>
+        <Button size="sm" variant="ghost" onClick={(event) => history(rule, event.currentTarget)}>
+          {t('notifications.history')} ›
+        </Button>
+        <div className="flex items-center gap-1 @min-[40rem]:pl-2">
           <button
             type="button"
             role="switch"
@@ -90,7 +94,7 @@ function RuleCard({
             aria-label={`${t(rule.enabled ? 'notifications.disable' : 'notifications.enable')} · ${rule.name}`}
             disabled={stale || busy}
             onClick={() => void change()}
-            className={`relative h-5 w-9 rounded-full border border-border disabled:opacity-50 ${rule.enabled ? 'bg-primary' : 'bg-muted-foreground'}`}
+            className={`relative h-5 w-9 shrink-0 rounded-full border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 ${rule.enabled ? 'bg-primary' : 'bg-muted-foreground'}`}
           >
             <span
               className={`absolute top-0.5 size-3.5 rounded-full bg-white ${rule.enabled ? 'right-0.5' : 'left-0.5'}`}
@@ -100,25 +104,11 @@ function RuleCard({
             size="sm"
             variant="ghost"
             disabled={stale}
+            title={t('notifications.edit')}
             aria-label={`${t('notifications.edit')} · ${rule.name}`}
             onClick={(e) => edit(rule, e.currentTarget)}
           >
             <Pencil />
-          </Button>
-        </div>
-      </div>
-      <RuleFlow rule={rule} targets={targets} sources={sources} />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className={small}>
-          {t('notifications.latest')}：
-          {rule.latest
-            ? `${formatDateTime(rule.latest.at, locale)} · ${t('notifications.successCount', { n: rule.latest.succeeded, total: rule.latest.total })}`
-            : '—'}{' '}
-          {!rule.enabled && t('notifications.keepHistory')}
-        </p>
-        <div className="flex flex-wrap items-center gap-1">
-          <Button size="sm" variant="ghost" onClick={() => history(rule)}>
-            {t('notifications.history')} ›
           </Button>
           <DeleteResourceButton kind="rule" resource={rule} disabled={stale || busy} onDelete={onDelete} />
         </div>
@@ -128,7 +118,7 @@ function RuleCard({
 }
 interface RuleActions {
   edit: (rule: Rule, opener: HTMLElement) => void
-  history: (rule: Rule) => void
+  history: (rule: Rule, opener: HTMLElement) => void
   toggle: (rule: Rule) => Promise<void>
   onDelete: (request: DeleteRequest) => void
   stale: boolean
@@ -152,10 +142,10 @@ export function Rules({ rules, targets, sources, ...actions }: RuleActions & { r
     .sort((a, b) =>
       sort === 'name' ? a.name.localeCompare(b.name) : (b.latest?.at ?? '').localeCompare(a.latest?.at ?? ''),
     )
-  const selectStyle = 'rounded-md border border-input bg-card px-2 py-1.5'
+  const selectStyle = 'rounded-md border border-input bg-card px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-ring'
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="@container">
+      <div className="flex flex-wrap items-center gap-2 border-t border-border py-3">
         <label className="relative w-full sm:w-80">
           <Search aria-hidden className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
           <Input
@@ -191,7 +181,12 @@ export function Rules({ rules, targets, sources, ...actions }: RuleActions & { r
         <span className={`ml-auto ${small}`}>{t('notifications.count', { n: rows.length })}</span>
       </div>
       {rows.length ? (
-        <div className="divide-y divide-border rounded-lg border border-border">
+        <div className="divide-y divide-border border-y border-border">
+          <div aria-hidden className={`${ruleColumns} hidden gap-x-4 bg-muted px-2 py-2 text-xs font-medium text-muted-foreground @min-[40rem]:grid`}>
+            <span>{t('notifications.ruleSummary')}</span>
+            <span>{t('notifications.latestDelivery')}</span>
+            <span>{t('notifications.ruleActions')}</span>
+          </div>
           {rows.map((r) => (
             <RuleCard key={r.id} rule={r} targets={targets} sources={sources} {...actions} />
           ))}
@@ -202,6 +197,6 @@ export function Rules({ rules, targets, sources, ...actions }: RuleActions & { r
           description={!rules.length ? t('notifications.emptyHint') : undefined}
         />
       )}
-    </>
+    </div>
   )
 }

@@ -36,6 +36,10 @@ try {
   const btn = (name, scope = page) => scope.getByRole('button', { name, exact: true })
   const card = (name) => page.getByRole('article', { name, exact: true })
   const dialog = page.getByRole('dialog')
+  const selectSection = async (name) => {
+    if (page.viewportSize().width <= 640) await btn('显示上下文面板').click()
+    await page.getByRole('navigation', { name: '通知系统' }).getByRole('link', { name, exact: true }).click()
+  }
   async function shot(name) {
     if (process.env.SCREENSHOT_DIR) {
       mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true })
@@ -110,10 +114,10 @@ try {
     await page.getByText('1 / 1 个目标成功', { exact: true }).waitFor()
     await btn('← 返回通知规则').click()
     await page.setViewportSize({ width: 390, height: 844 })
-    await btn('输入来源').click()
+    await selectSection('输入来源')
     await checkDelete('来源', 'inbound-webhooks', '备用来源')
     await checkDelete('来源', 'inbound-webhooks', '构建来源', { rule_selections: 1, receipts: 1 })
-    await page.getByRole('button', { name: /输出目标/ }).click()
+    await selectSection('输出目标')
     await checkDelete('目标', 'targets', '备用接收器')
     await checkDelete('目标', 'targets', '构建接收器', { rule_selections: 1, deliveries: 1, tests: 1 })
     await checkDelete('目标', 'targets', '飞书示例（绑定版本 1）')
@@ -125,7 +129,7 @@ try {
     const otherChoices = dialog.getByRole('group', { name: `${sourceNames[1]} · Gitea`, exact: true })
     const eventChoice = (group, name) => group.getByRole('checkbox', { name, exact: true })
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-    await btn('输入来源').click()
+    await selectSection('输入来源')
     const copy = async (name) => {
       await btn(`复制地址：${name}`, card(name)).click()
       await card(name).getByText('已复制接收地址。').waitFor()
@@ -133,7 +137,7 @@ try {
     }
     const urls = []
     for (const name of sourceNames) {
-      await btn('新建来源').click()
+      await btn('新建 Webhook 来源').click()
       await dialog.getByRole('textbox', { name: '来源名称' }).fill(name)
       await btn('创建来源', dialog).click()
       await dialog.waitFor({ state: 'hidden' })
@@ -143,7 +147,7 @@ try {
     await shot('gitea-sources')
     await page.reload()
     for (const [i, name] of sourceNames.entries()) assert.equal(await copy(name), urls[i])
-    await page.getByRole('button', { name: /输出目标/ }).click()
+    await selectSection('输出目标')
     for (const [name, path] of [['研发接收器', 'dev'], ['测试接收器', 'qa']]) {
       await btn('添加 Webhook').click()
       await dialog.getByRole('textbox', { name: '目标名称' }).fill(name)
@@ -152,7 +156,7 @@ try {
       await dialog.waitFor({ state: 'hidden' })
       await page.getByRole('heading', { name, exact: true }).waitFor()
     }
-    await page.getByRole('button', { name: /通知规则/ }).click()
+    await selectSection('通知规则')
     const routing = [
       ['A 开始 → 研发', '工作流开始', ['研发接收器']],
       ['A 结束 → 研发和测试', '工作流结束', ['研发接收器', '测试接收器']],
@@ -196,7 +200,7 @@ try {
       await btn('← 返回通知规则').click()
     }
   } else if (phase === 'configure') {
-    await page.getByRole('button', { name: /输出目标/ }).click()
+    await selectSection('输出目标')
     await btn('添加 Webhook').click()
     await dialog.getByRole('textbox', { name: '目标名称' }).fill('工单接收器')
     await dialog.getByRole('textbox', { name: 'Webhook 地址' }).fill(`${receiver}/events`)
@@ -204,10 +208,7 @@ try {
     await dialog.waitFor({ state: 'hidden' })
     await btn('测试 Webhook').click()
     await page.getByText(/HTTP 204/).waitFor()
-    await page
-      .getByRole('button', { name: /通知规则/ })
-      .first()
-      .click()
+    await selectSection('通知规则')
     await create('仅发 Bot', ['Bot A'])
     await create('同步到两个目标', ['Bot A', '工单接收器'])
     await btn('编辑规则 · 同步到两个目标').click()
@@ -221,10 +222,7 @@ try {
     await shot('legacy-retirement')
     await btn('停用旧配置', dialog).click()
     await page.getByText('旧发布订阅', { exact: true }).waitFor({ state: 'hidden' })
-    await page
-      .getByRole('button', { name: /通知规则/ })
-      .first()
-      .click()
+    await selectSection('通知规则')
     await btn('编辑规则 · 同步到两个目标').click()
     await dialog.getByRole('checkbox', { name: 'PMO', exact: true }).check()
     await dialog.getByRole('checkbox', { name: /文档发布/ }).check()
@@ -297,7 +295,7 @@ try {
     const rulesRoot = `${backend}/api/v1/notifications/rules`
     const { rules } = await (await page.request.get(rulesRoot, { headers })).json()
     const original = rules.find((r) => r.name === '仅发 Bot')
-    await page.getByRole('button', { name: /输出目标/ }).click()
+    await selectSection('输出目标')
     await btn('删除 Bot：Bot A').focus()
     await page.keyboard.press('Enter')
     await dialog.getByText('仅发 Bot', { exact: true }).waitFor()
@@ -307,10 +305,7 @@ try {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
 
-    await page
-      .getByRole('button', { name: /通知规则/ })
-      .first()
-      .click()
+    await selectSection('通知规则')
     await btn('编辑规则 · 仅发 Bot').click()
     await dialog.getByRole('checkbox', { name: /Bot A/ }).uncheck()
     await dialog.getByRole('checkbox', { name: /工单接收器/ }).check()
@@ -318,7 +313,7 @@ try {
     await dialog.waitFor({ state: 'hidden' })
     const { rules: updated } = await (await page.request.get(rulesRoot, { headers })).json()
     const saved = updated.find((r) => r.id === original.id)
-    await page.getByRole('button', { name: /输出目标/ }).click()
+    await selectSection('输出目标')
     await btn('删除 Bot：Bot A').click()
 
     // Simulate a concurrent edit after the confirmation opens. Verify the real combined 409.
@@ -348,7 +343,7 @@ try {
     await shot('bot-delete-in-flight')
   } else if (phase === 'delete-final') {
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByRole('button', { name: /输出目标/ }).click()
+    await selectSection('输出目标')
     await btn('删除 Bot：Bot A').click()
     await shot('mobile-bot-delete-confirm')
     await btn('删除 Bot', dialog).click()
@@ -357,10 +352,7 @@ try {
     await card('Bot B').waitFor()
     await page.waitForFunction(() => document.activeElement?.textContent?.includes('添加飞书 Bot'))
     assert(await page.locator('main').evaluate((e) => e.scrollWidth <= e.clientWidth))
-    await page
-      .getByRole('button', { name: /通知规则/ })
-      .first()
-      .click()
+    await selectSection('通知规则')
     await btn('编辑规则 · 仅发 Bot').click()
     assert.equal(await dialog.getByRole('checkbox', { name: /Bot A/ }).count(), 0)
     await dialog.getByRole('checkbox', { name: /Bot B/ }).waitFor()

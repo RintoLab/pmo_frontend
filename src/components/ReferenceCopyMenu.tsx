@@ -13,10 +13,11 @@ import { useT } from '@/i18n/context'
 
 export type CopyableReferenceType = 'document' | 'block' | 'annotation' | 'proposal' | 'requirement' | 'draft_book'
 
-export function ReferenceCopyMenu({ type, id, className }: {
+export function ReferenceCopyMenu({ type, id, className, beforeCopy }: {
   type: CopyableReferenceType
   id: string
   className?: string
+  beforeCopy?: () => Promise<unknown>
 }) {
   const t = useT()
   const label = t(`reference.copy.trigger.${type}`)
@@ -30,7 +31,7 @@ export function ReferenceCopyMenu({ type, id, className }: {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
-        <ReferenceCopyItems key={uri} uri={uri} />
+        <ReferenceCopyItems key={uri} uri={uri} beforeCopy={beforeCopy} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -38,7 +39,7 @@ export function ReferenceCopyMenu({ type, id, className }: {
 
 // The menu content is mounted on open, so rendering a long document does not
 // resolve every block up front. The clipboard write stays in the select gesture.
-function ReferenceCopyItems({ uri }: { uri: string }) {
+function ReferenceCopyItems({ uri, beforeCopy }: { uri: string; beforeCopy?: () => Promise<unknown> }) {
   const t = useT()
   const flash = useFlash()
   const query = useAsync(async (signal) => {
@@ -52,6 +53,8 @@ function ReferenceCopyItems({ uri }: { uri: string }) {
 
   async function copy(value: string, kind: 'web' | 'internal') {
     try {
+      // A temporary proposal ID must become durable before its URL leaves PMO.
+      await beforeCopy?.()
       await navigator.clipboard.writeText(value)
       flash.success(t(`reference.copy.${kind}.copied`))
     } catch {

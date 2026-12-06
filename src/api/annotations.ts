@@ -92,6 +92,10 @@ export function normalizeAnnotation(
     block_id: raw.block_id,
     block_text: raw.block_text,
     selected_text: raw.selected_text,
+    revision_id: raw.revision_id ?? null,
+    proposal_id: raw.proposal_id ?? null,
+    side: raw.side ?? null,
+    selection: raw.selection ?? null,
     content: raw.content,
     body: raw.content,
     confirmed_at: raw.confirmed_at,
@@ -217,9 +221,11 @@ export async function createAnnotation(
   const body = {
     actor_id: input.actor_id,
     content: input.body,
-    block_id: anchor?.block_id ?? null,
-    block_text: anchor?.block_text ?? null,
-    selected_text: anchor?.selected_text ?? null,
+    ...(input.target ?? {
+      block_id: anchor?.block_id ?? null,
+      block_text: anchor?.block_text ?? null,
+      selected_text: anchor?.selected_text ?? null,
+    }),
   }
   const [res, actors] = await Promise.all([
     api.post<DataResponse<ApiAnnotation>>(

@@ -109,8 +109,9 @@ try {
     assert.equal(await footer.getByRole('button', { name: 'Topics', exact: true }).evaluate(el => el === document.activeElement), true)
   }
 
-  await main.getByRole('heading', { name: 'Notification system', exact: true }).waitFor()
-  await current.getByText('Notifications', { exact: true }).waitFor()
+  await main.getByRole('heading', { name: 'Rules', exact: true }).waitFor()
+  await trail.getByRole('link', { name: 'Notifications', exact: true }).waitFor()
+  await current.getByText('Rules', { exact: true }).waitFor()
   assert.equal(await page.getByRole('navigation', { name: 'Workbench path' }).count(), 1)
   assert.equal(await footer.getByRole('navigation').count(), 0)
   for (const width of [1440, 641, 640, 390, 1440]) {

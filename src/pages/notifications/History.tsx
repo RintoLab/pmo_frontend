@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useFlash } from '@/components/ui/flashContext'
@@ -138,16 +138,18 @@ export function History({
     }
   }, [state.data, state.loading, state.error, reload])
   const rows = state.data?.filter((h) => filter === 'all' || h.state === filter)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => heading.current?.focus(), [])
   return (
     <section className="space-y-3">
       <Button size="sm" variant="ghost" onClick={back}>
         ← {t('notifications.back')}
       </Button>
-      <h2 className="m-0 break-all text-base">
+      <h1 ref={heading} tabIndex={-1} className="m-0 font-sans text-lg [overflow-wrap:anywhere]">
         {rule.name} · {t('notifications.historyTitle')}
-      </h2>
+      </h1>
       <RuleFlow rule={rule} targets={targets} sources={sources} />
-      <p className={small}>{t('notifications.historyHint')}</p>
+      <p className={small}>{t('notifications.historyHint')} {!rule.enabled && t('notifications.keepHistory')}</p>
       <div className="flex gap-2">
         <select
           aria-label={t('notifications.allStates')}
