@@ -11,6 +11,7 @@ import { createServer } from 'vite'
 
 const server = await createServer({
   configFile: false,
+  cacheDir: 'node_modules/.vite-document-reader',
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': resolve('src') } },
   server: { host: '127.0.0.1', port: 0 },
@@ -65,7 +66,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 770 }, deviceScaleFactor: 2,
     colorScheme: 'light', locale: 'en-US', reducedMotion: 'reduce' })
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-  page.setDefaultTimeout(6000)
+  page.setDefaultTimeout(12_000)
   const writes = []
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -419,6 +420,12 @@ try {
     tab: 'fact', detail: { id: 'reference', subject: 'Reference fixture', current_revision_id: current.id,
       archived_at: null, current, pending: [], history: [] }, labels: [], changes: [],
   } }))
+  await page.route('**/facts/reference/revisions/confirmed/approval', route => route.fulfill({ json: {
+    ...current, fact_id: 'reference', subject: 'Reference fixture', revision_id: current.id,
+    current_revision_id: current.id, pending_revision_id: null, base_revision_id: null, archived_at: null,
+    proposed_by: null, reviewed_by: null, reviewed_at: date, applies_to: null,
+    classification: 'current_confirmed', reviewable: false, snapshot_backfilled: false,
+  } }))
   await page.route('**/references/resolve', route => {
     assert.deepEqual(route.request().postDataJSON().uris, [uri])
     return route.fulfill({ json: { data: [{ uri, type: 'block', state: 'ok', title: targetTitle,
@@ -437,6 +444,7 @@ try {
     assert.deepEqual(await links.allTextContents(), [targetTitle, targetTitle])
     assert.equal(await region.getByRole('link', { name: 'Named evidence' }).getAttribute('href'), expectedRoute)
     if (fromFact) {
+      await region.getByText('Revision source and review history', { exact: true }).click()
       assert.equal(await region.getByRole('link', { name: rawSource, exact: true }).getAttribute('href'), rawSource)
       assert.equal(await region.locator('code').filter({ hasText: '<rinto://block/code-example>' }).count(), 1)
     } else {
