@@ -80,10 +80,10 @@ export function RecordText({ text }: { text: string | null }) {
   )
 }
 
-export function SourceDetails({ source }: { source: SourceAudit | null | undefined }) {
+export function SourceDetails({ source, compact = false }: { source: SourceAudit | null | undefined; compact?: boolean }) {
   const t = useT()
   return (
-    <dl className="m-0 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+    <dl className={cn('m-0 grid gap-x-4 gap-y-1.5 text-sm', !compact && 'sm:grid-cols-[max-content_minmax(0,1fr)]')}>
       <dt className="text-muted-foreground">{t('knowledge.source.channel')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.channel ?? null} /></dd>
       <dt className="text-muted-foreground">{t('knowledge.source.topic')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.topic_id ?? null} /></dd>
       <dt className="text-muted-foreground">{t('knowledge.source.reference')}</dt><dd className="m-0 min-w-0"><RecordText text={source?.source ?? null} /></dd>
