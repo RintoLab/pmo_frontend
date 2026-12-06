@@ -102,7 +102,7 @@ function EditForm({ docId, original, formal, onSaved, onReload, onClose }: {
         <input type="checkbox" checked={resolve.includes(pending.id)} className="me-2 accent-primary"
           onChange={(event) => setResolve(event.target.checked ? [...resolve, pending.id] : resolve.filter((id) => id !== pending.id))} />
         {t('docReview.pendingDone')} · {pending.reason}
-        <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2">{pending.change.before ?? '—'} → {pending.change.after ?? '—'}</pre>
+        <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2">{pending.before ?? '—'} → {pending.after ?? '—'}</pre>
       </label>)}
     </fieldset>}
     {issue && <Alert variant={issue.stale ? 'warning' : 'error'} title={issue.message}>

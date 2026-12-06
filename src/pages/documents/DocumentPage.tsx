@@ -1089,7 +1089,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   async function handleConfirm(ann: Annotation) {
     setBusyId(ann.id)
     try {
-      // 人直接确认时不带 revision 指针；提交勾选由 commit 事务写入指针。
+      // 直接确认批注，不关联发版 revision。
       await confirmAnnotation(docId, ann.id)
       if (focusedAnnotationId === ann.id) clearFocusedAnnotation()
       await reloadAnnotations()

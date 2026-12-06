@@ -170,7 +170,10 @@ export type PendingChange = {
   id: string
   base_revision_id: string
   reason: string
-  change: { operation: DocumentProposal['operation']; before: string | null; after: string | null }
+  operation: DocumentProposal['operation']
+  block_id: string | null
+  before: string | null
+  after: string | null
 }
 export type WorkingCopy = {
   id: string | null

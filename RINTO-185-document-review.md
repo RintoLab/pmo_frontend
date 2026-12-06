@@ -15,4 +15,4 @@
 
 启动该隔离 Phoenix 实例（测试脚本只接受 `RINTO185_BACKEND=http://127.0.0.1:4185` 这样的回环地址）。前端根目录运行 `node scripts/check-document-review-live.mjs`（Playwright Chromium；`CHROME_PATH` 可指定二进制）。可用 `RINTO185_SCREENSHOTS` 保存截图。可选 `RINTO185_RESET_CACHE` 为验证期间重启**本次隔离实例**内 `RintoPMO.Documents.ChangeCache` 的本地可执行脚本；提供时用实际已失效 UUID 验证，不提供时以未命中的 UUID 验证界面提示。勿对运行中的共享或生产实例执行。验证结束后清理数据库、后端进程和凭据文件。
 
-实际联调断言包括：两个真实 MCP actor 在同一 draft 基版竞争只成功一次；过期 Web 编辑保留输入且不重放；formal 存稿不直接发布；两 actor 同块差异互斥、预览不勾选；混合勾选标题与另一 actor 的块、未选工作稿跨版；MCP 和 Web 批注共用线程，缓存重启后固定快照仍可读、未固定 UUID 提示刷新；过期发布选择清空；父版对比、键盘、390px 和减少动态效果。验证不操作生产环境。
+实际联调断言包括：两个真实 MCP actor 在同一 draft 基版竞争只成功一次；过期 Web 编辑保留输入且不重放；formal 存稿不直接发布；两 actor 同块差异互斥、预览不勾选；混合勾选标题与另一 actor 的块、未选工作稿跨版，失去原块的待处理改动在编辑器保留改前／改后，且仅提交明确标记的 `resolve_pending_ids`；MCP 和 Web 批注共用线程，缓存重启后固定快照仍可读、未固定 UUID 提示刷新；过期发布选择清空；父版对比、键盘、390px 和减少动态效果。验证不操作生产环境。

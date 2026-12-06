@@ -249,6 +249,81 @@ try {
   await page.getByRole('heading', { name: '日志管理规范（正式）', exact: true }).waitFor()
   assert.equal((await rest('GET', `${path}/content?working_copy=true&actor_id=me`)).data.working_copies[0].title, '人工工作稿标题')
 
+  // The owner's working-copy update cannot carry forward after publishing an
+  // agent's deletion. The editor must keep the original difference readable
+  // and send only the IDs the owner explicitly marks as handled.
+  const { data: pendingDoc } = await rest('POST', '/documents', { kind: 'general', title: '未定位改动验证' }, 201)
+  const pendingPath = `/documents/${pendingDoc.id}`
+  const removedId = randomUUID()
+  const keptId = randomUUID()
+  const oldContent = '原文：归档保存七天。'
+  const unpublished = '未发改动：归档保存三十天。'
+  const retained = '保留的相邻段落。'
+  const { data: pendingBase } = await rest('PUT', `${pendingPath}/content`, {
+    base_revision_id: pendingDoc.latest_revision.id,
+    block_ops: [
+      { op: 'insert_after', block_id: removedId, after_block_id: null, content: oldContent },
+      { op: 'insert_after', block_id: keptId, after_block_id: removedId, content: retained },
+    ],
+  }, 201)
+  const pendingBaseId = pendingBase.revision.id
+  await rest('POST', `${pendingPath}/formalize`, {})
+  await rest('PUT', `${pendingPath}/content`, { base_revision_id: pendingBaseId, working_copy_version: 0,
+    block_ops: [{ op: 'update', block_id: removedId, content: unpublished }] })
+  await mcp(yi, 'document-update_content', { document_id: pendingDoc.id, base_revision_id: pendingBaseId,
+    block_ops: [{ op: 'delete', block_id: removedId }] })
+  await page.goto(url(`${pendingPath}/review`))
+  await review.getByRole('checkbox', { name: /^乙 · 删除段落/ }).check()
+  const deletionCommit = page.waitForResponse(res => res.url().endsWith(`${pendingPath}/commit`))
+  await page.getByRole('button', { name: '发布所选（1）' }).click()
+  const deletionResult = await deletionCommit
+  assert.equal(deletionResult.status(), 201)
+  const { data: deletionRevision } = await deletionResult.json()
+  const readOwnerCopy = async () => (await rest('GET', `${pendingPath}/content?working_copy=true&actor_id=me`)).data.working_copies[0]
+  const pendingCopy = await readOwnerCopy()
+  assert.equal(pendingCopy.base_revision_id, deletionRevision.id)
+  assert.deepEqual(pendingCopy.blocks.map(b => b.block_id), [keptId])
+  assert.equal(pendingCopy.pending.length, 1)
+  const [pendingItem] = pendingCopy.pending
+  assert.ok(pendingItem.id)
+  assert.equal(pendingItem.base_revision_id, pendingBaseId)
+  assert.equal(pendingItem.block_id, removedId)
+  assert.equal(pendingItem.operation, 'update')
+  assert.equal(pendingItem.before, oldContent)
+  assert.equal(pendingItem.after, unpublished)
+
+  await page.goto(url(pendingPath))
+  const openEditor = page.getByRole('button', { name: '编辑正文', exact: true })
+  await openEditor.click()
+  const pendingGroup = page.getByRole('group', { name: '未定位的改动', exact: true })
+  await pendingGroup.getByText(`${oldContent} → ${unpublished}`, { exact: true }).waitFor()
+  const keepEditing = page.locator(`#edit-${keptId}`)
+  assert.equal(await keepEditing.inputValue(), retained)
+  assert.ok(await keepEditing.isEditable())
+  const resolvePending = pendingGroup.getByRole('checkbox', { name: /^标记为已处理/ })
+  const savePending = page.getByRole('button', { name: '保存工作稿', exact: true })
+  assert.equal(await resolvePending.isChecked(), false)
+  assert.ok(await savePending.isDisabled())
+  await screenshot('RINTO-185-pending-working-copy')
+  await resolvePending.check()
+  const resolveResponse = page.waitForResponse(res => res.url().endsWith(`${pendingPath}/content`) && res.request().method() === 'PUT')
+  await savePending.click()
+  const resolved = await resolveResponse
+  assert.deepEqual(resolved.request().postDataJSON(), {
+    base_revision_id: deletionRevision.id,
+    working_copy_version: pendingCopy.version,
+    block_ops: [],
+    resolve_pending_ids: [pendingItem.id],
+  })
+  assert.equal(resolved.status(), 200)
+  const { data: resolvedContent } = await resolved.json()
+  assert.equal(resolvedContent.outcome, 'working_copy_saved')
+  assert.deepEqual(resolvedContent.working_copy.pending, [])
+  assert.deepEqual((await readOwnerCopy()).pending, [])
+  await openEditor.click()
+  await keepEditing.waitFor()
+  assert.equal(await pendingGroup.count(), 0)
+
   // Draft: two differently authorized agents write against one base, while the
   // Web keeps an unsaved input from that same base. Exactly one agent wins.
   const { data: draft } = await rest('POST', '/documents', { kind: 'rfc', title: '草稿竞争验证' }, 201)
@@ -275,7 +350,7 @@ try {
   await page.getByRole('heading', { name: '人工重读后发布', exact: true }).waitFor()
 
   assert.deepEqual(errors, [])
-  console.log('Live document review passed: real MCP editors/threads, Web notes and mixed publication, working-copy carry-forward, immutable reference/cache expiry, stale selections, draft race/stale edit, keyboard and reduced motion.')
+  console.log('Live document review passed: real MCP editors/threads, Web notes and mixed publication, working-copy carry-forward and explicit pending resolution, immutable reference/cache expiry, stale selections, draft race/stale edit, keyboard and reduced motion.')
 } finally {
   await browser?.close()
   await server.close()
