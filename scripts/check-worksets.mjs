@@ -26,6 +26,7 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
       h(Route, {path: '/worksets', element: h(WorksetListPage)}),
       h(Route, {path: '/draft-books/:worksetId', element: h(WorksetPage)}),
       h(Route, {path: '/worksets/:worksetId/documents/:documentId', element: h(WorksetPage)}),
+      h(Route, {path: '/worksets/:worksetId/prototypes/:prototypeId', element: h(WorksetPage)}),
       h(Route, {path: '/reviews/*', element: h(LegacyWorksetRedirect)})
     )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))))));
 </script></body></html>`
@@ -56,7 +57,9 @@ try {
   const now = '2026-11-14T10:00:00Z'
   let workset = null
   let document = null
+  let secondDocument = null
   const revisions = []
+  const prototypes = []
   const writes = []
   const draftId = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
   const draftUri = `rinto://draft_book/${draftId}`
@@ -67,7 +70,7 @@ try {
   }
   const listRequests = []
   const snapshot = () => revisions.unshift({ id: `revision-${document.version}`, document_id: document.id, title: document.title, markdown: document.markdown, version: document.version, inserted_at: now })
-  const directory = () => document ? [{ ...document, markdown: undefined }] : []
+  const documentIndex = () => [document, secondDocument].filter(Boolean).map(item => ({ ...item, markdown: undefined }))
 
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request()
@@ -81,7 +84,25 @@ try {
       return reply([{ state: 'ok', type: 'draft_book', id: draftId, uri: draftUri, web_url: draftWebUrl }])
     }
     if (method !== 'GET') writes.push({ path, method, body })
-    if (path === `/worksets/${workset?.id}/prototypes` && method === 'GET') return reply([])
+    if (path === `/worksets/${workset?.id}/prototypes`) {
+      if (method === 'GET') return reply(prototypes)
+      assert.equal(method, 'POST')
+      assert.equal(workset.archived_at, null)
+      assert.deepEqual(body.files.map(file => file.path), ['index.html'])
+      const item = { id: 'prototype-1', workset_id: workset.id, title: body.title, entry_path: body.entry_path, file_count: 1, byte_size: 100, ready: true }
+      prototypes.push(item)
+      return reply(item, 201)
+    }
+    if (path === `/worksets/${workset?.id}/prototypes/prototype-1/files` && method === 'POST') {
+      assert.equal(workset.archived_at, null)
+      assert.deepEqual(Object.keys(body), ['files'])
+      assert.deepEqual(body.files.map(file => file.path), ['extra.css'])
+      prototypes[0].file_count++
+      return reply(prototypes[0])
+    }
+    if (path === `/worksets/${workset?.id}/prototypes/prototype-1/preview` && method === 'POST') {
+      return reply({ url: 'https://preview.example.test/draft-book/index.html' })
+    }
     if (path === '/worksets' && method === 'POST') {
       assert.deepEqual(Object.keys(body).sort(), ['description', 'title'])
       workset = { ...body, id: '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d', status: 'open', archived_at: null, document_count: 0, inserted_at: now, updated_at: now }
@@ -89,21 +110,25 @@ try {
     }
     if (path === '/worksets') {
       listRequests.push(url.search)
-      return reply(workset && (!!workset.archived_at === (url.searchParams.get('archived') === 'true')) && (!url.searchParams.get('status') || url.searchParams.get('status') === workset.status) ? [workset] : [])
+      const keyword = url.searchParams.get('q')?.toLowerCase() ?? ''
+      const matches = workset && [workset.title, workset.description].some(value => value.toLowerCase().includes(keyword))
+      return reply(matches && (!!workset.archived_at === (url.searchParams.get('archived') === 'true')) && (!url.searchParams.get('status') || url.searchParams.get('status') === workset.status) ? [workset] : [])
     }
     if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d' && method === 'DELETE') { workset.archived_at = now; return route.fulfill({ status: 204 }) }
-    if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/restore') { workset.archived_at = null; return reply({ ...workset, documents: directory() }) }
+    if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/restore') { workset.archived_at = null; return reply({ ...workset, documents: documentIndex() }) }
     if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d' && method === 'PATCH') {
       assert.equal(workset.archived_at, null)
       workset = { ...workset, ...body }
-      return reply({ ...workset, documents: directory() })
+      return reply({ ...workset, documents: documentIndex() })
     }
-    if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d') return reply({ ...workset, documents: directory() })
+    if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d') return reply({ ...workset, documents: documentIndex() })
     if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/documents' && method === 'POST') {
-      document = { ...body, id: 'document-1', workset_id: workset.id, version: 1, inserted_at: now, updated_at: now }
-      workset.document_count = 1
-      snapshot()
-      return reply(document, 201)
+      assert.equal(workset.archived_at, null)
+      const item = { ...body, id: document ? 'document-2' : 'document-1', workset_id: workset.id, version: 1, inserted_at: now, updated_at: now }
+      if (document) secondDocument = item
+      else { document = item; snapshot() }
+      workset.document_count = documentIndex().length
+      return reply(item, 201)
     }
     if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/documents/document-1' && method === 'PATCH') {
       if (body.base_version !== document.version) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'stale_review_document', message: 'Changed', details: {} }) })
@@ -111,6 +136,7 @@ try {
       snapshot()
       return reply(document)
     }
+    if (path === `/worksets/${workset?.id}/documents/document-2`) return reply(secondDocument)
     if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/documents/document-1') return reply(document)
     if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/documents/document-1/revisions') return reply(revisions.map((r) => ({ ...r, markdown: undefined })))
     if (path.startsWith('/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/documents/document-1/revisions/')) return reply(revisions.find((r) => path.endsWith('/' + r.id)))
@@ -118,21 +144,40 @@ try {
     return reply(null, 500)
   })
 
+  await page.route('https://preview.example.test/draft-book/index.html', route => route.fulfill({
+    contentType: 'text/html', body: '<h2>Prototype content</h2>',
+  }))
   await page.goto(new URL('/reviews?status=open#start', server.resolvedUrls.local[0]).href)
   await page.getByText('No draft books match these filters.', { exact: true }).waitFor()
   assert.equal(new URL(page.url()).pathname, '/worksets')
   assert.equal(new URL(page.url()).search, '?status=open')
   assert.equal(new URL(page.url()).hash, '#start')
   assert.equal(listRequests.at(-1), '?status=open')
-  const statusFilters = page.getByRole('group', { name: 'Completion status', exact: true })
-  assert.equal(await statusFilters.getByRole('button', { name: 'In progress', exact: true }).getAttribute('aria-pressed'), 'true')
+  const statusFilter = page.getByRole('button', { name: /^Status:/ })
+  const scopeFilter = page.getByRole('button', { name: /^Archive scope:/ })
+  const keyword = page.getByRole('searchbox', { name: 'Keyword' })
+  const select = async (filter, name) => {
+    await filter.press('Enter')
+    await page.getByRole('menuitemradio', { name, exact: true }).click()
+    await page.getByRole('menu').waitFor({ state: 'detached' })
+  }
+  await statusFilter.and(page.getByRole('button', { name: 'Status: In progress', exact: true })).waitFor()
+  await scopeFilter.and(page.getByRole('button', { name: 'Archive scope: Not archived', exact: true })).waitFor()
   await page.getByRole('button', { name: 'New draft book', exact: true }).click()
   await page.getByLabel('Draft Book title', { exact: true }).fill('Cross-session audit')
   await page.getByLabel('Purpose and description', { exact: true }).fill('Review first, correct later.')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('heading', { name: 'Cross-session audit' }).waitFor()
   await page.getByText('In progress', { exact: true }).waitFor()
-  await page.getByRole('button', { name: 'New draft book document', exact: true }).click()
+  const directory = page.getByRole('navigation', { name: 'Draft book contents' })
+  const overview = directory.getByRole('link', { name: 'Overview', exact: true })
+  const roadmap = directory.getByRole('link', { name: 'Roadmap', exact: true })
+  const newDoc = directory.getByRole('button', { name: 'New draft book document', exact: true })
+  const newPrototype = directory.getByRole('button', { name: 'New prototype', exact: true })
+  await directory.getByText('No documents yet.', { exact: true }).waitFor()
+  await directory.getByText('No prototypes yet.', { exact: true }).waitFor()
+  assert.ok(await newDoc.isEnabled() && await newPrototype.isEnabled())
+  await newDoc.click()
   await page.getByLabel('Document title', { exact: true }).fill('Roadmap')
   await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click()
   await page.getByLabel('Markdown content', { exact: true }).fill('# First findings\n\nDo not fix yet.')
@@ -142,8 +187,11 @@ try {
   await page.getByText('Version 2', { exact: false }).waitFor()
   assert.equal(document.markdown, '# First findings\n\nDo not fix yet.')
 
-  // The explicitly labeled draft book action is available from its header,
-  // even within a draft; neither clipboard value points at the draft.
+  // Book actions are scoped to the overview; neither clipboard value points at a document.
+  assert.equal(await page.getByRole('button', { name: 'Copy draft book links' }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Mark complete', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Archive draft book', exact: true }).count(), 0)
+  await overview.click()
   await copy('Copy internal reference')
   await page.getByText('Internal reference copied', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draftUri)
@@ -151,11 +199,36 @@ try {
   await page.getByText('Web link copied', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draftWebUrl)
 
-  // An unsaved draft survives navigating away and returning to the document.
-  await page.locator('section').getByRole('button', { name: 'Edit', exact: true }).click()
+  // New prototype from the document directory and Add files affect different endpoints.
+  await roadmap.click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
   await page.getByLabel('Markdown content').fill('Local draft')
-  await page.getByRole('link', { name: 'Overview', exact: true }).click()
-  await page.getByRole('link', { name: 'Roadmap', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await newPrototype.click()
+  await dialog.getByLabel('Prototype title').fill('Login demo')
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'index.html', mimeType: 'text/html', buffer: Buffer.from('<h2>Prototype content</h2>') })
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  const frame = page.frameLocator('iframe')
+  await frame.getByRole('heading', { name: 'Prototype content' }).waitFor()
+  const demo = directory.getByRole('link', { name: 'Login demo', exact: true })
+  assert.equal(await demo.getAttribute('aria-current'), 'page')
+  await page.getByRole('button', { name: 'Add files', exact: true }).click()
+  assert.equal(await dialog.getByLabel('Prototype title').count(), 0)
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'extra.css', mimeType: 'text/css', buffer: Buffer.from('body{color:navy}') })
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(prototypes.map(({ title, file_count }) => [title, file_count]), [['Login demo', 2]])
+  await frame.getByRole('heading', { name: 'Prototype content' }).waitFor()
+  const countGrants = () => writes.filter(({ path }) => path.endsWith('/prototypes/prototype-1/preview')).length
+  const grantsBefore = countGrants()
+  await page.getByRole('button', { name: 'Reopen preview', exact: true }).click()
+  await frame.getByRole('heading', { name: 'Prototype content' }).waitFor()
+  assert.ok(countGrants() > grantsBefore)
+  await page.getByRole('button', { name: 'Close preview', exact: true }).click()
+  await overview.and(page.locator('[aria-current="page"]')).waitFor()
+
+  // An unsaved draft survives the document → prototype switch and return.
+  await roadmap.click()
   assert.equal(await page.getByLabel('Markdown content').inputValue(), 'Local draft')
 
   // An external session saves while this editor still holds version 2.
@@ -182,8 +255,10 @@ try {
   // Completion and archiving are separate. Completion does not discard a draft.
   await page.locator('section').getByRole('button', { name: 'Edit', exact: true }).click()
   await page.getByLabel('Markdown content').fill('Draft while completing')
+  await overview.click()
   await page.getByRole('button', { name: 'Mark complete', exact: true }).click()
   await page.getByText('Completed', { exact: true }).waitFor()
+  await roadmap.click()
   assert.equal(await page.getByLabel('Markdown content').inputValue(), 'Draft while completing')
   assert.equal(workset.status, 'completed')
   assert.equal(workset.archived_at, null)
@@ -192,6 +267,7 @@ try {
 
   // Editing workset metadata sends only those fields, preserving completion.
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await overview.click()
   await page.locator('header').getByRole('button', { name: 'Edit', exact: true }).click()
   await page.getByLabel('Purpose and description', { exact: true }).fill('Human-reviewed findings')
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
@@ -202,19 +278,23 @@ try {
   await page.getByRole('link', { name: 'Draft Books', exact: true }).click()
   await page.getByText('No draft books match these filters.', { exact: true }).waitFor()
   assert.equal(listRequests.at(-1), '?status=open')
-  await statusFilters.getByRole('button', { name: 'Completed', exact: true }).click()
+  await select(statusFilter, 'Completed')
   await page.getByRole('link', { name: 'Cross-session audit', exact: true }).waitFor()
   assert.equal(listRequests.at(-1), '?status=completed')
   await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).pathname === '/api/v1/worksets' && new URL(response.url()).search === ''),
-    statusFilters.getByRole('button', { name: 'All statuses', exact: true }).click(),
+    select(statusFilter, 'All statuses'),
   ])
   assert.equal(new URL(page.url()).searchParams.get('status'), 'all')
   assert.equal(listRequests.at(-1), '')
   await page.reload()
   await page.getByRole('link', { name: 'Cross-session audit', exact: true }).waitFor()
-  assert.equal(await statusFilters.getByRole('button', { name: 'All statuses', exact: true }).getAttribute('aria-pressed'), 'true')
+  assert.equal(await statusFilter.getAttribute('aria-label'), 'Status: All statuses')
   assert.equal(listRequests.at(-1), '')
+  await keyword.fill('no match')
+  await page.getByText('No draft books match these filters.', { exact: true }).waitFor()
+  await keyword.fill('Human-reviewed') // Description, not title.
+  await page.getByRole('link', { name: 'Cross-session audit', exact: true }).waitFor()
   if (process.env.WORKSET_SCREENSHOTS) await page.screenshot({ path: '/tmp/rinto-workset-list.png', fullPage: true })
   await page.getByRole('link', { name: /Cross-session audit/ }).click()
   await page.getByRole('button', { name: 'Reopen draft book', exact: true }).click()
@@ -226,15 +306,40 @@ try {
   await page.getByRole('heading', { name: 'First findings' }).waitFor()
   if (process.env.WORKSET_SCREENSHOTS) await page.screenshot({ path: '/tmp/rinto-workset-detail.png', fullPage: true })
 
+  await overview.click()
   await page.getByRole('button', { name: 'Archive draft book', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
   await page.getByText('This draft book is archived.', { exact: false }).waitFor()
+  for (const add of [newDoc, newPrototype]) {
+    assert.ok(await add.isDisabled())
+    assert.equal(await add.getAttribute('title'), 'Restore this draft book to add content.')
+  }
+  await roadmap.click()
+  await page.getByRole('heading', { name: 'First findings' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Edit', exact: true }).count(), 0)
+  await demo.click()
+  await frame.getByRole('heading', { name: 'Prototype content' }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Add files', exact: true }).count(), 0)
+  await overview.click()
   assert.equal(await page.getByRole('button', { name: 'Reopen draft book', exact: true }).count(), 0)
   assert.equal(workset.status, 'completed')
   await copy('Copy internal reference')
   await page.getByText('Internal reference copied', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draftUri)
+  await page.getByRole('link', { name: 'Draft Books', exact: true }).click()
+  await page.getByText('No draft books match these filters.', { exact: true }).waitFor()
+  assert.equal(await keyword.inputValue(), 'Human-reviewed')
+  assert.equal(await statusFilter.getAttribute('aria-label'), 'Status: All statuses')
+  await select(scopeFilter, 'Archived')
+  await page.getByRole('link', { name: 'Cross-session audit', exact: true }).click()
+  await roadmap.click()
+  await overview.click()
+  await page.getByRole('link', { name: 'Draft Books', exact: true }).click()
+  await page.getByRole('link', { name: 'Cross-session audit', exact: true }).waitFor()
+  assert.equal(await keyword.inputValue(), 'Human-reviewed')
+  assert.equal(await statusFilter.getAttribute('aria-label'), 'Status: All statuses')
+  assert.equal(await scopeFilter.getAttribute('aria-label'), 'Archive scope: Archived')
+  await page.getByRole('link', { name: 'Cross-session audit', exact: true }).click()
   await page.evaluate(() => {
     window.attemptedCopies = []
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: value => {
@@ -249,13 +354,23 @@ try {
   await copyError.waitFor()
   assert.deepEqual(await page.evaluate(() => window.attemptedCopies), [draftWebUrl, draftUri])
   await page.getByRole('button', { name: 'Restore draft book', exact: true }).click()
-  await page.locator('section').getByRole('button', { name: 'Edit', exact: true }).waitFor()
+  await page.locator('header').getByRole('button', { name: 'Edit', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Reopen draft book', exact: true }).waitFor()
   assert.equal(workset.status, 'completed')
+  // The prototype view can create a separate document directly from the same directory.
+  await demo.click()
+  await frame.getByRole('heading', { name: 'Prototype content' }).waitFor()
+  await newDoc.click()
+  await dialog.getByLabel('Document title', { exact: true }).fill('Prototype feedback')
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.waitForURL('**/documents/document-2?edit=true')
+  await page.getByLabel('Markdown content', { exact: true }).waitFor()
+  await directory.getByRole('link', { name: 'Prototype feedback', exact: true }).and(page.locator('[aria-current="page"]')).waitFor()
+  assert.equal(document.title, 'Roadmap')
   assert.ok(writes.every(({ path }) => path.startsWith('/worksets')))
   assert.equal(revisions.length, 5)
   assert.deepEqual(errors, [])
-  console.log('Workset UI passed: independent creation, direct save, preview, draft recovery, stale conflict, reconciliation, history restore, completion, default-open/completed/all filters, workset link copy and failure feedback, reopening, metadata edits, archive and restore; no project or ordinary-document calls.')
+  console.log('Workset UI passed: independent creation, direct save, preview, draft recovery, stale conflict, reconciliation, history restore, completion, keyword/status/archive filters and return, separate prototype create/append/preview, workset link copy and failure feedback, reopening, metadata edits, archive and restore; no project or ordinary-document calls.')
 } catch (error) {
   if (page) console.error(await page.locator('body').innerText())
   throw error

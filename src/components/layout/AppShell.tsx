@@ -85,6 +85,11 @@ export function AppShell() {
     if (narrow) setDrawerPath(pathname)
   }, [narrow, pathname])
 
+  const showPanel = useCallback(() => {
+    if (narrow) showMobilePanel()
+    else setDesktopPreference(true)
+  }, [narrow, showMobilePanel])
+
   const dismissMobilePanel = useCallback(() => {
     if (!mobileOpen) return
     setDrawerPath(null)
@@ -124,7 +129,7 @@ export function AppShell() {
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
             <WorkbenchContext value={{
-              panel, setHasPanel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, showMobilePanel, dismissMobilePanel,
+              panel, setHasPanel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, showPanel, showMobilePanel, dismissMobilePanel,
             }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">

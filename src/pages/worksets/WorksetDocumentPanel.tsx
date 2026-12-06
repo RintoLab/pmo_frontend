@@ -81,8 +81,8 @@ function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: 
 
   const editMode = editing && !archived
   return <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-5 sm:p-6">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 flex-1"><h2 className="break-words text-xl font-semibold">{current.title}</h2><p className="mt-1 text-xs text-muted-foreground">{t('worksets.version', { n: current.version })} · {new Date(current.updated_at).toLocaleString(locale)}</p><code className="text-xs text-muted-foreground">{current.id}</code></div>
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+      <div className="min-w-0 flex-1 basis-40"><h1 className="wrap-anywhere text-xl font-semibold">{current.title}</h1><p className="mt-1 text-xs text-muted-foreground">{t('worksets.version', { n: current.version })} · {new Date(current.updated_at).toLocaleString(locale)}</p><code className="text-xs wrap-anywhere text-muted-foreground">{current.id}</code></div>
       <div className="flex flex-wrap gap-2">
         {!editMode ? <><Button size="sm" onClick={() => setHistory(true)}><History className="size-4" />{t('worksets.history')}</Button><Button size="sm" loading={busy} onClick={() => void refresh()}><RefreshCw className="size-4" />{t('worksets.refresh')}</Button>{!archived ? <Button size="sm" onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button> : null}</> : null}
       </div>

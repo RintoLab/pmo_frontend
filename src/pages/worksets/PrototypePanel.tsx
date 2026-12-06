@@ -30,8 +30,8 @@ export function PrototypePanel({ book, prototype, archived, onAppended, onClose 
 }) {
   const t = useT()
   const [appending, setAppending] = useState(false)
-  return <section className="flex min-w-0 flex-col items-start gap-3">
-    <header className="flex w-full flex-wrap items-center gap-2"><h2 className="mr-auto break-words text-lg font-semibold">{prototype.title}</h2>
+  return <section className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-border bg-card p-5 sm:p-6">
+    <header className="flex w-full flex-wrap items-center gap-2"><h1 className="mr-auto min-w-0 wrap-anywhere text-xl font-semibold">{prototype.title}</h1>
       {!archived && <Button onClick={() => setAppending(true)}>{t('prototypes.append')}</Button>}<Button onClick={onClose}>{t('prototypes.close')}</Button>
     </header>
     {prototype.ready ? <Preview key={prototype.file_count} book={book} prototype={prototype} /> :

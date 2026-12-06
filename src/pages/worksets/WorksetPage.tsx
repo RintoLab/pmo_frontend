@@ -1,6 +1,6 @@
-import { useContext, useState } from 'react'
+import { useContext, useId, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { Archive, Check, FileText, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, createWorksetDocument, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
@@ -47,6 +47,9 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
+  const createDocumentButton = useRef<HTMLButtonElement>(null)
+  const createPrototypeButton = useRef<HTMLButtonElement>(null)
+  const readOnlyHint = useId()
   const workset = query.data
 
   async function toggleStatus() {
@@ -82,8 +85,16 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const overviewPath = `/draft-books/${encodeURIComponent(worksetId)}`
   const worksetPath = `/worksets/${worksetId}`
   const currentDocument = workset.documents.find((document) => document.id === documentId)
-  const documentMenuClick = (event: React.MouseEvent) => {
-    if (!(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) workbench?.dismissMobilePanel()
+  const archived = !!workset.archived_at
+  const onOverview = !documentId && !prototypeId
+  const directoryLink = 'workbench-filter border-s-2 font-medium aria-[current=page]:border-s-primary'
+  const onDirectorySelect = (event: MouseEvent) => {
+    if (event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) workbench?.dismissMobilePanel()
+  }
+  const restoreFocus = (event: Event, button: HTMLButtonElement | null) => {
+    if (!button?.isConnected || !button.getClientRects().length) return
+    event.preventDefault()
+    button.focus({ preventScroll: true })
   }
 
   return <div className="flex flex-col gap-5">
@@ -91,7 +102,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       { label: t('worksets.title'), to: listBack },
       { label: workset.title, to: overviewPath, state: listState },
     ]} current={prototypeId ? selected?.title ?? t('prototypes.title') : documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')} />
-    <header className="flex flex-wrap items-start justify-between gap-4">
+    {onOverview && <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
         {!workbench && <div className="mb-2 text-sm text-muted-foreground"><Link to={listBack}>{t('worksets.title')}</Link></div>}
         <div className="flex flex-wrap items-center gap-3">
@@ -105,43 +116,49 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         {!workset.archived_at ? <><Button variant={workset.status === 'open' ? 'primary' : 'secondary'} disabled={busy} onClick={() => void toggleStatus()}>{workset.status === 'completed' ? <RotateCcw className="size-4" /> : <Check className="size-4" />}{t(workset.status === 'completed' ? 'worksets.reopen' : 'worksets.complete')}</Button><Button disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button></> : null}
         <Button disabled={busy} onClick={() => workset.archived_at ? void archive() : setArchiving(true)}>{workset.archived_at ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(workset.archived_at ? 'worksets.restore' : 'worksets.archive')}</Button>
       </div>
-    </header>
+    </header>}
     {query.error ? <Alert variant="error">{query.error.summary}</Alert> : null}
-    {workset.archived_at ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
-    {(!workbench || (!documentId && !prototypeId)) && <WorkbenchPanel>
-      <div className="flex flex-col gap-1 p-2">
-        <NavLink end to={overviewPath} className="workbench-filter" onClick={documentMenuClick}>{t('worksets.overview')}</NavLink>
-        <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2 pt-2">
-          <h2 className="min-w-0 font-sans text-xs">{t('worksets.documents')}</h2>
-          <Button size="icon" variant="ghost" aria-label={t('worksets.newDocument')} title={t('worksets.newDocument')} disabled={!!workset.archived_at}
+    {archived ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
+    <WorkbenchPanel>
+      <nav aria-label={t('worksets.directory')} className="workset-context px-3 py-3">
+        <p className="px-2 pb-1 text-base font-semibold wrap-anywhere text-heading">{workset.title}</p>
+        <NavLink end to={overviewPath} state={listState} className={directoryLink} onClick={onDirectorySelect}>
+          <LayoutPanelTop aria-hidden />{t('worksets.overview')}
+        </NavLink>
+        <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2">
+          <h2 className="font-sans text-xs text-muted-foreground">{t('worksets.documents')}</h2>
+          <Button ref={createDocumentButton} size="icon" variant="ghost" className="size-7 text-primary max-[640px]:size-11"
+            aria-label={t('worksets.newDocument')} title={t(archived ? 'worksets.creationDisabled' : 'worksets.newDocument')}
+            aria-describedby={archived ? readOnlyHint : undefined} disabled={archived}
             onClick={() => { setTitle(''); setError(''); setCreating(true) }}><Plus aria-hidden className="size-4" /></Button>
         </div>
-        <nav aria-label={t('worksets.documents')} className="flex flex-col gap-0.5">
-          {workset.documents.map((doc) => <NavLink key={doc.id} to={`${worksetPath}/documents/${doc.id}`} state={listState} className="workbench-filter" onClick={documentMenuClick}>
-            <FileText aria-hidden /><span className="min-w-0 break-words">{doc.title}</span>
-          </NavLink>)}
-        </nav>
-        {workset.documents.length === 0 && <p className="px-2 py-2 text-muted-foreground">{t('worksets.noDocuments')}</p>}
-        <div className="mt-1 flex items-center justify-between border-t border-border px-2 pt-2">
-          <h2 className="text-xs">{t('prototypes.title')}</h2>
-          <Button size="icon" variant="ghost" aria-label={t('prototypes.new')} title={t('prototypes.new')} disabled={!!workset.archived_at} onClick={() => setNewPrototype(true)}><Plus aria-hidden className="size-4" /></Button>
+        {workset.documents.map((doc) => <NavLink end key={doc.id} to={`${worksetPath}/documents/${doc.id}`} state={listState} className={directoryLink} onClick={onDirectorySelect}>
+          <FileText aria-hidden /><span className="min-w-0 wrap-anywhere">{doc.title}</span>
+        </NavLink>)}
+        {workset.documents.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.noDocuments')}</p>}
+        <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2">
+          <h2 className="font-sans text-xs text-muted-foreground">{t('prototypes.title')}</h2>
+          <Button ref={createPrototypeButton} size="icon" variant="ghost" className="size-7 text-primary max-[640px]:size-11"
+            aria-label={t('prototypes.new')} title={t(archived ? 'worksets.creationDisabled' : 'prototypes.new')}
+            aria-describedby={archived ? readOnlyHint : undefined} disabled={archived}
+            onClick={() => setNewPrototype(true)}><Plus aria-hidden className="size-4" /></Button>
         </div>
-        <nav aria-label={t('prototypes.title')} className="flex flex-col gap-0.5">
-          {prototypes.data?.map(item => <NavLink key={item.id} to={`${worksetPath}/prototypes/${item.id}`} state={listState} className="workbench-filter" onClick={documentMenuClick}>
-            <FileText aria-hidden /><span className="min-w-0 break-words">{item.title}</span>
-          </NavLink>)}
-          {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
-          {prototypes.status === 'success' && !prototypes.data.length && <p className="p-2 text-muted-foreground">{t('prototypes.empty')}</p>}
-        </nav>
-      </div>
-    </WorkbenchPanel>}
+        {prototypes.data?.map(item => <NavLink end key={item.id} to={`${worksetPath}/prototypes/${item.id}`} state={listState} className={directoryLink} onClick={onDirectorySelect}>
+          <AppWindow aria-hidden /><span className="min-w-0 wrap-anywhere">{item.title}</span>
+        </NavLink>)}
+        {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
+        {prototypes.status === 'loading' && !prototypes.data && <div className="p-2"><Spinner /></div>}
+        {prototypes.status === 'success' && !prototypes.data.length && <p className="px-2 py-1 text-xs text-muted-foreground">{t('prototypes.empty')}</p>}
+        {archived && <p id={readOnlyHint} className="mt-2 px-2 text-xs text-muted-foreground">{t('worksets.creationDisabled')}</p>}
+      </nav>
+    </WorkbenchPanel>
     {prototypeId ? selected ? <PrototypePanel key={selected.id} book={worksetId} prototype={selected} archived={!!workset.archived_at}
       onAppended={prototypes.reload} onClose={() => navigate(overviewPath, { state: listState })} />
       : prototypes.status === 'loading' ? <Spinner /> : <Alert>{prototypes.error?.summary ?? t('prototypes.missing')}</Alert>
       : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
-    {!workset.archived_at && newPrototype && <PrototypeUpload book={worksetId}
-      onClose={() => setNewPrototype(false)} onSaved={item => {
+    {!archived && newPrototype && <PrototypeUpload book={worksetId}
+      onClose={() => setNewPrototype(false)} onCloseAutoFocus={(event) => restoreFocus(event, createPrototypeButton.current)} onSaved={item => {
         setNewPrototype(false)
         void prototypes.reload()
         navigate(`${worksetPath}/prototypes/${item.id}`, { state: listState })
@@ -149,7 +166,8 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }} /> : null}
     </Modal>
-    <Modal open={creating} title={t('worksets.newDocument')} onClose={() => { if (!busy) setCreating(false) }}>
+    <Modal open={creating} title={t('worksets.newDocument')} onClose={() => { if (!busy) setCreating(false) }}
+      onCloseAutoFocus={(event) => restoreFocus(event, createDocumentButton.current)}>
       <form className="flex flex-col gap-4" onSubmit={async (event) => {
         event.preventDefault()
         if (busy || !title.trim()) return
