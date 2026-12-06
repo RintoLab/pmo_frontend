@@ -1,0 +1,201 @@
+// After pnpm build. Uses a disposable loopback preview and contract fixtures, not production data.
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { chromium } from 'playwright-core'
+import { preview } from 'vite'
+
+const time = '2026-12-06T08:00:00Z'
+const via = { channel: 'mcp' }
+const makeHabit = (id, subject, versions, { archived = false, pending } = {}) => {
+  const current = versions[0]
+  const revision = ([content_seq, body], classification) => ({
+    revision_id: `${id}-${content_seq}`, content_seq, body, subject, proposed_at: time, classification,
+  })
+  const revisions = versions.map((row, index) => revision(row, index ? 'historical_confirmed' : 'current_confirmed'))
+  if (pending) revisions.unshift(revision(pending, 'current_pending'))
+  return { id, body: current[1], content_seq: current[0], current_revision_id: `${id}-${current[0]}`,
+    pending_revision_id: pending ? `${id}-${pending[0]}` : null, revisions, skills: [], reference: null,
+    confirmed_at: time, confirmed_by: null, archived_at: archived ? time : null, archived_by: null,
+    registered_at: time, registered_via: via }
+}
+const regression = makeHabit('regression', '回归测试要求', [
+  [4, '发布前，须完成全部用户流程的回归测试。'],
+  [3, '发布前，须完成用户登录流程的回归测试。'],
+  [2, '发布前，须完成核心流程的回归测试。'],
+], { pending: [5, '待审提案：取消回归测试。'] })
+const archive = makeHabit('archive', '发布说明归档', [[1, '发布说明应保存到团队文档。']], { archived: true })
+const gap = makeHabit('missing', '上线复核人数', [[4, '上线至少由两人复核。'], [3, '上线至少由一人复核。']])
+const rollback = makeHabit('rollback', '回滚预案留存', [[3, '发布前保留可用的回滚预案。']])
+const source = (habit, content_seq, latest_content_seq, review_needed) => ({
+  habit_id: habit.id, content_seq, latest_content_seq, review_needed, fully_covered: true,
+})
+const makeSkill = (id, name, artifact_ref, approved = true, sources = []) => ({
+  id, name, artifact_ref, approved, sources, content_seq: 7, body: '每次发布前逐项检查。',
+  approved_at: approved ? time : null, approved_by: null, recorded_at: time, recorded_via: via,
+})
+const release = makeSkill('release', '发布前检查', 'release/preflight-checklist', false, [
+  source(archive, 1, 1, false), source(regression, 2, 5, true), source(gap, 2, 4, true), source(rollback, 3, 3, false),
+])
+const records = { habit: [regression, archive, gap, rollback], fact: [], skill: [release,
+  makeSkill('requirements', '需求评审准备', 'planning/requirements-review'),
+  makeSkill('delivery', '文档交付检查', 'docs/delivery-checklist'),
+  makeSkill('retro', '迭代回顾', 'planning/iteration-retrospective'),
+] }
+const changes = [{ action: 'created', version: { content_seq: 7 }, performed_at: time,
+  operator_id: null, channel: 'mcp', channel_subject: null }]
+const writes = []
+const skillListQueries = []
+const unexpected = []
+let empty = false
+let failGap = false
+
+const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
+let browser
+try {
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+  const makePage = async viewport => {
+    const page = await browser.newPage({ viewport, locale: 'zh-CN', colorScheme: 'light' })
+    page.setDefaultTimeout(7000)
+    page.on('pageerror', error => unexpected.push(error.message))
+    await page.routeWebSocket('**/socket/**', () => {})
+    await page.route(url => url.origin === origin && (url.pathname === '/config.json' || url.pathname.startsWith('/api/')), async route => {
+      const url = new URL(route.request().url())
+      const send = (json, status = 200) => route.fulfill({ json, status })
+      if (url.pathname === '/config.json') return send({ apiToken: 'fixture', resourceLinkAllowedHosts: [] })
+      if (route.request().method() !== 'GET') {
+        writes.push(url.pathname)
+        return send({ error: 'not_expected' }, 500)
+      }
+      if (['/api/v1/actors', '/api/v1/chat/sessions', '/api/v1/chat/agents'].includes(url.pathname)) return send({ data: [] })
+      if (url.pathname !== '/api/v1/knowledge-library') {
+        unexpected.push(url.pathname)
+        return send({ error: 'not_expected' }, 500)
+      }
+      const { id, tab } = Object.fromEntries(url.searchParams)
+      if (!id) {
+        if (tab === 'skill') skillListQueries.push(url.search)
+        return send({ tab, records: tab === 'skill' && empty ? [] : records[tab], labels: [] })
+      }
+      if (id === gap.id && failGap) {
+        failGap = false
+        return send({ error: 'temporarily_unavailable' }, 503)
+      }
+      const detail = records[tab].find(record => record.id === id)
+      if (!detail) return send({ error: 'not_found' }, 404)
+      return send({ tab, detail, labels: tab === 'skill' ? [{ id: 'qa', name: '领域', value: '发布' }] : [], changes })
+    })
+    return page
+  }
+  const desktop = await makePage({ width: 1280, height: 900 })
+  const mobile = await makePage({ width: 390, height: 844 })
+  const main = page => page.getByRole('main')
+  const panel = page => page.locator('#workbench-context')
+  const toggle = page => page.locator('.workbench-panel-toggle')
+  const crumb = page => page.locator('.workbench-location-slot')
+  const capture = async (page, name) => {
+    if (process.env.WORKBENCH_SCREENSHOTS) await page.screenshot({
+      path: resolve(process.env.WORKBENCH_SCREENSHOTS, `rinto-191-${name}.png`), animations: 'disabled',
+    })
+  }
+  const exact = (scope, text) => scope.getByText(text, { exact: true })
+  const compare = page => main(page).locator('section').filter({ has: page.getByRole('heading', { name: /正文/ }) })
+  const assertPair = async (page, stacked) => {
+    const columns = compare(page)
+    await columns.nth(1).getByText('v4', { exact: true }).waitFor()
+    assert.match(await columns.nth(0).innerText(), /v2\s+发布前，须完成核心流程的回归测试。/)
+    assert.match(await columns.nth(1).innerText(), /v4\s+发布前，须完成全部用户流程的回归测试。/)
+    assert.equal(await main(page).locator('del').textContent(), '核心')
+    assert.match(await main(page).locator('ins').allTextContents().then(values => values.join('')), /全部用户/)
+    assert.equal(await main(page).getByText(/用户登录|待审提案/).count(), 0)
+    assert.equal(await main(page).getByText('发布前检查', { exact: true }).count(), 0)
+    assert.equal(await main(page).locator('[data-action-id="skill.confirm"]').count(), 0)
+    await exact(crumb(page), '来源核查：发布前检查').waitFor()
+    const [a, b] = await Promise.all([columns.nth(0).boundingBox(), columns.nth(1).boundingBox()])
+    assert(stacked ? a.x === b.x && b.y >= a.y + a.height : a.y === b.y && b.x >= a.x + a.width - 1)
+    assert(await main(page).evaluate(el => el.scrollWidth === el.clientWidth))
+  }
+
+  await desktop.goto(`${origin}/skills`)
+  await main(desktop).getByRole('link', { name: /发布前检查/ }).waitFor()
+  assert.deepEqual(await panel(desktop).getByRole('link').allTextContents(), ['习惯', '事实', '技能'])
+  assert.equal(await panel(desktop).getByRole('link', { name: '技能' }).getAttribute('aria-current'), 'page')
+  assert.equal(await main(desktop).getByRole('link').count(), 4)
+  await capture(desktop, 'desktop-list')
+  await main(desktop).getByRole('link', { name: /发布前检查/ }).press('Enter')
+  await exact(main(desktop), '2 项需复核').waitFor()
+  await exact(main(desktop), release.body).waitFor()
+  await main(desktop).locator('[data-action-id="skill.confirm"]').waitFor()
+  assert.equal(await main(desktop).getByRole('link', { name: release.artifact_ref }).count(), 0)
+  for (const text of ['来源审计', '变更记录', '领域 = 发布']) await exact(main(desktop), text).waitFor()
+  await panel(desktop).getByRole('link', { name: /发布说明归档.*已归档/ }).waitFor()
+  await panel(desktop).getByRole('link', { name: /上线复核人数/ }).waitFor()
+  assert.equal(await panel(desktop).getByRole('link').count(), 5)
+  assert.equal(await panel(desktop).getByRole('link').nth(1).getAttribute('href'), '/skills/release?source=regression')
+  await main(desktop).getByRole('link', { name: '查看差异' }).press('Enter')
+  await assertPair(desktop, false)
+  assert.equal(await main(desktop).getByRole('link', { name: '查看原习惯' }).getAttribute('href'), '/habits/regression?view=current')
+  await capture(desktop, 'desktop-comparison')
+  await panel(desktop).getByRole('link', { name: /发布说明归档/ }).click()
+  await main(desktop).getByRole('heading', { name: '发布说明归档' }).waitFor()
+  assert.equal(await compare(desktop).getByText('发布说明应保存到团队文档。').count(), 2)
+  assert.equal(await main(desktop).locator('del, ins').count(), 0)
+  assert.equal(await exact(main(desktop), '需复核').count(), 0)
+  assert.equal(await exact(panel(desktop), '需复核').count(), 2)
+  await panel(desktop).getByRole('link', { name: /上线复核人数/ }).click()
+  await exact(main(desktop), '缺少历史正文，无法对照').waitFor()
+  failGap = true
+  await desktop.reload()
+  await exact(main(desktop), 'HTTP 503 · temporarily_unavailable').waitFor()
+  assert.equal(await exact(main(desktop), '缺少历史正文，无法对照').count(), 0)
+  await main(desktop).getByRole('button', { name: '重试' }).click()
+  await exact(main(desktop), '缺少历史正文，无法对照').waitFor()
+  assert.equal(await compare(desktop).getByText('v2', { exact: true }).count(), 1)
+  assert.equal(await compare(desktop).getByText('上线至少由两人复核。').count(), 1)
+  assert.equal(await main(desktop).locator('del, ins').count(), 0)
+  await panel(desktop).getByRole('link', { name: '技能内容' }).click()
+  await exact(main(desktop), '2 项需复核').waitFor()
+  await main(desktop).locator('[data-action-id="skill.confirm"]').waitFor()
+  assert.equal(await exact(main(desktop), '待确认').count(), 1)
+  await crumb(desktop).getByRole('link', { name: '技能' }).click()
+  await main(desktop).getByRole('link', { name: /需求评审准备/ }).click()
+  await exact(panel(desktop), '暂无来源习惯').waitFor()
+  assert.equal(await main(desktop).getByRole('link', { name: '查看差异' }).count(), 0)
+  empty = true
+  await crumb(desktop).getByRole('link', { name: '技能' }).click()
+  await exact(main(desktop), '暂无正式 skill 记录').waitFor()
+  await panel(desktop).getByRole('link', { name: '事实' }).click()
+  await desktop.waitForURL('**/facts')
+
+  await mobile.goto(`${origin}/skills/release`)
+  await main(mobile).locator('[data-action-id="skill.confirm"]').waitFor()
+  await toggle(mobile).press('Enter')
+  const mobileSource = panel(mobile).getByRole('link', { name: /回归测试要求/ })
+  await mobileSource.waitFor()
+  await capture(mobile, 'mobile-drawer')
+  await mobileSource.press('Enter')
+  await panel(mobile).waitFor({ state: 'hidden' })
+  assert.equal(await toggle(mobile).getAttribute('aria-expanded'), 'false')
+  assert(await toggle(mobile).evaluate(el => el === document.activeElement))
+  await assertPair(mobile, true)
+  await capture(mobile, 'mobile-comparison')
+  await toggle(mobile).press('Enter')
+  await mobileSource.waitFor()
+  assert.equal(await mobileSource.getAttribute('aria-current'), 'page')
+  await mobile.keyboard.press('Escape')
+  await panel(mobile).waitFor({ state: 'hidden' })
+  assert(await toggle(mobile).evaluate(el => el === document.activeElement))
+  await mobile.goBack()
+  await main(mobile).locator('[data-action-id="skill.confirm"]').waitFor()
+  assert.equal(await toggle(mobile).getAttribute('aria-expanded'), 'false')
+  assert(skillListQueries.length > 0 && skillListQueries.every(query => query === '?tab=skill'))
+  assert.deepEqual(writes, [])
+  assert.deepEqual(unexpected, [])
+  console.log('PASS: Skill library, exact v2/v4, archive only, missing history, retry, read-only selection, keyboard and drawer')
+} finally {
+  await browser?.close()
+  await new Promise(done => {
+    server.httpServer.close(done)
+    server.httpServer.closeAllConnections()
+  })
+}
