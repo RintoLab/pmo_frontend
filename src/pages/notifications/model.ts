@@ -55,6 +55,6 @@ export function eventName(e: EventKey, t: (key: MessageKey) => string) {
     'gitea.workflow_run.started': 'notifications.giteaWorkflowStarted',
     'gitea.workflow_run.completed': 'notifications.giteaWorkflowCompleted',
   }
-  return keys[e.type] ? t(keys[e.type]) : e.type
+  return Object.hasOwn(keys, e.type) ? t(keys[e.type]) : e.type
 }
 export const blankRule = (): RuleInput => ({ name: '', enabled: true, events: [], targetIds: [] })

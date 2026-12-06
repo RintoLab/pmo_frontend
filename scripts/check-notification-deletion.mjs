@@ -76,7 +76,6 @@ try {
   const nav = page.getByRole('navigation', { name: '主导航' })
   const notifications = nav.getByRole('link', { name: '通知', exact: true })
   const path = page.getByRole('navigation', { name: '工作台路径' })
-  const tabs = main.getByRole('navigation', { name: '通知系统' })
   const dialog = page.getByRole('dialog')
   const flash = page.getByRole('contentinfo').getByRole('status')
   const button = (label, scope = main) => scope.getByRole('button', { name: label, exact: typeof label === 'string' })
@@ -109,7 +108,7 @@ try {
     assert.equal((await reads).status(), 200)
     await opener.waitFor({ state: 'detached' })
     await flash.getByText(`已删除「${name}」。`, { exact: true }).waitFor()
-    assert(await tabs.locator('[aria-current="page"]').evaluate(el => el === document.activeElement))
+    assert(await main.evaluate(el => document.activeElement?.matches('[tabindex="-1"]') && document.activeElement.contains(el.querySelector('h1'))))
   }
   const blocked = async (kind, name, id, screenshot) => {
     const opener = await openDeletion(kind, name)
@@ -129,7 +128,7 @@ try {
   assert.equal(await page.getByRole('navigation', { name: '设置', exact: true }).getByRole('link', { name: /通知/ }).count(), 0)
   await notifications.click()
   await page.waitForURL(`${origin}/notifications`)
-  await path.getByText('通知', { exact: true }).waitFor()
+  await path.getByRole('link', { name: '通知', exact: true }).waitFor()
   assert.equal(await path.getByText('设置', { exact: true }).count(), 0)
   assert.equal(await notifications.getAttribute('aria-current'), 'page')
   await button('删除规则：无历史的规则').waitFor()

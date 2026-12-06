@@ -23,6 +23,7 @@ export function Status({
   value:
     | TriggerSummary['state']
     | 'unknown'
+    | 'enabled'
     | 'disabled'
     | 'idle'
     | 'ready'
@@ -35,7 +36,7 @@ export function Status({
     <Badge
       className="rounded-full"
       variant={
-        ['succeeded', 'success', 'ready'].includes(value)
+        ['succeeded', 'success', 'ready', 'enabled'].includes(value)
           ? 'success'
           : ['partial', 'failed'].includes(value)
             ? 'danger'
