@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { archiveDocument, listDocuments, setDocumentPin } from '@/api/documents'
 import { listProjects } from '@/api/projects'
 import { ApiError } from '@/api/errors'
@@ -10,6 +10,7 @@ import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { PageHeader } from '@/components/PageHeader'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
+import { workbenchListState } from '@/components/layout/workbenchListReturn'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -96,6 +97,7 @@ export function DocumentListPage() {
   const flash = useFlash()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const listState = workbenchListState(useLocation())
   const scope = scopeFromSearch(searchParams.get('project'))
   const stage = stageFromSearch(
     searchParams.get('status') ?? searchParams.get('fleeting'),
@@ -457,6 +459,7 @@ export function DocumentListPage() {
                       >
                         <Link
                           to={`/documents/${doc.id}`}
+                          state={listState}
                           aria-label={`${documentTitle(doc)} · ${t(`docs.status.${doc.status}`)}`}
                           className="absolute inset-0 z-0 rounded-xl text-inherit no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-heading hover:no-underline"
                         />
@@ -611,7 +614,7 @@ export function DocumentListPage() {
         onClose={() => setImportOpen(false)}
         onImported={(document) => {
           setImportOpen(false)
-          navigate(`/documents/${document.id}`)
+          navigate(`/documents/${document.id}`, { state: listState })
         }}
       />
 

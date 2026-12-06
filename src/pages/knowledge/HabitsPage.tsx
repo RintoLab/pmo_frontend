@@ -99,7 +99,6 @@ function HabitRecord({ id }: { id: string }) {
 
   return (
     <div className="max-w-4xl space-y-5">
-      <LibraryPanel />
       <WorkbenchLocation ancestors={[{ label: t('knowledge.habits'), to: back }]} current={habit?.body.split('\n')[0].slice(0, 60) || t('knowledge.habit.detail')} />
       <BackLink to={back} />
       {query.status === 'loading' && <KnowledgeLoading />}
@@ -229,7 +228,6 @@ function SkillRecord({ id }: { id: string }) {
   const back = '/skills'
   return (
     <div className="max-w-4xl space-y-5">
-      <LibraryPanel />
       <WorkbenchLocation ancestors={[{ label: t('knowledge.skills'), to: back }]} current={skill?.name ?? id} />
       <BackLink to={back} />
       {query.status === 'loading' && <KnowledgeLoading />}

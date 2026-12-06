@@ -304,12 +304,9 @@ export function FactsPage() {
           />
         </>
       ) : id ? (
-        <>
-          <LibraryPanel />
-          {review !== null
-            ? <FactReview key={JSON.stringify([id, review])} id={id} revisionId={review} back={factsUrl(detail)} revisionUrl={revisionUrl} />
-            : <FactRecord key={JSON.stringify([id, evidence])} id={id} evidence={evidence} back={factListUrl(params)} revisionUrl={revisionUrl} />}
-        </>
+        review !== null
+          ? <FactReview key={JSON.stringify([id, review])} id={id} revisionId={review} back={factsUrl(detail)} listBack={factListUrl(params)} revisionUrl={revisionUrl} />
+          : <FactRecord key={JSON.stringify([id, evidence])} id={id} evidence={evidence} back={factListUrl(params)} revisionUrl={revisionUrl} />
       ) : <FactsLibrary />}
     </div>
   )

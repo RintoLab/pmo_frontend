@@ -47,6 +47,7 @@ import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
 import { DocumentAnnotationRail } from '@/components/docs/DocumentAnnotationRail'
 import { ConversationDock } from '@/components/chat/ConversationDock'
 import { WorkbenchLocation, WorkbenchStatusEnd } from '@/components/layout/WorkbenchNavigation'
+import { workbenchListReturn } from '@/components/layout/workbenchListReturn'
 import { ConversationChatPanel, type ConversationChatPanelHandle } from '@/components/chat/ConversationChatPanel'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
 import { MarkdownSummary } from '@/components/docs/MarkdownContent'
@@ -143,7 +144,8 @@ function detailString(details: unknown, key: string): string | null {
 export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPageProps = {}) {
   const { docId: routeDocId = '' } = useParams()
   const [searchParams] = useSearchParams()
-  const { key: locationKey } = useLocation()
+  const { key: locationKey, state: listState } = useLocation()
+  const listBack = workbenchListReturn('/documents', listState)
   const docId = forcedDocId || routeDocId
   const isDemo = isDemoAnnotationDoc(docId)
   const { t, locale } = useI18n()
@@ -157,7 +159,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
 
   function openProposalReview(proposalId?: string | null) {
     const query = proposalId ? `?proposal=${encodeURIComponent(proposalId)}` : ''
-    navigate(`/documents/${encodeURIComponent(docId)}/review${query}`)
+    navigate(`/documents/${encodeURIComponent(docId)}/review${query}`, { state: listState })
   }
 
   const docQuery = useAsync(
@@ -1295,6 +1297,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   if (docQuery.status === 'loading' && !doc) {
     return (
       <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+        {!isDemo && <WorkbenchLocation ancestors={[{ label: t('nav.documents'), to: listBack }]} current={docId} />}
         <Spinner />
       </div>
     )
@@ -1303,10 +1306,11 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   if ((docQuery.error && !doc) || !doc) {
     return (
       <div className="mx-auto w-full max-w-[1360px] px-5 pt-7">
+        {!isDemo && <WorkbenchLocation ancestors={[{ label: t('nav.documents'), to: listBack }]} current={docId} />}
         <Alert variant="error" title={t('common.loadFailed')}>
           {docQuery.error?.summary}
           <div className="mt-2 flex gap-2">
-            <Link to="/documents" className="underline">
+            <Link to={listBack} className="underline">
               {t('common.backToList')}
             </Link>
           </div>
@@ -1345,8 +1349,8 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
       <WorkbenchLocation ancestors={isDemo ? [] : [
-        { label: t('nav.documents'), to: '/documents' },
-        ...(reviewMode ? [{ label: title, to: `/documents/${docId}` }] : []),
+        { label: t('nav.documents'), to: listBack },
+        ...(reviewMode ? [{ label: title, to: `/documents/${docId}`, state: listState }] : []),
       ]} current={reviewMode ? t('proposal.review.title') : title} />
       {(!reviewMode || isDemo) && (
         <WorkbenchStatusEnd>
@@ -1367,7 +1371,7 @@ export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPagePr
           baseRevisionId={proposalReviewRevisionId}
           documentTitle={title}
           onOpenChange={(open) => {
-            if (!open) navigate(`/documents/${encodeURIComponent(docId)}`)
+            if (!open) navigate(`/documents/${encodeURIComponent(docId)}`, { state: listState })
           }}
           onStage={handleStageProposal}
           onAdopt={handleAdoptProposal}

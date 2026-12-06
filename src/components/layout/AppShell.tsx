@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Bell, BookOpen, CalendarDays, Files, Filter, Layers, MessagesSquare, PanelLeft, PanelLeftClose, PanelsTopLeft, Settings } from 'lucide-react'
+import { Bell, BookOpen, CalendarDays, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
@@ -32,6 +32,15 @@ function isDocumentWorkspacePath(pathname: string): boolean {
   return segments.length === 1 || (segments.length === 2 && segments[1] === 'review')
 }
 
+// Match the drawer breakpoint in workbench.css.
+const drawerMedia = '(max-width: 640px)'
+function subscribeToDrawerMedia(callback: () => void) {
+  const media = window.matchMedia(drawerMedia)
+  media.addEventListener('change', callback)
+  return () => media.removeEventListener('change', callback)
+}
+const isDrawerViewport = () => window.matchMedia(drawerMedia).matches
+
 export function AppShell() {
   const chatRef = useRef<ChatWindowHandle>(null)
   const [chatOpen, setChatOpen] = useState(false)
@@ -51,15 +60,17 @@ export function AppShell() {
   const isFullBleed = isRequirementList || isRequirementDetail || isDocumentWorkspacePath(pathname) || pathname === '/conversations'
   const label = t(isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
-  const [desktopPanel, setDesktopPanel] = useState<boolean | null>(null)
-  const hasRouteMenu = isRequirementList || isRequirementDetail || destination?.to === '/habits' || isSettings || isPlanning || pathname === '/documents' || destination?.to === '/worksets'
-  const desktopOpen = hasRouteMenu && desktopPanel !== false
-  const panelLabel = isRequirementList ? t('requirements.workbench.browser') : isRequirementDetail ? t('requirements.meta.title') : label
-  const [mobilePanelPath, setMobilePanelPath] = useState<string | null>(null)
-  const mobileOpen = mobilePanelPath === pathname
-  const mobileToggle = useRef<HTMLButtonElement>(null)
-  const desktopToggle = useRef<HTMLButtonElement>(null)
-  const panelHeading = useRef<HTMLHeadingElement>(null)
+  const narrow = useSyncExternalStore(subscribeToDrawerMedia, isDrawerViewport, () => false)
+  const [hasPanel, setHasPanel] = useState(false)
+  const [desktopPreference, setDesktopPreference] = useState(true)
+  const [drawerPath, setDrawerPath] = useState<string | null>(null)
+  const desktopOpen = hasPanel && desktopPreference
+  const mobileOpen = hasPanel && narrow && drawerPath === pathname
+  const panelOpen = narrow ? mobileOpen : desktopOpen
+  const toggleLabel = t(panelOpen ? 'nav.context.hide' : 'nav.context.show')
+  const PanelIcon = panelOpen ? PanelLeftClose : PanelLeftOpen
+  const panelToggle = useRef<HTMLButtonElement>(null)
+  const topbar = useRef<HTMLElement>(null)
   const contextPanel = useRef<HTMLElement>(null)
   const [panel, setPanel] = useState<HTMLDivElement | null>(null)
   const [status, setStatus] = useState<HTMLDivElement | null>(null)
@@ -68,45 +79,37 @@ export function AppShell() {
   const [statusEnd, setStatusEnd] = useState<HTMLDivElement | null>(null)
 
   const dismissMobilePanel = useCallback(() => {
-    if (mobilePanelPath === null || !window.matchMedia('(max-width: 640px)').matches) return
-    setMobilePanelPath(null)
-    const toggle = mobileToggle.current
-    // Let the selected control finish its native activation before returning focus.
-    requestAnimationFrame(() => {
-      const active = document.activeElement
-      if (toggle?.isConnected && toggle.getAttribute('aria-expanded') === 'false' &&
-          (active === document.body || contextPanel.current?.contains(active))) {
-        toggle.focus()
-      }
-    })
-  }, [mobilePanelPath])
+    if (!mobileOpen) return
+    setDrawerPath(null)
+    const active = document.activeElement
+    if (active === document.body || contextPanel.current?.contains(active)) {
+      panelToggle.current?.focus({ preventScroll: true })
+    }
+  }, [mobileOpen])
 
-  function toggleDesktopPanel() {
-    setDesktopPanel(!desktopOpen)
-    desktopToggle.current?.focus()
-  }
+  // A return to the old route (or a resize back to mobile) must not reopen a drawer.
+  useLayoutEffect(() => {
+    if (!mobileOpen) setDrawerPath(null)
+  }, [mobileOpen])
 
-  useEffect(() => {
-    setMobilePanelPath(null)
-  }, [pathname])
+  useLayoutEffect(() => {
+    if (mobileOpen) contextPanel.current?.focus({ preventScroll: true })
+  }, [mobileOpen])
 
   useEffect(() => {
     if (!mobileOpen) return
-    panelHeading.current?.focus()
     function onEscape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      if (!(event.target instanceof Node) || !contextPanel.current?.contains(event.target)) return
-      if (!window.matchMedia('(max-width: 640px)').matches) return
-      dismissMobilePanel()
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      const target = event.target
+      if (!(target instanceof Node) || (target !== document.body &&
+        !contextPanel.current?.contains(target) && !topbar.current?.contains(target))) return
       event.preventDefault()
+      setDrawerPath(null)
+      panelToggle.current?.focus({ preventScroll: true })
     }
     window.addEventListener('keydown', onEscape)
     return () => window.removeEventListener('keydown', onEscape)
-  }, [mobileOpen, dismissMobilePanel])
-
-  useEffect(() => {
-    if (desktopPanel && document.activeElement === desktopToggle.current) panelHeading.current?.focus()
-  }, [desktopPanel])
+  }, [mobileOpen])
 
   return (
     <DocReaderSettingsProvider>
@@ -114,12 +117,12 @@ export function AppShell() {
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
             <WorkbenchContext value={{
-              panel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, dismissMobilePanel,
+              panel, setHasPanel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, dismissMobilePanel,
             }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
-                    <NavLink to="/" aria-label={t('nav.home')} title={t('nav.home')} className="workbench-activity-item workbench-topbar min-h-0 shrink-0 flex-row gap-1 border-b border-border">
+                    <NavLink to="/" aria-label={t('nav.home')} title={t('nav.home')} className="workbench-activity-item workbench-topbar min-h-0 shrink-0 flex-row gap-1 shadow-[inset_0_-1px_0_var(--border)]">
                       <span className="rounded-[4px] border border-input bg-card p-1 font-mono text-[10px] font-semibold text-heading">PM</span>
                       <span>{t('nav.home')}</span>
                     </NavLink>
@@ -139,39 +142,27 @@ export function AppShell() {
                     </div>
                   </aside>
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                    <header className="workbench-topbar flex shrink-0 items-center gap-1 border-b border-border bg-muted px-2">
-                      <div className="min-w-0 flex-1">
+                    <header ref={topbar} className="workbench-topbar flex shrink-0 items-center gap-0.5 bg-muted pr-2 pl-0.5 shadow-[inset_0_-1px_0_var(--border)]">
+                      {hasPanel && <button ref={panelToggle} type="button" className="workbench-icon workbench-panel-toggle shrink-0"
+                        aria-expanded={panelOpen} aria-controls="workbench-context" title={toggleLabel} aria-label={toggleLabel}
+                        onClick={() => {
+                          if (!narrow) setDesktopPreference(!desktopOpen)
+                          else if (mobileOpen) dismissMobilePanel()
+                          else setDrawerPath(pathname)
+                        }}><PanelIcon aria-hidden /></button>}
+                      <div className={cn('min-w-0 flex-1', !hasPanel && 'pl-1.5')}>
                         <div ref={setTrail} className="workbench-location-slot" />
                         <div className="workbench-location-fallback"><WorkbenchTrail current={label} /></div>
                       </div>
-                      {hasRouteMenu && <div className="flex shrink-0">
-                        <button ref={desktopToggle} type="button" className="workbench-icon max-[640px]:hidden" aria-expanded={desktopOpen}
-                          title={t(desktopOpen ? 'nav.context.hide' : 'nav.context.show')} aria-label={t(desktopOpen ? 'nav.context.hide' : 'nav.context.show')}
-                          aria-controls="workbench-context" onClick={toggleDesktopPanel}><PanelLeft aria-hidden /></button>
-                        <button ref={mobileToggle} type="button" className="workbench-icon min-[641px]:hidden" aria-expanded={mobileOpen}
-                          title={t(isRequirementList ? 'requirements.list.filters' : isWorksetList ? 'nav.filters' : 'nav.context')} aria-label={t(isRequirementList ? 'requirements.list.filters' : isWorksetList ? 'nav.filters' : 'nav.context')}
-                          aria-controls="workbench-context" onClick={() => mobileOpen ? dismissMobilePanel() : setMobilePanelPath(pathname)}>
-                          {isWorksetList || isRequirementList ? <Filter aria-hidden /> : <PanelLeft aria-hidden />}
-                        </button>
-                      </div>}
                     </header>
                     <div className="relative flex min-h-0 min-w-0 flex-1">
-                      {mobileOpen && <div aria-hidden className="absolute inset-0 z-19 bg-black/30 min-[641px]:hidden" onClick={dismissMobilePanel} />}
-                      <aside ref={contextPanel} id="workbench-context" aria-label={t('nav.context')}
-                        className={cn('workbench-context min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-card',
-                          mobileOpen ? 'flex' : 'hidden', desktopOpen ? 'min-[641px]:flex' : 'min-[641px]:hidden',
-                        )}>
-                        <div className="flex min-h-9 shrink-0 items-center justify-between gap-1 border-b border-border px-3">
-                          <h2 ref={panelHeading} tabIndex={-1} className="truncate font-sans text-[13px] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{panelLabel}</h2>
-                          <button type="button" className="workbench-icon shrink-0" title={t('nav.context.hide')} aria-label={t('nav.context.hide')}
-                            onClick={() => {
-                              if (window.matchMedia('(max-width: 640px)').matches) dismissMobilePanel()
-                              else toggleDesktopPanel()
-                            }}><PanelLeftClose aria-hidden /></button>
-                        </div>
+                      {mobileOpen && <div aria-hidden className="absolute inset-0 z-19 bg-black/30" onClick={dismissMobilePanel} />}
+                      <aside ref={contextPanel} id="workbench-context" aria-label={t('nav.context')} tabIndex={-1}
+                        className={cn('workbench-context min-h-0 shrink-0 overflow-y-auto border-r border-border bg-card focus:outline-none',
+                          !panelOpen && 'hidden')}>
                         <div ref={setPanel} />
                       </aside>
-                      <main className={cn('min-h-0 min-w-0 flex-1', isFullBleed ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+                      <main inert={mobileOpen} className={cn('min-h-0 min-w-0 flex-1', isFullBleed ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
                         {isFullBleed || isWorksetList ? <Outlet /> : (
                           <div className={cn('min-w-0 px-3 pt-4 sm:px-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
                             <Outlet />

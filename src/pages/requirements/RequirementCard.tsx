@@ -7,6 +7,7 @@ import { archiveRequirement, getRequirement, getRequirementById, updateRequireme
 import { useRequirementCards, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
 import { useConversationLauncher, useConversationOpen } from '@/hooks/ConversationLauncherContext'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
+import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { Modal } from '@/components/ui/modal'
 import { Alert } from '@/components/ui/alert'
 import { useFlash } from '@/components/ui/flashContext'
@@ -188,6 +189,7 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
   </Alert> : null
 
   if (!query.data && page) return <div className="space-y-3 p-5">
+    <WorkbenchLocation current={title || t('requirements.title')} onWorkspaceSelect={page.onBack} />
     <Button variant="ghost" onClick={page.onBack}><ArrowLeft aria-hidden className="size-4" />{t('requirements.back')}</Button>
     {errorPanel ?? <Spinner />}
   </div>

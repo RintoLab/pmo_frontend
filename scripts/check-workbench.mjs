@@ -108,7 +108,7 @@ try {
   await screenshot('workbench-dark-1440')
 
   assert.equal(await icons.getByRole('button', { name: 'Projects', exact: true }).count(), 0)
-  await page.getByRole('button', { name: 'Hide context panel', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Hide context panel', exact: true }).click()
   await contextPanel.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: 'Show context panel' }).click()
   await contextPanel.waitFor()
@@ -278,7 +278,7 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 })
   await noPlanningOverflow()
-  const planningMenuButton = page.getByRole('button', { name: 'Context panel', exact: true })
+  const planningMenuButton = page.getByRole('button', { name: /^(Show|Hide) context panel$/ })
   await planningMenuButton.click()
   await planningTab('Iteration board').waitFor()
   await screenshot('planning-menu-390')

@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react'
-import { Link, NavLink, useNavigate, useParams } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Archive, Check, FileText, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, createWorksetDocument, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
@@ -7,6 +7,7 @@ import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
+import { workbenchListReturn } from '@/components/layout/workbenchListReturn'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -37,6 +38,8 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const navigate = useNavigate()
+  const { state: listState } = useLocation()
+  const listBack = workbenchListReturn('/worksets', listState)
   const query = useAsync(async (signal) => (await getWorkset(worksetId, signal)).data, [worksetId])
   const [editing, setEditing] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -69,9 +72,12 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     } finally { setBusy(false) }
   }
 
-  if (!workset) return query.error
-    ? <Alert variant="error">{query.error.summary}<Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
-    : <Spinner />
+  if (!workset) return <>
+    <WorkbenchLocation ancestors={[{ label: t('worksets.title'), to: listBack }]} current={worksetId} />
+    {query.error
+      ? <Alert variant="error">{query.error.summary}<Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
+      : <Spinner />}
+  </>
 
   const overviewPath = `/draft-books/${encodeURIComponent(worksetId)}`
   const worksetPath = `/worksets/${worksetId}`
@@ -82,12 +88,12 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
 
   return <div className="flex flex-col gap-5">
     <WorkbenchLocation ancestors={[
-      { label: t('worksets.title'), to: '/worksets' },
-      { label: workset.title, to: overviewPath },
+      { label: t('worksets.title'), to: listBack },
+      { label: workset.title, to: overviewPath, state: listState },
     ]} current={prototypeId ? selected?.title ?? t('prototypes.title') : documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')} />
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0 flex-1">
-        {!workbench && <div className="mb-2 text-sm text-muted-foreground"><Link to="/worksets">{t('worksets.title')}</Link></div>}
+        {!workbench && <div className="mb-2 text-sm text-muted-foreground"><Link to={listBack}>{t('worksets.title')}</Link></div>}
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="min-w-0 break-words text-2xl font-semibold">{workset.title}</h1>
           <Badge variant={workset.status === 'completed' ? 'success' : 'accent'}>{t(`worksets.status.${workset.status}`)}</Badge>
@@ -102,7 +108,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     </header>
     {query.error ? <Alert variant="error">{query.error.summary}</Alert> : null}
     {workset.archived_at ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
-    <WorkbenchPanel>
+    {(!workbench || (!documentId && !prototypeId)) && <WorkbenchPanel>
       <div className="flex flex-col gap-1 p-2">
         <NavLink end to={overviewPath} className="workbench-filter" onClick={documentMenuClick}>{t('worksets.overview')}</NavLink>
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2 pt-2">
@@ -111,7 +117,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
             onClick={() => { setTitle(''); setError(''); setCreating(true) }}><Plus aria-hidden className="size-4" /></Button>
         </div>
         <nav aria-label={t('worksets.documents')} className="flex flex-col gap-0.5">
-          {workset.documents.map((doc) => <NavLink key={doc.id} to={`${worksetPath}/documents/${doc.id}`} className="workbench-filter" onClick={documentMenuClick}>
+          {workset.documents.map((doc) => <NavLink key={doc.id} to={`${worksetPath}/documents/${doc.id}`} state={listState} className="workbench-filter" onClick={documentMenuClick}>
             <FileText aria-hidden /><span className="min-w-0 break-words">{doc.title}</span>
           </NavLink>)}
         </nav>
@@ -121,16 +127,16 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
           <Button size="icon" variant="ghost" aria-label={t('prototypes.new')} title={t('prototypes.new')} disabled={!!workset.archived_at} onClick={() => setNewPrototype(true)}><Plus aria-hidden className="size-4" /></Button>
         </div>
         <nav aria-label={t('prototypes.title')} className="flex flex-col gap-0.5">
-          {prototypes.data?.map(item => <NavLink key={item.id} to={`${worksetPath}/prototypes/${item.id}`} className="workbench-filter" onClick={documentMenuClick}>
+          {prototypes.data?.map(item => <NavLink key={item.id} to={`${worksetPath}/prototypes/${item.id}`} state={listState} className="workbench-filter" onClick={documentMenuClick}>
             <FileText aria-hidden /><span className="min-w-0 break-words">{item.title}</span>
           </NavLink>)}
           {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
           {prototypes.status === 'success' && !prototypes.data.length && <p className="p-2 text-muted-foreground">{t('prototypes.empty')}</p>}
         </nav>
       </div>
-    </WorkbenchPanel>
+    </WorkbenchPanel>}
     {prototypeId ? selected ? <PrototypePanel key={selected.id} book={worksetId} prototype={selected} archived={!!workset.archived_at}
-      onAppended={prototypes.reload} onClose={() => navigate(overviewPath)} />
+      onAppended={prototypes.reload} onClose={() => navigate(overviewPath, { state: listState })} />
       : prototypes.status === 'loading' ? <Spinner /> : <Alert>{prototypes.error?.summary ?? t('prototypes.missing')}</Alert>
       : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
@@ -138,7 +144,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       onClose={() => setNewPrototype(false)} onSaved={item => {
         setNewPrototype(false)
         void prototypes.reload()
-        navigate(`${worksetPath}/prototypes/${item.id}`)
+        navigate(`${worksetPath}/prototypes/${item.id}`, { state: listState })
       }} />}
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }} /> : null}
@@ -152,7 +158,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
           const { data } = await createWorksetDocument(worksetId, { title: title.trim(), markdown: '' })
           setCreating(false)
           await query.reload()
-          navigate(`/worksets/${worksetId}/documents/${data.id}?edit=true`)
+          navigate(`/worksets/${worksetId}/documents/${data.id}?edit=true`, { state: listState })
         } catch (err) { setError(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
         finally { setBusy(false) }
       }}>

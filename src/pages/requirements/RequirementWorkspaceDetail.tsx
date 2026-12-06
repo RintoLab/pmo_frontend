@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, BookOpen, FileText, GitBranch, Link2, TriangleAlert } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
@@ -31,6 +31,8 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
   const reader = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const viewHeading = useRef<HTMLHeadingElement>(null)
+  const focusAfterDrawer = useRef(false)
+  const mobilePanelOpen = workbench?.mobilePanelOpen
   const { title: name } = requirement
   const sectionLabel = t(section === 'description' ? 'requirements.form.description' : section === 'gaps' ? 'requirements.workbench.unestimatedLeaves'
     : section === 'children' ? 'requirements.children.title' : section === 'documents' ? 'requirements.documents.title' : 'requirements.workbench.related')
@@ -39,11 +41,20 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
     const target = initialSection === 'gaps' ? viewHeading.current : heading.current
     target?.focus({ preventScroll: true })
   }, [requirement.id, initialSection])
+  useLayoutEffect(() => {
+    if (!mobilePanelOpen && focusAfterDrawer.current) {
+      focusAfterDrawer.current = false
+      viewHeading.current?.focus({ preventScroll: true })
+    }
+  }, [mobilePanelOpen])
   function select(next: Section) {
     setSection(next)
-    workbench?.dismissMobilePanel()
     if (reader.current) reader.current.scrollTop = 0
-    viewHeading.current?.focus({ preventScroll: true })
+    // The reader is inert until the narrow drawer has closed.
+    if (mobilePanelOpen) {
+      focusAfterDrawer.current = true
+      workbench?.dismissMobilePanel()
+    } else viewHeading.current?.focus({ preventScroll: true })
   }
   const entries = [
     { id: 'description', icon: BookOpen, label: t('requirements.form.description') },
@@ -53,7 +64,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
   ] as const
 
   return <>
-    <WorkbenchLocation ancestors={[]} current={name} />
+    <WorkbenchLocation current={name} onWorkspaceSelect={onBack} />
     <WorkbenchPanel>
       <section aria-label={t('requirements.meta.title')} className="space-y-2 border-b border-border px-3 py-3">
         {title}
