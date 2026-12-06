@@ -4,11 +4,15 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { chromium } from 'playwright-core'
+import { resolve } from 'node:path'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { createServer } from 'vite'
 
 const html = `<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { WorkbenchContext } from '/src/components/layout/WorkbenchContext.ts';
 import { BrowserRouter } from 'react-router-dom';
 import { PlanningPage } from '/src/pages/planning/PlanningPage.tsx';
 import { FlashProvider, FlashViewport } from '/src/components/ui/flash.tsx';
@@ -19,18 +23,22 @@ import '/src/index.css';
 const locale = new URLSearchParams(location.search).get('locale') || 'zh-CN';
 setActiveLocale(locale);
 const h = React.createElement;
+const rail = document.createElement('div'); rail.style.cssText = 'position:fixed;inset:0 auto 36px 0;width:240px;overflow:auto'; document.body.append(rail);
+const context = { panel: rail, setHasPanel() {}, dismissMobilePanel() {}, showPanel() {} };
 createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
   h(I18nContext.Provider, {value: {locale, setLocale() {}, t: (key, params) => translate(locale, key, params)}},
-    h(FlashProvider, null, h(RequirementCardsProvider, null, h('main', null, h(PlanningPage))),
+    h(FlashProvider, null, h(RequirementCardsProvider, null, h(WorkbenchContext.Provider, { value: context }, h('main', {style:{marginLeft:'248px'}}, h(PlanningPage)))),
       h('footer', {className: 'workbench workbench-status fixed inset-x-0 bottom-0 flex'}, h(FlashViewport))))));
 </script></body></html>`
 const server = await createServer({
-  mode: 'test',
+  configFile: false, cacheDir: 'node_modules/.vite-planning-drag',
+  resolve: { alias: { '@': resolve('src') } },
   server: { host: '127.0.0.1', port: 0, open: false },
-  plugins: [{
+  plugins: [react(), tailwindcss(), {
     name: 'planning-browser-check',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
+        if (req.url === '/config.json') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ resourceLinkAllowedHosts: [] })) }
         if (!req.url?.startsWith('/planning-check')) return next()
         res.setHeader('Content-Type', 'text/html')
         res.end(await server.transformIndexHtml('/planning-check', html))
@@ -103,6 +111,7 @@ try {
       }
       reads.push(path + url.search)
       if (path === '/requirements') return reply({ data: requirements })
+      if (path === '/requirements/label-candidates') return reply({ data: [] })
       if (path === '/projects') return reply({ data: [project, otherProject] })
       if (path === '/tasks') return reply({ data: rows.filter((row) => Boolean(row.planned_start_on) === (url.searchParams.get('scheduled') === 'true')) })
       if (path.endsWith('/dependencies')) return reply({ data: { depends_on: [], dependents: [] } })
@@ -176,7 +185,7 @@ try {
     await s.drag(s.header('Leaf'), s.backlog)
     assert.equal(s.writes.length, 0)
     s.release()
-    await s.header('Leaf').dragTo(s.day)
+    await s.header('Leaf').dragTo(s.day, { sourcePosition: { x: 5, y: 5 } })
     await s.page.getByText('Added 2 tasks to the schedule.', { exact: true }).waitFor()
     assert.deepEqual(s.writes[0], { path: '/requirements/Leaf/schedule', method: 'POST', body: { planned_start_on: '2026-10-21' } })
     assert.equal(s.rows().find((row) => row.id === 'Sibling task').planned_start_on, null)
@@ -207,7 +216,7 @@ try {
   {
     const s = await scenario({ mode: 'task-conflict', locale: 'en-US', viewport: { width: 390, height: 844 } })
     await s.expand('Parent'); await s.expand('Child'); await s.expand('Leaf')
-    await s.group('Leaf').locator('article').filter({ hasText: /^Estimated/ }).getByRole('button').click()
+    await s.group('Leaf').locator('article').filter({ hasText: /^Estimated/ }).getByRole('button', { name: /Estimated/ }).click()
     const dialog = s.page.getByRole('dialog')
     await dialog.getByRole('button', { name: /Current plan/ }).click()
     const date = s.page.locator('input[type="date"]')
@@ -254,7 +263,7 @@ try {
     await s.expand('Parent'); await s.expand('Child'); await s.expand('Leaf')
     if (process.env.PLANNING_SCREENSHOT) await s.page.screenshot({ path: process.env.PLANNING_SCREENSHOT, fullPage: true })
     const card = s.group('Leaf').locator('article').filter({ hasText: /^Estimated/ })
-    await card.getByRole('button').click()
+    await card.getByRole('button', { name: /Estimated/ }).click()
     await s.page.getByRole('dialog').waitFor()
     assert(new URL(s.page.url()).searchParams.get('task') === 'Estimated')
     await s.page.keyboard.press('Escape')
@@ -266,14 +275,10 @@ try {
     await s.drag(scheduled, s.backlog)
     await s.page.locator('aside article').filter({ hasText: /^Estimated/ }).waitFor()
     assert.deepEqual(s.writes[1], { path: '/tasks/Estimated', method: 'PATCH', body: { planned_start_on: null } })
-    const filter = s.page.getByRole('button', { name: '筛选 Backlog 项目' })
-    await filter.click()
-    await s.page.getByRole('menuitemradio', { name: 'Beta', exact: true }).click()
-    await s.group('Parent').waitFor({ state: 'hidden' })
-    await s.group('Other').waitFor()
+    assert.equal(await s.page.getByRole('button', { name: '筛选 Backlog 项目' }).count(), 0)
     assert.equal(s.errors.length, 0, s.errors.join('\n'))
     await s.page.close()
-    console.log('PASS expanded task drag, details, return to backlog and project filter')
+    console.log('PASS expanded task drag, details, return to backlog without project filtering')
   }
 } finally {
   await browser?.close()
