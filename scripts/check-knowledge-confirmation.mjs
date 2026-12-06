@@ -22,22 +22,38 @@ const fact = (id, subject, current, pending) => ({ id, subject, applies_to: '0.8
   current_revision_id: current?.id ?? null, current, pending, history: [], archived_at: null, archived_by: null })
 const first = fact('first', 'First registration example', null, [revision('F')])
 const parallel = fact('parallel', 'Parallel correction example', revision('A', null, 'current'), [revision('B', 'A')])
-parallel.history.push(revision('H', null, 'historical'))
+Object.assign(parallel.pending[0], { proposed_at: '2026-11-29T06:40:00.000300Z' })
+parallel.history.push(
+  { ...revision('H', null, 'historical'), proposed_at: '2026-11-29T06:39:00.000000Z' },
+  { ...revision('J', 'A', 'rejected'), proposed_at: '2026-11-29T06:40:00.000100Z' },
+)
 const latest = revision('A-prime', 'A')
 // These are occurrence snapshots from two deliveries. Open the newer notification first.
 const notice = rev => ({ fact_id: parallel.id, revision_id: rev, current_revision_id: 'A', pending_revision_id: rev })
 const noticePath = ({ fact_id, revision_id }) => `/facts?${new URLSearchParams({ fact: fact_id, review: revision_id })}`
 const classifications = { current: 'current_confirmed', pending: 'current_pending', historical: 'historical_confirmed', stale: 'superseded', rejected: 'rejected' }
-const explorationKeys = new Set()
-let explorationResponseLost = true
 const archived = { ...fact('archived', 'Archived fact with no current', null, []), archived_at: time, history: [revision('D', null, 'stale')] }
+const habitVersion = (id, content_seq, state, base = null, extra = {}) => ({
+  ...revision(id, base, state), revision_id: id, body: 'Preserve the reasoning behind the decision.',
+  content_seq, classification: classifications[state], subject: '', evidence: null, applies_to: null, ...extra,
+})
+const hBase = habitVersion('base', 2, 'current', null, { evidence: 'Original guidance', proposed_at: '2026-11-29T06:40:00.000000Z' })
+const hCandidate = habitVersion('candidate', 4, 'pending', 'base', { evidence: 'Updated guidance', applies_to: 'Desktop only', proposed_at: '2026-11-29T06:40:00.000300Z' })
+const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, reference: 'RECORD-LEVEL-ONLY',
+  current_revision_id: 'base', pending_revision_id: 'candidate', revisions: [hCandidate,
+    habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
+    habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
+Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
 const binding = new Set([habit.id, first.id, parallel.id, archived.id])
-const records = { habit: [habit], fact: [first, parallel, archived], skill: [skill] }
+const records = { habit: [habit, activeHabit], fact: [first, parallel, archived], skill: [skill] }
 const requests = []
 const posts = []
+const explorationKeys = new Set()
+const explorationPosts = []
 const unexpected = []
 let origin
-let rejectHabit = true
+let explorationResponseLost = true
+let refuseHabit = true
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, origin)
@@ -56,34 +72,58 @@ const server = createServer(async (req, res) => {
       const buffers = []
       for await (const data of req) buffers.push(data)
       const body = JSON.parse(Buffer.concat(buffers))
-      const m = /^\/api\/v1\/(habit|fact|skill)s\/([^/]+)\/(confirm|reject|explorations)$/.exec(path)
-      assert(m, 'Only review may write')
+      const exploration = /^\/api\/v1\/(habit|fact)s\/([^/]+)\/exploration-requests$/.exec(path)
+      if (exploration) {
+        assert.deepEqual(Object.keys(body).sort(), ['guidance', 'request_id', 'target_actor_id'])
+        assert.match(body.request_id, /^[a-f0-9-]{36}$/)
+        assert.equal(body.target_actor_id, 'enabled-agent')
+        explorationPosts.push([exploration[1], exploration[2], body])
+        explorationKeys.add(body.request_id)
+        if (explorationResponseLost) {
+          explorationResponseLost = false
+          return send(503, { error: 'unavailable' })
+        }
+        return send(200, { status: 'submitted', receipt_id: 'exploration-receipt' })
+      }
+      const habitDecision = /^\/api\/v1\/habits\/([^/]+)\/revisions\/([^/]+)\/(confirm|reject)$/.exec(path)
+      if (habitDecision) {
+        const [, id, rid, action] = habitDecision
+        const record = records.habit.find(r => r.id === id)
+        posts.push(['habit', id, rid, body, action])
+        assert.equal(id, activeHabit.id)
+        assert.equal(record.pending_revision_id, rid)
+        if (refuseHabit) {
+          refuseHabit = false
+          return send(401, { error: 'unauthorized' })
+        }
+        const response = { habit_id: id, revision_id: rid }
+        const target = record.revisions.find(r => r.revision_id === rid)
+        record.pending_revision_id = null
+        if (action === 'reject') {
+          assert.deepEqual(body, {})
+          Object.assign(target, { classification: 'rejected', state: 'rejected' })
+          return send(200, { ...response, status: 'rejected' })
+        }
+        assert.deepEqual(body, { expected_current_revision_id: record.current_revision_id })
+        const old = record.revisions.find(r => r.revision_id === record.current_revision_id)
+        Object.assign(old, { classification: 'historical_confirmed', state: 'historical' })
+        Object.assign(target, { classification: 'current_confirmed', state: 'current', confirmed_at: time })
+        record.current_revision_id = rid
+        return send(200, { ...response, status: 'confirmed', current_revision_id: rid })
+      }
+      const m = /^\/api\/v1\/(fact|skill)s\/([^/]+)\/(confirm|reject)$/.exec(path)
+      assert(m, 'Only the specified review and exploration actions may write')
       const [, tab, id, action] = m
-      assert(tab === 'fact' || action === 'confirm')
       assert.equal(req.headers['x-rinto-approval-signature'], undefined)
       assert.equal(req.headers.cookie, undefined)
       posts.push([tab, id, body, ...(action === 'confirm' ? [] : [action])])
       const record = records[tab].find(record => record.id === id)
-      if (tab === 'habit' && rejectHabit) {
-        rejectHabit = false
-        return send(401, { error: 'unauthorized' })
-      }
       if (tab === 'fact') {
         const candidate = record.pending[0]
         if (candidate?.id !== body.revision_id || (action === 'confirm' && record.current_revision_id !== body.expected_current_revision_id)) {
           return send(409, { error: 'fact_revision_conflict' })
         }
         const target = { fact_id: id, revision_id: candidate.id }
-        if (action === 'explorations') {
-          assert.equal(body.question, 'What supports this claim?')
-          assert.match(body.request_id, /^[a-f0-9-]{36}$/)
-          explorationKeys.add(body.request_id)
-          if (explorationResponseLost) {
-            explorationResponseLost = false
-            return send(503, { error: 'unavailable' })
-          }
-          return send(200, { ...target, exploration_request_id: 'exploration-fixture' })
-        }
         record.pending = []
         if (action === 'reject') {
           record.history.push({ ...candidate, state: 'rejected' })
@@ -95,21 +135,26 @@ const server = createServer(async (req, res) => {
         return send(200, { ...target, current_revision_id: candidate.id, status: 'confirmed' })
       }
       if (record.content_seq !== body.expected_content_seq) return send(409, { error: 'knowledge_content_conflict' })
-      const already = Boolean(record.approved || record.confirmed_at)
-      if (tab === 'habit') record.confirmed_at = time
-      else Object.assign(record, { approved: true, approved_at: time })
-      return send(200, { [tab === 'habit' ? 'id' : 'skill_id']: id, content_seq: record.content_seq,
-        status: already ? 'already_confirmed' : 'confirmed' })
+      const already = record.approved
+      Object.assign(record, { approved: true, approved_at: time })
+      return send(200, { skill_id: id, content_seq: record.content_seq, status: already ? 'already_confirmed' : 'confirmed' })
     }
-    const approval = /^\/api\/v1\/facts\/([^/]+)\/revisions\/([^/]+)\/approval$/.exec(path)
+    if (path === '/api/v1/actors') return send(200, { data: [
+      { id: 'enabled-agent', name: 'Researcher', source: 'multica', enabled: true },
+      { id: 'disabled-agent', name: 'Disabled', source: 'multica', enabled: false },
+      { id: 'human', name: 'Human', source: 'human', enabled: true },
+    ] })
+    const approval = /^\/api\/v1\/(facts|habits)\/([^/]+)\/revisions\/([^/]+)\/approval$/.exec(path)
     if (approval) {
-      const [, id, revId] = approval
+      const [, type, id, revId] = approval
       assert.equal(req.method, 'GET')
-      const record = records.fact.find(f => f.id === id)
-      const target = record && [record.current, ...record.pending, ...record.history].find(rev => rev?.id === revId)
+      const record = records[type === 'facts' ? 'fact' : 'habit'].find(f => f.id === id)
+      const target = type === 'facts'
+        ? record && [record.current, ...record.pending, ...record.history].find(rev => rev?.id === revId)
+        : record?.revisions.find(rev => rev.revision_id === revId)
       if (!target) return send(404, { error: 'not_found' })
-      return send(200, { ...target, fact_id: id, revision_id: revId, subject: `Fact version ${revId}`, applies_to: record.applies_to,
-        current_revision_id: record.current_revision_id, pending_revision_id: record.pending[0]?.id ?? null,
+      return send(200, { ...target, [type === 'facts' ? 'fact_id' : 'habit_id']: id, revision_id: revId,
+        current_revision_id: record.current_revision_id, pending_revision_id: record.pending?.[0]?.id ?? record.pending_revision_id ?? null,
         classification: classifications[target.state], archived_at: record.archived_at, reviewable: target.state === 'pending',
         proposed_by: null, reviewed_by: null, reviewed_at: target.confirmed_at, snapshot_backfilled: false })
     }
@@ -180,21 +225,14 @@ try {
   await pick(page, 'Filter by label', 'topic=verification')
   await checkText(main(page), habit.body)
   await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
-  await checkText(main(page), 'SCENE-42')
-  await checkText(main(page), 'Version 7')
-  await checkText(main(page), 'The habit will stay archived and outside the temporary skill after confirmation.')
-  await confirm(page, 'habit').click()
-  await checkText(main(page), 'HTTP 401 · unauthorized')
-  await checkText(main(page), 'Pending confirmation')
-  assert.equal(await page.getByText('This version was confirmed.', { exact: true }).count(), 0)
-  await confirm(page, 'habit').click()
-  await saved(page)
-  await checkText(main(page), 'Confirmed')
-  await checkText(main(page), 'Archived')
-  assert.deepEqual(posts.slice(0, 2), Array(2).fill(['habit', 'h1', { expected_content_seq: 7 }]))
+  await checkText(main(page), 'No confirmed content yet.')
+  await panel(page).getByText('Record materials', { exact: true }).click()
+  await checkText(panel(page), 'SCENE-42')
+  assert.equal(await confirm(page, 'habit').count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Request exploration' }).count(), 0)
+  assert.equal(posts.length, 0)
   const trail = tab => tab.getByRole('navigation', { name: 'Workbench path' })
   const toggleFor = tab => tab.getByRole('button', { name: /^(Show|Hide) context panel$/ })
-  await toggleFor(page).waitFor({ state: 'detached' })
   await trail(page).getByRole('link', { name: 'Habits', exact: true }).click()
   assert.equal(new URL(page.url()).searchParams.get('label_id'), label.id)
 
@@ -219,34 +257,57 @@ try {
   await checkText(main(page), 'Correction pending')
   await pick(page, 'Confirmation status', 'Not confirmed')
   await main(page).getByRole('link', { name: /First registration example/ }).click()
-  await toggleFor(page).waitFor({ state: 'detached' })
   const listCrumb = trail(page).getByRole('link', { name: 'Facts', exact: true })
   assert.equal(new URL(await listCrumb.getAttribute('href'), origin).searchParams.get('confirmed'), 'false')
-  await main(page).getByRole('link', { name: 'Open candidate review' }).click()
-  assert.equal(new URL(await listCrumb.getAttribute('href'), origin).searchParams.get('confirmed'), 'false')
+  await main(page).getByText(/First submission/).waitFor()
+  assert.equal(await main(page).getByRole('region', { name: 'Previous version' }).count(), 0)
   await confirm(page, 'fact').click()
   await checkText(main(page), 'This version was confirmed.')
   assert.deepEqual(posts.at(-1), ['fact', first.id, { revision_id: 'F', expected_current_revision_id: null }])
 
+  // Fact's sharded projection and Habit's version list expose the same history rules.
+  for (const [kind, path, expected] of [
+    ['fact', '/facts?fact=parallel&view=history', ['B', 'J', 'A', 'H']],
+    ['habit', '/habits/h2?view=history', ['candidate', 'other', 'base', 'older']],
+  ]) {
+    const before = posts.length
+    await page.goto(origin + path)
+    await main(page).getByRole('heading', { name: 'Revision history' }).waitFor()
+    const rows = main(page).getByRole('link')
+    assert.deepEqual(await rows.evaluateAll(links => links.map(link => new URL(link.href).searchParams.get('review'))), expected)
+    await capture(page, `${kind}-history-desktop`)
+    assert.equal(await confirm(page, kind).count(), 0)
+    await rows.nth(2).click()
+    await checkText(main(page), 'Read-only')
+    assert.equal(new URL(page.url()).searchParams.get('review'), expected[2])
+    assert.equal(await confirm(page, kind).count(), 0)
+    await page.goto(origin + path)
+    await rows.first().click()
+    await confirm(page, kind).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('review'), expected[0])
+    assert.equal(posts.length, before)
+  }
+
   // The existing evidence permalink remains read-only and does not pick another candidate.
   await other.goto(`${origin}/facts?fact=parallel&evidence=H`)
   await other.locator('details[open]').getByRole('link', { name: 'https://example.test/H' }).waitFor()
-  assert.equal(await main(other).getByRole('link', { name: 'Open candidate review' }).count(), 0)
+  assert.equal(await confirm(other, 'fact').count(), 0)
+  assert.equal(await other.getByRole('button', { name: 'Request exploration' }).count(), 0)
 
   await other.goto(`${origin}/facts?fact=parallel`)
-  const comparison = main(other).getByRole('heading', { name: 'Field-by-field comparison' }).locator('..').locator('..')
-  await checkText(comparison, 'Statement B')
-  const currentBox = await comparison.getByText('Statement A', { exact: true }).boundingBox()
-  const candidateBox = await comparison.getByText('Statement B', { exact: true }).boundingBox()
-  assert(currentBox && candidateBox && candidateBox.y >= currentBox.y + currentBox.height)
-  await main(other).getByRole('link', { name: 'Open candidate review' }).click()
   await other.waitForURL(origin + noticePath(notice('B')))
+  await checkText(main(other), 'Statement B')
+  assert.equal(await main(other).getByText('Statement A', { exact: true }).isVisible(), false)
+  await capture(other, 'fact-review-mobile')
+  await main(other).getByRole('radio', { name: 'Previous version' }).check()
+  await checkText(main(other), 'Statement A')
+  await toggleFor(other).press('Enter')
   await confirm(other, 'fact').waitFor()
   parallel.history.push({ ...parallel.pending[0], state: 'stale' })
   parallel.pending = [latest]
   await page.goto(origin + noticePath(notice(latest.id)))
   await confirm(page, 'fact').waitFor()
-  await capture(page, 'fact-current-review-desktop')
+  await capture(page, 'fact-review-desktop')
   await confirm(other, 'fact').click() // old, unrefreshed page
   await checkText(main(other), 'The approval state changed. This action was not applied. Check the latest status.')
   await checkText(main(other), 'Superseded')
@@ -262,41 +323,140 @@ try {
   await checkText(main(other), 'Statement B')
   assert.equal(posts.length, beforeLateOpen)
   assert.equal(await main(other).locator('[data-action-id^="fact."]').count(), 0)
-  await main(other).getByRole('link', { name: latest.id, exact: true }).press('Enter')
-  await main(other).getByRole('button', { name: 'Reject this version' }).click()
+  await main(other).getByRole('link', { name: 'Pending revision', exact: true }).press('Enter')
+  await checkText(main(other), 'Statement A-prime')
+  await toggleFor(other).press('Enter')
+  await other.getByRole('button', { name: 'Reject this revision' }).click()
   await checkText(main(other), 'Rejected')
   assert.deepEqual(posts.at(-1), ['fact', parallel.id, { revision_id: latest.id }, 'reject'])
   assert.equal(parallel.current_revision_id, 'A')
   assert.equal(parallel.pending.length, 0)
   await other.goto(origin + noticePath(notice('B')))
   await checkText(main(other), 'Superseded')
-  await checkText(main(other), 'None')
+  assert.equal(new URL(other.url()).searchParams.get('review'), 'B')
+  await other.goto(origin + noticePath(notice('missing')))
+  await checkText(main(other), 'HTTP 404 · not_found')
+  assert.equal(new URL(other.url()).searchParams.get('review'), 'missing')
+  assert.equal(await confirm(other, 'fact').count(), 0)
 
-  const investigated = revision('E', 'A')
-  parallel.pending = [investigated]
-  await page.goto(origin + noticePath(notice(investigated.id)))
-  const openExploration = () => main(page).getByText('Request exploration', { exact: true }).press('Enter')
-  const question = main(page).getByRole('textbox', { name: /^Research question/ })
-  const explore = main(page).getByRole('button', { name: 'Send exploration request' })
-  await openExploration()
-  assert(await explore.isDisabled())
-  await question.fill('What supports this claim?')
-  await explore.scrollIntoViewIfNeeded()
-  await capture(page, 'fact-exploration-desktop')
-  await explore.click()
-  await checkText(main(page), 'The action result could not be confirmed. Check the record’s refreshed state.')
-  await openExploration()
-  assert.equal(await question.inputValue(), 'What supports this claim?')
-  await explore.click()
-  await checkText(main(page), 'Exploration requested. Manual review remains available.')
-  assert.equal(explorationKeys.size, 1)
-  assert.equal(parallel.current_revision_id, 'A')
-  await confirm(page, 'fact').click()
-  await checkText(main(page), 'This version was confirmed.')
-  assert.deepEqual(posts.at(-1), ['fact', parallel.id, { revision_id: investigated.id, expected_current_revision_id: 'A' }])
-  await page.goto(origin + noticePath(notice('A')))
+  for (const [tab, suffix] of [[page, 'desktop'], [other, 'mobile']]) {
+    await tab.goto(`${origin}/facts?fact=parallel&view=current`)
+    await checkText(main(tab), 'Statement A')
+    await capture(tab, `fact-view-${suffix}`)
+  }
+
+  // Opening on a historical snapshot and cancelling do not send a request.
+  await page.goto(origin + noticePath(notice('H')))
   await checkText(main(page), 'Previously confirmed')
-  assert.equal(await confirm(page, 'fact').count(), 0)
+  const opener = page.getByRole('button', { name: 'Request exploration', exact: true })
+  const dialog = page.getByRole('dialog')
+  const guidance = dialog.getByRole('textbox', { name: 'Exploration guidance' })
+  const actors = dialog.getByRole('combobox')
+  const explore = dialog.getByRole('button', { name: 'Confirm and request exploration' })
+  const defaultGuide = 'Using PMO MCP, read and explore the latest proposal and confirmed content for this record.'
+  await opener.press('Enter')
+  await actors.getByRole('option', { name: 'Researcher' }).waitFor({ state: 'attached' })
+  assert.deepEqual(await actors.getByRole('option').allTextContents(), ['Select an Actor', 'Researcher'])
+  assert.equal(await guidance.inputValue(), defaultGuide)
+  assert(await explore.isDisabled())
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await opener.and(page.locator(':focus')).waitFor()
+  assert.equal(explorationPosts.length, 0)
+  await opener.click()
+  await actors.selectOption('enabled-agent')
+  await guidance.fill('   ')
+  assert(await explore.isDisabled())
+  await guidance.fill(defaultGuide)
+  parallel.pending = [revision('E', 'A')] // A proposal arrives while the history dialog is open.
+  const before = JSON.stringify(parallel)
+  await capture(page, 'historical-exploration-desktop')
+  await explore.dblclick()
+  await checkText(dialog, 'HTTP 503 · unavailable')
+  assert.equal(explorationPosts.length, 1)
+  assert.equal(await page.getByText('Exploration request submitted', { exact: true }).count(), 0)
+  await explore.click()
+  await checkText(page.getByRole('contentinfo'), 'Exploration request submitted')
+  assert.deepEqual(explorationPosts[0], explorationPosts[1])
+  assert.equal(explorationKeys.size, 1)
+  assert.deepEqual(explorationPosts[1].slice(0, 2), ['fact', parallel.id])
+  assert.equal(explorationPosts[1][2].guidance, defaultGuide)
+  assert.equal(JSON.stringify(parallel), before)
+
+  await other.goto(origin + noticePath(notice('H')))
+  await checkText(main(other), 'Previously confirmed')
+  await toggleFor(other).press('Enter')
+  const mobileOpener = other.getByRole('button', { name: 'Request exploration', exact: true })
+  await mobileOpener.press('Enter')
+  const mobileDialog = other.getByRole('dialog')
+  await mobileDialog.getByRole('combobox').selectOption('enabled-agent')
+  await capture(other, 'historical-exploration-mobile')
+  await mobileDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await mobileDialog.waitFor({ state: 'hidden' })
+  await mobileOpener.and(other.locator(':focus')).waitFor()
+  assert.equal(explorationPosts.length, 2)
+
+  // Habit base is not the next revision in the history response.
+  await page.goto(`${origin}/habits/h2`)
+  await page.waitForURL('**/habits/h2?review=candidate')
+  await checkText(main(page), 'Main text is unchanged')
+  await checkText(main(page).getByRole('region', { name: 'Candidate', exact: true }), 'Updated guidance')
+  await checkText(main(page).getByRole('region', { name: 'Previous version', exact: true }), 'Original guidance')
+  const divider = main(page).getByRole('separator', { name: 'Resize reading panes' })
+  await divider.press('ArrowRight')
+  assert.equal(await divider.getAttribute('aria-valuenow'), '52')
+  const box = await divider.boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + 30)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 65, box.y + 30)
+  await page.mouse.up()
+  assert(Number(await divider.getAttribute('aria-valuenow')) > 52)
+  await divider.dblclick()
+  assert.equal(await divider.getAttribute('aria-valuenow'), '50')
+  await capture(page, 'habit-review-desktop')
+  assert.equal(await main(page).getByText('RECORD-LEVEL-ONLY', { exact: true }).count(), 0)
+  await panel(page).getByText('Record materials', { exact: true }).click()
+  await checkText(panel(page), 'RECORD-LEVEL-ONLY')
+
+  await other.goto(`${origin}/habits/h2?review=candidate`)
+  await checkText(main(other), 'Updated guidance')
+  await capture(other, 'habit-review-mobile')
+  await toggleFor(other).click()
+  await other.getByRole('link', { name: 'Current content', exact: true }).click()
+  await checkText(main(other), hBase.body)
+  await capture(other, 'habit-view-mobile')
+  await page.getByRole('link', { name: 'Current content', exact: true }).first().click()
+  await main(page).getByRole('heading', { name: 'Current content', exact: true }).waitFor()
+  await checkText(main(page), hBase.body)
+  await capture(page, 'habit-view-desktop')
+  await page.goto(`${origin}/habits/h2?review=other`)
+  await checkText(main(page), 'Rejected')
+  await opener.click()
+  await actors.selectOption('enabled-agent')
+  await guidance.fill('  Explore the rejected historical version.  ')
+  await explore.click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(explorationPosts.at(-1).slice(0, 2), ['habit', activeHabit.id])
+  assert.equal(explorationPosts.at(-1)[2].guidance, '  Explore the rejected historical version.  ')
+  assert.equal(activeHabit.pending_revision_id, 'candidate')
+
+  await page.goto(`${origin}/habits/h2?review=candidate`)
+  await confirm(page, 'habit').click()
+  await checkText(main(page), 'HTTP 401 · unauthorized')
+  assert.equal(activeHabit.current_revision_id, 'base')
+  assert.equal(await main(page).getByText('This version was confirmed.', { exact: true }).count(), 0)
+  await confirm(page, 'habit').click()
+  await checkText(main(page), 'This version was confirmed.')
+  assert.deepEqual(posts.at(-1), ['habit', 'h2', 'candidate', { expected_current_revision_id: 'base' }, 'confirm'])
+  assert.equal(activeHabit.current_revision_id, 'candidate')
+  activeHabit.revisions.unshift(habitVersion('another', 5, 'pending', 'candidate', { body: 'Proposed rewrite' }))
+  activeHabit.pending_revision_id = 'another'
+  await page.goto(`${origin}/habits/h2?review=another`)
+  await page.getByRole('button', { name: 'Reject this revision' }).click()
+  await checkText(main(page), 'Rejected')
+  assert.deepEqual(posts.at(-1), ['habit', 'h2', 'another', {}, 'reject'])
+  assert.equal(activeHabit.current_revision_id, 'candidate')
+  assert.equal(activeHabit.pending_revision_id, null)
   assert(requests.includes('GET /api/v1/facts/parallel/revisions/B/approval'))
   await page.goto(`${origin}/facts?label_id=invalid`)
   await checkText(main(page), 'HTTP 422 · validation_error')
@@ -347,7 +507,8 @@ try {
   await saved(other, 'This version was already confirmed.')
   assert.deepEqual(posts.slice(-3).map(([, , body]) => body.expected_content_seq), [7, 8, 8])
   await main(page).getByRole('link', { name: /h1/ }).click()
-  await checkText(main(page), 'SCENE-42')
+  await panel(page).getByText('Record materials', { exact: true }).click()
+  await checkText(panel(page), 'SCENE-42')
 
   await trail(other).getByRole('link', { name: 'Skills', exact: true }).click()
   await other.waitForURL('**/skills')
@@ -358,7 +519,7 @@ try {
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
   assert.equal(await main(other).evaluate(el => el.scrollWidth), await main(other).evaluate(el => el.clientWidth))
   assert.deepEqual(unexpected, [])
-  console.log('PASS: navigation, filters, bookmarks, revision comparison, approval authorization/replay/conflict, mobile keyboard')
+  console.log('PASS: knowledge navigation, filters, bookmarks, exact Fact/Habit review, conflict, resource exploration, Skill replay and mobile keyboard')
 } finally {
   await browser?.close()
   await new Promise(done => {

@@ -37,7 +37,12 @@ export type Skill = {
   approved_at: string | null
 }
 
-export type HabitDetail = Habit & { skills: Skill[] }
+export type HabitDetail = Habit & {
+  current_revision_id: string | null
+  pending_revision_id: string | null
+  revisions: Pick<HabitApproval, 'revision_id' | 'classification' | 'content_seq' | 'proposed_at' | 'body'>[]
+  skills: Skill[]
+}
 export type SkillDetail = Skill & {
   body: string
   approved_by: string | null
@@ -134,7 +139,12 @@ export async function getKnowledge<T extends LibraryTab>(tab: T, id: string, sig
 function canDisplayDetail(tab: LibraryTab, detail: LibraryDetail[LibraryTab]) {
   if (tab === 'habit' && 'skills' in detail) {
     return typeof detail.body === 'string' && isVersion(detail.content_seq) &&
-      isTimestampOrNull(detail.confirmed_at) && isTimestampOrNull(detail.archived_at) && Array.isArray(detail.skills)
+      isTimestampOrNull(detail.confirmed_at) && isTimestampOrNull(detail.archived_at) && Array.isArray(detail.skills) &&
+      Array.isArray(detail.revisions) && detail.revisions.every(revision => revision &&
+        typeof revision.revision_id === 'string' && typeof revision.body === 'string' &&
+        typeof revision.proposed_at === 'string' && isVersion(revision.content_seq) && classifications.includes(revision.classification)) &&
+      [detail.current_revision_id, detail.pending_revision_id].every(id => id === null ||
+        typeof id === 'string' && detail.revisions.some(revision => revision.revision_id === id))
   }
   if (tab === 'skill' && 'sources' in detail) {
     return isVersion(detail.content_seq) && typeof detail.approved === 'boolean' &&
@@ -184,10 +194,10 @@ export function confirmFact(id: string, revisionId: string, expectedCurrentRevis
   })
 }
 
-export type FactClassification = 'current_confirmed' | 'current_pending' | 'superseded' | 'historical_confirmed' | 'rejected'
+const classifications = ['current_confirmed', 'current_pending', 'superseded', 'historical_confirmed', 'rejected'] as const
+export type FactClassification = typeof classifications[number]
 
-export type FactApproval = {
-  fact_id: string
+export type RevisionApproval = {
   revision_id: string
   current_revision_id: string | null
   pending_revision_id: string | null
@@ -207,20 +217,61 @@ export type FactApproval = {
   snapshot_backfilled: boolean
 }
 
-export async function getFactApproval(id: string, revisionId: string, signal?: AbortSignal) {
-  const data = await apiRequest<FactApproval>(
-    `/facts/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}/approval`,
-    { signal, cache: 'no-store' },
-  )
-  if (data?.fact_id !== id || data.revision_id !== revisionId ||
-    !['current_confirmed', 'current_pending', 'superseded', 'historical_confirmed', 'rejected'].includes(data.classification) ||
+export type FactApproval = RevisionApproval & { fact_id: string }
+export type HabitApproval = Omit<RevisionApproval, 'statement'> & { habit_id: string; body: string; content_seq: number }
+export type RevisionSnapshot = RevisionApproval & { content_seq?: number }
+export type KnowledgeKind = 'fact' | 'habit'
+
+function checkApproval(data: RevisionApproval, revisionId: string) {
+  if (data.revision_id !== revisionId || !classifications.includes(data.classification) ||
     ![data.current_revision_id, data.pending_revision_id, data.base_revision_id, data.archived_at, data.reviewed_at,
       data.proposed_by, data.reviewed_by, data.applies_to, data.evidence].every(isTimestampOrNull) ||
     typeof data.subject !== 'string' || typeof data.statement !== 'string' || typeof data.proposed_at !== 'string' ||
     typeof data.snapshot_backfilled !== 'boolean' || data.reviewable !== (data.classification === 'current_pending') ||
     (data.reviewable && (data.pending_revision_id !== revisionId || data.archived_at !== null ||
       data.base_revision_id !== data.current_revision_id))) invalidResponse()
+}
+
+function revisionPath(kind: KnowledgeKind, id: string, revisionId: string) {
+  return `/${kind}s/${encodeURIComponent(id)}/revisions/${encodeURIComponent(revisionId)}`
+}
+
+export async function getFactApproval(id: string, revisionId: string, signal?: AbortSignal) {
+  const data = await apiRequest<FactApproval>(`${revisionPath('fact', id, revisionId)}/approval`, { signal, cache: 'no-store' })
+  if (data?.fact_id !== id) invalidResponse()
+  checkApproval(data, revisionId)
   return data
+}
+
+export async function getRevisionSnapshot(kind: KnowledgeKind, id: string, revisionId: string, signal?: AbortSignal): Promise<RevisionSnapshot> {
+  if (kind === 'fact') return getFactApproval(id, revisionId, signal)
+  const data = await apiRequest<HabitApproval>(`${revisionPath(kind, id, revisionId)}/approval`, { signal, cache: 'no-store' })
+  if (data?.habit_id !== id || !isVersion(data.content_seq)) invalidResponse()
+  const snapshot = { ...data, statement: data.body }
+  checkApproval(snapshot, revisionId)
+  return snapshot
+}
+
+export async function confirmRevision(kind: KnowledgeKind, id: string, revisionId: string, currentId: string | null): Promise<ConfirmationStatus> {
+  if (kind === 'fact') return confirmFact(id, revisionId, currentId)
+  const data = await api.post<Record<string, unknown>>(`${revisionPath(kind, id, revisionId)}/confirm`, { expected_current_revision_id: currentId })
+  if (data?.habit_id !== id || data.revision_id !== revisionId) invalidResponse()
+  if (data.status === 'already_confirmed') return data.status
+  if (data.status !== 'confirmed' || data.current_revision_id !== revisionId) invalidResponse()
+  return data.status
+}
+
+export async function rejectRevision(kind: KnowledgeKind, id: string, revisionId: string) {
+  if (kind === 'fact') return rejectFact(id, revisionId)
+  const data = await api.post<Record<string, unknown>>(`${revisionPath(kind, id, revisionId)}/reject`, {})
+  if (data?.habit_id !== id || data.revision_id !== revisionId || data.status !== 'rejected') invalidResponse()
+}
+
+export async function requestResourceExploration(kind: KnowledgeKind, id: string, requestId: string, actorId: string, guidance: string) {
+  const data = await api.post<{ receipt_id: string; status: string }>(`/${kind}s/${encodeURIComponent(id)}/exploration-requests`, {
+    request_id: requestId, target_actor_id: actorId, guidance,
+  })
+  if (data?.status !== 'submitted' || typeof data.receipt_id !== 'string' || !data.receipt_id) invalidResponse()
 }
 
 async function factReviewWrite(id: string, revisionId: string, action: 'confirm' | 'reject' | 'explorations', body: object) {

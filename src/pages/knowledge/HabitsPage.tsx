@@ -1,10 +1,9 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Archive, BookOpen, ChevronLeft, Layers, ScrollText, Stamp } from 'lucide-react'
-import { confirmHabit, confirmSkill, getKnowledge, listKnowledge, type Habit, type Skill } from '@/api/knowledge'
+import { confirmSkill, getKnowledge, listKnowledge, type Habit, type Skill } from '@/api/knowledge'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { PageHeader } from '@/components/PageHeader'
-import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -18,6 +17,7 @@ import { LibraryFilterPanel, LibraryResults } from './LibraryFilters'
 import { useLibraryFilters } from './useLibraryFilters'
 import { LibraryPanel } from './LibraryPanel'
 import { useConfirmationAction } from './useConfirmationAction'
+import { KnowledgeRecord } from './KnowledgeRecord'
 
 function HabitStatuses({ habit }: { habit: Habit }) {
   const t = useT()
@@ -89,90 +89,9 @@ function BackLink({ to }: { to: string }) {
   )
 }
 
-function HabitRecord({ id }: { id: string }) {
-  const t = useT()
-  const [params] = useSearchParams()
-  const back = `/habits${params.size ? `?${params}` : ''}`
-  const query = useAsync(signal => getKnowledge('habit', id, signal), [id])
-  const action = useConfirmationAction(query.reload)
-  const habit = query.data?.detail
-
-  return (
-    <div className="max-w-4xl space-y-5">
-      <WorkbenchLocation ancestors={[{ label: t('knowledge.habits'), to: back }]} current={habit?.body.split('\n')[0].slice(0, 60) || t('knowledge.habit.detail')} />
-      <BackLink to={back} />
-      {query.status === 'loading' && <KnowledgeLoading />}
-      {query.status === 'error' && <KnowledgeError error={query.error} retry={() => void query.reload()} back={back} />}
-      {query.data && habit && (
-        <>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="m-0">{t('knowledge.habit.detail')}</h1>
-            <HabitStatuses habit={habit} />
-            <Badge variant="muted">{t('knowledge.version', { version: habit.content_seq })}</Badge>
-          </div>
-          <RecordSection title={t('knowledge.habit.body')} icon={<ScrollText aria-hidden />}>
-            <RecordBody text={habit.body} />
-          </RecordSection>
-          <RecordSection title={t('knowledge.habit.reference')} icon={<BookOpen aria-hidden />}>
-            <RecordText text={habit.reference} />
-          </RecordSection>
-          {query.status === 'success' && !habit.confirmed_at && (
-            <div className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
-              {habit.archived_at && <Alert variant="warning">{t('knowledge.habit.staysArchived')}</Alert>}
-              <div>
-                <Button
-                  data-action-id="habit.confirm"
-                  variant="primary"
-                  loading={action.busy}
-                  disabled={action.disabled}
-                  onClick={() => void action.submit({
-                    id: 'habit.confirm', run: () => confirmHabit(habit.id, habit.content_seq),
-                  })}
-                >
-                  {t('knowledge.action.confirmVersion')}
-                </Button>
-              </div>
-            </div>
-          )}
-          <ConfirmationFeedback state={action} back={back} />
-          <RecordSection title={t('knowledge.source.title')} icon={<Stamp aria-hidden />}>
-            <div className="space-y-1.5">
-              <AuditEvent label={t('knowledge.registered')} timestamp={habit.registered_at} />
-              {habit.confirmed_at && <AuditEvent label={t('knowledge.confirmed')} actor={habit.confirmed_by} timestamp={habit.confirmed_at} />}
-              {habit.archived_at && <AuditEvent label={t('knowledge.archived')} actor={habit.archived_by} timestamp={habit.archived_at} />}
-            </div>
-            <div className="rounded-lg bg-muted/40 p-3">
-              <SourceDetails source={habit.registered_via} />
-            </div>
-          </RecordSection>
-          <RecordLabels labels={query.data.labels} />
-          <RecordSection title={t('knowledge.habit.relatedSkills')} icon={<Layers aria-hidden />}>
-            {habit.skills.length === 0 ? <RecordText text={null} /> : (
-              <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
-                {habit.skills.map((skill) => (
-                  <li key={skill.id}>
-                    <Link
-                      to={`/skills/${encodeURIComponent(skill.id)}`}
-                      className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-card-foreground no-underline transition-colors hover:border-primary/50 hover:no-underline"
-                    >
-                      <Layers aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 truncate">{skill.name}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </RecordSection>
-          <RecordChanges changes={query.data.changes} />
-        </>
-      )}
-    </div>
-  )
-}
-
 export function HabitsPage() {
   const { habitId } = useParams()
-  return habitId ? <HabitRecord key={habitId} id={habitId} /> : <HabitList />
+  return habitId ? <KnowledgeRecord key={habitId} kind="habit" id={habitId} /> : <HabitList />
 }
 
 function SkillList() {

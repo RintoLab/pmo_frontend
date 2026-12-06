@@ -48,7 +48,7 @@ export function AppShell() {
     return await chatRef.current?.openWithReference(resource, prompt) ?? false
   }, [])
   const { t } = useI18n()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const librarySibling = /^\/(skills|facts)(\/|$)/i.test(pathname)
   const draftBook = pathname.startsWith('/draft-books/')
   const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
@@ -57,7 +57,10 @@ export function AppShell() {
   const isPlanning = pathname === '/planning'
   const isRequirementList = pathname === '/'
   const isRequirementDetail = /^\/requirements\/[^/]+\/?$/.test(pathname)
-  const isFullBleed = isRequirementList || isRequirementDetail || isDocumentWorkspacePath(pathname) || pathname === '/conversations'
+  const factParams = pathname === '/facts' || pathname === '/facts/' ? new URLSearchParams(search) : null
+  const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
+    Boolean(factParams?.get('fact') && !factParams.has('project') && !factParams.has('project_id'))
+  const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || pathname === '/conversations'
   const label = t(isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const narrow = useSyncExternalStore(subscribeToDrawerMedia, isDrawerViewport, () => false)
