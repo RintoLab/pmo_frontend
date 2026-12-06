@@ -24,7 +24,7 @@ import { RequirementsTabContent } from './RequirementsTab'
 import { useDirectRequirements } from './useDirectRequirements'
 import { LifecycleQuery, StatusHistory } from './RequirementLifecycleHistory'
 import { RequirementTimeValue } from './RequirementWorkbenchTree'
-import { RequirementPriorityLabel, RequirementStatusLabel, RequirementDifficultyBadge } from './RequirementListIndicators'
+import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
 
 type Section = 'default' | 'children' | 'gaps' | 'manage' | 'history' | { documentId: string } | { referenceId: string }
 
@@ -84,9 +84,13 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
     <WorkbenchPanel>
       <section className="space-y-2 border-b border-border px-3 py-3">
         <h2 className="break-words text-base font-semibold text-heading">{requirement.title}</h2>
-        <div className="flex flex-wrap items-center gap-1"><h3 className="mr-auto font-medium">{t('requirements.workbench.basic')}</h3>
-          <RequirementPriorityLabel priority={requirement.priority} />
-          <RequirementDifficultyBadge tracking={requirement.tracking} />
+        <div className="flex items-center justify-between gap-1"><h3 className="font-medium">{t('requirements.workbench.basic')}</h3>
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums">
+            <RequirementPriorityLabel priority={requirement.priority} />
+            {requirement.tracking.kind === 'leaf' && requirement.tracking.estimate ? <>
+              <span aria-hidden>·</span><span title={t('requirements.lifecycle.difficulty', { points: requirement.tracking.estimate.difficulty })}><span className="sr-only">{t('task.difficulty')} </span>{requirement.tracking.estimate.difficulty}</span>
+            </> : null}
+          </span>
         </div>
         <div className="flex items-center justify-between gap-1 text-xs"><span className="text-muted-foreground">{t('requirements.filters.status')}</span><RequirementStatusLabel status={requirement.status} /></div>
         {readOnlyProject ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
@@ -142,12 +146,16 @@ function RequirementBudgetSummary({ requirement, onUnestimated }: { requirement:
   const overBy = over ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(actual - expected) : null
   const missingLabel = t('requirements.lifecycle.missing', { count: missing })
   return <div className="space-y-1 text-xs">
-    <div className="flex flex-wrap items-center justify-between gap-x-1.5">
-      <span className="text-muted-foreground">{t(missing > 0 && expected != null ? 'requirements.workbench.partialTime' : 'requirements.workbench.time')}</span>
-      <RequirementTimeValue requirement={requirement} />
-      {missing > 0 ? <Button size="sm" className="min-h-8 gap-1 px-1 text-warning hover:text-warning" variant="ghost"
-        aria-label={missingLabel} title={missingLabel} onClick={onUnestimated}><TriangleAlert aria-hidden className="size-4" />{missing}</Button> : null}
+    <div className="flex items-center justify-between gap-1 overflow-x-auto" title={t(missing > 0 && expected != null ? 'requirements.workbench.partialTime' : 'requirements.workbench.time')}>
+      <span className="shrink-0 text-muted-foreground">{t('requirements.workbench.estimate')}</span>
+      <span className="sr-only">{t(missing > 0 && expected != null ? 'requirements.workbench.partialTime' : 'requirements.workbench.time')}</span>
+      <RequirementTimeValue requirement={requirement} singleLine />
     </div>
+    {missing > 0 ? <div className="flex items-center justify-end gap-1">
+      {expected != null ? <span className="text-muted-foreground">{t('requirements.workbench.knownSubtotal')}</span> : null}
+      <Button size="sm" className="min-h-8 gap-1 px-1 text-warning hover:text-warning" variant="ghost"
+        aria-label={missingLabel} title={missingLabel} onClick={onUnestimated}><TriangleAlert aria-hidden className="size-4" />{missing}</Button>
+    </div> : null}
     {expected != null ? <div className="flex items-center gap-2">
       <div data-slot="requirement-budget-bar" aria-hidden className="h-1 min-w-6 flex-1 overflow-hidden rounded bg-muted">
         <div className={cn('h-full rounded', over ? 'bg-warning' : 'bg-primary')} style={{ width: `${expected === 0 && over ? 100 : percent}%` }} />

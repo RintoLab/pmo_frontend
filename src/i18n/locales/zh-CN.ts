@@ -267,6 +267,7 @@ export default {
   'requirements.status.completed': '已完成',
   'requirements.workbench.results': '{count} 项',
   'requirements.workbench.browser': "需求浏览器",
+  'requirements.workbench.estimate': '估时',
   'requirements.workbench.time': "实际 / 全程预估（分）",
   'requirements.workbench.partialTime': "实际 / 已知预估小计（分）",
   'requirements.workbench.knownSubtotal': "已知预估小计",

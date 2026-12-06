@@ -269,6 +269,7 @@ const dict: Record<MessageKey, string> = {
   'requirements.status.completed': 'Completed',
   'requirements.workbench.results': '{count} results',
   'requirements.workbench.browser': "Requirement Browser",
+  'requirements.workbench.estimate': 'Estimate',
   'requirements.workbench.time': "Actual / full-duration estimate (min)",
   'requirements.workbench.partialTime': "Actual / known estimate subtotal (min)",
   'requirements.workbench.knownSubtotal': "Known estimate subtotal",

@@ -5,6 +5,11 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
 
+async function assertSameLine(locators) {
+  const boxes = await Promise.all(locators.map(locator => locator.boundingBox()))
+  assert.ok(boxes.every(Boolean) && Math.max(...boxes.map(b => b.y)) < Math.min(...boxes.map(b => b.y + b.height)), 'fields must share one line')
+}
+
 const [port, parent, branch, leaf, archived, report, known, scenariosJson] = process.argv.slice(2)
 assert.match(port, /^\d{1,5}$/)
 const target = `http://127.0.0.1:${port}`
@@ -215,12 +220,12 @@ try {
     const menu = mobile.locator('#workbench-context')
     const hint = menu.getByText('超已知预估 22 分', { exact: true })
     await hint.waitFor()
-    await menu.getByText('实际 / 已知预估小计（分）', { exact: true }).waitFor()
+    await menu.getByText('估时', { exact: true }).waitFor()
     await menu.getByText('(40/80/150)', { exact: true }).waitFor()
     const gap = menu.getByRole('button', { name: '未估叶子：2', exact: true })
     const children = menu.getByRole('button', { name: /子需求.*0 \/ 4/ })
     await Promise.all([gap.waitFor(), children.waitFor()])
-    assert.equal(await menu.getByText(/难度/).count(), 0)
+    assert.equal(await menu.locator('[title^="难度："]').count(), 0)
     for (const locator of [hint, children, gap]) {
       const box = await locator.boundingBox()
       assert.ok(box && box.y >= 0 && box.y + box.height < 844, 'summary actions must be visible in the first viewport')
@@ -239,7 +244,10 @@ try {
     await mobile.waitForURL(`**/requirements/${known}`)
     await mobile.getByRole('navigation').getByText('导出可读报表', { exact: true }).waitFor()
     await toggle.click()
-    await menu.getByText('难度：5', { exact: true }).waitFor()
+    const points = menu.locator('[title="难度：5"]')
+    assert.equal((await points.innerText()).trim().split(/\s+/).at(-1), '5')
+    const priority = points.locator('..').getByText(/^P\d$/)
+    await assertSameLine([priority, points])
     await shot(mobile, 'mobile-child-drawer')
     await mobile.getByRole('button', { name: '隐藏上下文面板' }).click()
     assert.equal(await mobile.locator('#workbench-context').isVisible(), false)
@@ -331,7 +339,12 @@ try {
       await summary.getByText(`60 / ${minutes}`, { exact: false }).last().waitFor()
       const directRatio = fixture.layout === 'direct' ? `${completed} / 2` : '0 / 2'
       await summary.getByRole('button', { name: new RegExp(`子需求.*${directRatio}`) }).waitFor()
-      await summary.getByText(fixture.estimated ? '实际 / 全程预估（分）' : '实际 / 已知预估小计（分）', { exact: true }).waitFor()
+      const estimateLabel = summary.getByText('估时', { exact: true })
+      const estimateRow = estimateLabel.locator('..')
+      await assertSameLine([estimateLabel, estimateRow.getByText(`(${minutes}/${minutes}/${minutes})`, { exact: true })])
+      assert.ok(await estimateRow.evaluate(node => node.scrollWidth <= node.clientWidth), 'the complete estimate fits the summary')
+      assert.equal(await estimateRow.getByRole('button').count(), 0, 'gap actions belong outside the estimate line')
+      if (!fixture.estimated) await summary.getByText('已知预估小计', { exact: true }).waitFor()
       assert.equal(await summary.locator('[data-slot="requirement-budget-bar"]').isVisible(), true)
       if (fixture.estimated) {
         assert.equal(await summary.getByText(/超.*预估/).count(), 0)

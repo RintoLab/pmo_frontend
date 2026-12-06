@@ -8,12 +8,12 @@ import type { Requirement } from '@/types/requirements'
 import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
 import { requirementDetailPath, type OpenRequirement, type RequirementDestination } from './requirementWorkspaceLocation'
 
-export function RequirementTimeValue({ requirement }: { requirement: Requirement }) {
+export function RequirementTimeValue({ requirement, singleLine = false }: { requirement: Requirement; singleLine?: boolean }) {
   const { t, locale } = useI18n()
   const { estimate, effective_minutes: actual } = requirement.tracking
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
   const fmt = (value: number) => number.format(value)
-  return <span className="inline-flex flex-wrap items-center gap-x-1 whitespace-normal tabular-nums">
+  return <span className={cn('inline-flex items-center gap-x-1 tabular-nums', singleLine ? 'whitespace-nowrap' : 'flex-wrap whitespace-normal')}>
     {fmt(actual)} / {estimate ? fmt(estimate.expected) : t('requirements.lifecycle.unestimated')}
     {estimate ? <span title={t('requirements.workbench.threePoints')} className="whitespace-nowrap text-muted-foreground">({fmt(estimate.optimistic)}/{fmt(estimate.likely)}/{fmt(estimate.pessimistic)})</span> : null}
   </span>
