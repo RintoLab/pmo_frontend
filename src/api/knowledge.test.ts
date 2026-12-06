@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadRuntimeConfig } from '@/config'
 import {
-  confirmFact, confirmHabit, confirmSkill, getFactApproval, getKnowledge, listKnowledge, rejectFact, requestFactExploration,
+  confirmFact, confirmHabit, confirmRevision, confirmSkill, getFactApproval, getKnowledge, getRevisionSnapshot,
+  listKnowledge, rejectFact, rejectRevision, requestFactExploration, requestResourceExploration,
 } from '@/api/knowledge'
 
 function stubFetch(body: unknown, status = 200) {
@@ -121,6 +122,42 @@ describe('knowledge API', () => {
     stubFetch({ ...target, revision_id: 'C', status: 'rejected', exploration_request_id: 'other-id' })
     await expect(rejectFact('F', 'B')).rejects.toMatchObject({ code: 'invalid_response' })
     await expect(requestFactExploration('F', 'B', 'stable-id', 'What supports the claim?')).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('reads the exact Habit snapshot and rejects an inconsistent live approval target', async () => {
+    const body = { habit_id: 'habit/one', revision_id: 'r/2', classification: 'current_pending',
+      current_revision_id: 'r1', pending_revision_id: 'r/2', base_revision_id: 'r1', archived_at: null,
+      reviewable: true, subject: '', applies_to: null, evidence: 'Snapshot evidence', body: 'Historical rule',
+      content_seq: 2, proposed_at: '2026-12-04', proposed_by: null, reviewed_at: null, reviewed_by: null, snapshot_backfilled: false }
+    const read = stubFetch(body)
+    await expect(getRevisionSnapshot('habit', body.habit_id, body.revision_id)).resolves.toMatchObject({
+      statement: body.body, evidence: body.evidence, content_seq: 2,
+    })
+    expect(read).toHaveBeenCalledExactlyOnceWith('/api/v1/habits/habit%2Fone/revisions/r%2F2/approval', expect.objectContaining({ cache: 'no-store' }))
+    for (const bad of [{ habit_id: 'other' }, { base_revision_id: 'old' }, { content_seq: 0 }, { archived_at: '2026-12-05' }]) {
+      stubFetch({ ...body, ...bad })
+      await expect(getRevisionSnapshot('habit', body.habit_id, body.revision_id)).rejects.toMatchObject({ code: 'invalid_response' })
+    }
+  })
+
+  it('uses only the precise Habit decision routes and treats conflict as a single failed write', async () => {
+    const confirm = stubFetch({ habit_id: 'H', revision_id: 'R', current_revision_id: 'R', status: 'confirmed' })
+    await expect(confirmRevision('habit', 'H', 'R', null)).resolves.toBe('confirmed')
+    expect(confirm).toHaveBeenCalledExactlyOnceWith('/api/v1/habits/H/revisions/R/confirm', expect.objectContaining({ body: '{"expected_current_revision_id":null}' }))
+    const stale = stubFetch({ error: 'habit_revision_conflict' }, 409)
+    await expect(rejectRevision('habit', 'H', 'R')).rejects.toMatchObject({ code: 'habit_revision_conflict' })
+    expect(stale).toHaveBeenCalledExactlyOnceWith('/api/v1/habits/H/revisions/R/reject', expect.objectContaining({ method: 'POST', body: '{}' }))
+  })
+
+  it.each(['fact', 'habit'] as const)('submits only resource-level parameters for %s exploration', async kind => {
+    const post = stubFetch({ receipt_id: 'receipt', status: 'submitted' })
+    const guidance = '  用户明确指定历史。  '
+    await requestResourceExploration(kind, 'id/1', 'request', 'actor', guidance)
+    expect(post).toHaveBeenCalledExactlyOnceWith(`/api/v1/${kind}s/id%2F1/exploration-requests`, expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ request_id: 'request', target_actor_id: 'actor', guidance }),
+    }))
+    stubFetch({ receipt_id: 'receipt', status: 'pending' })
+    await expect(requestResourceExploration(kind, 'id/1', 'request', 'actor', guidance)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
   it('accepts the exact confirmation replay even if another formal revision is now current', async () => {

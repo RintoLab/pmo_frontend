@@ -36,13 +36,14 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`
   const habitBody = `Verification habit ${stamp}`
   const factSubject = `Verification fact ${stamp}`
-  const { habit_id: habit } = await mcp('habit_register', { body: habitBody, request_id: stamp })
-  await mcp('habit_archive', { ids: [habit] })
+  const { habit_id: archivedHabit } = await mcp('habit_register', { body: habitBody, request_id: stamp })
+  await mcp('habit_archive', { ids: [archivedHabit] })
+  const { habit_id: habit } = await mcp('habit_register', { body: `Active ${habitBody}`, request_id: `${stamp}-active` })
   const { fact_id: fact, pending_revision_id: r1 } = await mcp('fact_register', {
     subject: factSubject, statement: 'R1 confirmed evidence', request_id: stamp,
   })
   const { id: label } = await mcp('label_create', { name: 'sandbox', value: stamp })
-  await mcp('habit_label_bind', { id: habit, label_id: label })
+  await mcp('habit_label_bind', { id: archivedHabit, label_id: label })
   await mcp('fact_label_bind', { id: fact, label_id: label })
   const skillBody = 'Skill candidate ready for review.'
   const revised = 'Revised skill candidate that still needs review.'
@@ -57,8 +58,8 @@ try {
   const capture = (tab, name) => process.env.WORKBENCH_SCREENSHOTS && tab.screenshot({
     path: resolve(process.env.WORKBENCH_SCREENSHOTS, `${name}.png`), animations: 'disabled',
   })
-  const submit = async (tab, kind, id, body, status) => {
-    const path = `/api/v1/${kind}s/${id}/confirm`
+  const submit = async (tab, kind, id, body, status, rid) => {
+    const path = `/api/v1/${kind}s/${id}${rid ? `/revisions/${rid}` : ''}/confirm`
     const [result] = await Promise.all([
       tab.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() === 'POST'),
       confirm(tab, kind).click(),
@@ -71,13 +72,20 @@ try {
   await visible(page, habitBody)
   assert.deepEqual(await page.getByRole('navigation', { name: 'Knowledge library' }).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
   await page.getByRole('main').getByRole('link', { name: /Verification habit/ }).click()
+  await page.getByText('Record materials', { exact: true }).click()
   await visible(page, `sandbox = ${stamp}`)
-  await other.goto(`${origin}/habits/${habit}`)
+  await visible(page, 'No confirmed content yet.')
+  assert.equal(await confirm(page, 'habit').count(), 0)
+  await page.goto(`${origin}/habits/${habit}`)
+  await page.waitForURL(url => url.searchParams.has('review'))
+  const habitRevision = new URL(page.url()).searchParams.get('review')
+  await other.goto(page.url())
+  await visible(other, `Active ${habitBody}`)
+  await other.getByRole('button', { name: 'Show context panel', exact: true }).press('Enter')
   await confirm(other, 'habit').waitFor()
-  assert.equal((await submit(page, 'habit', habit, { expected_content_seq: 1 }, 200)).status, 'confirmed')
-  assert.equal((await submit(other, 'habit', habit, { expected_content_seq: 1 }, 200)).status, 'already_confirmed')
+  assert.equal((await submit(page, 'habit', habit, { expected_current_revision_id: null }, 200, habitRevision)).status, 'confirmed')
+  assert.equal((await submit(other, 'habit', habit, { expected_current_revision_id: null }, 200, habitRevision)).status, 'already_confirmed')
   await visible(other, 'This version was already confirmed.')
-  await visible(other, 'Archived')
 
   await page.goto(`${origin}/facts?label_id=${label}&confirmed=false&archived=false`)
   await visible(page, factSubject)
@@ -100,8 +108,11 @@ try {
   await page.getByRole('main').getByRole('link', { name: 'Open Facts library', exact: true }).click()
   await page.waitForURL(url => url.pathname === '/facts' && url.search === '')
   await page.goto(`${origin}/facts?fact=${fact}&evidence=${r1}`)
+  await visible(page, 'Evidence bookmark')
+  await visible(page, 'R1 confirmed evidence')
+  assert.equal(await confirm(page, 'fact').count(), 0)
+  await page.goto(`${origin}/facts?fact=${fact}&review=${r2}`)
   await visible(page, 'R2 candidate not yet effective')
-  await visible(page, `Evidence for matched revision · ${r1}`)
   await capture(page, 'live-fact-review-desktop')
   await submit(page, 'fact', fact, { revision_id: r2, expected_current_revision_id: r1 }, 200)
 
