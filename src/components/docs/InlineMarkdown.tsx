@@ -1,81 +1,10 @@
 import { Fragment, type ReactNode } from 'react'
 import { RintoReference } from '@/components/docs/ReferenceResolution'
+import { tokenizeInlineMarkdown } from '@/lib/inlineMarkdownTokens'
 import { cn } from '@/lib/utils'
-import { BARE_WORKSET_URI_SOURCE, worksetIdFromUri } from '@/lib/worksetLinks'
+import { worksetIdFromUri } from '@/lib/worksetLinks'
 
 export type InlineHighlight = { start: number; end: number }
-
-/**
- * 行内 Markdown 渲染：加粗、斜体、删除线、行内代码、链接。
- * 不支持嵌套，刻意保持小子集——block 内容由 AI 产出，复杂排版走块级。
- */
-const INLINE_MARKDOWN_RE = /\*\*[^*]+\*\*|\*[^*\n]+\*|__[^_]+__|~~[^~]+~~|`[^`]+`|!\[[^\]\n]+\]\(rinto:\/\/[^)\s]+\)|\[[^\]\n]+\]\([^)\s]+\)|<rinto:\/\/[^>\s]+>/
-const INLINE_RE = new RegExp(`(${INLINE_MARKDOWN_RE.source}|${BARE_WORKSET_URI_SOURCE})`, 'gi')
-
-// Knowledge records historically made pasted web addresses clickable. Tokenize them
-// alongside Markdown so code spans and explicit links still take precedence.
-const BARE_HTTP_RE = /https?:\/\/[^\s<>"\]`]+/i
-const INLINE_WITH_HTTP_RE = new RegExp(`(${INLINE_MARKDOWN_RE.source}|${BARE_WORKSET_URI_SOURCE}|${BARE_HTTP_RE.source})`, 'gi')
-
-function isAsciiPunctuation(char: string): boolean {
-  const code = char.charCodeAt(0)
-  return (
-    (code >= 0x21 && code <= 0x2f) ||
-    (code >= 0x3a && code <= 0x40) ||
-    (code >= 0x5b && code <= 0x60) ||
-    (code >= 0x7b && code <= 0x7e)
-  )
-}
-
-function maskMarkdownEscapes(text: string): {
-  text: string
-  restore: (value: string) => string
-  sourceOffsets: number[]
-  escapes: Map<number, { text: string; length: number }>
-} {
-  let marker = '\ue000'
-  while (text.includes(marker)) marker += '\ue000'
-
-  const escapedChars: string[] = []
-  const sourceOffsets: number[] = []
-  const escapes = new Map<number, { text: string; length: number }>()
-  let masked = ''
-
-  for (let i = 0; i < text.length; i += 1) {
-    const char = text[i]
-    if (char === '`') {
-      const closingIndex = text.indexOf('`', i + 1)
-      if (closingIndex > i + 1) {
-        for (let j = i; j <= closingIndex; j += 1) sourceOffsets.push(j)
-        masked += text.slice(i, closingIndex + 1)
-        i = closingIndex
-        continue
-      }
-    }
-    if (char === '\\' && isAsciiPunctuation(text[i + 1] ?? '')) {
-      const escapedChar = text[i + 1]
-      const placeholder = `${marker}${escapedChars.length}${marker}`
-      escapes.set(masked.length, { text: escapedChar, length: placeholder.length })
-      for (let j = 0; j < placeholder.length; j += 1) sourceOffsets.push(i)
-      masked += placeholder
-      escapedChars.push(escapedChar)
-      i += 1
-      continue
-    }
-    sourceOffsets.push(i)
-    masked += char
-  }
-  sourceOffsets.push(text.length)
-
-  const placeholderRe = new RegExp(`${marker}(\\d+)${marker}`, 'g')
-  return {
-    text: masked,
-    sourceOffsets,
-    escapes,
-    restore: (value) =>
-      value.replace(placeholderRe, (_, index: string) => escapedChars[Number(index)]),
-  }
-}
 
 function renderToken(
   token: string,
@@ -191,8 +120,7 @@ export function InlineMarkdown({
   highlights?: readonly InlineHighlight[]
   highlightClassName?: string
 }) {
-  const { text: maskedText, restore, sourceOffsets, escapes } = maskMarkdownEscapes(text)
-  const parts = maskedText.split(linkifyBareHttp && renderLinks === true ? INLINE_WITH_HTTP_RE : INLINE_RE)
+  const { parts, maskedText, restore, sourceOffsets, escapes } = tokenizeInlineMarkdown(text, linkifyBareHttp && renderLinks === true)
   const overlaps = (start: number, end: number) =>
     highlights.some((range) => range.start < end && start < range.end)
   let offset = 0

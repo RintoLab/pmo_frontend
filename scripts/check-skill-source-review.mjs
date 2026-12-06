@@ -23,7 +23,10 @@ const regression = makeHabit('regression', '回归测试要求', [
   [3, '发布前，须完成用户登录流程的回归测试。'],
   [2, '发布前，须完成核心流程的回归测试。'],
 ], { pending: [5, '待审提案：取消回归测试。'] })
-const archive = makeHabit('archive', '发布说明归档', [[1, '发布说明应保存到团队文档。']], { archived: true })
+const archive = makeHabit('archive', '发布说明归档', [[1,
+  '**发布说明**应保存到*团队文档*（`release`），参阅[核对清单](https://example.test/checklist)。',
+]], { archived: true })
+const archiveLabel = '发布说明应保存到团队文档（release），参阅核对清单。'
 const gap = makeHabit('missing', '上线复核人数', [[4, '上线至少由两人复核。'], [3, '上线至少由一人复核。']])
 const rollback = makeHabit('rollback', '回滚预案留存', [[3, '发布前保留可用的回滚预案。']])
 const source = (habit, content_seq, latest_content_seq, review_needed) => ({
@@ -156,11 +159,17 @@ try {
   await panel(desktop).getByRole('button', { name: '确认状态' }).click()
   await desktop.getByRole('menuitemradio', { name: '全部', exact: true }).click()
   await exact(main(desktop).locator('a[href="/habits/regression?confirmed=all"]'), regression.body).waitFor()
+  const archiveRow = main(desktop).locator('a[href="/habits/archive?confirmed=all"]')
+  await exact(archiveRow, archiveLabel).waitFor()
+  for (const [element, text] of [['strong', '发布说明'], ['em', '团队文档'], ['code', 'release']]) {
+    assert.equal(await archiveRow.locator(element).textContent(), text)
+  }
+  assert.equal(await archiveRow.locator('a').count(), 0)
   await capture(desktop, 'desktop-habit-list')
   await desktop.goto(`${origin}/skills/release?source=regression`)
   await panel(desktop).getByRole('link', { name: /发布说明应保存到团队文档/ }).click()
-  await main(desktop).getByRole('heading', { name: archive.body, exact: true }).waitFor()
-  assert.equal(await compare(desktop).getByText('发布说明应保存到团队文档。').count(), 2)
+  await main(desktop).getByRole('heading', { name: archiveLabel, exact: true }).waitFor()
+  assert.equal(await compare(desktop).getByText(archive.body, { exact: true }).count(), 2)
   assert.equal(await main(desktop).locator('del, ins').count(), 0)
   assert.equal(await exact(main(desktop), '需复核').count(), 0)
   assert.equal(await exact(panel(desktop), '需复核').count(), 2)

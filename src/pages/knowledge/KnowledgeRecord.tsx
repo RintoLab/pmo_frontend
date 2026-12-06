@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { useAsync } from '@/hooks/useAsync'
 import type { MessageKey } from '@/i18n'
 import { useT } from '@/i18n/context'
-import { habitDisplayName } from './habitDisplayName'
+import { habitBreadcrumbName } from './habitDisplayName'
 import { AuditEvent, Disclosure, KnowledgeError, KnowledgeLoading, RecordChanges, RecordLabels, RecordSection, RecordText, SourceDetails, TimeStamp } from './KnowledgeUI'
 import { ResourceExploration } from './ResourceExploration'
 import { RevisionComparison, SnapshotBody, SnapshotVersion } from './RevisionReader'
@@ -42,7 +42,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
   const revisionLink = (rid: string) => withQuery(recordPath, new URLSearchParams([...recordParams, ['review', rid]]))
   const query = useAsync(signal => loadRecord(kind, id, signal), [kind, id])
   const data = query.data
-  const label = data?.tab === 'fact' ? data.detail.subject : data && habitDisplayName(data.detail)
+  const label = data?.tab === 'fact' ? data.detail.subject : data && habitBreadcrumbName(data.detail)
   const typeLabel = t(kind === 'fact' ? 'knowledge.reader.fact' : 'knowledge.reader.habit')
   const listLabel = t(kind === 'fact' ? 'knowledge.facts' : 'knowledge.habits')
   const pending = data?.tab === 'fact' ? data.detail.pending[0]?.id : data?.detail.pending_revision_id

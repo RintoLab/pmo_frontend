@@ -2,6 +2,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Archive } from 'lucide-react'
 import { listKnowledge, type Habit } from '@/api/knowledge'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
+import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -11,7 +12,13 @@ import { AuditEvent, KnowledgeError, KnowledgeLoading } from './KnowledgeUI'
 import { LibraryFilterPanel, LibraryResults } from './LibraryFilters'
 import { useLibraryFilters } from './useLibraryFilters'
 import { KnowledgeRecord } from './KnowledgeRecord'
-import { habitDisplayName } from './habitDisplayName'
+import { habitDisplaySummary } from './habitDisplayName'
+
+function HabitSummary({ habit }: { habit: Habit }) {
+  const { text, format } = habitDisplaySummary(habit)
+  if (format === 'markdown') return <InlineMarkdown text={text} renderLinks={false} />
+  return format === 'code' ? <code>{text}</code> : text
+}
 
 function HabitStatuses({ habit }: { habit: Habit }) {
   const t = useT()
@@ -59,7 +66,7 @@ function HabitList() {
                       <AuditEvent label={t('knowledge.registered')} timestamp={habit.registered_at} />
                     </div>
                     <p className="m-0 line-clamp-2 whitespace-pre-wrap text-[0.95rem] leading-relaxed text-card-foreground">
-                      {habitDisplayName(habit)}
+                      <HabitSummary habit={habit} />
                     </p>
                   </Link>
                 </li>
