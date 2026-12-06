@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type RefCallback } from 'react'
 import { PrototypeUpload } from './PrototypeUpload'
 import type { PrototypeSummary } from '@/api/worksetPrototypes'
 import { grantPreview } from '@/api/worksetPrototypes'
@@ -25,13 +25,13 @@ function Preview({ book, prototype }: { book: string; prototype: PrototypeSummar
   </>
 }
 
-export function PrototypePanel({ book, prototype, archived, onAppended, onClose }: {
-  book: string; prototype: PrototypeSummary; archived: boolean; onAppended: () => void; onClose: () => void
+export function PrototypePanel({ book, prototype, archived, headingRef, onAppended, onClose }: {
+  book: string; prototype: PrototypeSummary; archived: boolean; headingRef?: RefCallback<HTMLHeadingElement>; onAppended: () => void; onClose: () => void
 }) {
   const t = useT()
   const [appending, setAppending] = useState(false)
   return <section className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-border bg-card p-5 sm:p-6">
-    <header className="flex w-full flex-wrap items-center gap-2"><h1 className="mr-auto min-w-0 wrap-anywhere text-xl font-semibold">{prototype.title}</h1>
+    <header className="flex w-full flex-wrap items-center gap-2"><h1 ref={headingRef} tabIndex={-1} className="mr-auto min-w-0 wrap-anywhere text-xl font-semibold">{prototype.title}</h1>
       {!archived && <Button onClick={() => setAppending(true)}>{t('prototypes.append')}</Button>}<Button onClick={onClose}>{t('prototypes.close')}</Button>
     </header>
     {prototype.ready ? <Preview key={prototype.file_count} book={book} prototype={prototype} /> :

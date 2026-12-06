@@ -1,4 +1,4 @@
-import { useContext, useId, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
@@ -29,6 +29,8 @@ export function WorksetPage() {
   return <WorksetWorkspace key={worksetId} worksetId={worksetId} />
 }
 
+type CreateFocus = { fromKey: string; pathname: string }
+
 function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const { documentId, prototypeId } = useParams()
   const prototypes = useAsync(signal => listPrototypes(worksetId, signal), [worksetId])
@@ -38,7 +40,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const navigate = useNavigate()
-  const { state: listState } = useLocation()
+  const { key: locationKey, pathname, state: listState } = useLocation()
   const listBack = workbenchListReturn('/worksets', listState)
   const query = useAsync(async (signal) => (await getWorkset(worksetId, signal)).data, [worksetId])
   const [editing, setEditing] = useState(false)
@@ -49,8 +51,40 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const [title, setTitle] = useState('')
   const createDocumentButton = useRef<HTMLButtonElement>(null)
   const createPrototypeButton = useRef<HTMLButtonElement>(null)
+  const successfulCreate = useRef<CreateFocus | null>(null)
+  const [createFocus, setCreateFocus] = useState<CreateFocus | null>(null)
   const readOnlyHint = useId()
   const workset = query.data
+
+  useEffect(() => {
+    if (createFocus && pathname !== createFocus.pathname && locationKey !== createFocus.fromKey) setCreateFocus(null)
+  }, [createFocus, locationKey, pathname])
+
+  const focusCreatedHeading = useCallback((heading: HTMLHeadingElement | null) => {
+    if (!heading) return
+    heading.focus()
+    setCreateFocus(null)
+  }, [])
+  const headingRef = createFocus?.pathname === pathname ? focusCreatedHeading : undefined
+
+  function openCreatedContent(target: string, close: () => void, search?: string) {
+    successfulCreate.current = { fromKey: locationKey, pathname: target }
+    close()
+    navigate({ pathname: target, search }, { state: listState })
+  }
+
+  function onCreateCloseAutoFocus(event: Event, button: HTMLButtonElement | null) {
+    const target = successfulCreate.current
+    if (target) {
+      // The new heading may mount before or after the dialog releases focus.
+      event.preventDefault()
+      successfulCreate.current = null
+      setCreateFocus(target)
+    } else if (button?.isConnected && button.getClientRects().length) {
+      event.preventDefault()
+      button.focus({ preventScroll: true })
+    }
+  }
 
   async function toggleStatus() {
     if (!workset || busy || workset.archived_at) return
@@ -90,11 +124,6 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const directoryLink = 'workbench-filter border-s-2 font-medium aria-[current=page]:border-s-primary'
   const onDirectorySelect = (event: MouseEvent) => {
     if (event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) workbench?.dismissMobilePanel()
-  }
-  const restoreFocus = (event: Event, button: HTMLButtonElement | null) => {
-    if (!button?.isConnected || !button.getClientRects().length) return
-    event.preventDefault()
-    button.focus({ preventScroll: true })
   }
 
   return <div className="flex flex-col gap-5">
@@ -153,30 +182,28 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       </nav>
     </WorkbenchPanel>
     {prototypeId ? selected ? <PrototypePanel key={selected.id} book={worksetId} prototype={selected} archived={!!workset.archived_at}
-      onAppended={prototypes.reload} onClose={() => navigate(overviewPath, { state: listState })} />
+      headingRef={headingRef} onAppended={prototypes.reload} onClose={() => navigate(overviewPath, { state: listState })} />
       : prototypes.status === 'loading' ? <Spinner /> : <Alert>{prototypes.error?.summary ?? t('prototypes.missing')}</Alert>
-      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} onSaved={query.reload} />
+      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} headingRef={headingRef} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
     {!archived && newPrototype && <PrototypeUpload book={worksetId}
-      onClose={() => setNewPrototype(false)} onCloseAutoFocus={(event) => restoreFocus(event, createPrototypeButton.current)} onSaved={item => {
-        setNewPrototype(false)
+      onClose={() => setNewPrototype(false)} onCloseAutoFocus={(event) => onCreateCloseAutoFocus(event, createPrototypeButton.current)} onSaved={item => {
         void prototypes.reload()
-        navigate(`${worksetPath}/prototypes/${item.id}`, { state: listState })
+        openCreatedContent(`${worksetPath}/prototypes/${item.id}`, () => setNewPrototype(false))
       }} />}
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }} /> : null}
     </Modal>
     <Modal open={creating} title={t('worksets.newDocument')} onClose={() => { if (!busy) setCreating(false) }}
-      onCloseAutoFocus={(event) => restoreFocus(event, createDocumentButton.current)}>
+      onCloseAutoFocus={(event) => onCreateCloseAutoFocus(event, createDocumentButton.current)}>
       <form className="flex flex-col gap-4" onSubmit={async (event) => {
         event.preventDefault()
         if (busy || !title.trim()) return
         setBusy(true); setError('')
         try {
           const { data } = await createWorksetDocument(worksetId, { title: title.trim(), markdown: '' })
-          setCreating(false)
           await query.reload()
-          navigate(`/worksets/${worksetId}/documents/${data.id}?edit=true`, { state: listState })
+          openCreatedContent(`${worksetPath}/documents/${data.id}`, () => setCreating(false), '?edit=true')
         } catch (err) { setError(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
         finally { setBusy(false) }
       }}>

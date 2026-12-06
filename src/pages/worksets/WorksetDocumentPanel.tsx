@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type RefCallback } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
@@ -18,7 +18,9 @@ import type { WorksetDocument, WorksetRevision } from '@/types/worksets'
 import { SketchbookDocument } from './SketchbookDocument'
 import { documentDraft, readWorksetDraft, storeWorksetDraft } from './worksetDraft'
 
-export function WorksetDocumentPanel(props: { worksetId: string; documentId: string; archived: boolean; onSaved: () => Promise<void> }) {
+type DocumentPanelProps = { worksetId: string; archived: boolean; headingRef?: RefCallback<HTMLHeadingElement>; onSaved: () => Promise<void> }
+
+export function WorksetDocumentPanel(props: DocumentPanelProps & { documentId: string }) {
   const { t } = useI18n()
   const query = useAsync(async (signal) => (await getWorksetDocument(props.worksetId, props.documentId, signal)).data, [props.worksetId, props.documentId])
   if (query.error) return <Alert variant="error">{query.error.summary}<Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
@@ -26,7 +28,7 @@ export function WorksetDocumentPanel(props: { worksetId: string; documentId: str
   return <DocumentEditor {...props} initial={query.data} />
 }
 
-function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: string; initial: WorksetDocument; archived: boolean; onSaved: () => Promise<void> }) {
+function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: DocumentPanelProps & { initial: WorksetDocument }) {
   const { t, locale } = useI18n()
   const flash = useFlash()
   const [params, setParams] = useSearchParams()
@@ -82,7 +84,7 @@ function DocumentEditor({ worksetId, initial, archived, onSaved }: { worksetId: 
   const editMode = editing && !archived
   return <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-5 sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
-      <div className="min-w-0 flex-1 basis-40"><h1 className="wrap-anywhere text-xl font-semibold">{current.title}</h1><p className="mt-1 text-xs text-muted-foreground">{t('worksets.version', { n: current.version })} · {new Date(current.updated_at).toLocaleString(locale)}</p><code className="text-xs wrap-anywhere text-muted-foreground">{current.id}</code></div>
+      <div className="min-w-0 flex-1 basis-40"><h1 ref={headingRef} tabIndex={-1} className="wrap-anywhere text-xl font-semibold">{current.title}</h1><p className="mt-1 text-xs text-muted-foreground">{t('worksets.version', { n: current.version })} · {new Date(current.updated_at).toLocaleString(locale)}</p><code className="text-xs wrap-anywhere text-muted-foreground">{current.id}</code></div>
       <div className="flex flex-wrap gap-2">
         {!editMode ? <><Button size="sm" onClick={() => setHistory(true)}><History className="size-4" />{t('worksets.history')}</Button><Button size="sm" loading={busy} onClick={() => void refresh()}><RefreshCw className="size-4" />{t('worksets.refresh')}</Button>{!archived ? <Button size="sm" onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button> : null}</> : null}
       </div>

@@ -91,7 +91,6 @@ const dict: Record<MessageKey, string> = {
   "sketchbook.disabled": "Interactive preview is unavailable. Configure an isolated preview site to enable it.",
   "sketchbook.failed": "The preview site did not respond. Close the preview and check the site configuration.",
   "worksets.title": "Draft Books",
-  "worksets.subtitle": "Organize temporary documents around a purpose and move work forward with people and agents.",
   "worksets.new": "New draft book",
   "worksets.name": "Draft Book title",
   "worksets.description": "Purpose and description",

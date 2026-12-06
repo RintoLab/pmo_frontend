@@ -38,6 +38,8 @@ try {
   const errors = []
   const writes = []
   const requirementWrites = []
+  let createdPrototype
+  let createdDocument
   page.on('pageerror', error => errors.push(error.message))
   await page.routeWebSocket('**/socket/**', () => {})
   await page.route('**/*', async route => {
@@ -75,8 +77,22 @@ try {
       case '/api/v1/worksets': return send({ data: [{ ...workset, document_count: 1, updated_at: worksetDocument.updated_at }] })
       case '/api/v1/worksets/quarter': return send({ data: workset })
       case '/api/v1/worksets/quarter/documents/notes': return send({ data: worksetDocument })
-      case '/api/v1/worksets/quarter/prototypes': return send({ data: [prototype] })
-      case '/api/v1/worksets/quarter/prototypes/demo/preview': return send({ data: { url: previewUrl } })
+      case '/api/v1/worksets/quarter/documents/new-notes': return send({ data: createdDocument })
+      case '/api/v1/worksets/quarter/documents': {
+        assert.equal(route.request().method(), 'POST')
+        createdDocument = { ...worksetDocument, ...route.request().postDataJSON(), id: 'new-notes' }
+        workset.documents.push(createdDocument)
+        return send({ data: createdDocument }, 201)
+      }
+      case '/api/v1/worksets/quarter/prototypes': {
+        if (route.request().method() === 'GET') return send({ data: [prototype, createdPrototype].filter(Boolean) })
+        assert.equal(route.request().method(), 'POST')
+        const { title, entry_path } = route.request().postDataJSON()
+        createdPrototype = { ...prototype, id: 'new-demo', title, entry_path }
+        return send({ data: createdPrototype }, 201)
+      }
+      case '/api/v1/worksets/quarter/prototypes/demo/preview':
+      case '/api/v1/worksets/quarter/prototypes/new-demo/preview': return send({ data: { url: previewUrl } })
       default: return url.pathname.startsWith('/api/v1/') ? send({ data: [] }) : route.continue()
     }
   })
@@ -343,6 +359,25 @@ try {
   await toggle.press('Enter')
   await expectSelection(prototypeLink, prototype.title)
   await pageFits()
+
+  // Successful directory creation must focus new content, not the hidden mobile trigger.
+  const createDialog = page.getByRole('dialog')
+  await newPrototype.press('Enter')
+  await createDialog.getByLabel('Prototype title').fill('Second prototype')
+  await createDialog.locator('input[type=file]').setInputFiles({ name: 'index.html', mimeType: 'text/html', buffer: Buffer.from('<h2>Mobile sign-in</h2>') })
+  await createDialog.getByRole('button', { name: 'Save', exact: true }).press('Enter')
+  await page.waitForURL('**/prototypes/new-demo')
+  await menu.waitFor({ state: 'hidden' })
+  await reader.getByRole('heading', { name: 'Second prototype', exact: true }).and(page.locator(':focus')).waitFor()
+  await shot('rinto-199-mobile-created-prototype-focus')
+  await toggle.press('Enter')
+  await newDoc.press('Enter')
+  await createDialog.getByLabel('Document title', { exact: true }).fill('Second document')
+  await createDialog.getByRole('button', { name: 'Create', exact: true }).press('Enter')
+  await page.waitForURL('**/documents/new-notes?edit=true')
+  await menu.waitFor({ state: 'hidden' })
+  await reader.getByRole('heading', { name: 'Second document', exact: true }).and(page.locator(':focus')).waitFor()
+  await shot('rinto-199-mobile-created-document-focus')
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(`${origin}/?q=Fixture&status=waiting_analysis`)

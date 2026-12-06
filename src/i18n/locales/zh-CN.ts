@@ -89,7 +89,6 @@ export default {
   "sketchbook.disabled": "交互预览未启用，请配置独立预览站。",
   "sketchbook.failed": "预览站未响应，请关闭预览并检查站点配置。",
   "worksets.title": "草稿本",
-  "worksets.subtitle": "围绕一个目的组织临时文档，与人和 Agent 一起推进工作。",
   "worksets.new": "新建草稿本",
   "worksets.name": "草稿本名称",
   "worksets.description": "目的与说明",
