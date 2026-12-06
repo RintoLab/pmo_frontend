@@ -1,5 +1,5 @@
-import { useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
-import { ChevronLeft, ChevronRight, MessagesSquare, RefreshCw } from 'lucide-react'
+import { useContext, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
+import { MessagesSquare, RefreshCw } from 'lucide-react'
 import { findHumanProfile, listActors } from '@/api/actors'
 import { listChatAgents, listChatSessions } from '@/api/chat'
 import {
@@ -7,6 +7,9 @@ import {
   ConversationList,
   ConversationPanelExpandButton,
 } from '@/components/docs/ConversationPanel'
+import { WorkbenchConversationList } from '@/components/chat/WorkbenchConversationList'
+import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -16,7 +19,7 @@ import { useMulticaChat } from '@/hooks/useMulticaChat'
 import { useT } from '@/i18n/context'
 import { chatRunText } from '@/lib/chatThread'
 import { chatProblem, type ChatProblem } from '@/lib/chatWindow'
-import { messageRefsFromInputs } from '@/lib/conversations'
+import { conversationTitle, messageRefsFromInputs } from '@/lib/conversations'
 import { chatTextLinks } from '@/lib/chatTextReferences'
 import { cn } from '@/lib/utils'
 import type { ChatSession } from '@/types/chat'
@@ -70,7 +73,7 @@ export function ConversationChatPanel({
   onToggleExpanded,
   onClosePanel,
   onOpenAnnotation,
-  splitLayout = false,
+  layout = 'dock',
 }: {
   ref?: Ref<ConversationChatPanelHandle>
   className?: string
@@ -81,9 +84,11 @@ export function ConversationChatPanel({
   onToggleExpanded?: () => void
   onClosePanel?: () => void
   onOpenAnnotation?: (annotationId: string) => void
-  splitLayout?: boolean
+  layout?: 'dock' | 'workbench'
 }) {
   const t = useT()
+  const workbenchLayout = layout === 'workbench'
+  const workbench = useContext(WorkbenchContext)
   const { controller, state } = useMulticaChat()
   const { view, sending } = state
   const sessions = useAsync(listChatSessions, [state.listRevision])
@@ -94,10 +99,9 @@ export function ConversationChatPanel({
   const [draftResources, setDraftResources] = useState<readonly ComposerResourceRef[]>([])
   const [requestedPrompt, setRequestedPrompt] = useState<{ text: string } | null>(null)
   const [requestedShortcutLabel, setRequestedShortcutLabel] = useState<string | null>(null)
-  const [listCollapsed, setListCollapsed] = useState(false)
   const [actionProblem, setActionProblem] = useState<ChatProblem | null>(null)
 
-  useEffect(() => { if (splitLayout) controller.startDraft() }, [controller, splitLayout])
+  useEffect(() => { if (workbenchLayout) controller.startDraft() }, [controller, workbenchLayout])
 
   function startConversation(resource?: ComposerResourceRef | readonly ComposerResourceRef[], prompt?: string, options?: DraftOptions) {
     const current = controller.getState()
@@ -131,14 +135,19 @@ export function ConversationChatPanel({
     return true
   }
 
+  function returnToTopics() {
+    if (showList() && workbenchLayout) workbench?.showMobilePanel()
+  }
+
   function openSession(session: ChatSession) {
-    if (!controller.openSession(session)) return
+    if (!controller.openSession(session)) return false
     setComposerIdentity((key) => key + 1)
     setDraftResources([])
     setRequestedPrompt(null)
     setRequestedShortcutLabel(null)
     setActionProblem(null)
     if (directory.status === 'error') void directory.reload()
+    return true
   }
 
   useImperativeHandle(ref, () => ({
@@ -179,43 +188,20 @@ export function ConversationChatPanel({
   }, [thread])
   const combinedResources = [...new Map([...pageResources, ...draftResources].map((item) => [item.key, item])).values()]
 
-  const listPanel = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <header className={cn('flex h-12 shrink-0 items-center border-b border-border bg-background', listCollapsed ? 'justify-center px-1' : 'gap-1.5 px-3.5')}>
-        {!listCollapsed ? <>
-          <MessagesSquare aria-hidden className="size-4 text-primary" />
-          <h2 className="mr-auto font-sans text-[13px] font-semibold text-heading">{t('conv.tab')}</h2>
-          <Button type="button" size="icon" variant="ghost" className="size-7"
-            aria-label={t('chat.refresh')} title={t('chat.refresh')} onClick={() => void sessions.reload()}>
-            <RefreshCw aria-hidden className="size-3.5" />
-          </Button>
-        </> : null}
-        {splitLayout ? (
-          <Button type="button" size="icon" variant="ghost" className="size-8"
-            aria-label={t(listCollapsed ? 'conv.list.expand' : 'conv.list.collapse')}
-            aria-expanded={!listCollapsed}
-            onClick={() => setListCollapsed((current) => !current)}>
-            {listCollapsed ? <ChevronRight /> : <ChevronLeft />}
-          </Button>
-        ) : onToggleExpanded ? (
-          <ConversationPanelExpandButton expanded={expanded} onToggle={onToggleExpanded} onClose={onClosePanel} />
-        ) : null}
-      </header>
-      {!listCollapsed ? <>
-        {sessions.error ? <div className="p-2"><Alert variant="error">{problemLabel(chatProblem(sessions.error), t)}</Alert></div> : null}
-        {sessions.status === 'loading' && !sessions.data ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center"><Spinner /></div>
-        ) : (
-          <ConversationList items={entries} onOpen={(id) => {
-              const session = shownSessions.find((entry) => entry.id === id)
-              if (session) openSession(session)
-            }} onNew={() => startConversation()} disabled={sending}
-            showFooterNewAction={!splitLayout && showFooterNewAction}
-            activeId={activeId} showDraftItem={splitLayout} draftActive={view.kind === 'draft'} />
-        )}
-      </> : null}
-    </div>
-  )
+  function selectTopic(id: string) {
+    const selected = shownSessions.find((entry) => entry.id === id)
+    if (!selected || controller.getState().sending) return
+    if (workbenchLayout && id === activeId) {
+      workbench?.dismissMobilePanel()
+      return
+    }
+    if (openSession(selected) && workbenchLayout) workbench?.dismissMobilePanel()
+  }
+
+  const listLoading = sessions.status === 'loading' && !sessions.data
+  const listError = sessions.error ? (
+    <div className="p-2"><Alert variant="error">{problemLabel(chatProblem(sessions.error), t)}</Alert></div>
+  ) : null
 
   const initialProblem = view.kind === 'draft' ? view.problem : null
   const session = view.kind === 'session' ? view : null
@@ -233,7 +219,7 @@ export function ConversationChatPanel({
           </Button></li>
         ))}
       </ul>
-      <Button size="sm" variant="ghost" disabled={sending} onClick={showList}>{t('chat.abandonDraft')}</Button>
+      <Button size="sm" variant="ghost" disabled={sending} onClick={returnToTopics}>{t('chat.abandonDraft')}</Button>
     </Alert>
   ) : session && session.access !== 'missing' ? (
     <div className="space-y-2">
@@ -287,20 +273,24 @@ export function ConversationChatPanel({
       mentionContext={mentionContext}
       onOpenAnnotation={onOpenAnnotation}
       onBack={showList}
-      showBackAction
+      showBackAction={!workbenchLayout}
       expanded={expanded}
       onToggleExpanded={onToggleExpanded}
       onClosePanel={onClosePanel}
       onRetrySend={session?.access === 'active' && session.sendFailure ? async () => {
         setActionProblem(null)
-        try { await controller.retrySend(); setDraftResources([]) }
-        catch (error) { setActionProblem(chatProblem(error)); throw error }
+        try {
+          await controller.retrySend()
+          setDraftResources([])
+          if (workbenchLayout) void sessions.reload()
+        } catch (error) { setActionProblem(chatProblem(error)); throw error }
       } : undefined}
       onSend={async (body, refs) => {
         setActionProblem(null)
         try {
           await controller.send(body, refs, combinedResources.map((resource) => resource.ref))
           setDraftResources([])
+          if (workbenchLayout) void sessions.reload()
         } catch (error) {
           setActionProblem(chatProblem(error))
           throw error
@@ -309,18 +299,47 @@ export function ConversationChatPanel({
     />
   )
 
-  if (splitLayout) return (
-    <section className={cn('flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background', className)} aria-label={t('conv.tab')}>
-      <aside className={cn('min-w-0 shrink-0 overflow-hidden border-r border-border bg-muted/20 transition-[width] duration-200',
-        listCollapsed ? 'flex w-12' : detailPanel ? 'hidden w-72 sm:flex lg:w-80' : 'flex w-full sm:w-72 lg:w-80')}>
-        {listPanel}
-      </aside>
-      {detailPanel ? <div className="flex min-w-0 flex-1 bg-background">{detailPanel}</div> : null}
-    </section>
-  )
+  if (workbenchLayout) {
+    const topicLabel = t('conv.tab')
+    const currentTopic = activeItem ? conversationTitle(activeItem, t('conv.untitled'))
+      : view.kind === 'draft' ? t('conv.new') : null
+    return (
+      <section className={cn('flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background', className)} aria-label={topicLabel}>
+        <WorkbenchLocation current={currentTopic ?? topicLabel}
+          ancestors={currentTopic === null ? [] : [{ label: topicLabel, onSelect: returnToTopics, disabled: sending }]} />
+        <WorkbenchPanel>
+          <WorkbenchConversationList items={entries} activeId={activeId} draftActive={view.kind === 'draft'} busy={sending}
+            feedback={listError ?? (listLoading ? <div className="p-3 text-center"><Spinner /></div> : null)}
+            onNew={() => { if (startConversation()) workbench?.dismissMobilePanel() }}
+            onOpen={selectTopic} onRefresh={() => void sessions.reload()} />
+        </WorkbenchPanel>
+        {detailPanel ?? <p className="m-auto px-4 text-center text-muted-foreground">{t('conv.list.prompt')}</p>}
+      </section>
+    )
+  }
+
   return (
     <aside className={cn('flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card', className)} aria-label={t('conv.tab')}>
-      {detailPanel ?? listPanel}
+      {detailPanel ?? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background px-3.5">
+            <MessagesSquare aria-hidden className="size-4 text-primary" />
+            <h2 className="mr-auto font-sans text-[13px] font-semibold text-heading">{t('conv.tab')}</h2>
+            <Button type="button" size="icon" variant="ghost" className="size-7"
+              aria-label={t('chat.refresh')} title={t('chat.refresh')} onClick={() => void sessions.reload()}>
+              <RefreshCw aria-hidden className="size-3.5" />
+            </Button>
+            {onToggleExpanded && <ConversationPanelExpandButton expanded={expanded} onToggle={onToggleExpanded} onClose={onClosePanel} />}
+          </header>
+          {listError}
+          {listLoading ? (
+            <div className="flex min-h-0 flex-1 items-center justify-center"><Spinner /></div>
+          ) : (
+            <ConversationList items={entries} onOpen={selectTopic} onNew={() => startConversation()} disabled={sending}
+              showFooterNewAction={showFooterNewAction} activeId={activeId} />
+          )}
+        </div>
+      )}
     </aside>
   )
 }

@@ -9,5 +9,6 @@ export const WorkbenchContext = createContext<{
   trail: HTMLDivElement | null
   chatActions: HTMLDivElement | null
   statusEnd: HTMLDivElement | null
+  showMobilePanel: () => void
   dismissMobilePanel: () => void
 } | null>(null)
