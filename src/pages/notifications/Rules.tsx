@@ -12,7 +12,8 @@ import { eventKey, eventName, eventScope, type InboundSource, type Rule, type Ta
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { small, Status } from './shared'
 
-const ruleColumns = '@min-[40rem]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_10.5rem]'
+// The actions column grows to fit its controls, whose labels are wider in some locales (R190-1).
+const ruleColumns = '@min-[40rem]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(10.5rem,auto)]'
 
 function FlowLabels({ items }: { items: { id: string; label: string }[] }) {
   const { locale } = useI18n()

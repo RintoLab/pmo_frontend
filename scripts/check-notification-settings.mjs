@@ -476,6 +476,7 @@ try {
       await page.getByRole('article', { name: event.rule }).getByText(`${sources[0]} · Gitea · ${event[language]}`, { exact: true }).waitFor()
     }
     await shot(`gitea-rules-${language}`)
+    await fit() // The actions column must fit its controls in every locale (R190-1).
     await button(`${editLabel} · ${gitea[1].rule}`).click()
     assert(await workflowChoice(`${sources[0]} · Gitea`, gitea[1][language]).isChecked())
     assert(await workflowChoice(`${sources[1]} · Gitea`, gitea[0][language]).isChecked())
