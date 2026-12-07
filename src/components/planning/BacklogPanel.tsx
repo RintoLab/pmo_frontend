@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { useContext, useMemo } from 'react'
+import { CalendarX2 } from 'lucide-react'
 import { listRequirementLabels, searchRequirements } from '@/api/requirements'
 import { formatPriority } from '@/components/board/format'
 import { Alert } from '@/components/ui/alert'
@@ -11,19 +12,25 @@ import { useI18n } from '@/i18n/context'
 import { planningRequirementGroups, type PlanningRequirementGroup } from '@/lib/planningRequirements'
 import { requirementSortOptions } from '@/lib/requirementSort'
 import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
-import type { RequirementOverview } from '@/types/requirements'
-import { TASK_PRIORITIES, type Task } from '@/types/tasks'
+import type { PlanningRequirement } from '@/types/requirementSchedule'
+import { TASK_PRIORITIES } from '@/types/tasks'
 import { backlogFilters } from './backlogFilters'
-import { DropList, PlanningTaskCard, RequirementGroup } from './ScheduleBoard'
+import { BacklogRequirement } from './BacklogRequirement'
+import { PlanningDropZone } from './PlanningDrag'
+import { PlanningActions } from './planningActions'
 
 const fieldRow = 'grid grid-cols-[3.2rem_minmax(0,1fr)] items-center gap-1.5'
 
-export function BacklogPanel({ params, change, tasks, requirements, projectNames, busy, movingTaskId, movingRequirementId, loading, error, reload, onOpenTask, onReturn }: {
-  params: URLSearchParams; change: (next: URLSearchParams) => void; tasks: Task[]; requirements: RequirementOverview[];
-  projectNames: Map<string, string>; busy: boolean; movingTaskId: string | null; movingRequirementId: string | null;
-  loading: boolean; error?: string; reload: () => void; onOpenTask: (id: string) => void; onReturn: (id: string) => void
+export function BacklogPanel({ params, change, requirements, loading, error, reload }: {
+  params: URLSearchParams
+  change: (next: URLSearchParams) => void
+  requirements: readonly PlanningRequirement[]
+  loading: boolean
+  error?: string
+  reload: () => void
 }) {
   const { t } = useI18n()
+  const actions = useContext(PlanningActions)
   const { filters, filtered, sort } = backlogFilters(params)
   const searchKey = params.toString()
   const matches = useAsync(async signal => filtered ? {
@@ -36,7 +43,7 @@ export function BacklogPanel({ params, change, tasks, requirements, projectNames
     for (const item of typeof value === 'string' ? [value] : value) if (item) next.append(key, item)
     change(next)
   }
-  const { groups, ungrouped } = useMemo(() => planningRequirementGroups(requirements, tasks), [requirements, tasks])
+  const groups = useMemo(() => planningRequirementGroups(requirements), [requirements])
   const groupIndex = useMemo(() => {
     const byId = new Map<string, PlanningRequirementGroup>()
     function visit(group: PlanningRequirementGroup) { byId.set(group.requirement.id, group); group.children.forEach(visit) }
@@ -50,10 +57,10 @@ export function BacklogPanel({ params, change, tasks, requirements, projectNames
     const group = groupIndex.get(id)
     return group ? [group] : []
   }) : groups
-  const independent = filtered ? [] : ungrouped
+  const pendingLeaves = groups.reduce((sum, group) => sum + group.pendingCount, 0)
   const failure = error || (filtered && matches.error?.summary)
   return <aside aria-label="Backlog" className="min-w-0">
-    <header className="flex items-center justify-between border-b border-border px-2.5 py-2"><h2 className="font-serif text-base">Backlog</h2><span className="text-xs">{t('planning.pendingTotal', { n: tasks.length })}</span></header>
+    <header className="flex items-center justify-between border-b border-border px-2.5 py-2"><h2 className="font-serif text-base">Backlog</h2><span className="text-xs">{t('planning.pendingTotal', { n: pendingLeaves })}</span></header>
     <div className="grid gap-2 border-b border-border p-2 text-xs">
       <label className={fieldRow}><span>{t('requirements.form.title')}</span><Input type="search" aria-label={t('requirements.list.search')} value={filters.name} onChange={e => update('name', e.target.value)} /></label>
       <label className={fieldRow}><span>{t('task.priority')}</span>
@@ -69,10 +76,13 @@ export function BacklogPanel({ params, change, tasks, requirements, projectNames
     {failure ? <Alert variant="error">{failure}<Button onClick={() => { reload(); void matches.reload() }}>{t('common.retry')}</Button></Alert>
       : loading || (filtered && (!ids || matches.status === 'loading')) ? <Spinner /> : <>
         <p className="px-2 pt-2 text-xs">{t(filtered ? 'planning.matchCount' : 'planning.pendingCount', { n: visible.length })}</p>
-        <DropList className="min-h-32 p-2" empty={t(filtered ? 'planning.noMatches' : 'planning.backlogEmpty')} disabled={busy} onDropTask={onReturn}>
-          {[...visible.map(group => <RequirementGroup key={group.requirement.id} {...{ group, busy, movingTaskId, movingRequirementId, projectNames, onOpenTask }} />),
-            ...independent.map(task => <PlanningTaskCard key={task.id} task={task} projectName={projectNames.get(task.project_id)} moving={movingTaskId === task.id} onOpen={() => onOpenTask(task.id)} />)]}
-        </DropList>
+        <PlanningDropZone className="min-h-32 p-2" disabled={!actions || actions.busy} onMove={id => actions?.remove(id)}>
+          {visible.length ? visible.map(group => <BacklogRequirement key={group.requirement.id} group={group} />)
+            : <div className="flex min-h-28 flex-col items-center justify-center gap-2 text-center text-[0.78rem] text-muted-foreground">
+              <CalendarX2 className="size-5" aria-hidden />
+              {t(filtered ? 'planning.noMatches' : 'planning.backlogEmpty')}
+            </div>}
+        </PlanningDropZone>
       </>}
   </aside>
 }

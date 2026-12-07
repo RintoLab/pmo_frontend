@@ -7,7 +7,6 @@ import { PlanningPage } from './PlanningPage'
 
 vi.mock('@/hooks/useAsync', () => ({ useAsync: () => ({ status: 'success', data: null, error: null, reload: vi.fn() }) }))
 vi.mock('@/components/ui/flashContext', () => ({ useFlash: () => ({}) }))
-vi.mock('@/components/board/TaskCardDetail', () => ({ TaskCardDetail: () => null }))
 function render(query = '') {
   return renderToStaticMarkup(<I18nContext.Provider value={{ locale: 'en-US', setLocale: () => undefined, t: (key, params) => translate('en-US', key, params) }}>
     <MemoryRouter initialEntries={['/planning' + query]}><PlanningPage /></MemoryRouter></I18nContext.Provider>)
