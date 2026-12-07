@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
+import { sandboxRpc } from './sandbox-mcp.mjs'
 
 const backend = process.env.MCP_TEST_BACKEND
 const webBearer = process.env.MCP_TEST_WEB_BEARER || 'fixture-web-bearer'
@@ -30,7 +31,7 @@ const directory = {
     { key: 'tool:project_list', kind: 'tool', name: 'project_list', description: 'List projects', aliases: [] },
     { key: 'tool:workset_list', kind: 'tool', name: 'workset_list', description: 'List worksets', aliases: ['review_list'] },
   ],
-  resources: [], resource_templates: [],
+  prompts: [], resources: [], resource_templates: [],
 }
 const bulkDirectory = {
   ...directory,
@@ -53,34 +54,7 @@ const scopedDirectory = {
   resources: [{ kind: 'resource', key: 'resource:project-summary', name: 'project-summary', description: '', aliases: [] }],
   resource_templates: [{ kind: 'resource_template', key: 'resource:project-record', name: 'project-record', description: '', aliases: [] }],
 }
-// The real-mode browser-issued secrets are used only in memory, against the loopback MCP endpoint.
-async function invoke(token, method, params = {}) {
-  const version = '2026-07-28'
-  const response = await fetch(`${backend}/mcp/all`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json, text/event-stream',
-      'Content-Type': 'application/json',
-      'Mcp-Protocol-Version': version,
-      'Mcp-Method': method,
-      ...(params.name ? { 'Mcp-Name': params.name } : {}),
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', id: randomUUID(), method, params: {
-      ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {} },
-    } }),
-    signal: AbortSignal.timeout(5000),
-    redirect: 'error',
-  })
-  if (response.status !== 200) {
-    await response.body?.cancel()
-    return { status: response.status }
-  }
-  const body = await response.text()
-  const data = response.headers.get('content-type')?.includes('text/event-stream')
-    ? body.split('\n').find((line) => line.startsWith('data: '))?.slice(6) : body
-  return { status: response.status, ...JSON.parse(data) }
-}
+const invoke = (token, method, params) => sandboxRpc(`${backend}/mcp/all`, token, method, params)
 
 async function verifyGrants(token, allowed, denied, tools) {
   const list = await invoke(token, 'tools/list')
@@ -205,7 +179,8 @@ try {
     const grant = dialog.getByRole('checkbox', { name, exact: true })
     await grant.waitFor()
     assert.equal(await dialog.getByRole('checkbox', { name: 'review_list', exact: true }).count(), 0)
-    assert.equal(await dialog.getByText('服务端未注册此类能力。', { exact: true }).count(),
+    const resources = dialog.locator('section').filter({ has: page.getByRole('heading', { name: /^资源(模板)? \d+$/ }) })
+    assert.equal(await resources.getByText('服务端未注册此类能力。', { exact: true }).count(),
       backend || fixtureCatalog === directory ? 2 : 0)
     if (withGrant) await grant.check()
     await search.fill('does not exist')

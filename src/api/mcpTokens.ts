@@ -6,7 +6,7 @@ export interface McpActorRef { id: string; name: string }
 export interface McpCatalogActor extends McpActorRef { kind: 'human' | 'agent' }
 export interface McpCapability {
   key: string
-  kind: 'tool' | 'resource' | 'resource_template'
+  kind: 'tool' | 'prompt' | 'resource' | 'resource_template'
   name: string
   description: string
   aliases: string[]
@@ -14,6 +14,7 @@ export interface McpCapability {
 export interface McpTokenCatalog {
   actors: McpCatalogActor[]
   tools: McpCapability[]
+  prompts: McpCapability[]
   resources: McpCapability[]
   resource_templates: McpCapability[]
 }
@@ -97,6 +98,7 @@ export const mcpTokens = {
     return {
       actors: data.actors.map(catalogActor),
       tools: capabilities(data.tools, 'tool'),
+      prompts: capabilities(data.prompts, 'prompt'),
       resources: capabilities(data.resources, 'resource'),
       resource_templates: capabilities(data.resource_templates, 'resource_template'),
     }
