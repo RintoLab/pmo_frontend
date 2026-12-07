@@ -18,7 +18,8 @@ describe('trusted webpage MCP credentials', () => {
   it('loads the live catalog with aliases and empty resource families unchanged', async () => {
     const tool = { key: 'tool:workset_list', kind: 'tool', name: 'workset_list', description: 'Worksets', aliases: ['review_list'] }
     const actors = [{ id: 'owner', name: 'Owner', kind: 'human' }, { ...actor, kind: 'agent' }]
-    const catalog = { actors, tools: [tool], resources: [], resource_templates: [] }
+    const prompt = { key: 'prompt:planning-estimate_requirement', kind: 'prompt', name: 'planning-estimate_requirement', description: 'Estimate a leaf', aliases: [] }
+    const catalog = { actors, prompts: [prompt], tools: [tool], resources: [], resource_templates: [] }
     const fetcher = serve(json(catalog))
     const signal = new AbortController().signal
     await expect(mcpTokens.catalog(signal)).resolves.toEqual(catalog)
@@ -31,9 +32,19 @@ describe('trusted webpage MCP credentials', () => {
     { actors: [{ ...actor, kind: 'other' }] },
     { actors: [{ name: 'Owner', kind: 'human' }] },
   ])('rejects an incompatible actor directory', async directory => {
-    serve(json({ ...directory, tools: [], resources: [], resource_templates: [] }))
+    serve(json({ ...directory, prompts: [], tools: [], resources: [], resource_templates: [] }))
     await expect(mcpTokens.catalog()).rejects.toMatchObject({ status: 200, code: 'invalid_response' })
   })
+
+  it.each([
+    { prompts: undefined }, { prompts: null }, { prompts: {} },
+    { prompts: [{ kind: 'tool', key: 'tool:one', name: 'one', aliases: [], description: '' }] },
+  ])(
+    'rejects a malformed prompt directory rather than treating grants as retired ($prompts)', async ({ prompts }) => {
+      serve(json({ actors: [], prompts, tools: [], resources: [], resource_templates: [] }))
+      await expect(mcpTokens.catalog()).rejects.toMatchObject({ status: 200, code: 'invalid_response' })
+    },
+  )
 
   it('lists only public fields, including unavailable and revoked entries', async () => {
     const rows = [credential, { ...credential, status: 'actor_unavailable' }, { ...credential, status: 'revoked', revoked_at: credential.issued_at }]

@@ -483,6 +483,7 @@ export default {
   'mcpTokens.grants': "MCP 能力",
   'mcpTokens.grantsHelp': "勾选这枚凭据可用的能力；全部不勾选表示不授予任何业务权限。",
   'mcpTokens.tools': "工具",
+  'mcpTokens.prompts': "提示词",
   'mcpTokens.resources': "资源",
   'mcpTokens.resourceTemplates': "资源模板",
   'mcpTokens.selectAll': "全选",

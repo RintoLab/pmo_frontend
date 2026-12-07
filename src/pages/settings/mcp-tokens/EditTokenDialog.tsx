@@ -19,7 +19,7 @@ export function EditTokenDialog({ credential, catalog, close, restoreFocus, refr
   onSaved: () => void
 }) {
   const t = useT()
-  const catalogKeys = new Set([...catalog.tools, ...catalog.resources, ...catalog.resource_templates].map(item => item.key))
+  const catalogKeys = new Set([...catalog.tools, ...catalog.prompts, ...catalog.resources, ...catalog.resource_templates].map(item => item.key))
   const original = credential.capability_keys
   const retired = original.filter(key => !catalogKeys.has(key))
   const { selected, onSetChecked } = useCapabilitySelection(original.filter(key => catalogKeys.has(key)))

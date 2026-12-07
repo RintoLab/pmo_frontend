@@ -98,6 +98,7 @@ export function CapabilityPicker({ catalog, selected, onSetChecked }: PickerSele
   const search = query.trim().toLowerCase()
   const groups = ([
     { title: 'mcpTokens.tools', entries: catalog.tools },
+    { title: 'mcpTokens.prompts', entries: catalog.prompts },
     { title: 'mcpTokens.resources', entries: catalog.resources },
     { title: 'mcpTokens.resourceTemplates', entries: catalog.resource_templates },
   ] as const).map(({ title, entries }) => ({

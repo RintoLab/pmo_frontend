@@ -504,6 +504,7 @@ const dict: Record<MessageKey, string> = {
   'mcpTokens.grants': "MCP capabilities",
   'mcpTokens.grantsHelp': "Select the capabilities this credential can use, or leave all unchecked to grant none.",
   'mcpTokens.tools': "Tools",
+  'mcpTokens.prompts': "Prompts",
   'mcpTokens.resources': "Resources",
   'mcpTokens.resourceTemplates': "Resource templates",
   'mcpTokens.selectAll': "Select all",
