@@ -16,7 +16,8 @@ import {
   getSchedule,
   listCalendarDays,
 } from '@/api/schedule'
-import { listRequirementOverview, scheduleRequirement } from '@/api/requirements'
+import { listRequirementOverview } from '@/api/requirements'
+import { scheduleRequirement } from '@/api/requirementSchedule'
 import { listProjects } from '@/api/projects'
 import { PageHeader } from '@/components/PageHeader'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -234,15 +235,14 @@ export function PlanningPage() {
     moveInFlight.current = true
     setMovingRequirementId(requirementId)
     try {
-      const day = plannedStartOn === AUTO ? await readFirstAvailableDay() : plannedStartOn
-      if (!day) { flash.info(t('planning.noSpace')); return }
-      const { data } = await scheduleRequirement(requirementId, day)
+      const { data } = await scheduleRequirement(requirementId, plannedStartOn === AUTO ? undefined : plannedStartOn)
       await reloadPlanning()
-      if (data.tasks.length === 0) flash.info(t('planning.requirementNoTasks'))
-      else if (plannedStartOn === AUTO) {
-        revealAutoDate(day)
-        flash.success(t('planning.autoAdded', { n: data.tasks.length, date: day }))
-      } else flash.success(t('planning.requirementAdded', { n: data.tasks.length }))
+      if (plannedStartOn === AUTO && data.added_count > 0) revealAutoDate(data.planned_start_on)
+      const title = (id: string) => requirementsQuery.data?.find(row => row.id === id)?.title ?? id
+      const skipped = data.skipped.map(row => `${title(row.requirement_id)}: ${t(`planning.skip.${row.reason}`)}`)
+      const message = [t('planning.requirementAdded', { n: data.added_count }), ...skipped].join(' · ')
+      if (data.added_count > 0) flash.success(message)
+      else flash.info(message)
     } catch (error) {
       await reportMoveError(error)
     } finally {

@@ -2,7 +2,6 @@ import { hasLifecycleFields, invalidLifecycleResponse, readData } from './requir
 import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
 import { DOCUMENT_KINDS, type DocumentKind } from '@/types/docs'
-import type { Task } from '@/types/tasks'
 import type { Requirement, RequirementCreateInput, RequirementByIdDetail, RequirementDetail, RequirementUpdateInput, RequirementOverview, RequirementSort } from '@/types/requirements'
 
 // A legacy response cannot safely drive a sequence-checked command or a tracking display.
@@ -64,20 +63,6 @@ export function listRequirementLabels(slug?: string, signal?: AbortSignal) {
 export function listRequirementReferences(id: string, signal?: AbortSignal) {
   return readData(api.get<unknown>(`/requirements/${encodeURIComponent(id)}/document-references`, signal),
     (rows): rows is RequirementReference[] => Array.isArray(rows) && rows.every(row => row && typeof row.id === 'string' && typeof row.title === 'string' && DOCUMENT_KINDS.some(kind => kind === row.kind)))
-}
-
-export type RequirementScheduleResult = {
-  requirement_id: string
-  planned_start_on: string
-  tasks: Task[]
-  skipped: Array<{ task_id: string; reason: 'not_live' | 'already_scheduled' }>
-}
-
-export function scheduleRequirement(id: string, plannedStartOn: string) {
-  return api.post<DataResponse<RequirementScheduleResult>>(
-    `/requirements/${encodeURIComponent(id)}/schedule`,
-    { planned_start_on: plannedStartOn },
-  )
 }
 
 export function listRequirements(slug: string, signal?: AbortSignal, parentId?: string, sort?: RequirementSort) {
