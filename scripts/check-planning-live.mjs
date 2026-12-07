@@ -51,6 +51,11 @@ try {
     return page.getByRole('dialog', { name: 'Remove from schedule', exact: true })
   }
   const task = title => board.getByText(title, { exact: true }).first()
+  // A legacy tab with a now-hidden condition must still open the full pending pool.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('rinto.planning.backlog.v1') === null)
+      sessionStorage.setItem('rinto.planning.backlog.v1', 'status=cancelled')
+  })
   await page.goto(`${base}planning?project=ignored`); await page.waitForURL('**/planning')
   await btn(rail, 'Iteration schedule').click()
   await task('Unrelated scheduled card').waitFor()
@@ -62,7 +67,9 @@ try {
   assert.equal(await rail.locator('article').count(), pending.length)
   assert.equal(await rail.getByText('Unrelated scheduled card', { exact: true }).count(), 0)
   await shot('desktop-all-backlog')
-  await search.fill('Release'); await select(rail, 'Priority', 'P2'); await select(rail, 'Filter by status', 'Waiting for analysis')
+  assert.equal(await btn(rail, 'Filter by status').count(), 0)
+  assert.equal(await page.evaluate(() => new URLSearchParams(sessionStorage.getItem('rinto.planning.backlog.v1')).has('status')), false)
+  await search.fill('Release'); await select(rail, 'Priority', 'P2')
   for (const value of ['API', 'UI']) {
     await btn(rail, 'Add label').click(); await select(rail, 'Select key', 'area'); await btn(rail, 'Select value').click()
     await groupCard(group).waitFor()
@@ -76,8 +83,9 @@ try {
   await search.fill('does not exist'); await rail.getByText('No matching requirements.').waitFor()
   await search.fill('Release'); await select(rail, 'Sort requirements', 'Created: newest first'); await groupCard(group).waitFor()
   const wire = queries.findLast(query => query.has('label_ids'))
-  assert.deepEqual([wire.get('parent_id'), wire.get('name'), wire.get('priority'), wire.get('status'), wire.get('label_match'), wire.get('sort')], ['all', 'Release', '3', 'waiting_analysis', 'all', 'created'])
+  assert.deepEqual([wire.get('parent_id'), wire.get('name'), wire.get('priority'), wire.get('status'), wire.get('label_match'), wire.get('sort')], ['all', 'Release', '3', null, 'all', 'created'])
   assert.equal(wire.get('label_ids').split(',').length, 2); assert(!wire.has('limit') && !wire.has('project'))
+  await rail.getByText('Matched requirements · 1', { exact: true }).waitFor()
   await task('Unrelated scheduled card').waitFor(); await shot('desktop-backlog')
   const crumb = btn(page.getByRole('navigation', { name: 'Workbench path' }), 'Planning')
   await crumb.click(); await btn(rail, 'Iteration schedule').click(); assert.equal(await search.inputValue(), 'Release')
@@ -85,7 +93,8 @@ try {
   const week = board.locator(':scope > div > section').nth(1).locator(':scope > div').first()
   await groupCard(group).locator(':scope > [draggable]').dragTo(week)
   await page.getByText('Added 3 tasks to the schedule.', { exact: true }).waitFor()
-  assert.deepEqual(await dates(), [monday, monday, monday, monday]); await rail.getByText('Matched requirements have no pending tasks.').waitFor()
+  assert.deepEqual(await dates(), [monday, monday, monday, monday]); await rail.getByText('No matching requirements.').waitFor()
+  await rail.getByText('Matched requirements · 0', { exact: true }).waitFor(); assert.equal(await groupCard(group).count(), 0)
   const before = writes.length
   let dialog = await startRemove('Check manifest')
   assert.equal(await dialog.getByRole('checkbox').count(), 2); assert.equal(await dialog.getByRole('checkbox', { checked: true }).count(), 1)
@@ -94,7 +103,17 @@ try {
   await btn(dialog, 'Cancel').click(); assert.equal(writes.length, before)
   // C depends on B: the service rejects only B's removal. A's success must survive.
   dialog = await startRemove('Check manifest'); await btn(dialog, 'Select all direct tasks').click(); await btn(dialog, 'Remove from schedule (2)').click()
-  await page.getByText(/Removed: 1\. Failed: 1\./).waitFor(); await page.reload(); await groupCard(group).waitFor()
+  const status = page.locator('footer').getByRole('status')
+  const checkFailure = async ok => {
+    const message = `Removed: ${ok}. Failed: 1. · Verify totals: Remove dependent task “Sign package” from the schedule first.`
+    await status.getByText(message, { exact: true }).waitFor()
+    assert.equal(await page.getByText(message, { exact: true }).count(), 1, 'no duplicate page banner')
+  }
+  await checkFailure(1); await groupCard(group).waitFor(); await task('Check manifest').waitFor({ state: 'hidden' })
+  await shot('desktop-partial-removal')
+  // Retrying the blocked prerequisite alone must report zero successes, not silently succeed.
+  dialog = await startRemove('Verify totals'); await btn(dialog, 'Remove from schedule (1)').click()
+  await checkFailure(0); await page.reload(); await groupCard(group).waitFor()
   assert.deepEqual(await dates(), [null, monday, monday, monday])
   dialog = await startRemove('Sign package'); await btn(dialog, 'Remove from schedule (1)').click(); await task('Sign package').waitFor({ state: 'hidden' })
   assert.deepEqual(await dates(), [null, monday, null, monday])
@@ -125,6 +144,7 @@ try {
   assert.equal(await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /Calendar/i }).count(), 0)
   for (const id of [group, alpha, beta]) assert.equal((await read(`requirements/${id}`)).status, 'waiting_analysis')
   assert(writes.every(([method, path, body]) => method === 'POST' && path.endsWith('/schedule') || method === 'PATCH' && Object.keys(body).join() === 'planned_start_on'))
+  assert(queries.every(query => !query.has('status')), 'Planning never sends a requirement status condition')
   assert.deepEqual(errors, [])
   console.log('PASS: complete unfiltered backlog across projects, all-level intersection, cross-week group drag (3), scope/cancel, dependency rejection (1/2), refresh, automatic first free date for group and task, narrow manual date, retained filters, old calendar; no deletes or lifecycle writes.')
 } catch (error) {

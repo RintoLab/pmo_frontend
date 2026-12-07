@@ -35,6 +35,14 @@ export function schedulingErrorMessage(
   return error.summary
 }
 
+/** When clearing a prerequisite's date, task_id identifies its still-scheduled successor. */
+export function removalErrorMessage(error: ApiError, titleFor: (taskId: string) => string | undefined): string {
+  if (error.code !== 'dependency_out_of_order') return error.summary
+  const dependentId = stringValue(record(error.details)?.task_id)
+  if (!dependentId) return error.summary
+  return translate(getActiveLocale(), 'planning.error.removeDependentFirst', { task: titleFor(dependentId) ?? shortId(dependentId) })
+}
+
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)

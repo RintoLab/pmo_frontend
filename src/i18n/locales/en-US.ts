@@ -844,7 +844,7 @@ const dict: Record<MessageKey, string> = {
   'planning.scheduleIntro': 'Drag from Backlog to a week or day. Remove scheduled tasks on the right.',
   'planning.menu': 'Planning menu',
   'planning.noMatches': 'No matching requirements.',
-  'planning.noPending': 'Matched requirements have no pending tasks.',
+  'planning.error.removeDependentFirst': 'Remove dependent task “{task}” from the schedule first.',
   'planning.matchCount': 'Matched requirements · {n}',
   'planning.remove': 'Remove',
   'planning.removeTitle': 'Remove from schedule',

@@ -11,7 +11,6 @@ import { useI18n } from '@/i18n/context'
 import { planningRequirementGroups, type PlanningRequirementGroup } from '@/lib/planningRequirements'
 import { requirementSortOptions } from '@/lib/requirementSort'
 import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
-import { requirementStatuses } from '@/types/requirementLifecycle'
 import type { RequirementOverview } from '@/types/requirements'
 import { TASK_PRIORITIES, type Task } from '@/types/tasks'
 import { backlogFilters } from './backlogFilters'
@@ -51,8 +50,7 @@ export function BacklogPanel({ params, change, tasks, requirements, projectNames
     const group = groupIndex.get(id)
     return group ? [group] : []
   }) : groups
-  const matchIds = new Set(ids)
-  const independent = filtered ? ungrouped.filter(task => matchIds.has(task.requirement_id)) : ungrouped
+  const independent = filtered ? [] : ungrouped
   const failure = error || (filtered && matches.error?.summary)
   return <aside aria-label="Backlog" className="min-w-0">
     <header className="flex items-center justify-between border-b border-border px-2.5 py-2"><h2 className="font-serif text-base">Backlog</h2><span className="text-xs">{t('planning.pendingTotal', { n: tasks.length })}</span></header>
@@ -60,9 +58,6 @@ export function BacklogPanel({ params, change, tasks, requirements, projectNames
       <label className={fieldRow}><span>{t('requirements.form.title')}</span><Input type="search" aria-label={t('requirements.list.search')} value={filters.name} onChange={e => update('name', e.target.value)} /></label>
       <label className={fieldRow}><span>{t('task.priority')}</span>
         <Select aria-label={t('task.priority')} value={String(filters.priority ?? '')} onValueChange={v => update('priority', v)} options={[{ value: '', label: t('requirements.list.allPriorities') }, ...TASK_PRIORITIES.map(p => ({ value: String(p), label: formatPriority(p) }))]} />
-      </label>
-      <label className={fieldRow}><span>{t('requirements.filters.status')}</span>
-        <Select aria-label={t('requirements.list.status')} value={filters.status ?? ''} onValueChange={v => update('status', v)} options={[{ value: '', label: t('requirements.list.allStatuses') }, ...requirementStatuses.map(s => ({ value: s, label: t(`requirements.status.${s}`) }))]} />
       </label>
       {labels.error && <Alert variant="error">{labels.error.summary}<Button onClick={() => void labels.reload()}>{t('common.retry')}</Button></Alert>}
       <RequirementLabelFilter candidates={labels.data ?? []} ids={[...filters.labelIds]} mode={filters.match} onMode={v => update('match', v)} onIds={v => update('label', v)} />
@@ -74,7 +69,7 @@ export function BacklogPanel({ params, change, tasks, requirements, projectNames
     {failure ? <Alert variant="error">{failure}<Button onClick={() => { reload(); void matches.reload() }}>{t('common.retry')}</Button></Alert>
       : loading || (filtered && (!ids || matches.status === 'loading')) ? <Spinner /> : <>
         <p className="px-2 pt-2 text-xs">{t(filtered ? 'planning.matchCount' : 'planning.pendingCount', { n: visible.length })}</p>
-        <DropList className="min-h-32 p-2" empty={t(filtered ? ids?.length ? 'planning.noPending' : 'planning.noMatches' : 'planning.backlogEmpty')} disabled={busy} onDropTask={onReturn}>
+        <DropList className="min-h-32 p-2" empty={t(filtered ? 'planning.noMatches' : 'planning.backlogEmpty')} disabled={busy} onDropTask={onReturn}>
           {[...visible.map(group => <RequirementGroup key={group.requirement.id} {...{ group, busy, movingTaskId, movingRequirementId, projectNames, onOpenTask }} />),
             ...independent.map(task => <PlanningTaskCard key={task.id} task={task} projectName={projectNames.get(task.project_id)} moving={movingTaskId === task.id} onOpen={() => onOpenTask(task.id)} />)]}
         </DropList>
