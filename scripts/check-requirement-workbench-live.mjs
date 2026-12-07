@@ -143,14 +143,14 @@ try {
         const style = getComputedStyle(el)
         return { x: range.getBoundingClientRect().x, size: parseFloat(style.fontSize), weight: Number(style.fontWeight) }
       })
-      const title = await measure(rail.getByRole('heading', { level: 2 }))
+      const title = await measure(rail.getByRole('heading', { level: 1 }))
       for (const name of names) {
         const label = await measure(rail.getByText(name, { exact: true }))
         assert.ok(Math.abs(title.x - label.x) < 1, `${name}: text starts at ${label.x}, expected ${title.x}`)
         assert.ok(label.weight >= 700 && label.size >= 14 && label.size < title.size, `${name}: section emphasis`)
       }
     }
-    const sections = ['基础信息', '管理需求', '本需求文档', '子需求', '关联 Multica 议题', '文档中引用', '状态记录']
+    const sections = ['基础信息', '本需求文档', '子需求', '关联 Multica 议题', '文档中引用', '状态记录']
     const refsUrl = id => `/api/v1/requirements/${id}/document-references`
     const visit = async (id, status) => {
       const response = page.waitForResponse(r => new URL(r.url()).pathname === refsUrl(id) && r.status() === status)
@@ -166,9 +166,11 @@ try {
     await open()
     assert.equal(await longRow.getAttribute('aria-current'), 'page')
     assert.ok(await longRow.evaluate(el => getComputedStyle(el).boxShadow.includes('inset')), 'selected row has a visible left indicator')
-    const menuTitle = rail.getByRole('heading', { level: 2 })
+    const menuTitle = rail.getByRole('heading', { level: 1 })
     assert.ok(await menuTitle.evaluate(el => getComputedStyle(el).fontSize === '16px' && getComputedStyle(el).fontFamily === getComputedStyle(document.body).fontFamily))
-    assert.deepEqual(await nav.getByRole('heading', { level: 3 }).allTextContents(), ['本需求文档 3', '关联 Multica 议题 1', '文档中引用 1'])
+    assert.equal(await rail.getByText('管理需求', { exact: true }).count(), 0)
+    assert.equal(await rail.getByRole('heading', { level: 3 }).count(), 0)
+    assert.deepEqual(await rail.getByRole('heading', { level: 2 }).allTextContents(), ['基础信息', '本需求文档 3', '子需求', '关联 Multica 议题 1', '文档中引用 1', '状态记录'])
     assert.equal(await nav.getByRole('link').getAttribute('target'), '_blank')
     assert.equal(await nav.getByRole('button', { name: '管理需求' }).count(), 0)
     for (const row of [...await nav.locator('a,button').all(), rail.getByRole('button', { name: '管理需求' })]) {
@@ -181,7 +183,7 @@ try {
     await visit(branch, 200)
     await nav.getByText('暂无所属文档', { exact: true }).waitFor()
     await nav.getByText('暂无关联议题', { exact: true }).waitFor()
-    assert.deepEqual(await nav.getByRole('heading', { level: 3 }).allTextContents(), ['本需求文档 0', '关联 Multica 议题 0'])
+    assert.deepEqual(await rail.getByRole('heading', { level: 2 }).allTextContents(), ['基础信息', '本需求文档 0', '子需求0 / 1', '关联 Multica 议题 0', '状态记录'])
     await nav.getByRole('button', { name: /子需求.*0 \/ 1/ }).waitFor()
     await checkHeadingColumn(sections.filter(name => name !== '文档中引用'))
     await shot('empty')

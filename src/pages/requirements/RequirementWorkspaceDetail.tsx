@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ChevronRight, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Settings2, TriangleAlert } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
@@ -88,9 +88,14 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
     ]} />
     <WorkbenchPanel>
       <div className="p-3 font-[family-name:var(--ui)]">
-        <h2 className="mb-3 px-2 font-[family-name:var(--ui)] text-base font-semibold text-heading [overflow-wrap:anywhere]">{requirement.title}</h2>
+        <header className="mb-3 flex items-start justify-between gap-1 pl-2">
+          <h1 className="min-w-0 font-[family-name:var(--ui)] text-base font-semibold text-heading [overflow-wrap:anywhere]">{requirement.title}</h1>
+          <Button variant="ghost" size="icon" className="size-8 shrink-0 max-[640px]:size-11 aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary"
+            aria-label={t('requirements.workbench.manage')} title={t('requirements.workbench.manage')}
+            aria-current={section === 'manage' ? 'page' : undefined} onClick={() => select('manage')}><Settings2 aria-hidden /></Button>
+        </header>
         <section className="space-y-2 pl-2">
-          <div className="flex items-center justify-between gap-1"><h3 className="text-sm"><MenuSectionLabel>{t('requirements.workbench.basic')}</MenuSectionLabel></h3>
+          <div className="flex items-center justify-between gap-1"><h2 className="text-sm"><MenuSectionLabel>{t('requirements.workbench.basic')}</MenuSectionLabel></h2>
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums">
               <RequirementPriorityLabel priority={requirement.priority} />
               {requirement.tracking.kind === 'leaf' && requirement.tracking.estimate ? <>
@@ -103,16 +108,14 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
           <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
           <p className="flex justify-between gap-1 text-xs text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at} title={formatDateTime(requirement.updated_at, locale)}>{requirementUpdatedTime(requirement.updated_at, locale)}</time></p>
         </section>
-        <Button size="sm" className="my-2 min-h-8 max-[640px]:min-h-11 pl-[7px] aria-[current=page]:border-primary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary"
-          aria-current={section === 'manage' ? 'page' : undefined} onClick={() => select('manage')}><MenuSectionLabel>{t('requirements.workbench.manage')}</MenuSectionLabel></Button>
-        <nav aria-label={t('requirements.workbench.sections')} className="border-t border-border pt-2 [&>*+*]:mt-2 [&>*+*]:border-t [&>*+*]:border-border [&>*+*]:pt-2">
+        <nav aria-label={t('requirements.workbench.sections')} className="mt-2 border-t border-border pt-2 [&>*+*]:mt-2 [&>*+*]:border-t [&>*+*]:border-border [&>*+*]:pt-2">
           <RequirementMenuGroup title={t('requirements.workbench.ownedDocs')} count={owned.length} empty={t('requirements.workbench.emptyDocs')}>
             {owned.map(d => <li key={d.id}>{entry(documentTitle(d), { documentId: d.id }, selectedDoc?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}
           </RequirementMenuGroup>
-          <div>{entry(t('requirements.children.title'), 'children', section === 'children', childProgress)}</div>
+          <h2>{entry(t('requirements.children.title'), 'children', section === 'children', childProgress)}</h2>
           <RequirementMulticaIssues inNavigation issues={requirement.multica_issues ?? []} />
           {references.error || references.status === 'loading' ? <section>
-            <h3 className="px-2 text-sm"><MenuSectionLabel>{t('requirements.refs.title')}</MenuSectionLabel></h3>
+            <h2 className="px-2 text-sm"><MenuSectionLabel>{t('requirements.refs.title')}</MenuSectionLabel></h2>
             {references.error ? <div role="alert" className="ml-2 mt-1 rounded border border-destructive/25 bg-destructive-soft p-2 text-destructive">
               <p className="mb-1 break-words text-xs">{references.error.summary}</p>
               <Button className="min-h-8 max-[640px]:min-h-11" onClick={() => void references.reload()}>{t('common.retry')}</Button>
@@ -121,7 +124,7 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
             : targets.length ? <RequirementMenuGroup title={t('requirements.refs.title')} count={targets.length}>
               {targets.map(d => <li key={d.id}>{entry(d.title, { referenceId: d.id }, reference?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}
             </RequirementMenuGroup> : null}
-          <div>{entry(t('requirements.lifecycle.statusHistory'), 'history', section === 'history')}</div>
+          <h2>{entry(t('requirements.lifecycle.statusHistory'), 'history', section === 'history')}</h2>
         </nav>
       </div>
     </WorkbenchPanel>

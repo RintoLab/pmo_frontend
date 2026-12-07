@@ -11,9 +11,9 @@ export function RequirementMenuGroup({ title, count, empty, children }: {
 }) {
   const id = useId()
   return <section aria-labelledby={id}>
-    <h3 id={id} className="flex items-baseline justify-between gap-2 px-2 font-[family-name:var(--ui)] text-[13px] font-semibold text-heading">
+    <h2 id={id} className="flex items-baseline justify-between gap-2 px-2 font-[family-name:var(--ui)] text-[13px] font-semibold text-heading">
       <MenuSectionLabel>{title}</MenuSectionLabel> <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">{count}</span>
-    </h3>
+    </h2>
     {count ? <ul className="pl-2">{children}</ul> : <p className="pl-4 pr-2 pt-1 text-xs text-muted-foreground">{empty}</p>}
   </section>
 }
