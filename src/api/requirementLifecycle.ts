@@ -1,6 +1,6 @@
 import { api } from '@/api/client'
 import type { RequirementEstimateInput, RequirementTransitionInput } from '@/types/requirementLifecycle'
-import { isLeafEstimate, isStatusEntry, isStatusLog, isTracking, readData } from './requirementLifecycleResponse'
+import { isSavedEstimate, isStatusEntry, isStatusLog, isTracking, readData } from './requirementLifecycleResponse'
 
 const base = (id: string) => `/requirements/${encodeURIComponent(id)}`
 
@@ -18,6 +18,6 @@ export function getRequirementTracking(id: string, signal?: AbortSignal) {
 }
 
 /** Replace the complete group. Read-only PERT and other response fields never go on the wire. */
-export function setRequirementEstimate(id: string, { optimistic, likely, pessimistic, difficulty }: RequirementEstimateInput) {
-  return readData(api.put<unknown>(`${base(id)}/estimate`, { optimistic, likely, pessimistic, difficulty }), isLeafEstimate)
+export function setRequirementEstimate(id: string, { optimistic, likely, pessimistic, difficulty, complexity }: RequirementEstimateInput) {
+  return readData(api.put<unknown>(`${base(id)}/estimate`, { optimistic, likely, pessimistic, difficulty, complexity }), isSavedEstimate)
 }

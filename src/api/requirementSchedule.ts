@@ -1,11 +1,11 @@
 import { api } from './client'
-import { hasLifecycleFields, readData } from './requirementLifecycleResponse'
+import { hasLifecycleFields, invalidLifecycleResponse, readData } from './requirementLifecycleResponse'
 import { isoDay, parseIsoDay } from '@/lib/date'
 import { TASK_PRIORITIES } from '@/types/tasks'
 import type { RequirementSort } from '@/types/requirements'
 import type {
   AllocatedRequirement, PlanningRequirement, RequirementAllocation, RequirementScheduleDay,
-  RequirementScheduleIntent, RequirementScheduleResult, RequirementScheduleWeek,
+  RequirementScheduleIntent, RequirementScheduleResponse, RequirementScheduleResult, RequirementScheduleWeek,
 } from '@/types/requirementSchedule'
 
 type Window = { from: string; to: string }
@@ -13,7 +13,7 @@ const record = (v: unknown): v is Record<string, unknown> => typeof v === 'objec
 const rows = <T>(check: (v: unknown) => v is T) => (v: unknown): v is T[] => Array.isArray(v) && v.every(check)
 const id = (v: unknown) => typeof v === 'string' && v.length > 0
 const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
-function date(v: unknown) {
+function date(v: unknown): v is string {
   const parsed = typeof v === 'string' ? parseIsoDay(v) : null
   return parsed !== null && isoDay(parsed) === v
 }
@@ -21,7 +21,7 @@ function intent(v: unknown): v is RequirementScheduleIntent {
   return record(v) && id(v.requirement_id) && date(v.planned_start_on)
 }
 function skipped(v: unknown): v is RequirementScheduleResult['skipped'][number] {
-  return record(v) && id(v.requirement_id) && (v.reason === 'unestimated' || v.reason === 'already_scheduled')
+  return record(v) && id(v.requirement_id) && (v.reason === 'unestimated' || v.reason === 'already_scheduled' || v.reason === 'no_capacity')
 }
 function result(v: unknown): v is RequirementScheduleResult {
   return record(v) && intent(v) && rows(intent)(v.added) && rows(skipped)(v.skipped) &&
@@ -31,11 +31,11 @@ function allocation(v: unknown): v is RequirementAllocation {
   return record(v) && id(v.requirement_id) && date(v.day) && count(v.minutes)
 }
 function day(v: unknown): v is RequirementScheduleDay {
-  return record(v) && date(v.day) && count(v.capacity) && count(v.allocated) && typeof v.calendar_known === 'boolean' &&
+  return record(v) && date(v.day) && count(v.conflict_minutes) && count(v.capacity) && count(v.allocated) && typeof v.calendar_known === 'boolean' &&
     rows(allocation)(v.allocations) && v.allocations.every(a => a.day === v.day)
 }
 function week(v: unknown): v is RequirementScheduleWeek {
-  return record(v) && date(v.week) && count(v.capacity) && count(v.allocated) && typeof v.calendar_known === 'boolean' &&
+  return record(v) && date(v.week) && count(v.conflict_minutes) && count(v.capacity) && count(v.allocated) && typeof v.calendar_known === 'boolean' &&
     rows(day)(v.days) && v.days.length === 7
 }
 function requirement(v: unknown): v is PlanningRequirement {
@@ -62,11 +62,13 @@ export function rescheduleRequirement(id: string, plannedStartOn: string, signal
 export function removeRequirementFromSchedule(id: string, signal?: AbortSignal) {
   return api.delete(path(id), signal)
 }
-export function getRequirementSchedule(window: Partial<Window> = {}, signal?: AbortSignal) {
+export async function getRequirementSchedule(window: Partial<Window> = {}, signal?: AbortSignal): Promise<RequirementScheduleResponse> {
   const params = new URLSearchParams()
   if (window.from !== undefined) params.set('from', window.from)
   if (window.to !== undefined) params.set('to', window.to)
-  return readData(api.get<unknown>(`/requirement-schedule${params.size ? `?${params}` : ''}`, signal), rows(week))
+  const body = await api.get<unknown>(`/requirement-schedule${params.size ? `?${params}` : ''}`, signal)
+  if (!record(body) || !date(body.today) || !rows(week)(body.data)) invalidLifecycleResponse()
+  return { today: body.today, data: body.data }
 }
 /** Complete tree, including Backlog; server search results must not narrow a parent write. */
 export function listPlanningRequirements(sort?: RequirementSort, signal?: AbortSignal) {

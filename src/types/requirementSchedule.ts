@@ -2,12 +2,13 @@ import type { RequirementOverview } from './requirements'
 
 export interface RequirementScheduleIntent {
   requirement_id: string
+  /** Earliest requested civil date; use allocations for the assigned days. */
   planned_start_on: string
 }
 
 export interface RequirementScheduleResult extends RequirementScheduleIntent {
   added: RequirementScheduleIntent[]
-  skipped: { requirement_id: string; reason: 'unestimated' | 'already_scheduled' }[]
+  skipped: { requirement_id: string; reason: 'unestimated' | 'already_scheduled' | 'no_capacity' }[]
   added_count: number
   skipped_count: number
 }
@@ -20,6 +21,7 @@ export interface RequirementAllocation {
 
 export interface RequirementScheduleDay {
   day: string
+  conflict_minutes: number
   capacity: number
   allocated: number
   calendar_known: boolean
@@ -28,10 +30,18 @@ export interface RequirementScheduleDay {
 
 export interface RequirementScheduleWeek {
   week: string
+  /** Sum of daily overages, even when the week has spare capacity overall. */
+  conflict_minutes: number
   capacity: number
   allocated: number
   calendar_known: boolean
   days: RequirementScheduleDay[]
+}
+
+export interface RequirementScheduleResponse {
+  /** Current Asia/Shanghai civil date, independent of the selected window. */
+  today: string
+  data: RequirementScheduleWeek[]
 }
 
 /** Planning uses requirement tracking, never Task workload, to show estimates and actuals. */

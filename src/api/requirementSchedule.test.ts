@@ -5,7 +5,8 @@ import { addDays } from '@/lib/date'
 const fri = '2026-10-16', mon = '2026-10-19'
 const intent = { requirement_id: 'leaf', planned_start_on: fri }
 const result = { requirement_id: 'parent', planned_start_on: fri, added: [intent], added_count: 1,
-  skipped: [{ requirement_id: 'b', reason: 'unestimated' }, { requirement_id: 'c', reason: 'already_scheduled' }], skipped_count: 2 }
+  skipped: [{ requirement_id: 'b', reason: 'unestimated' }, { requirement_id: 'c', reason: 'already_scheduled' },
+    { requirement_id: 'd', reason: 'no_capacity' }], skipped_count: 3 }
 const leaf = { id: 'leaf', title: 'Leaf', parent_id: null, child_count: 0, project_id: 'p',
   project: { id: 'p', slug: 'p', name: 'P', status: 'active' }, status_sequence: 1, archived_at: null,
   priority: 3, status: 'waiting_analysis', tracking: { kind: 'leaf', as_of: fri, status_since: fri,
@@ -14,12 +15,12 @@ const allocation = (day: string, minutes: number) => ({ requirement_id: 'leaf', 
 const week = (monday: string, allocations: ReturnType<typeof allocation>[]) => {
   const days = Array.from({ length: 7 }, (_, i) => {
     const day = addDays(monday, i), items = allocations.filter(a => a.day === day)
-    return { day, capacity: i < 5 ? 480 : 0, calendar_known: true, allocated: items.reduce((sum, a) => sum + a.minutes, 0), allocations: items }
+    return { day, conflict_minutes: 0, capacity: i < 5 ? 480 : 0, calendar_known: true, allocated: items.reduce((sum, a) => sum + a.minutes, 0), allocations: items }
   })
-  return { week: monday, allocated: days.reduce((sum, d) => sum + d.allocated, 0), capacity: 2400, calendar_known: true, days }
+  return { week: monday, conflict_minutes: 0, allocated: days.reduce((sum, d) => sum + d.allocated, 0), capacity: 2400, calendar_known: true, days }
 }
-function respond(data: unknown) {
-  const fetch = vi.fn(async () => Response.json({ data }))
+function respond(data: unknown, meta: Record<string, unknown> = {}) {
+  const fetch = vi.fn(async () => Response.json({ data, ...meta }))
   vi.stubGlobal('fetch', fetch)
   return fetch
 }
@@ -47,11 +48,16 @@ describe('requirement-level plan', () => {
   })
 
   it('reads global week and filtered leaf collections without regrouping daily allocations', async () => {
-    const allocations = [allocation(fri, 20), allocation(mon, 45)]
+    // Friday is the intent; all 65 minutes actually fit on Monday.
+    const allocations = [allocation(mon, 65)]
     const weeks = [week('2026-10-12', allocations), week(mon, allocations)]
-    const board = respond(weeks)
+    // Later calendar shrinkage overbooks Monday, not the week as a whole.
+    weeks[1].days[0].capacity = 25
+    weeks[1].capacity -= 455
+    weeks[1].conflict_minutes = weeks[1].days[0].conflict_minutes = 40
+    const board = respond(weeks, { today: '2026-10-20' })
     const window = { from: fri, to: mon }
-    expect((await getRequirementSchedule(window)).data.flatMap(w => w.days.flatMap(d => d.allocations))).toEqual(allocations)
+    expect(await getRequirementSchedule(window)).toEqual({ today: '2026-10-20', data: weeks })
     expect(board).toHaveBeenCalledExactlyOnceWith(`/api/v1/requirement-schedule?from=${fri}&to=${mon}`, expect.objectContaining({ method: 'GET' }))
     const rows = [{ ...leaf, planned_start_on: fri, allocations }]
     const list = respond(rows)
@@ -60,8 +66,26 @@ describe('requirement-level plan', () => {
   })
 
   it('retains zero-minute allocations', async () => {
-    respond([week(mon, [allocation(mon, 0)])])
+    respond([week(mon, [allocation(mon, 0)])], { today: mon })
     expect((await getRequirementSchedule()).data[0].days[0].allocations).toEqual([allocation(mon, 0)])
+  })
+
+  it.each([
+    { today: undefined, weeks: [week(mon, [])] },
+    { today: '2026-10-19T17:00:00Z', weeks: [] },
+    { today: '2026-02-30', weeks: [] },
+    { today: mon, weeks: [{ ...week(mon, []), conflict_minutes: undefined }] },
+    { today: mon, weeks: [{ ...week(mon, []), days: week(mon, []).days.map(d => ({ ...d, conflict_minutes: -1 })) }] },
+  ])('rejects malformed v1.2 board envelope or conflict minutes %#', async ({ today, weeks }) => {
+    respond(weeks, { today })
+    await expect(getRequirementSchedule()).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('propagates a rejected move without removing the old plan or retrying', async () => {
+    const fetch = vi.fn(async () => Response.json({ error: 'schedule_no_capacity' }, { status: 422 }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(rescheduleRequirement('leaf', mon)).rejects.toMatchObject({ status: 422, code: 'schedule_no_capacity' })
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/v1/requirements/leaf/schedule', expect.objectContaining({ method: 'PATCH' }))
   })
 
   it('moves and removes only the schedule intent', async () => {
@@ -83,7 +107,7 @@ describe('requirement-level plan', () => {
     { load: () => listPlanningRequirements(), data: [{ ...leaf, planned_start_on: undefined }] },
     { load: () => listAllocatedRequirements({ from: mon, to: mon }), data: [leaf] },
   ])('rejects mismatched or legacy response %#', async ({ load, data }) => {
-    respond(data)
+    respond(data, { today: mon })
     await expect(load()).rejects.toMatchObject({ code: 'invalid_response' })
   })
 

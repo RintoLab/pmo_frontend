@@ -9,7 +9,7 @@ const at = '2026-12-04T12:00:00Z'
 const id = 'req/id'
 const root = '/api/v1/requirements/req%2Fid'
 const leaf = { kind: 'leaf', as_of: at, status_since: at, effective_minutes: 135 } as const
-const estimate = { optimistic: 30, likely: 60, pessimistic: 120, difficulty: 5, expected: 65 } as const
+const estimate = { optimistic: 30, likely: 60, pessimistic: 120, difficulty: 5, complexity: 3, expected: 65 } as const
 const evidence = { issue_id: 'main-issue', evidence: 'Whole item reviewed at verified version' }
 const entry: RequirementStatusEntry = { id: 'entry', requirement_id: id, actor_id: 'reviewer', sequence: 5,
   from_status: 'executing', to_status: 'waiting_acceptance', occurred_at: at, command_id: 'cmd', source: 'multica_review_pass',
@@ -39,12 +39,23 @@ describe('requirement lifecycle REST contract', () => {
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(`${root}/status-log`, expect.objectContaining({ method: 'GET', signal }))
   })
 
-  it('replaces all four values with PUT; never sends read-only expected or any revision', async () => {
+  it('replaces all five values with PUT; never sends read-only expected or any revision', async () => {
     const fetcher = serve({ data: estimate })
     expect((await setRequirementEstimate(id, estimate)).data).toEqual(estimate)
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(`${root}/estimate`, expect.objectContaining({
-      method: 'PUT', body: JSON.stringify({ optimistic: 30, likely: 60, pessimistic: 120, difficulty: 5 }),
+      method: 'PUT', body: JSON.stringify({ optimistic: 30, likely: 60, pessimistic: 120, difficulty: 5, complexity: 3 }),
     }))
+  })
+
+  it('surfaces an atomic re-estimate refusal without any fallback write', async () => {
+    const fetcher = serve({ error: 'schedule_no_capacity', message: 'No complete schedule slot was found within 52 weeks.' }, 422)
+    await expect(setRequirementEstimate(id, estimate)).rejects.toMatchObject({ code: 'schedule_no_capacity', status: 422 })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a saved estimate missing its complexity', async () => {
+    serve({ data: { ...estimate, complexity: undefined } })
+    await expect(setRequirementEstimate(id, estimate)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
   const aggregate = { kind: 'aggregate', as_of: at, effective_minutes: 135, total_leaves: 2, completed_leaves: 0,

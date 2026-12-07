@@ -35,11 +35,11 @@ describe('ScheduleBoard requirement allocations', () => {
     try {
       const days = [480, 480, 480, 0, 240, 480, 0].map((capacity, index) => ({
         day: `2026-12-${String(7 + index).padStart(2, '0')}`,
-        capacity, allocated: index === 2 ? capacity : 0, calendar_known: false, allocations: [],
+        capacity, conflict_minutes: 0, allocated: index === 2 ? capacity : 0, calendar_known: false, allocations: [],
       }))
       const weeks = [
-        { week: '2026-12-07', allocated: 480, capacity: 2160, calendar_known: false, days },
-        { week: '2026-12-14', allocated: 0, capacity: 2400, calendar_known: true, days: [] },
+        { week: '2026-12-07', conflict_minutes: 0, allocated: 480, capacity: 2160, calendar_known: false, days },
+        { week: '2026-12-14', conflict_minutes: 0, allocated: 0, capacity: 2400, calendar_known: true, days: [] },
       ]
       const html = renderBoard(weeks)
       // Wed is full but working; Fri has partial leave; Sat is a make-up day.
@@ -58,9 +58,9 @@ describe('ScheduleBoard requirement allocations', () => {
 
   it('keeps day allocations separate from actual, estimate, and overrun; all cards reference the same leaf', () => {
     const weeks: RequirementScheduleWeek[] = [
-      { week: '2026-12-07', capacity: 480, allocated: 10, calendar_known: true, days: [
-        { day: '2026-12-11', capacity: 480, allocated: 10, calendar_known: true, allocations: [{ day: '2026-12-11', minutes: 10, requirement_id: 'leaf' }] },
-        { day: '2026-12-14', capacity: 480, allocated: 0, calendar_known: true, allocations: [{ day: '2026-12-14', minutes: 0, requirement_id: 'leaf' }] },
+      { week: '2026-12-07', conflict_minutes: 0, capacity: 480, allocated: 10, calendar_known: true, days: [
+        { day: '2026-12-11', conflict_minutes: 0, capacity: 480, allocated: 10, calendar_known: true, allocations: [{ day: '2026-12-11', minutes: 10, requirement_id: 'leaf' }] },
+        { day: '2026-12-14', conflict_minutes: 0, capacity: 480, allocated: 0, calendar_known: true, allocations: [{ day: '2026-12-14', minutes: 0, requirement_id: 'leaf' }] },
       ] },
     ]
     const html = renderBoard(weeks)
