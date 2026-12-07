@@ -32,9 +32,10 @@ import { RequirementLifecyclePanel } from './RequirementLifecyclePanel'
 import { RequirementTasks } from './RequirementTasks'
 import { RequirementPriorityTag } from './RequirementPriorityTag'
 import { RequirementsTab } from './RequirementsTab'
+import type { OpenRequirement } from './requirementWorkspaceLocation'
 import { RequirementWorkspaceDetail } from './RequirementWorkspaceDetail'
 
-export function RequirementCard({ target: { slug, id, title }, page }: { target: RequirementCardTarget; page?: { initialSection: 'description' | 'gaps'; onBack: () => void; onOpen: (id: string) => void } }) {
+export function RequirementCard({ target: { slug, id, title }, page }: { target: RequirementCardTarget; page?: { initialSection: 'default' | 'gaps' | 'children'; onBack: () => void; onOpen: OpenRequirement } }) {
   const cards = useRequirementCards()
   const flash = useFlash()
   const openConversation = useConversationLauncher()
@@ -189,8 +190,7 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
   </Alert> : null
 
   if (!query.data && page) return <div className="space-y-3 p-5">
-    <WorkbenchLocation current={title || t('requirements.title')} onWorkspaceSelect={page.onBack} />
-    <Button variant="ghost" onClick={page.onBack}><ArrowLeft aria-hidden className="size-4" />{t('requirements.back')}</Button>
+    <WorkbenchLocation current={title || t('requirements.title')} rootLabel={t('requirements.title')} onWorkspaceSelect={page.onBack} />
     {errorPanel ?? <Spinner />}
   </div>
 
@@ -299,11 +299,8 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
   if (page) return <RequirementWorkspaceDetail requirement={requirement} title={titleContent} actions={headerActions}
     description={description} workflow={workflow} errorPanel={errorPanel}
     readOnlyProject={project.status !== 'active'} initialSection={page.initialSection} onBack={page.onBack} onOpen={page.onOpen}
-    directChildren={<RequirementsTab project={project} parent={requirement} onOpen={page.onOpen} />}
-    related={<>
-      <RequirementMulticaIssues issues={requirement.multica_issues ?? []} />
-      <RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />
-    </>}
+    project={project}
+    related={<RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />}
     documents={<RequirementDocuments project={project} requirement={requirement} onChanged={refresh} />}
     confirmation={confirmation} />
 

@@ -8,12 +8,12 @@ import type { Requirement } from '@/types/requirements'
 import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
 import { requirementDetailPath, type OpenRequirement, type RequirementDestination } from './requirementWorkspaceLocation'
 
-export function RequirementTimeValue({ requirement }: { requirement: Requirement }) {
+export function RequirementTimeValue({ requirement, singleLine = false }: { requirement: Requirement; singleLine?: boolean }) {
   const { t, locale } = useI18n()
   const { estimate, effective_minutes: actual } = requirement.tracking
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
   const fmt = (value: number) => number.format(value)
-  return <span className="inline-flex flex-wrap items-center gap-x-1 whitespace-normal tabular-nums">
+  return <span className={cn('inline-flex items-center gap-x-1 tabular-nums', singleLine ? 'whitespace-nowrap' : 'flex-wrap whitespace-normal')}>
     {fmt(actual)} / {estimate ? fmt(estimate.expected) : t('requirements.lifecycle.unestimated')}
     {estimate ? <span title={t('requirements.workbench.threePoints')} className="whitespace-nowrap text-muted-foreground">({fmt(estimate.optimistic)}/{fmt(estimate.likely)}/{fmt(estimate.pessimistic)})</span> : null}
   </span>
@@ -98,7 +98,7 @@ export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions 
       <div className="flex items-center gap-2">{showExpansion ? <TreeExpansionControls {...expansion} /> : null}{actions}</div>
     </header>
     {rows.length ? <div aria-hidden className={cn(columns, 'hidden border-b border-border bg-muted/65 py-2 pr-2 pl-9 text-xs text-muted-foreground lg:grid')}>
-      <span>{t('requirements.form.title')}</span><span>{t('task.priority')}</span><span>{t('requirements.list.status')}</span><span>{t('requirements.workbench.time')}</span>
+      <span>{t('requirements.form.title')}</span><span>{t('task.priority')}</span><span>{t('requirements.filters.status')}</span><span>{t('requirements.workbench.time')}</span>
     </div> : null}
     </div>
     <ul aria-label={t('requirements.title')} className="px-1 sm:px-2">{roots.map((row, i) => branch(row, [], i === roots.length - 1))}</ul>

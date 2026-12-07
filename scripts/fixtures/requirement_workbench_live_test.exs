@@ -11,8 +11,9 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     current_actor: owner
   } do
     stub(RintoPMO.ActorsMock, :list_actors, &RintoPMO.Actors.list_actors/0)
-    stub(RintoPMO.ProjectsMock, :list_projects, &RintoPMO.Projects.list_projects/0)
-    stub(RintoPMO.ProjectsMock, :get_project_by_slug!, &RintoPMO.Projects.get_project_by_slug!/1)
+    stub_with(RintoPMO.ProjectsMock, RintoPMO.Projects)
+    stub_with(RintoPMO.TasksMock, RintoPMO.Tasks)
+    stub_with(RintoPMO.DocumentsMock, RintoPMO.Documents)
     project = insert(:project)
 
     create = fn attrs ->
@@ -37,6 +38,53 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       difficulty: 5
     })
     |> json_response(200)
+
+    for {value, ids} <- [{"API", [parent, branch, leaf]}, {"UI", [parent, leaf]}] do
+      {:ok, label} = RintoPMO.Knowledge.Labels.create("area", value)
+      for id <- ids do
+        rest |> put("/api/v1/requirements/#{id}/labels/#{label.id}", %{}) |> json_response(200)
+      end
+    end
+
+    create_target = fn title, markdown ->
+      rest |> post("/api/v1/documents", %{title: title, kind: "rfc", requirement_id: parent,
+        markdown: markdown, actor_id: owner.id}) |> json_response(201) |> get_in(["data", "id"])
+    end
+    indirect = create_target.("Indirect policy", "Not a direct reference.")
+    target = create_target.("Shared policy", "Policy body.\n\n[Indirect](rinto://document/#{indirect})")
+    for {title, kind, markdown} <- [
+          {"Alpha plan", "plan", "First committed body."},
+          {"Beta spec", "spec", "Second committed body."}
+        ] do
+      rest
+      |> post("/api/v1/documents", %{
+        title: title, kind: kind, requirement_id: leaf,
+        markdown: markdown <> "\n\n[Shared](rinto://document/#{target})", actor_id: owner.id
+      })
+      |> json_response(201)
+    end
+
+    rest |> post("/api/v1/documents", %{title: "季度交付核验：跨项目数据导出的验收条件与兼容性说明",
+      kind: "spec", requirement_id: leaf, markdown: "长标题正文。", actor_id: owner.id}) |> json_response(201)
+
+    old_origin = Application.fetch_env(:rinto_pmo_web, :multica_web_origin)
+    on_exit(fn ->
+      case old_origin do
+        {:ok, value} -> Application.put_env(:rinto_pmo_web, :multica_web_origin, value)
+        :error -> Application.delete_env(:rinto_pmo_web, :multica_web_origin)
+      end
+    end)
+    Application.put_env(:rinto_pmo_web, :multica_web_origin, "https://multica.example.test")
+    {:ok, _} = RintoPMO.Requirements.bind_requirement_issue(leaf, Ecto.UUID.generate(), "menu-test")
+
+    refs_path = "/api/v1/requirements/#{leaf}/document-references"
+    assert [%{"id" => ^target}] = rest |> get(refs_path) |> json_response(200) |> Map.fetch!("data")
+    denied = build_conn() |> get(refs_path) |> json_response(401)
+    refute Map.has_key?(denied, "data")
+    refute JSON.encode!(denied) =~ target
+
+    rest |> post("/api/v1/documents", %{title: "Unassigned fixture", kind: "plan", project_id: project.id,
+      markdown: "A document available for explicit linking.", actor_id: owner.id}) |> json_response(201)
 
     archived = create.(%{project_slug: project.slug, title: "Archived audit fixture"})
 
@@ -198,6 +246,7 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
 
     assert code == 0, output
     IO.puts(output)
+    assert ^parent = rest |> get("/api/v1/documents/#{target}") |> json_response(200) |> get_in(["data", "requirement_id"])
 
     assert %{
              "data" => %{

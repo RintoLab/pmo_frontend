@@ -88,6 +88,18 @@
     color: var(--text-h);
     font-weight: 600;
   }
+  @media (min-width: 641px) {
+    .workbench-context:has(.requirement-filters) { width: max(17rem, var(--wb-context-width)); }
+  }
+  @media (max-width: 640px) {
+    /* Keep both the requirement context and the selected resource legible inside the 44px bar. */
+    .workbench-trail[data-requirement-trail] ol { flex-wrap: wrap; row-gap: 0; }
+    .workbench-trail[data-requirement-trail] .workbench-crumb { min-width: 0; flex: 1 1 0; }
+    .workbench-trail[data-requirement-trail] .workbench-crumb:first-child { flex: 0 1 auto; max-width: 45%; }
+    .workbench-trail[data-requirement-trail] .workbench-crumb:nth-last-child(3) { flex-grow: 1.6; }
+    .workbench-trail[data-requirement-trail] .workbench-trail-separator:nth-last-child(4) { flex: 0 0 100%; height: 0; overflow: hidden; }
+    .workbench-trail[data-requirement-trail] .workbench-crumb > * { line-height: 20px; }
+  }
   .workbench-crumb > * {
     display: block;
     max-width: 100%;

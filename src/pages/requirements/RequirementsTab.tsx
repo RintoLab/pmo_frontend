@@ -2,12 +2,12 @@ import { isOpenRequirement } from '@/types/requirementLifecycle'
 import { useState } from 'react'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { ClipboardList, GitBranch, Plus } from 'lucide-react'
-import { createRequirement, listRequirements } from '@/api/requirements'
+import { createRequirement } from '@/api/requirements'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
-import { useAsync } from '@/hooks/useAsync'
+import { useDirectRequirements } from './useDirectRequirements'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import type { Project } from '@/types/api'
@@ -15,10 +15,16 @@ import type { Requirement } from '@/types/requirements'
 import { RequirementForm } from './RequirementForm'
 import { RequirementList } from './RequirementList'
 
-export function RequirementsTab({ project, parent, onOpen }: { project: Project; parent?: Requirement; onOpen?: (id: string) => void }) {
+type TabProps = { project: Project; parent?: Requirement; onOpen?: (id: string) => void }
+
+export function RequirementsTab(props: TabProps) {
+  const query = useDirectRequirements(props.project.slug, props.parent?.id)
+  return <RequirementsTabContent {...props} query={query} />
+}
+
+export function RequirementsTabContent({ project, parent, onOpen, query }: TabProps & { query: ReturnType<typeof useDirectRequirements> }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
-  const query = useAsync(async (signal) => (await listRequirements(project.slug, signal, parent?.id)).data, [project.slug, parent?.id, cards.revision])
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const canCreate = project.status === 'active' && (!parent || (!parent.archived_at && isOpenRequirement(parent.status)))

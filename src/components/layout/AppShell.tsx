@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Bell, BookOpen, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
+import { Bell, BookOpen, ClipboardList, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
@@ -60,7 +60,7 @@ export function AppShell() {
   const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
     Boolean(factParams?.get('fact') && !factParams.has('project') && !factParams.has('project_id'))
   const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
-  const label = t(isSettings ? 'nav.settings' : destination?.label
+  const label = t(isRequirementList || isRequirementDetail ? 'requirements.title' : isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const narrow = useSyncExternalStore(subscribeToDrawerMedia, isDrawerViewport, () => false)
   const [hasPanel, setHasPanel] = useState(false)
@@ -133,11 +133,11 @@ export function AppShell() {
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
-                    <NavLink to="/" aria-label={t('nav.home')} title={t('nav.home')} className="workbench-activity-item workbench-topbar min-h-0 shrink-0 flex-row gap-1 shadow-[inset_0_-1px_0_var(--border)]">
-                      <span className="rounded-[4px] border border-input bg-card p-1 font-mono text-[10px] font-semibold text-heading">PM</span>
-                      <span>{t('nav.home')}</span>
-                    </NavLink>
-                    <nav aria-label={t('nav.main')} className="flex flex-col py-1">
+                    <nav aria-label={t('nav.main')} className="flex flex-col pb-1">
+                      <NavLink to="/" end title={t('requirements.title')} className={cn('workbench-activity-item workbench-topbar shadow-[inset_0_-1px_0_var(--border)]', isRequirementDetail && 'is-current')}>
+                        <ClipboardList aria-hidden />
+                        <span className="max-w-full truncate text-[10px]">{t('requirements.title')}</span>
+                      </NavLink>
                       {destinations.map(({ to, label, icon: Icon }) => (
                         <NavLink key={to} to={to} title={t(label)} aria-label={t(label)} className={cn('workbench-activity-item', ((librarySibling && to === '/habits') || (draftBook && to === '/worksets')) && 'is-current')}>
                           <Icon aria-hidden />
