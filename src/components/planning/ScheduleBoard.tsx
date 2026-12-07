@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { formatMinutes, formatPriority } from '@/components/board/format'
 import { PriorityBadge } from '@/components/board/PriorityBadge'
+import { RemoveFromScheduleButton } from './RemoveFromScheduleButton'
 import { PlanningActions, type DateTarget } from './planningActions'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n/context'
@@ -612,8 +613,9 @@ export function PlanningTaskCard({
             </span>
           ) : null}
         </button>
-        {draggable && actions && task.planned_start_on && <Button size="sm" variant="ghost" disabled={actions.busy}
-          aria-label={t('planning.removeTarget', { title: task.title })} onClick={() => actions.remove(task)}>{t('planning.remove')}</Button>}
+        {draggable && actions && task.planned_start_on && (
+          <RemoveFromScheduleButton title={task.title} disabled={actions.busy} onConfirm={() => actions.remove(task.id)} />
+        )}
       </div>
       {draggable && !task.planned_start_on && <BacklogActions target={{ kind: 'task', id: task.id, title: task.title }} />}
     </article>
