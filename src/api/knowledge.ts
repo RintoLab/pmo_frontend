@@ -102,7 +102,7 @@ type LibraryTab = keyof LibraryRecord
 export type LabelMatch = 'any' | 'all'
 export type LibraryFilters = { confirmed?: boolean; archived?: boolean } & (
   | { labelId?: string; labelIds?: never; labelMatch?: never }
-  | { labelId?: never; labelIds: string[]; labelMatch: LabelMatch }
+  | { labelId?: never; labelIds: string[]; labelMatch?: LabelMatch }
 )
 export type LibraryLabel = { id: string; name: string; value: string }
 export type KnowledgeChange = {
@@ -123,7 +123,7 @@ export async function listKnowledge<T extends LibraryTab>(tab: T, filters: Libra
   const query = new URLSearchParams({ tab })
   if (filters.labelIds?.length) {
     query.set('label_ids', filters.labelIds.join(','))
-    query.set('label_match', filters.labelMatch)
+    query.set('label_match', filters.labelMatch ?? 'any')
   } else if (filters.labelId) query.set('label_id', filters.labelId)
   if (filters.confirmed !== undefined) query.set('confirmed', String(filters.confirmed))
   if (filters.archived !== undefined) query.set('archived', String(filters.archived))

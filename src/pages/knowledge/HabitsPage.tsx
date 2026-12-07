@@ -39,8 +39,7 @@ function HabitList() {
   const t = useT()
   const [params] = useSearchParams()
   const filters = useLibraryFilters()
-  const { confirmed, archived, labelId } = filters
-  const query = useAsync(signal => listKnowledge('habit', { confirmed, archived, labelId }, signal), [confirmed, archived, labelId])
+  const query = useAsync(signal => listKnowledge('habit', filters.query, signal), [filters.query])
   const labels = query.data?.labels ?? []
 
   return (

@@ -111,7 +111,7 @@ services:
 
 ## 知识库 v4.2 联调（RINTO-106）
 
-知识库列表和详情只读 `GET /api/v1/knowledge-library`，Habit 和 Fact 共享普通标签、是否已确认和是否归档筛选。前端默认显示未确认、归档不限；Fact 有当前修订和待审更正时仍归入已确认。确认按钮只提交当前展示的代次或候选和预期当前修订。Web 不再提供知识归档或标签写入；常规管理使用原生 MCP。
+知识库列表和详情只读 `GET /api/v1/knowledge-library`，Habit 和 Fact 共享普通标签、是否已确认和是否归档筛选。两页默认不筛选。链接可用 `confirmed`、`archived` 指定 `true` 或 `false`，用 `label_ids=A,B` 配合 `label_match=any|all` 筛选多个标签（默认 ANY）；旧链接的 `label_id=A` 仍按单标签筛选。Fact 有当前修订和待审更正时仍归入已确认。确认按钮只提交当前展示的代次或候选和预期当前修订。Web 不再提供知识归档或标签写入；常规管理使用原生 MCP。
 
 `/habits/:id`、`/skills/:id`、`/facts?fact=…&evidence=…` 按资源 ID 读取。旧项目级 Fact 列表、检索及项目书签不再支持，不转换为标签或全库查询。Web 不再调用旧知识 REST。
 

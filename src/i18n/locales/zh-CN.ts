@@ -2090,7 +2090,6 @@ export default {
   // 会话管理页
 
   'knowledge.labels': '标签',
-  'knowledge.labels.filter': '按标签筛选',
   'knowledge.labels.clearFilter': '清除标签筛选：{label}',
   'knowledge.labels.empty': '尚未绑定标签',
   'knowledge.library': '知识库',

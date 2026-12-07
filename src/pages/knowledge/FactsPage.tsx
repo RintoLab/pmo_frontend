@@ -51,8 +51,7 @@ function FactsLibrary() {
   const t = useT()
   const [params] = useSearchParams()
   const filters = useLibraryFilters()
-  const { confirmed, archived, labelId } = filters
-  const query = useAsync(signal => listKnowledge('fact', { confirmed, archived, labelId }, signal), [confirmed, archived, labelId])
+  const query = useAsync(signal => listKnowledge('fact', filters.query, signal), [filters.query])
   const labels = query.data?.labels ?? []
 
   return (

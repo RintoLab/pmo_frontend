@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core'
 const root = resolve('dist')
 const time = '2026-11-29T06:40:00.000Z'
 const source = { channel: 'mcp', topic_id: 'actual-topic' }
-const label = { id: 'verification', name: 'topic', value: 'verification' }
+const label = { id: '11111111-1111-4111-8111-111111111111', name: 'topic', value: 'verification' }
 const habit = { id: 'h1', body: 'Preserve verification evidence', content_seq: 7, reference: 'SCENE-42',
   registered_at: time, registered_via: source, archived_at: time, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null, skills: [] }
 const skill = { id: 's1', name: 'Evidence review', artifact_ref: 'sha256:fixture-id', body: 'Review the exact evidence', content_seq: 7,
@@ -44,8 +44,13 @@ const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, r
     habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
     habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
 Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
-const binding = new Set([habit.id, first.id, parallel.id, archived.id])
-const records = { habit: [habit, activeHabit], fact: [first, parallel, archived], skill: [skill] }
+const secondLabel = { id: '22222222-2222-4222-8222-222222222222', name: 'area', value: 'review' }
+const unknownLabelId = '33333333-3333-4333-8333-333333333333'
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const bothHabit = { ...habit, id: 'both', body: 'Rule with both labels' }
+const binding = new Set([habit.id, bothHabit.id, first.id, archived.id])
+const secondBinding = new Set([activeHabit.id, bothHabit.id, parallel.id, archived.id])
+const records = { habit: [habit, activeHabit, bothHabit], fact: [first, parallel, archived], skill: [skill] }
 const requests = []
 const posts = []
 const explorationKeys = new Set()
@@ -159,9 +164,9 @@ const server = createServer(async (req, res) => {
         proposed_by: null, reviewed_by: null, reviewed_at: target.confirmed_at, snapshot_backfilled: false })
     }
     if (path === '/api/v1/knowledge-library') {
-      const { tab, id, label_id, confirmed, archived } = Object.fromEntries(url.searchParams)
+      const { tab, id, label_id, label_ids, label_match, confirmed, archived } = Object.fromEntries(url.searchParams)
       assert(tab in records)
-      assert([...url.searchParams.keys()].every(key => ['tab', 'id', 'label_id', 'confirmed', 'archived'].includes(key)))
+      assert([...url.searchParams.keys()].every(key => ['tab', 'id', 'label_id', 'label_ids', 'label_match', 'confirmed', 'archived'].includes(key)))
       if (id) {
         const detail = tab === 'skill' && id === 'malformed-skill'
           ? { ...skill, id, body: null }
@@ -169,9 +174,15 @@ const server = createServer(async (req, res) => {
         if (!detail) return send(404, { error: 'not_found' })
         return send(200, { tab, detail, labels: binding.has(id) ? [label] : [], changes: [] })
       }
-      if (label_id && label_id !== label.id) return send(422, { error: 'validation_error' })
-      return send(200, { tab, labels: [label], records: records[tab].filter(record => (
-        (!label_id || binding.has(record.id)) &&
+      const ids = label_ids?.split(',') ?? (label_id === undefined ? [] : [label_id])
+      if ((label_id !== undefined && label_ids !== undefined) ||
+          (label_match !== undefined && !['any', 'all'].includes(label_match)) ||
+          ids.length > 50 || !ids.every(id => id.length === 36 && uuid.test(id))) {
+        return send(422, { error: 'validation_error' })
+      }
+      const bindings = new Map([[label.id, binding], [secondLabel.id, secondBinding]])
+      return send(200, { tab, labels: [label, secondLabel], records: records[tab].filter(record => (
+        (!ids.length || ids[label_match === 'all' ? 'every' : 'some'](id => bindings.get(id.toLowerCase())?.has(record.id))) &&
         (!confirmed || confirmed === String(Boolean(record.current_revision_id ?? record.confirmed_at))) &&
         (!archived || archived === String(Boolean(record.archived_at)))
       )) })
@@ -197,6 +208,7 @@ try {
   const main = tab => tab.getByRole('main')
   const library = tab => tab.getByRole('navigation', { name: 'Knowledge library', exact: true })
   const panel = tab => tab.getByRole('complementary', { name: 'Context panel' })
+  const toggleFor = tab => tab.getByRole('button', { name: /^(Show|Hide) context panel$/ })
   const confirm = (tab, kind) => tab.locator(`[data-action-id="${kind}.confirm"]`)
   const checkText = (scope, text) => scope.getByText(text, { exact: true }).first().waitFor()
   const capture = async (tab, name) => {
@@ -209,6 +221,20 @@ try {
     await tab.keyboard.press('Enter')
     await field.and(tab.locator(':focus')).waitFor()
   }
+  const labelFilter = tab => panel(tab).getByRole('region', { name: 'Label filter' })
+  const addLabel = async (tab, { name, value }) => {
+    await labelFilter(tab).getByRole('button', { name: 'Add label' }).press('Enter')
+    await pick(tab, 'Select key', name)
+    await labelFilter(tab).getByRole('button', { name: 'Select value' }).press('Enter')
+    await tab.getByRole('button', { name: value, exact: true }).press('Enter')
+  }
+  const panelChip = (tab, caption) => labelFilter(tab).getByRole('listitem').filter({ hasText: caption })
+  const resultChips = tab => main(tab).getByRole('button', { name: /^Clear label filter/ })
+  const appearance = chip => chip.evaluate(el => {
+    const { backgroundColor, color } = getComputedStyle(el)
+    return { caption: el.querySelector('span').textContent, backgroundColor, color }
+  })
+  const removeLabel = (tab, caption) => labelFilter(tab).getByRole('button', { name: `Remove ${caption}`, exact: true }).press('Enter')
   const saved = async (tab, text = 'This version was confirmed.') => checkText(tab.getByRole('contentinfo'), text)
 
   for (const route of ['/projects', '/projects/obsolete?tab=settings', '/projects/obsolete/unknown']) {
@@ -219,10 +245,129 @@ try {
   await page.waitForURL(url => url.pathname === '/documents/doc-fixture' && url.searchParams.get('block') === 'test')
   await page.goto(`${origin}/projects/obsolete/requirements/req-fixture`)
   await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('requirement') === 'req-fixture')
+  for (const [path, title, both] of [['/habits', 'Habits', bothHabit.body], ['/facts', 'Facts', archived.subject]]) {
+    const rows = main(page).getByRole('region', { name: title, exact: true }).getByRole('link')
+    const pair = `${label.id},${secondLabel.id}`
+    for (const [search, count] of [['', 3], [`?label_id=${secondLabel.id}`, 2], [`?label_ids=${pair}`, 3], [`?label_ids=${pair}&label_match=all`, 1]]) {
+      await page.goto(origin + path + search)
+      await rows.first().waitFor()
+      await page.reload()
+      await rows.first().waitFor()
+      assert.equal(await rows.count(), count, path + search)
+      await checkText(main(page), both)
+    }
+    const habitTab = path === '/habits'
+    const mixed = `${label.id},${unknownLabelId}`
+    for (const [ids, mode, status, expected] of [
+      [unknownLabelId, 'any', 200, []],
+      [mixed, 'any', 200, [habitTab ? habit.body : first.subject, both]],
+      [mixed, 'all', 200, []],
+      [`${label.id},invalid`, 'any', 422, []],
+    ]) {
+      const search = new URLSearchParams({ label_ids: ids, label_match: mode })
+      const [response] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/knowledge-library'),
+        page.goto(`${origin}${path}?${search}`),
+      ])
+      assert.equal(response.status(), status, `${path}?${search}`)
+      if (status === 422) await checkText(main(page), 'HTTP 422 · validation_error')
+      else if (!expected.length) await checkText(main(page), habitTab ? 'No habits match these filters' : 'No matching facts')
+      else for (const caption of expected) await checkText(rows, caption)
+      assert.equal(await rows.count(), expected.length)
+    }
+    await page.goto(origin + path)
+    for (const status of ['Confirmation status', 'Archive status']) {
+      await checkText(panel(page).getByRole('button', { name: status }), 'All')
+    }
+    await checkText(labelFilter(page), 'No label restriction')
+    const expectRows = async count => {
+      await rows.nth(count - 1).waitFor()
+      await rows.nth(count).waitFor({ state: 'hidden' })
+      await checkText(main(page), both)
+      assert.equal(await rows.count(), count, `${path} label interaction`)
+    }
+    await addLabel(page, label)
+    await expectRows(2)
+    await addLabel(page, secondLabel)
+    await labelFilter(page).getByRole('button', { name: 'ANY', pressed: true }).waitFor()
+    await expectRows(3)
+    await labelFilter(page).getByRole('button', { name: 'ALL' }).press('Enter')
+    await labelFilter(page).getByRole('button', { name: 'ALL', pressed: true }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('label_match'), 'all')
+    await expectRows(1)
+    await capture(page, `${title.toLowerCase()}-multilabel-desktop`)
+    await removeLabel(page, 'topic: verification')
+    await expectRows(2)
+    assert.equal(new URL(page.url()).searchParams.get('label_ids'), secondLabel.id)
+    await removeLabel(page, 'area: review')
+    await checkText(labelFilter(page), 'No label restriction')
+    await expectRows(3)
+    assert.equal(new URL(page.url()).search, '')
+
+    await page.goto(`${origin}${path}?label_id=${secondLabel.id}&confirmed=false&archived=true`)
+    await checkText(main(page), both)
+    await removeLabel(page, 'area: review')
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { confirmed: 'false', archived: 'true' })
+    await page.goBack()
+    await checkText(main(page), both)
+    assert.equal(new URL(page.url()).searchParams.get('label_id'), secondLabel.id)
+
+    // Compare actual computed colors and captions across the open panel and collapsed results.
+    await addLabel(page, label)
+    const captions = ['area: review', 'topic: verification']
+    const open = await Promise.all(captions.map(caption => appearance(panelChip(page, caption))))
+    assert.notEqual(open[0].backgroundColor, open[1].backgroundColor)
+    assert.equal(await resultChips(page).count(), 0)
+    await capture(page, `${title.toLowerCase()}-chips-open`)
+    await toggleFor(page).press('Enter')
+    await panel(page).waitFor({ state: 'hidden' })
+    await resultChips(page).nth(1).waitFor()
+    await capture(page, `${title.toLowerCase()}-chips-collapsed`)
+    const collapsed = await Promise.all((await resultChips(page).all()).map(appearance))
+    assert.deepEqual(collapsed.sort((a, b) => a.caption.localeCompare(b.caption)), open)
+
+    const resultChip = main(page).getByRole('button', { name: 'Clear label filter: topic: verification', exact: true })
+    const [response] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url())
+        return url.pathname === '/api/v1/knowledge-library' && url.searchParams.get('label_ids') === secondLabel.id
+      }),
+      resultChip.press('Enter'),
+    ])
+    assert(response.ok())
+    const remaining = { label_ids: secondLabel.id, label_match: 'any', confirmed: 'false', archived: 'true' }
+    assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams), {
+      tab: path === '/habits' ? 'habit' : 'fact', ...remaining,
+    })
+    await resultChip.waitFor({ state: 'hidden' })
+    await checkText(resultChips(page), 'area: review')
+    assert.equal(await resultChips(page).count(), 1)
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), remaining)
+    assert.equal(await main(page).getByRole('region', { name: title, exact: true }).evaluate(el => el === document.activeElement), true)
+    await toggleFor(page).press('Enter')
+    await panelChip(page, 'area: review').waitFor()
+    assert.equal(await panelChip(page, 'topic: verification').count(), 0)
+    assert.equal(await resultChips(page).count(), 0)
+  }
+  await other.goto(`${origin}/habits`)
+  await checkText(main(other), habit.body)
+  await toggleFor(other).press('Enter')
+  await addLabel(other, label)
+  await addLabel(other, secondLabel)
+  await labelFilter(other).getByRole('button', { name: 'ALL' }).press('Enter')
+  await labelFilter(other).getByRole('button', { name: 'ALL', pressed: true }).waitFor()
+  await capture(other, 'habits-multilabel-mobile')
+  assert.equal(await panel(other).evaluate(el => el.scrollWidth), await panel(other).evaluate(el => el.clientWidth))
+  await toggleFor(other).press('Enter')
+  const mobileRows = main(other).getByRole('region', { name: 'Habits', exact: true }).getByRole('link')
+  await mobileRows.nth(1).waitFor({ state: 'hidden' })
+  await checkText(main(other), bothHabit.body)
+  assert.equal(await mobileRows.count(), 1)
+
   await page.goto(`${origin}/habits?archived=true`)
   await checkText(main(page), habit.body)
   assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
-  await pick(page, 'Filter by label', 'topic=verification')
+  await addLabel(page, label)
   await checkText(main(page), habit.body)
   await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
   await checkText(main(page), 'No confirmed content yet.')
@@ -232,16 +377,15 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Request exploration' }).count(), 0)
   assert.equal(posts.length, 0)
   const trail = tab => tab.getByRole('navigation', { name: 'Workbench path' })
-  const toggleFor = tab => tab.getByRole('button', { name: /^(Show|Hide) context panel$/ })
   await trail(page).getByRole('link', { name: 'Habits', exact: true }).click()
-  assert.equal(new URL(page.url()).searchParams.get('label_id'), label.id)
+  assert.equal(new URL(page.url()).searchParams.get('label_ids'), label.id)
 
   await library(page).getByRole('link', { name: 'Facts' }).click()
   await main(page).getByRole('heading', { name: 'Facts', exact: true }).waitFor()
   await checkText(main(page), first.subject)
   await pick(page, 'Archive status', 'Archived')
   await checkText(main(page), archived.subject)
-  await pick(page, 'Filter by label', 'topic=verification')
+  await addLabel(page, label)
   await checkText(main(page), archived.subject)
   assert.equal(await main(page).getByText(first.subject, { exact: true }).count(), 0)
   await capture(page, 'knowledge-fact-filters')
@@ -460,7 +604,7 @@ try {
   assert(requests.includes('GET /api/v1/facts/parallel/revisions/B/approval'))
   await page.goto(`${origin}/facts?label_id=invalid`)
   await checkText(main(page), 'HTTP 422 · validation_error')
-  await pick(page, 'Filter by label', 'All')
+  await removeLabel(page, 'Unavailable label')
   await checkText(main(page), archived.subject)
 
   const beforeRetired = requests.length
@@ -513,6 +657,7 @@ try {
 
   await trail(other).getByRole('link', { name: 'Skills', exact: true }).click()
   await other.waitForURL('**/skills')
+  await main(other).getByRole('link', { name: /Evidence review/ }).waitFor()
   const toggle = toggleFor(other)
   await toggle.press('Enter')
   await library(other).getByRole('link', { name: 'Habits', exact: true }).press('Enter')

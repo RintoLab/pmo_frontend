@@ -5,8 +5,9 @@ import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { Button } from '@/components/ui/button'
 import { Field, Select } from '@/components/ui/field'
 import { useT } from '@/i18n/context'
+import { labelFilterPresentation } from '@/lib/labelFilterPresentation'
 import { cn } from '@/lib/utils'
-import { labelOption } from './labelOption'
+import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
 import { LibraryPanel } from './LibraryPanel'
 
 import type { useLibraryFilters } from './useLibraryFilters'
@@ -20,11 +21,6 @@ export function LibraryFilterPanel({ filters, labels }: {
   return (
     <LibraryPanel>
       <div className="grid grid-cols-1 gap-3 border-t border-border px-3 py-4">
-        <Field label={t('knowledge.labels.filter')}>
-          <Select className="w-full" aria-label={t('knowledge.labels.filter')} value={filters.labelId}
-            placeholder={filters.labelId} onValueChange={value => filters.setFilter('label_id', value)}
-            options={[{ value: '', label: all.label }, ...labels.map(labelOption)]} />
-        </Field>
         <Field label={t('knowledge.confirmationFilter')}>
           <Select className="w-full" aria-label={t('knowledge.confirmationFilter')}
             value={filters.confirmed === undefined ? 'all' : String(filters.confirmed)}
@@ -41,6 +37,13 @@ export function LibraryFilterPanel({ filters, labels }: {
               all, { value: 'false', label: t('knowledge.active') }, { value: 'true', label: t('knowledge.archived') },
             ]} />
         </Field>
+        <RequirementLabelFilter
+          candidates={labels}
+          ids={filters.labelIds}
+          mode={filters.labelMatch}
+          onIds={filters.setLabelIds}
+          onMode={filters.setLabelMatch}
+        />
       </div>
     </LibraryPanel>
   )
@@ -55,22 +58,28 @@ export function LibraryResults({ filters, labels, title, children }: {
   const t = useT()
   const results = useRef<HTMLElement>(null)
   const workbench = useContext(WorkbenchContext)
-  const selected = labels.find(label => label.id === filters.labelId)
-  const label = selected ? labelOption(selected).label : filters.labelId
   return (
     <div className="space-y-3">
-      {filters.labelId && (
-        <Button size="sm" className={cn('max-w-full rounded-full',
-          workbench?.mobilePanelOpen && 'hidden', workbench?.desktopPanelOpen ? 'min-[641px]:hidden' : 'min-[641px]:inline-flex')}
-          aria-label={t('knowledge.labels.clearFilter', { label })}
-          onClick={() => {
-            results.current?.focus()
-            filters.setFilter('label_id', '')
-          }}>
-          <Tag aria-hidden className="size-3.5" />
-          <span className="min-w-0 truncate">{label}</span>
-          <X aria-hidden className="size-3.5" />
-        </Button>
+      {filters.labelIds.length > 0 && (
+        <div className={cn('flex flex-wrap gap-1.5', workbench?.mobilePanelOpen && 'hidden',
+          workbench?.desktopPanelOpen ? 'min-[641px]:hidden' : 'min-[641px]:flex')}>
+          {filters.labelIds.map(id => {
+            const selected = labels.find(label => label.id === id)
+            const { caption, colorClass } = labelFilterPresentation(
+              selected?.name ?? '', selected?.value ?? t('requirements.labels.unavailable'),
+            )
+            return <Button key={id} size="sm" variant="ghost" className={cn('max-w-full rounded-full', colorClass)}
+              aria-label={t('knowledge.labels.clearFilter', { label: caption })}
+              onClick={() => {
+                results.current?.focus()
+                filters.setLabelIds(filters.labelIds.filter(other => other !== id))
+              }}>
+              <Tag aria-hidden className="size-3.5" />
+              <span className="min-w-0 truncate">{caption}</span>
+              <X aria-hidden className="size-3.5" />
+            </Button>
+          })}
+        </div>
       )}
       <section aria-label={title} ref={results} tabIndex={-1}
         className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
