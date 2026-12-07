@@ -44,7 +44,7 @@ const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, r
     habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
     habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
 Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
-const secondLabel = { id: 'review', name: 'topic', value: 'review' }
+const secondLabel = { id: 'review', name: 'area', value: 'review' }
 const bothHabit = { ...habit, id: 'both', body: 'Rule with both labels' }
 const binding = new Set([habit.id, bothHabit.id, first.id, archived.id])
 const secondBinding = new Set([activeHabit.id, bothHabit.id, parallel.id, archived.id])
@@ -218,12 +218,18 @@ try {
     await field.and(tab.locator(':focus')).waitFor()
   }
   const labelFilter = tab => panel(tab).getByRole('region', { name: 'Label filter' })
-  const addLabel = async (tab, value) => {
+  const addLabel = async (tab, { name, value }) => {
     await labelFilter(tab).getByRole('button', { name: 'Add label' }).press('Enter')
-    await pick(tab, 'Select key', 'topic')
+    await pick(tab, 'Select key', name)
     await labelFilter(tab).getByRole('button', { name: 'Select value' }).press('Enter')
     await tab.getByRole('button', { name: value, exact: true }).press('Enter')
   }
+  const panelChip = (tab, caption) => labelFilter(tab).getByRole('listitem').filter({ hasText: caption })
+  const resultChips = tab => main(tab).getByRole('button', { name: /^Clear label filter/ })
+  const appearance = chip => chip.evaluate(el => {
+    const { backgroundColor, color } = getComputedStyle(el)
+    return { caption: el.querySelector('span').textContent, backgroundColor, color }
+  })
   const removeLabel = (tab, caption) => labelFilter(tab).getByRole('button', { name: `Remove ${caption}`, exact: true }).press('Enter')
   const saved = async (tab, text = 'This version was confirmed.') => checkText(tab.getByRole('contentinfo'), text)
 
@@ -256,9 +262,9 @@ try {
       await checkText(main(page), both)
       assert.equal(await rows.count(), count, `${path} label interaction`)
     }
-    await addLabel(page, 'verification')
+    await addLabel(page, label)
     await expectRows(2)
-    await addLabel(page, 'review')
+    await addLabel(page, secondLabel)
     await labelFilter(page).getByRole('button', { name: 'ANY', pressed: true }).waitFor()
     await expectRows(3)
     await labelFilter(page).getByRole('button', { name: 'ALL' }).press('Enter')
@@ -269,24 +275,61 @@ try {
     await removeLabel(page, 'topic: verification')
     await expectRows(2)
     assert.equal(new URL(page.url()).searchParams.get('label_ids'), 'review')
-    await removeLabel(page, 'topic: review')
+    await removeLabel(page, 'area: review')
     await checkText(labelFilter(page), 'No label restriction')
     await expectRows(3)
     assert.equal(new URL(page.url()).search, '')
 
     await page.goto(`${origin}${path}?label_id=review&confirmed=false&archived=true`)
     await checkText(main(page), both)
-    await removeLabel(page, 'topic: review')
+    await removeLabel(page, 'area: review')
     assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { confirmed: 'false', archived: 'true' })
     await page.goBack()
     await checkText(main(page), both)
     assert.equal(new URL(page.url()).searchParams.get('label_id'), 'review')
+
+    // Compare actual computed colors and captions across the open panel and collapsed results.
+    await addLabel(page, label)
+    const captions = ['area: review', 'topic: verification']
+    const open = await Promise.all(captions.map(caption => appearance(panelChip(page, caption))))
+    assert.notEqual(open[0].backgroundColor, open[1].backgroundColor)
+    assert.equal(await resultChips(page).count(), 0)
+    await capture(page, `${title.toLowerCase()}-chips-open`)
+    await toggleFor(page).press('Enter')
+    await panel(page).waitFor({ state: 'hidden' })
+    await resultChips(page).nth(1).waitFor()
+    await capture(page, `${title.toLowerCase()}-chips-collapsed`)
+    const collapsed = await Promise.all((await resultChips(page).all()).map(appearance))
+    assert.deepEqual(collapsed.sort((a, b) => a.caption.localeCompare(b.caption)), open)
+
+    const resultChip = main(page).getByRole('button', { name: 'Clear label filter: topic: verification', exact: true })
+    const [response] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url())
+        return url.pathname === '/api/v1/knowledge-library' && url.searchParams.get('label_ids') === secondLabel.id
+      }),
+      resultChip.press('Enter'),
+    ])
+    assert(response.ok())
+    const remaining = { label_ids: secondLabel.id, label_match: 'any', confirmed: 'false', archived: 'true' }
+    assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams), {
+      tab: path === '/habits' ? 'habit' : 'fact', ...remaining,
+    })
+    await resultChip.waitFor({ state: 'hidden' })
+    await checkText(resultChips(page), 'area: review')
+    assert.equal(await resultChips(page).count(), 1)
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), remaining)
+    assert.equal(await main(page).getByRole('region', { name: title, exact: true }).evaluate(el => el === document.activeElement), true)
+    await toggleFor(page).press('Enter')
+    await panelChip(page, 'area: review').waitFor()
+    assert.equal(await panelChip(page, 'topic: verification').count(), 0)
+    assert.equal(await resultChips(page).count(), 0)
   }
   await other.goto(`${origin}/habits`)
   await checkText(main(other), habit.body)
   await toggleFor(other).press('Enter')
-  await addLabel(other, 'verification')
-  await addLabel(other, 'review')
+  await addLabel(other, label)
+  await addLabel(other, secondLabel)
   await labelFilter(other).getByRole('button', { name: 'ALL' }).press('Enter')
   await labelFilter(other).getByRole('button', { name: 'ALL', pressed: true }).waitFor()
   await capture(other, 'habits-multilabel-mobile')
@@ -300,7 +343,7 @@ try {
   await page.goto(`${origin}/habits?archived=true`)
   await checkText(main(page), habit.body)
   assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
-  await addLabel(page, 'verification')
+  await addLabel(page, label)
   await checkText(main(page), habit.body)
   await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
   await checkText(main(page), 'No confirmed content yet.')
@@ -318,7 +361,7 @@ try {
   await checkText(main(page), first.subject)
   await pick(page, 'Archive status', 'Archived')
   await checkText(main(page), archived.subject)
-  await addLabel(page, 'verification')
+  await addLabel(page, label)
   await checkText(main(page), archived.subject)
   assert.equal(await main(page).getByText(first.subject, { exact: true }).count(), 0)
   await capture(page, 'knowledge-fact-filters')

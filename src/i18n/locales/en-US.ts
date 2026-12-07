@@ -2169,7 +2169,6 @@ const dict: Record<MessageKey, string> = {
   // Sessions management page
 
   'knowledge.labels': 'Labels',
-  'knowledge.labels.filter': 'Filter by label',
   'knowledge.labels.clearFilter': 'Clear label filter: {label}',
   'knowledge.labels.empty': 'No labels bound',
   'knowledge.library': 'Knowledge library',

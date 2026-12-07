@@ -6,10 +6,8 @@ import { Select } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useI18n } from '@/i18n/context'
+import { labelFilterPresentation } from '@/lib/labelFilterPresentation'
 import { cn } from '@/lib/utils'
-
-const colors = ['bg-primary/10 text-primary', 'bg-warning/10 text-warning', 'bg-secondary text-secondary-foreground', 'bg-accent text-accent-foreground', 'bg-muted text-muted-foreground']
-const keyColor = (key: string) => colors[Array.from(key).reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0) % colors.length]
 
 export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }: {
   candidates: RequirementLabel[]; ids: string[]; mode: 'any' | 'all'; onIds: (ids: string[]) => void; onMode: (mode: 'any' | 'all') => void
@@ -36,8 +34,8 @@ export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }:
       <Button ref={addButton} variant="ghost" size="sm" aria-label={t('requirements.labels.add')} aria-expanded={adding} disabled={ids.length >= 50 || !keys.length} onClick={() => adding ? closeDraft() : setAdding(true)}><Plus aria-hidden className="size-3.5" /></Button>
     </div>
     <ul className="space-y-1">{[...selected, ...ids.filter(id => !candidates.some(row => row.id === id)).map(id => ({ id, name: '', value: t('requirements.labels.unavailable') }))].map(row => {
-      const caption = row.name ? `${row.name}: ${row.value}` : row.value
-      return <li key={row.id} className={cn('flex max-w-full items-center justify-between gap-1 rounded-full px-2 text-xs', keyColor(row.name))}>
+      const { caption, colorClass } = labelFilterPresentation(row.name, row.value)
+      return <li key={row.id} className={cn('flex max-w-full items-center justify-between gap-1 rounded-full px-2 text-xs', colorClass)}>
         <span className="min-w-0 break-words">{caption}</span><button type="button" aria-label={t('requirements.labels.remove', { label: caption })} className="p-1" onClick={() => onIds(ids.filter(id => id !== row.id))}><X aria-hidden className="size-3" /></button>
       </li>
     })}</ul>
