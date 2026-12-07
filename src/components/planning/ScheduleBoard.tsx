@@ -26,14 +26,19 @@ export function ScheduleBoard({ weeks, requirements, calendarDays, onAdd, onMove
   const busy = useContext(PlanningActions)?.busy ?? false
   const calendarByDay = new Map(calendarDays.map(day => [day.day, day]))
   const today = todayIso()
+  const thisWeek = mondayOf(today)
   return <div className="planning-week-scroll @container w-full min-w-0 overflow-x-scroll overscroll-x-contain pb-2">
     <div className="flex min-w-max items-start gap-3">
       {weeks.map(week => {
+        const isCurrent = week.week === thisWeek
+        // Only the week header's implicit date changes; existing and explicit day allocations stay intact.
+        const dropDate = isCurrent ? today : week.week
+        const workdaysLeft = isCurrent ? week.days.filter(day => day.day >= today && day.capacity > 0).length : null
         const full = week.allocated >= week.capacity && week.capacity > 0
         const pct = week.capacity > 0 ? Math.min(100, Math.round(100 * week.allocated / week.capacity)) : 0
         return <section key={week.week} className="w-[min(330px,100cqw)] shrink-0 overflow-hidden rounded-[3px] border border-border bg-card">
           <PlanningDropZone className="border-b border-border bg-muted px-3 py-2" disabled={busy}
-            onAdd={id => onAdd(id, week.week)} onMove={id => onMove(id, week.week)}>
+            onAdd={id => onAdd(id, dropDate)} onMove={id => onMove(id, dropDate)}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="font-mono text-[13px] font-semibold text-heading">{formatWeekRange(week.week, locale)}</h2>
@@ -43,15 +48,18 @@ export function ScheduleBoard({ weeks, requirements, calendarDays, onAdd, onMove
                 <AlertTriangle className="size-3" aria-hidden />{t('planning.calendarUnknownShort')}
               </span>}
             </div>
-            <div className="mt-3 flex items-baseline justify-between text-[0.75rem]">
-              <span className="text-muted-foreground">{t('planning.capacity')}</span>
+            {workdaysLeft !== null && <p className="mt-2.5 text-[0.82rem] font-semibold tabular-nums text-heading">
+              {t('planning.workdaysLeft', { n: workdaysLeft })}
+            </p>}
+            <div className={cn('flex items-baseline justify-between gap-1', isCurrent ? 'mt-1.5 text-[0.68rem]' : 'mt-3 text-[0.75rem]')}>
+              <span className="text-muted-foreground">{t(isCurrent ? 'planning.wholeWeekCapacity' : 'planning.capacity')}</span>
               <span className="font-mono tabular-nums text-heading">{formatMinutes(week.allocated)} / {formatMinutes(week.capacity)}</span>
             </div>
             <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
               <div aria-hidden className={cn('h-full rounded-full transition-[width] motion-reduce:transition-none', full ? 'bg-warning' : 'bg-primary')} style={{ width: `${pct}%` }} />
             </div>
             <p className="mt-1.5 text-[0.68rem] leading-snug text-muted-foreground">
-              {t('planning.capacityHint')}{week.week === mondayOf(today) ? ` ${t('planning.currentWeekCapacityHint')}` : null}
+              {t('planning.capacityHint')}
             </p>
           </PlanningDropZone>
           <div className="flex flex-col divide-y divide-border/70">

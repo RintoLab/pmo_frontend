@@ -21,7 +21,7 @@ export function launchChrome() {
 }
 
 export async function makePage(browser, { width = 1440, height = 920, token = 'test-actor-token' } = {}) {
-  const page = await browser.newPage({ viewport: { width, height }, locale: 'en-US', reducedMotion: 'reduce' })
+  const page = await browser.newPage({ viewport: { width, height }, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' })
   page.setDefaultTimeout(10000)
   await page.routeWebSocket('**/socket/**', () => {})
   await page.route('**/config.json', route => route.fulfill({ json: { apiToken: token, resourceLinkAllowedHosts: [] } }))

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ScheduleBoard } from '@/components/planning/ScheduleBoard'
 import { PlanningActions } from '@/components/planning/planningActions'
 import { translate } from '@/i18n'
@@ -16,7 +16,46 @@ const requirement: PlanningRequirement = {
     estimate: { optimistic: 10, likely: 10, pessimistic: 10, expected: 10, difficulty: 1 } },
 }
 
+function renderBoard(weeks: RequirementScheduleWeek[]) {
+  return renderToStaticMarkup(
+    <MemoryRouter>
+      <I18nContext.Provider value={{ locale: 'zh-CN', setLocale: noop, t: (key, params) => translate('zh-CN', key, params) }}>
+        <PlanningActions value={{ busy: false, movingId: null, autoPlace: noop, remove: noop, chooseDate: noop }}>
+          <ScheduleBoard weeks={weeks} requirements={new Map([['leaf', requirement]])} calendarDays={[]} onAdd={noop} onMove={noop} />
+        </PlanningActions>
+      </I18nContext.Provider>
+    </MemoryRouter>,
+  )
+}
+
 describe('ScheduleBoard requirement allocations', () => {
+  it('summarizes only this week using each server day’s calendar capacity, not unallocated minutes', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 9, 12)) // Wednesday in the viewer's calendar.
+    try {
+      const days = [480, 480, 480, 0, 240, 480, 0].map((capacity, index) => ({
+        day: `2026-12-${String(7 + index).padStart(2, '0')}`,
+        capacity, allocated: index === 2 ? capacity : 0, calendar_known: false, allocations: [],
+      }))
+      const weeks = [
+        { week: '2026-12-07', allocated: 480, capacity: 2160, calendar_known: false, days },
+        { week: '2026-12-14', allocated: 0, capacity: 2400, calendar_known: true, days: [] },
+      ]
+      const html = renderBoard(weeks)
+      // Wed is full but working; Fri has partial leave; Sat is a make-up day.
+      expect(html.match(/本周剩余工作日：3 天/g)).toHaveLength(1)
+      expect(html).toContain('全周容量')
+      expect(html).toContain('480m / 2160m')
+      expect(html).toContain('日历未知')
+      expect(html).not.toContain('本周容量仅含')
+      vi.setSystemTime(new Date(2026, 11, 13, 12)) // Sunday with no capacity.
+      expect(renderBoard(weeks)).toContain('本周剩余工作日：0 天')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+
   it('keeps day allocations separate from actual, estimate, and overrun; all cards reference the same leaf', () => {
     const weeks: RequirementScheduleWeek[] = [
       { week: '2026-12-07', capacity: 480, allocated: 10, calendar_known: true, days: [
@@ -24,15 +63,7 @@ describe('ScheduleBoard requirement allocations', () => {
         { day: '2026-12-14', capacity: 480, allocated: 0, calendar_known: true, allocations: [{ day: '2026-12-14', minutes: 0, requirement_id: 'leaf' }] },
       ] },
     ]
-    const html = renderToStaticMarkup(
-      <MemoryRouter>
-        <I18nContext.Provider value={{ locale: 'zh-CN', setLocale: noop, t: (key, params) => translate('zh-CN', key, params) }}>
-          <PlanningActions value={{ busy: false, movingId: null, autoPlace: noop, remove: noop, chooseDate: noop }}>
-            <ScheduleBoard weeks={weeks} requirements={new Map([['leaf', requirement]])} calendarDays={[]} onAdd={noop} onMove={noop} />
-          </PlanningActions>
-        </I18nContext.Provider>
-      </MemoryRouter>,
-    )
+    const html = renderBoard(weeks)
     expect(html.match(/href="\/requirements\/leaf"/g)).toHaveLength(2)
     expect(html.match(/data-scheduled-requirement-id="leaf"/g)).toHaveLength(2)
     for (const label of ['分配 10m', '分配 0m', '预计 10m', '实际 200m', '超出估时 190m', '改期：Deliver leaf', '从排期移出：Deliver leaf']) expect(html).toContain(label)

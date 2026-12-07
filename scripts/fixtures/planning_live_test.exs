@@ -8,7 +8,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
 
   setup :set_mox_global
 
-  test "real no-Task leaf planning from the browser", %{conn: rest, current_actor: owner} do
+  setup do
     for {mock, context} <- [
           {RintoPMO.ProjectsMock, RintoPMO.Projects},
           {RintoPMO.TasksMock, RintoPMO.Tasks},
@@ -16,6 +16,10 @@ defmodule RintoPMOWeb.PlanningClientTest do
         ],
         do: Mox.stub_with(mock, context)
 
+    :ok
+  end
+
+  test "real no-Task leaf planning from the browser", %{conn: rest, current_actor: owner} do
     project = insert(:project)
     second_project = insert(:project)
 
@@ -84,25 +88,146 @@ defmodule RintoPMOWeb.PlanningClientTest do
     before = Enum.map(ids, unchanged)
     refute Repo.exists?(Task)
 
+    run_browser(
+      "check-planning-live",
+      ids ++ Enum.map([friday, monday, tuesday], &Date.to_iso8601/1)
+    )
+
+    refute Repo.exists?(Task)
+    assert Enum.map(ids, unchanged) == before
+  end
+
+  test "v1.1 current-week drop and working days from the real calendar", %{current_actor: owner} do
+    create = create_fixture(insert(:project), owner)
+    parent = create.(%{title: "Release group"})
+    a = estimated_leaf(create, "Leaf A", 30, %{parent_id: parent.id})
+    b = estimated_leaf(create, "Leaf B", 60, %{parent_id: parent.id})
+    missing = create.(%{title: "Unestimated leaf", parent_id: parent.id})
+    narrow = estimated_leaf(create, "Mobile leaf", 10)
+    mon_leaf = estimated_leaf(create, "Monday allocation", 15)
+    tue_leaf = estimated_leaf(create, "Tuesday allocation", 20)
+    full = estimated_leaf(create, "Full Wednesday", Calendar.daily_capacity(), %{priority: 1})
+
+    monday = ~D[2026-12-07]
+    tuesday = Date.add(monday, 1)
+    wednesday = Date.add(monday, 2)
+    thursday = Date.add(monday, 3)
+    friday = Date.add(monday, 4)
+    saturday = Date.add(monday, 5)
+
+    {:ok, _} =
+      Calendar.import_year(wednesday.year, "planning v1.1 fixture", [
+        {thursday, :holiday, "Fixture holiday"},
+        {saturday, :workday, "Fixture make-up day"}
+      ])
+
+    {:ok, _} = Calendar.put_leave(friday, div(Calendar.daily_capacity(), 2), "Partial leave")
+    {:ok, _} = Calendar.put_leave(saturday, 1440, "Full day leave")
+
+    for {r, day} <- [{mon_leaf, monday}, {tue_leaf, tuesday}, {full, wednesday}],
+        do: schedule(r, day)
+
+    run_browser("check-planning-v11-live", [
+      "week",
+      Date.to_iso8601(wednesday),
+      parent.id,
+      a.id,
+      b.id,
+      missing.id,
+      narrow.id,
+      mon_leaf.id,
+      tue_leaf.id,
+      full.id
+    ])
+
+    refute Repo.exists?(Task)
+  end
+
+  test "v1.1 closure clears subtree dates; a legal reopen returns to Backlog", %{
+    current_actor: owner
+  } do
+    create = create_fixture(insert(:project), owner)
+    parent = create.(%{title: "Closing branch"})
+    a = estimated_leaf(create, "Closing leaf A", 15, %{parent_id: parent.id})
+    b = estimated_leaf(create, "Closing leaf B", 20, %{parent_id: parent.id})
+    reopenable = estimated_leaf(create, "Reopenable leaf", 10)
+    outside = estimated_leaf(create, "Unrelated scheduled leaf", 30)
+    day = ~D[2026-12-09]
+
+    for {status, sequence} <-
+          Enum.with_index(
+            [:analyzing, :waiting_execution, :executing, :waiting_acceptance, :accepting],
+            1
+          ) do
+      attrs = %{
+        "command_id" => Ecto.UUID.generate(),
+        "expected_sequence" => sequence,
+        "to_status" => to_string(status)
+      }
+
+      attrs =
+        if status == :waiting_acceptance,
+          do:
+            Map.put(attrs, "review_evidence", %{
+              "issue_id" => Ecto.UUID.generate(),
+              "evidence" => "Fixture review"
+            }),
+          else: attrs
+
+      assert {:ok, _} = Lifecycle.transition(reopenable.id, owner, :rest, attrs)
+    end
+
+    for r <- [parent, reopenable, outside], do: schedule(r, day)
+
+    run_browser("check-planning-v11-live", [
+      "closure",
+      Date.to_iso8601(day),
+      parent.id,
+      a.id,
+      b.id,
+      reopenable.id,
+      outside.id
+    ])
+
+    refute Repo.exists?(Task)
+  end
+
+  defp create_fixture(project, owner) do
+    fn attrs ->
+      {:ok, row} = Requirements.create_requirement(project, attrs, owner.id, :rest)
+      row
+    end
+  end
+
+  defp estimated_leaf(create, title, minutes, attrs \\ %{}) do
+    row = create.(Map.put(attrs, :title, title))
+    estimate(row, minutes, minutes, minutes)
+    row
+  end
+
+  defp schedule(row, day) do
+    assert {:ok, %{added_count: n}} =
+             Requirements.Scheduling.request(row.id, %{"planned_start_on" => Date.to_iso8601(day)})
+
+    assert n > 0
+  end
+
+  defp run_browser(script, args) do
     listener =
       start_supervised!(
         {Bandit, plug: RintoPMOWeb.MCP.FixtureEndpoint, ip: {127, 0, 0, 1}, port: 0}
       )
 
     {:ok, {{127, 0, 0, 1}, port}} = ThousandIsland.listener_info(listener)
-    args = [to_string(port)] ++ ids ++ Enum.map([friday, monday, tuesday], &Date.to_iso8601/1)
 
     {output, code} =
-      System.cmd("node", ["scripts/check-planning-live.mjs" | args],
+      System.cmd("node", ["scripts/#{script}.mjs", to_string(port) | args],
         cd: System.fetch_env!("FRONTEND_ROOT"),
         stderr_to_stdout: true
       )
 
     assert code == 0, output
     IO.puts(output)
-
-    refute Repo.exists?(Task)
-    assert Enum.map(ids, unchanged) == before
   end
 
   defp estimate(row, o, l, p) do
