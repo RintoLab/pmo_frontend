@@ -57,6 +57,10 @@ describe('knowledge API', () => {
     await expect(getKnowledge('skill', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
     stubFetch({ ...view, detail: { ...detail, sources: [{ ...source, content_seq: null }] } })
     await expect(getKnowledge('skill', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
+    for (const bad of [{ habit_id: '' }, { latest_content_seq: null }, { fully_covered: 'yes' }, { review_needed: null }]) {
+      stubFetch({ ...view, detail: { ...detail, sources: [{ ...source, ...bad }] } })
+      await expect(getKnowledge('skill', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
+    }
   })
 
   const actions = [
