@@ -835,7 +835,7 @@ export default {
   'planning.scheduleIntro': '从左侧 Backlog 拖到周或日期；右侧可将条目移出排期。',
   'planning.menu': '功能菜单',
   'planning.noMatches': '没有匹配的需求。',
-  'planning.noPending': '匹配的需求没有待排任务。',
+  'planning.error.removeDependentFirst': '请先将后续任务《{task}》移出排期。',
   'planning.matchCount': '匹配需求 · {n}',
   'planning.remove': '移出',
   'planning.removeTitle': '从排期移除',
