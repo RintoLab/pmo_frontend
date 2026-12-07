@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core'
 const root = resolve('dist')
 const time = '2026-11-29T06:40:00.000Z'
 const source = { channel: 'mcp', topic_id: 'actual-topic' }
-const label = { id: 'verification', name: 'topic', value: 'verification' }
+const label = { id: '11111111-1111-4111-8111-111111111111', name: 'topic', value: 'verification' }
 const habit = { id: 'h1', body: 'Preserve verification evidence', content_seq: 7, reference: 'SCENE-42',
   registered_at: time, registered_via: source, archived_at: time, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null, skills: [] }
 const skill = { id: 's1', name: 'Evidence review', artifact_ref: 'sha256:fixture-id', body: 'Review the exact evidence', content_seq: 7,
@@ -44,7 +44,9 @@ const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, r
     habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
     habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
 Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
-const secondLabel = { id: 'review', name: 'area', value: 'review' }
+const secondLabel = { id: '22222222-2222-4222-8222-222222222222', name: 'area', value: 'review' }
+const unknownLabelId = '33333333-3333-4333-8333-333333333333'
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const bothHabit = { ...habit, id: 'both', body: 'Rule with both labels' }
 const binding = new Set([habit.id, bothHabit.id, first.id, archived.id])
 const secondBinding = new Set([activeHabit.id, bothHabit.id, parallel.id, archived.id])
@@ -172,13 +174,15 @@ const server = createServer(async (req, res) => {
         if (!detail) return send(404, { error: 'not_found' })
         return send(200, { tab, detail, labels: binding.has(id) ? [label] : [], changes: [] })
       }
-      assert(!(label_id && label_ids))
-      assert(!label_match || (label_ids && ['any', 'all'].includes(label_match)))
-      const ids = label_ids?.split(',') ?? (label_id ? [label_id] : [])
+      const ids = label_ids?.split(',') ?? (label_id === undefined ? [] : [label_id])
+      if ((label_id !== undefined && label_ids !== undefined) ||
+          (label_match !== undefined && !['any', 'all'].includes(label_match)) ||
+          ids.length > 50 || !ids.every(id => id.length === 36 && uuid.test(id))) {
+        return send(422, { error: 'validation_error' })
+      }
       const bindings = new Map([[label.id, binding], [secondLabel.id, secondBinding]])
-      if (!ids.every(id => bindings.has(id))) return send(422, { error: 'validation_error' })
       return send(200, { tab, labels: [label, secondLabel], records: records[tab].filter(record => (
-        (!ids.length || ids[label_match === 'all' ? 'every' : 'some'](id => bindings.get(id).has(record.id))) &&
+        (!ids.length || ids[label_match === 'all' ? 'every' : 'some'](id => bindings.get(id.toLowerCase())?.has(record.id))) &&
         (!confirmed || confirmed === String(Boolean(record.current_revision_id ?? record.confirmed_at))) &&
         (!archived || archived === String(Boolean(record.archived_at)))
       )) })
@@ -243,13 +247,33 @@ try {
   await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('requirement') === 'req-fixture')
   for (const [path, title, both] of [['/habits', 'Habits', bothHabit.body], ['/facts', 'Facts', archived.subject]]) {
     const rows = main(page).getByRole('region', { name: title, exact: true }).getByRole('link')
-    for (const [search, count] of [['', 3], ['?label_id=review', 2], ['?label_ids=verification,review', 3], ['?label_ids=verification,review&label_match=all', 1]]) {
+    const pair = `${label.id},${secondLabel.id}`
+    for (const [search, count] of [['', 3], [`?label_id=${secondLabel.id}`, 2], [`?label_ids=${pair}`, 3], [`?label_ids=${pair}&label_match=all`, 1]]) {
       await page.goto(origin + path + search)
       await rows.first().waitFor()
       await page.reload()
       await rows.first().waitFor()
       assert.equal(await rows.count(), count, path + search)
       await checkText(main(page), both)
+    }
+    const habitTab = path === '/habits'
+    const mixed = `${label.id},${unknownLabelId}`
+    for (const [ids, mode, status, expected] of [
+      [unknownLabelId, 'any', 200, []],
+      [mixed, 'any', 200, [habitTab ? habit.body : first.subject, both]],
+      [mixed, 'all', 200, []],
+      [`${label.id},invalid`, 'any', 422, []],
+    ]) {
+      const search = new URLSearchParams({ label_ids: ids, label_match: mode })
+      const [response] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/knowledge-library'),
+        page.goto(`${origin}${path}?${search}`),
+      ])
+      assert.equal(response.status(), status, `${path}?${search}`)
+      if (status === 422) await checkText(main(page), 'HTTP 422 · validation_error')
+      else if (!expected.length) await checkText(main(page), habitTab ? 'No habits match these filters' : 'No matching facts')
+      else for (const caption of expected) await checkText(rows, caption)
+      assert.equal(await rows.count(), expected.length)
     }
     await page.goto(origin + path)
     for (const status of ['Confirmation status', 'Archive status']) {
@@ -274,19 +298,19 @@ try {
     await capture(page, `${title.toLowerCase()}-multilabel-desktop`)
     await removeLabel(page, 'topic: verification')
     await expectRows(2)
-    assert.equal(new URL(page.url()).searchParams.get('label_ids'), 'review')
+    assert.equal(new URL(page.url()).searchParams.get('label_ids'), secondLabel.id)
     await removeLabel(page, 'area: review')
     await checkText(labelFilter(page), 'No label restriction')
     await expectRows(3)
     assert.equal(new URL(page.url()).search, '')
 
-    await page.goto(`${origin}${path}?label_id=review&confirmed=false&archived=true`)
+    await page.goto(`${origin}${path}?label_id=${secondLabel.id}&confirmed=false&archived=true`)
     await checkText(main(page), both)
     await removeLabel(page, 'area: review')
     assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { confirmed: 'false', archived: 'true' })
     await page.goBack()
     await checkText(main(page), both)
-    assert.equal(new URL(page.url()).searchParams.get('label_id'), 'review')
+    assert.equal(new URL(page.url()).searchParams.get('label_id'), secondLabel.id)
 
     // Compare actual computed colors and captions across the open panel and collapsed results.
     await addLabel(page, label)
