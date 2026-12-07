@@ -99,7 +99,11 @@ function isTimestampOrNull(value: unknown) {
 type LibraryRecord = { habit: Habit; fact: FactDetail; skill: Skill }
 type LibraryDetail = { habit: HabitDetail; fact: FactDetail; skill: SkillDetail }
 type LibraryTab = keyof LibraryRecord
-export type LibraryFilters = { confirmed?: boolean; archived?: boolean; labelId?: string }
+export type LabelMatch = 'any' | 'all'
+export type LibraryFilters = { confirmed?: boolean; archived?: boolean } & (
+  | { labelId?: string; labelIds?: never; labelMatch?: never }
+  | { labelId?: never; labelIds: string[]; labelMatch: LabelMatch }
+)
 export type LibraryLabel = { id: string; name: string; value: string }
 export type KnowledgeChange = {
   action: string
@@ -117,7 +121,10 @@ function isLabels(labels: unknown): labels is LibraryLabel[] {
 
 export async function listKnowledge<T extends LibraryTab>(tab: T, filters: LibraryFilters, signal?: AbortSignal) {
   const query = new URLSearchParams({ tab })
-  if (filters.labelId) query.set('label_id', filters.labelId)
+  if (filters.labelIds?.length) {
+    query.set('label_ids', filters.labelIds.join(','))
+    query.set('label_match', filters.labelMatch)
+  } else if (filters.labelId) query.set('label_id', filters.labelId)
   if (filters.confirmed !== undefined) query.set('confirmed', String(filters.confirmed))
   if (filters.archived !== undefined) query.set('archived', String(filters.archived))
 
