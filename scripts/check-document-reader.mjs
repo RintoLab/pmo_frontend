@@ -127,7 +127,8 @@ try {
       }
       return route.fulfill({ status: 404, json: { error: 'unexpected_write' } })
     }
-    if (pathname === '/api/v1/documents') return reply([{ ...doc, requirement_id: null }])
+    if (pathname === '/api/v1/documents/library') return route.fulfill({ json: { data: [{ ...doc, pin: false, requirement_id: null }], total: 1 } })
+    if (pathname === '/api/v1/documents/label-candidates') return reply([])
     if (pathname === base) { detailReads++; return reply(doc) }
     if (pathname === `${base}/revisions`) return reply([revision])
     if (pathname === `${base}/revisions/r1`) return reply(doc.latest_revision)

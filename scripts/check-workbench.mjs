@@ -59,6 +59,7 @@ try {
       return reply(worksets.filter((row) => Boolean(row.archived_at) === (searchParams.get('archived') === 'true') &&
         (!status || row.status === status) && `${row.title} ${row.description}`.includes(q)))
     }
+    if (pathname === '/api/v1/documents/library') return route.fulfill({ json: { data: [], total: 0 } })
     if (pathname === '/api/v1/projects') return reply([project])
     if (pathname === '/api/v1/projects/pmo') return reply(project)
     if (pathname === '/api/v1/tasks') return reply(searchParams.get('scheduled') === 'false' ? [] : [{
