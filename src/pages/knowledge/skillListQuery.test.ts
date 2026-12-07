@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchSkillName, skillListSearch } from './skillListQuery'
+import { matchSkillName, readSkillLabelFilters, skillListSearch } from './skillListQuery'
 import { skillSourcePath } from './skillSourceVersions'
 
 describe('skill list filters', () => {
@@ -16,12 +16,24 @@ describe('skill list filters', () => {
   })
 
   it('preserves both filters across detail/source links without leaking the source into the list', () => {
-    const search = skillListSearch(new URLSearchParams({ q: '检查 & QA', label_id: 'label', source: 'old' }))
-    expect([...new URLSearchParams(search)]).toEqual([['q', '检查 & QA'], ['label_id', 'label']])
+    const search = skillListSearch(new URLSearchParams({ q: '检查 & QA', label_ids: 'a,b', label_match: 'all', source: 'old' }))
+    expect([...new URLSearchParams(search)]).toEqual([['q', '检查 & QA'], ['label_ids', 'a,b'], ['label_match', 'all']])
     const withSource = skillSourcePath(`/skills/1${search}`, 'habit/2')
     const params = new URL(withSource, 'http://localhost').searchParams
     expect(params.get('source')).toBe('habit/2')
     expect(skillListSearch(params)).toBe(search)
     expect(skillListSearch(new URLSearchParams('source=habit'))).toBe('')
+  })
+
+  it('uses ANY by default, deduplicates IDs and drops a mode without labels', () => {
+    expect(readSkillLabelFilters(new URLSearchParams('label_ids=a,,b,a&label_match=other'))).toEqual({
+      labelIds: ['a', 'b'], labelMatch: 'any',
+    })
+    expect(skillListSearch(new URLSearchParams('label_match=all'))).toBe('')
+  })
+
+  it('carries old single-label links forward as a one-capsule filter', () => {
+    expect(skillListSearch(new URLSearchParams('label_id=a'))).toBe('?label_ids=a&label_match=any')
+    expect(skillListSearch(new URLSearchParams('label_ids=b&label_id=a'))).toBe('?label_ids=b&label_match=any')
   })
 })

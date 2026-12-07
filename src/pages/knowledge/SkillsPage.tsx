@@ -25,15 +25,16 @@ const noSources: SkillSource[] = []
 function SkillList() {
   const t = useT()
   const filters = useSkillListFilters()
-  const { name, labelId, search, active } = filters
+  const { name, labelIds, labelMatch, search, active } = filters
   const heading = useRef<HTMLHeadingElement>(null)
+  const labelQueryKey = JSON.stringify([labelIds, labelMatch])
   const query = useAsync(async signal => ({
-    ...await listKnowledge('skill', { labelId }, signal),
-    labelId,
-  }), [labelId])
+    ...await listKnowledge('skill', { labelIds, labelMatch }, signal),
+    labelQueryKey,
+  }), [labelQueryKey])
   const labels = query.data?.labels ?? []
-  const records = useMemo(() => query.status === 'success' && query.data.labelId === labelId
-    ? matchSkillName(query.data.records, name) : undefined, [query.status, query.data, labelId, name])
+  const records = useMemo(() => query.status === 'success' && query.data.labelQueryKey === labelQueryKey
+    ? matchSkillName(query.data.records, name) : undefined, [query.status, query.data, labelQueryKey, name])
 
   return (
     <div className="grid gap-5">
@@ -45,7 +46,7 @@ function SkillList() {
           {records && t(records.length === 1 ? 'knowledge.skill.resultOne' : 'knowledge.skill.resultCount', { count: records.length })}
         </span>
       </div>
-      <SkillFilterSummary name={name.trim()} labelId={labelId} labels={labels} />
+      <SkillFilterSummary name={name.trim()} labelIds={labelIds} labelMatch={labelMatch} labels={labels} />
       {(query.status === 'loading' || query.status === 'success' && !records) && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={query.reload} />}
       {records && (records.length === 0
