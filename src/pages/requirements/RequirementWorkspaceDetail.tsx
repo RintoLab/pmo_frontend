@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, ChevronRight, Settings2, TriangleAlert } from 'lucide-react'
+import { ChevronRight, Settings2, TriangleAlert } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
@@ -129,9 +129,6 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
       </div>
     </WorkbenchPanel>
     <article ref={reader} className="min-h-0 flex-1 overflow-auto" aria-labelledby="requirement-page-title">
-      <header className="flex min-h-11 flex-wrap items-center gap-2 border-b border-border px-3 sm:px-5">
-        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft aria-hidden className="size-4" />{t('requirements.back')}</Button>
-      </header>
       <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
         <h1 ref={heading} id="requirement-page-title" tabIndex={-1} className="break-words text-xl font-semibold text-heading">{label}</h1>
         {errorPanel}

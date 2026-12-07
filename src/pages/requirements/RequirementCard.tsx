@@ -191,7 +191,6 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
 
   if (!query.data && page) return <div className="space-y-3 p-5">
     <WorkbenchLocation current={title || t('requirements.title')} rootLabel={t('requirements.title')} onWorkspaceSelect={page.onBack} />
-    <Button variant="ghost" onClick={page.onBack}><ArrowLeft aria-hidden className="size-4" />{t('requirements.back')}</Button>
     {errorPanel ?? <Spinner />}
   </div>
 

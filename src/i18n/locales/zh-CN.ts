@@ -320,7 +320,6 @@ export default {
   'requirements.lifecycle.pessimistic': "悲观",
   'requirements.lifecycle.difficulty': "难度：{points}",
   'requirements.status.cancelled': '已取消',
-  'requirements.back': '返回需求列表',
   'requirements.archive': '归档需求',
   'requirements.archiveConfirm': '归档后将从需求列表隐藏，仍可通过原链接查看。需求内容会保留。',
   'requirements.archivedNotice': '此需求已归档，内容仅供查看。',

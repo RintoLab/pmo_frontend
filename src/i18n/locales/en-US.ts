@@ -322,7 +322,6 @@ const dict: Record<MessageKey, string> = {
   'requirements.lifecycle.pessimistic': "Pessimistic",
   'requirements.lifecycle.difficulty': "Difficulty: {points}",
   'requirements.status.cancelled': 'Cancelled',
-  'requirements.back': 'Back to requirements',
   'requirements.archive': 'Archive requirement',
   'requirements.archiveConfirm': 'The requirement will be hidden from the list. Its content and original link will remain available.',
   'requirements.archivedNotice': 'This requirement is archived and is read-only.',
