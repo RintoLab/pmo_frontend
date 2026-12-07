@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Field, Select } from '@/components/ui/field'
 import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
+import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
 import { labelOption } from './labelOption'
 import { LibraryPanel } from './LibraryPanel'
 
@@ -20,11 +21,6 @@ export function LibraryFilterPanel({ filters, labels }: {
   return (
     <LibraryPanel>
       <div className="grid grid-cols-1 gap-3 border-t border-border px-3 py-4">
-        <Field label={t('knowledge.labels.filter')}>
-          <Select className="w-full" aria-label={t('knowledge.labels.filter')} value={filters.labelIds.join(',')}
-            placeholder={filters.labelIds.join(', ')} onValueChange={value => filters.setLabelIds(value ? [value] : [])}
-            options={[{ value: '', label: all.label }, ...labels.map(labelOption)]} />
-        </Field>
         <Field label={t('knowledge.confirmationFilter')}>
           <Select className="w-full" aria-label={t('knowledge.confirmationFilter')}
             value={filters.confirmed === undefined ? 'all' : String(filters.confirmed)}
@@ -41,6 +37,13 @@ export function LibraryFilterPanel({ filters, labels }: {
               all, { value: 'false', label: t('knowledge.active') }, { value: 'true', label: t('knowledge.archived') },
             ]} />
         </Field>
+        <RequirementLabelFilter
+          candidates={labels}
+          ids={filters.labelIds}
+          mode={filters.labelMatch}
+          onIds={filters.setLabelIds}
+          onMode={filters.setLabelMatch}
+        />
       </div>
     </LibraryPanel>
   )

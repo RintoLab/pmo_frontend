@@ -204,6 +204,7 @@ try {
   const main = tab => tab.getByRole('main')
   const library = tab => tab.getByRole('navigation', { name: 'Knowledge library', exact: true })
   const panel = tab => tab.getByRole('complementary', { name: 'Context panel' })
+  const toggleFor = tab => tab.getByRole('button', { name: /^(Show|Hide) context panel$/ })
   const confirm = (tab, kind) => tab.locator(`[data-action-id="${kind}.confirm"]`)
   const checkText = (scope, text) => scope.getByText(text, { exact: true }).first().waitFor()
   const capture = async (tab, name) => {
@@ -216,6 +217,14 @@ try {
     await tab.keyboard.press('Enter')
     await field.and(tab.locator(':focus')).waitFor()
   }
+  const labelFilter = tab => panel(tab).getByRole('region', { name: 'Label filter' })
+  const addLabel = async (tab, value) => {
+    await labelFilter(tab).getByRole('button', { name: 'Add label' }).press('Enter')
+    await pick(tab, 'Select key', 'topic')
+    await labelFilter(tab).getByRole('button', { name: 'Select value' }).press('Enter')
+    await tab.getByRole('button', { name: value, exact: true }).press('Enter')
+  }
+  const removeLabel = (tab, caption) => labelFilter(tab).getByRole('button', { name: `Remove ${caption}`, exact: true }).press('Enter')
   const saved = async (tab, text = 'This version was confirmed.') => checkText(tab.getByRole('contentinfo'), text)
 
   for (const route of ['/projects', '/projects/obsolete?tab=settings', '/projects/obsolete/unknown']) {
@@ -236,18 +245,62 @@ try {
       assert.equal(await rows.count(), count, path + search)
       await checkText(main(page), both)
     }
+    await page.goto(origin + path)
+    for (const status of ['Confirmation status', 'Archive status']) {
+      await checkText(panel(page).getByRole('button', { name: status }), 'All')
+    }
+    await checkText(labelFilter(page), 'No label restriction')
+    const expectRows = async count => {
+      await rows.nth(count - 1).waitFor()
+      await rows.nth(count).waitFor({ state: 'hidden' })
+      await checkText(main(page), both)
+      assert.equal(await rows.count(), count, `${path} label interaction`)
+    }
+    await addLabel(page, 'verification')
+    await expectRows(2)
+    await addLabel(page, 'review')
+    await labelFilter(page).getByRole('button', { name: 'ANY', pressed: true }).waitFor()
+    await expectRows(3)
+    await labelFilter(page).getByRole('button', { name: 'ALL' }).press('Enter')
+    await labelFilter(page).getByRole('button', { name: 'ALL', pressed: true }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('label_match'), 'all')
+    await expectRows(1)
+    await capture(page, `${title.toLowerCase()}-multilabel-desktop`)
+    await removeLabel(page, 'topic: verification')
+    await expectRows(2)
+    assert.equal(new URL(page.url()).searchParams.get('label_ids'), 'review')
+    await removeLabel(page, 'topic: review')
+    await checkText(labelFilter(page), 'No label restriction')
+    await expectRows(3)
+    assert.equal(new URL(page.url()).search, '')
+
     await page.goto(`${origin}${path}?label_id=review&confirmed=false&archived=true`)
     await checkText(main(page), both)
-    await pick(page, 'Filter by label', 'All')
+    await removeLabel(page, 'topic: review')
     assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { confirmed: 'false', archived: 'true' })
     await page.goBack()
     await checkText(main(page), both)
     assert.equal(new URL(page.url()).searchParams.get('label_id'), 'review')
   }
+  await other.goto(`${origin}/habits`)
+  await checkText(main(other), habit.body)
+  await toggleFor(other).press('Enter')
+  await addLabel(other, 'verification')
+  await addLabel(other, 'review')
+  await labelFilter(other).getByRole('button', { name: 'ALL' }).press('Enter')
+  await labelFilter(other).getByRole('button', { name: 'ALL', pressed: true }).waitFor()
+  await capture(other, 'habits-multilabel-mobile')
+  assert.equal(await panel(other).evaluate(el => el.scrollWidth), await panel(other).evaluate(el => el.clientWidth))
+  await toggleFor(other).press('Enter')
+  const mobileRows = main(other).getByRole('region', { name: 'Habits', exact: true }).getByRole('link')
+  await mobileRows.nth(1).waitFor({ state: 'hidden' })
+  await checkText(main(other), bothHabit.body)
+  assert.equal(await mobileRows.count(), 1)
+
   await page.goto(`${origin}/habits?archived=true`)
   await checkText(main(page), habit.body)
   assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
-  await pick(page, 'Filter by label', 'topic=verification')
+  await addLabel(page, 'verification')
   await checkText(main(page), habit.body)
   await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
   await checkText(main(page), 'No confirmed content yet.')
@@ -257,7 +310,6 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Request exploration' }).count(), 0)
   assert.equal(posts.length, 0)
   const trail = tab => tab.getByRole('navigation', { name: 'Workbench path' })
-  const toggleFor = tab => tab.getByRole('button', { name: /^(Show|Hide) context panel$/ })
   await trail(page).getByRole('link', { name: 'Habits', exact: true }).click()
   assert.equal(new URL(page.url()).searchParams.get('label_ids'), label.id)
 
@@ -266,7 +318,7 @@ try {
   await checkText(main(page), first.subject)
   await pick(page, 'Archive status', 'Archived')
   await checkText(main(page), archived.subject)
-  await pick(page, 'Filter by label', 'topic=verification')
+  await addLabel(page, 'verification')
   await checkText(main(page), archived.subject)
   assert.equal(await main(page).getByText(first.subject, { exact: true }).count(), 0)
   await capture(page, 'knowledge-fact-filters')
@@ -485,7 +537,7 @@ try {
   assert(requests.includes('GET /api/v1/facts/parallel/revisions/B/approval'))
   await page.goto(`${origin}/facts?label_id=invalid`)
   await checkText(main(page), 'HTTP 422 · validation_error')
-  await pick(page, 'Filter by label', 'All')
+  await removeLabel(page, 'Unavailable label')
   await checkText(main(page), archived.subject)
 
   const beforeRetired = requests.length
