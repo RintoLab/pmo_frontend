@@ -928,6 +928,7 @@ const dict: Record<MessageKey, string> = {
   'planning.workdaysLeft': 'Working days left this week: {n}',
   'planning.wholeWeekCapacity': 'Whole-week capacity',
   'planning.businessToday': 'Today',
+  'planning.placementUnavailable': 'The schedule was saved, but its allocated day could not be located.',
   'planning.capacityConflict': 'Over capacity by {minutes}',
   'planning.completedTitle': 'Completed · {n}',
   'planning.completedEmpty': 'No tasks completed this week.',

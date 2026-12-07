@@ -50,7 +50,9 @@ describe('requirement lifecycle REST contract', () => {
   it('surfaces an atomic re-estimate refusal without any fallback write', async () => {
     const fetcher = serve({ error: 'schedule_no_capacity', message: 'No complete schedule slot was found within 52 weeks.' }, 422)
     await expect(setRequirementEstimate(id, estimate)).rejects.toMatchObject({ code: 'schedule_no_capacity', status: 422 })
-    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(`${root}/estimate`, expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ optimistic: 30, likely: 60, pessimistic: 120, difficulty: 5, complexity: 3 }),
+    }))
   })
 
   it('rejects a saved estimate missing its complexity', async () => {

@@ -229,6 +229,32 @@ defmodule RintoPMOWeb.PlanningClientTest do
     refute Repo.exists?(Task)
   end
 
+  test "reveals the first real allocation beyond the initial four weeks on add and move", %{
+    current_actor: owner
+  } do
+    create = create_fixture(insert(:project), owner)
+    pending = estimated_leaf(create, "Late placement", 20)
+    scheduled = estimated_leaf(create, "Late move", 25)
+    missing = create.(%{title: "Unestimated placement"})
+
+    monday = Calendar.monday_of(Calendar.planning_today())
+    friday = Date.add(monday, 4)
+    first_available = Date.add(monday, 31)
+    schedule(scheduled, monday)
+
+    for day <- Date.range(friday, Date.add(first_available, -1)) do
+      assert {:ok, _} = Calendar.put_leave(day, 1440)
+    end
+
+    run_browser(
+      "check-planning-placement-live",
+      Enum.map([monday, friday, first_available], &Date.to_iso8601/1) ++
+        [pending.id, scheduled.id, missing.id]
+    )
+
+    refute Repo.exists?(Task)
+  end
+
   defp create_fixture(project, owner) do
     fn attrs ->
       {:ok, row} = Requirements.create_requirement(project, attrs, owner.id, :rest)

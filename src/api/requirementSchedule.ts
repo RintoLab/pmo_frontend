@@ -1,6 +1,6 @@
 import { api } from './client'
 import { hasLifecycleFields, invalidLifecycleResponse, readData } from './requirementLifecycleResponse'
-import { isoDay, parseIsoDay } from '@/lib/date'
+import { addDays, isoDay, mondayOf, parseIsoDay } from '@/lib/date'
 import { TASK_PRIORITIES } from '@/types/tasks'
 import type { RequirementSort } from '@/types/requirements'
 import type {
@@ -9,6 +9,7 @@ import type {
 } from '@/types/requirementSchedule'
 
 type Window = { from: string; to: string }
+type ScheduleWindow = (Partial<Window> & { weeks?: never }) | { weeks: number; from?: never; to?: never }
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const rows = <T>(check: (v: unknown) => v is T) => (v: unknown): v is T[] => Array.isArray(v) && v.every(check)
 const id = (v: unknown) => typeof v === 'string' && v.length > 0
@@ -62,12 +63,16 @@ export function rescheduleRequirement(id: string, plannedStartOn: string, signal
 export function removeRequirementFromSchedule(id: string, signal?: AbortSignal) {
   return api.delete(path(id), signal)
 }
-export async function getRequirementSchedule(window: Partial<Window> = {}, signal?: AbortSignal): Promise<RequirementScheduleResponse> {
+export async function getRequirementSchedule(window: ScheduleWindow = {}, signal?: AbortSignal): Promise<RequirementScheduleResponse> {
   const params = new URLSearchParams()
+  if (window.weeks !== undefined) params.set('weeks', String(window.weeks))
   if (window.from !== undefined) params.set('from', window.from)
   if (window.to !== undefined) params.set('to', window.to)
   const body = await api.get<unknown>(`/requirement-schedule${params.size ? `?${params}` : ''}`, signal)
   if (!record(body) || !date(body.today) || !rows(week)(body.data)) invalidLifecycleResponse()
+  const start = mondayOf(body.today)
+  if (window.weeks !== undefined && (body.data.length !== window.weeks ||
+    body.data.some((row, i) => row.week !== addDays(start, i * 7)))) invalidLifecycleResponse()
   return { today: body.today, data: body.data }
 }
 /** Complete tree, including Backlog; server search results must not narrow a parent write. */

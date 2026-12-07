@@ -65,6 +65,19 @@ describe('requirement-level plan', () => {
     expect(list).toHaveBeenCalledExactlyOnceWith(`/api/v1/requirements?parent_id=all&scheduled_from=${fri}&scheduled_to=${mon}`, expect.objectContaining({ method: 'GET' }))
   })
 
+  it('requests four business weeks without guessing a local date', async () => {
+    const today = addDays(mon, 1)
+    const data = Array.from({ length: 4 }, (_, i) => week(addDays(mon, i * 7), []))
+    const fetch = respond(data, { today })
+    expect(await getRequirementSchedule({ weeks: 4 })).toEqual({ today, data })
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/v1/requirement-schedule?weeks=4', expect.objectContaining({ method: 'GET' }))
+
+    respond(data.slice(0, 1), { today })
+    await expect(getRequirementSchedule({ weeks: 4 })).rejects.toMatchObject({ code: 'invalid_response' })
+    respond(data, { today: fri })
+    await expect(getRequirementSchedule({ weeks: 4 })).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
   it('retains zero-minute allocations', async () => {
     respond([week(mon, [allocation(mon, 0)])], { today: mon })
     expect((await getRequirementSchedule()).data[0].days[0].allocations).toEqual([allocation(mon, 0)])

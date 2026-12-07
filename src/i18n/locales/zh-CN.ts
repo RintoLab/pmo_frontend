@@ -907,6 +907,7 @@ export default {
   'planning.workdaysLeft': '本周剩余工作日：{n} 天',
   'planning.wholeWeekCapacity': '全周容量',
   'planning.businessToday': '今天',
+  'planning.placementUnavailable': '排期已保存，但未能定位实际分配日。',
   'planning.capacityConflict': '超容 {minutes}',
   'planning.completedTitle': '已完成 · {n}',
   'planning.completedEmpty': '本周暂无已完成任务。',

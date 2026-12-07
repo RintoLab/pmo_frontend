@@ -55,7 +55,12 @@ try {
       unexpected.push([request.method(), path])
       return route.fulfill({ status: 404 })
     }
-    if (path === '/requirements') return data(rows)
+    if (path === '/requirements') {
+      const from = url.searchParams.get('scheduled_from'), to = url.searchParams.get('scheduled_to')
+      if (!from || !to) return data(rows)
+      return data(rows.flatMap(row => row.planned_start_on && row.planned_start_on >= from && row.planned_start_on <= to
+        ? [{ ...row, allocations: [{ requirement_id: row.id, day: row.planned_start_on, minutes: 10 }] }] : []))
+    }
     if (path === '/calendar/days') return route.fulfill({ json: { data: [], imports: [] } })
     if (path === '/requirement-schedule') {
       const days = Array.from({ length: 28 }, (_, index) => {

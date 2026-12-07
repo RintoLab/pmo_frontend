@@ -24,6 +24,7 @@ import { useFlash } from '@/components/ui/flashContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { addDays, formatWeekRange, mondayOf } from '@/lib/date'
+import { findFirstPlacement, type PlanningPlacement } from '@/lib/planningPlacement'
 import type { PlanningRequirement, RequirementScheduleResult } from '@/types/requirementSchedule'
 
 const PLANNING_MENU = [
@@ -48,13 +49,17 @@ export function PlanningPage() {
   const [movingId, setMovingId] = useState<string | null>(null)
   const moveInFlight = useRef(false)
   const [skips, setSkips] = useState<RequirementScheduleResult['skipped']>([])
+  const [placement, setPlacement] = useState<PlanningPlacement | null>(null)
 
   const schedule = useAsync(async signal => {
     if (!showWeeks) return null
-    const start = selectedStart ?? mondayOf((await getRequirementSchedule({}, signal)).today)
-    const end = addDays(start, 27)
-    const board = await getRequirementSchedule({ from: start, to: end }, signal)
-    return { ...board, start, end, selection: selectedStart }
+    // Don't start a request from an effect that the same commit already cancelled.
+    await Promise.resolve()
+    signal.throwIfAborted()
+    const board = await getRequirementSchedule(selectedStart
+      ? { from: selectedStart, to: addDays(selectedStart, 27) } : { weeks: 4 }, signal)
+    const start = selectedStart ?? mondayOf(board.today)
+    return { ...board, start, end: addDays(start, 27), selection: selectedStart }
   }, [showWeeks, selectedStart])
   const tree = useAsync(async signal => showWeeks ? (await listPlanningRequirements(sort, signal)).data : [], [showWeeks, sort])
   const currentBoard = schedule.data?.selection === selectedStart ? schedule.data : null
@@ -74,9 +79,24 @@ export function PlanningPage() {
     await Promise.all([schedule.reload(), tree.reload()])
   }
 
-  function showDate(day: string) {
-    if (rangeStart && rangeEnd && (day < rangeStart || day > rangeEnd)) setSelectedStart(mondayOf(day))
-    workbench?.dismissMobilePanel()
+  async function revealFirstPlacement(start: string, ids: readonly string[]) {
+    // The write has already committed; a failed locator read must not report a failed write.
+    try {
+      const target = await findFirstPlacement(start, ids)
+      if (target) {
+        setPlacement(target)
+        workbench?.dismissMobilePanel()
+        if (rangeStart && rangeEnd && (target.day < rangeStart || target.day > rangeEnd)) {
+          setSelectedStart(mondayOf(target.day))
+          return true
+        }
+        return false
+      }
+    } catch {
+      // The board still refreshes below, without guessing a day or retrying the write.
+    }
+    flash.warning(t('planning.placementUnavailable'))
+    return false
   }
 
   async function changeSchedule(kind: 'add' | 'move' | 'remove', id: string, day?: string) {
@@ -84,15 +104,17 @@ export function PlanningPage() {
     moveInFlight.current = true
     setMovingId(id)
     setSkips([])
+    setPlacement(null)
+    let changedWindow = false
     try {
       if (kind === 'add') {
         const { data } = await scheduleRequirement(id, day)
         setSkips(data.skipped)
         if (data.added_count > 0) {
-          showDate(data.planned_start_on)
           flash.success(day === undefined
             ? t('planning.autoAdded', { n: data.added_count })
             : t(data.added_count === 1 ? 'planning.oneRequirementAdded' : 'planning.requirementAdded', { n: data.added_count }))
+          changedWindow = await revealFirstPlacement(data.planned_start_on, data.added.map(row => row.requirement_id))
         } else {
           const reason = data.skipped.some(row => row.reason === 'no_capacity') ? 'planning.noSpace'
             : data.skipped.some(row => row.reason === 'unestimated') ? 'planning.estimateFirst' : 'planning.noRequirementsAdded'
@@ -100,8 +122,8 @@ export function PlanningPage() {
         }
       } else if (kind === 'move' && day) {
         const { data } = await rescheduleRequirement(id, day)
-        showDate(data.planned_start_on)
         flash.success(t('planning.rescheduleResult', { title: titleOf(id), date: data.planned_start_on }))
+        changedWindow = await revealFirstPlacement(data.planned_start_on, [data.requirement_id])
       } else if (kind === 'remove') {
         await removeRequirementFromSchedule(id)
         flash.success(t('planning.removeResult', { ok: 1, failed: 0 }))
@@ -112,13 +134,15 @@ export function PlanningPage() {
         ? `${t('planning.removeResult', { ok: 0, failed: 1 })} · ${titleOf(id)}: ${reason}`
         : `${titleOf(id)}: ${reason}`)
     } finally {
-      await reloadPlanning()
+      if (changedWindow) await tree.reload() // Changing the selected week loads its board.
+      else await reloadPlanning()
       moveInFlight.current = false
       setMovingId(null)
     }
   }
 
   function navigate(value: typeof tab) {
+    setPlacement(null)
     if (value === 'menu') workbench?.showPanel()
     else if (value !== 'schedule') workbench?.dismissMobilePanel()
     setParams(previous => {
@@ -151,16 +175,21 @@ export function PlanningPage() {
               disabled={!rangeStart || !thisWeek || rangeStart <= thisWeek} onClick={() => {
                 if (!rangeStart || !thisWeek) return
                 const previous = addDays(rangeStart, -28)
+                setPlacement(null)
                 setSelectedStart(previous > thisWeek ? previous : null)
               }}><ChevronLeft aria-hidden /></Button>
             <Button size="sm" variant="secondary" onClick={() => {
+              setPlacement(null)
               if (selectedStart === null) void reloadPlanning()
               else setSelectedStart(null)
             }}>
               <RotateCcw aria-hidden />{t('planning.thisWeek')}
             </Button>
             <Button size="icon" variant="ghost" title={t('planning.nextWeeks')} aria-label={t('planning.nextWeeks')}
-              disabled={!rangeStart} onClick={() => { if (rangeStart) setSelectedStart(addDays(rangeStart, 28)) }}><ChevronRight aria-hidden /></Button>
+              disabled={!rangeStart} onClick={() => {
+                setPlacement(null)
+                if (rangeStart) setSelectedStart(addDays(rangeStart, 28))
+              }}><ChevronRight aria-hidden /></Button>
           </div>
           {rangeStart && <span className="min-w-0 font-mono text-xs text-muted-foreground tabular-nums" aria-live="polite">
             {formatWeekRange(rangeStart, locale)} → {formatWeekRange(addDays(rangeStart, 21), locale)}
@@ -179,7 +208,8 @@ export function PlanningPage() {
         {fatal ? <Alert variant="error" title={t('planning.scheduleLoadFailed')}>{fatal.summary}
           <div className="mt-2"><Button size="sm" onClick={() => void reloadPlanning()}>{t('common.retry')}</Button></div>
         </Alert> : !currentBoard || !tree.data ? (schedule.status === 'loading' || tree.status === 'loading' ? <Spinner /> : null)
-          : <ScheduleBoard weeks={currentBoard.data} today={currentBoard.today} requirements={byId} calendarDays={calendar.data?.start === currentBoard.start ? calendar.data.days : []}
+          : <ScheduleBoard weeks={currentBoard.data} today={currentBoard.today} requirements={byId}
+            placement={placement} onPlacementVisible={() => setPlacement(null)} calendarDays={calendar.data?.start === currentBoard.start ? calendar.data.days : []}
             onAdd={(id, day) => void changeSchedule('add', id, day)} onMove={(id, day) => void changeSchedule('move', id, day)} />}
       </>}
       {tab === 'calendar' && <CalendarPage />}

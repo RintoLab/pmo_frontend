@@ -31,7 +31,11 @@ async function openPage(viewport) {
   if (mode === 'week') {
     // Drive this historical Wednesday view while retaining actual service allocations and calendar data.
     await page.route('**/api/v1/requirement-schedule*', async route => {
-      const response = await route.fetch()
+      const url = new URL(route.request().url())
+      if (url.searchParams.has('weeks')) {
+        url.search = new URLSearchParams({ from: at(-2), to: at(25) }).toString()
+      }
+      const response = await route.fetch({ url: url.href })
       await route.fulfill({ response, json: { ...await response.json(), today: wednesday } })
     })
   }

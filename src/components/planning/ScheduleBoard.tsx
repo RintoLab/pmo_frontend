@@ -1,4 +1,4 @@
-import { useContext } from 'react'
+import { useContext, useEffect, useRef, type Ref } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CalendarDays, GripVertical } from 'lucide-react'
 import { formatMinutes } from '@/components/board/format'
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n/context'
 import { formatIsoDay, formatWeekRange, mondayOf, weekdayLabel } from '@/lib/date'
 import { cn } from '@/lib/utils'
+import type { PlanningPlacement } from '@/lib/planningPlacement'
 import type { PlanningRequirement, RequirementAllocation, RequirementScheduleDay, RequirementScheduleWeek } from '@/types/requirementSchedule'
 import type { CalendarDay } from '@/types/schedule'
 import { PlanningActions } from './planningActions'
@@ -15,11 +16,13 @@ import { dragRequirement } from './requirementDragData'
 import { PlanningRequirementFacts } from './PlanningRequirementFacts'
 import { RemoveFromScheduleButton } from './RemoveFromScheduleButton'
 
-export function ScheduleBoard({ weeks, today, requirements, calendarDays, onAdd, onMove }: {
+export function ScheduleBoard({ weeks, today, requirements, calendarDays, placement, onPlacementVisible, onAdd, onMove }: {
   weeks: readonly RequirementScheduleWeek[]
   today: string
   requirements: ReadonlyMap<string, PlanningRequirement>
   calendarDays: readonly CalendarDay[]
+  placement?: PlanningPlacement | null
+  onPlacementVisible?: () => void
   onAdd: (id: string, day: string) => void
   onMove: (id: string, day: string) => void
 }) {
@@ -27,6 +30,14 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, onAdd,
   const busy = useContext(PlanningActions)?.busy ?? false
   const calendarByDay = new Map(calendarDays.map(day => [day.day, day]))
   const thisWeek = mondayOf(today)
+  const placedLink = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    const link = placedLink.current
+    if (!placement || !link) return
+    link.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    link.focus({ preventScroll: true })
+    onPlacementVisible?.()
+  }, [weeks, placement, onPlacementVisible])
   return <div className="planning-week-scroll @container w-full min-w-0 overflow-x-scroll overscroll-x-contain pb-2">
     <div className="flex min-w-max items-start gap-3">
       {weeks.map(week => {
@@ -67,7 +78,8 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, onAdd,
             </p>}
           </PlanningDropZone>
           <div className="flex flex-col divide-y divide-border/70">
-            {week.days.map(day => <ScheduleDayCell key={day.day} {...{ day, today, requirements, busy, onAdd, onMove }} calendar={calendarByDay.get(day.day)} />)}
+            {week.days.map(day => <ScheduleDayCell key={day.day} {...{ day, today, requirements, busy, onAdd, onMove }}
+              calendar={calendarByDay.get(day.day)} placedId={placement?.day === day.day ? placement.requirementId : undefined} placedLink={placedLink} />)}
           </div>
         </section>
       })}
@@ -75,12 +87,14 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, onAdd,
   </div>
 }
 
-function ScheduleDayCell({ day, today, calendar, requirements, busy, onAdd, onMove }: {
+function ScheduleDayCell({ day, today, calendar, requirements, busy, placedId, placedLink, onAdd, onMove }: {
   day: RequirementScheduleDay
   today: string
   calendar?: CalendarDay
   requirements: ReadonlyMap<string, PlanningRequirement>
   busy: boolean
+  placedId?: string
+  placedLink: Ref<HTMLAnchorElement>
   onAdd: (id: string, day: string) => void
   onMove: (id: string, day: string) => void
 }) {
@@ -116,7 +130,8 @@ function ScheduleDayCell({ day, today, calendar, requirements, busy, onAdd, onMo
     </div>
     {day.allocations.length ? <ul className="flex flex-col gap-1.5">
       {day.allocations.map(allocation => <li key={allocation.requirement_id}>
-        <ScheduledRequirementCard allocation={allocation} requirement={requirements.get(allocation.requirement_id)} />
+        <ScheduledRequirementCard allocation={allocation} requirement={requirements.get(allocation.requirement_id)}
+          linkRef={allocation.requirement_id === placedId ? placedLink : undefined} />
       </li>)}
     </ul> : <p className="py-2 text-center text-[0.7rem] text-muted-foreground">
       {isPast ? t('planning.dayPast') : fullDayLeave ? (calendar?.leave?.name ?? t('planning.leaveFullDay'))
@@ -125,9 +140,10 @@ function ScheduleDayCell({ day, today, calendar, requirements, busy, onAdd, onMo
   </PlanningDropZone>
 }
 
-function ScheduledRequirementCard({ allocation, requirement }: {
+function ScheduledRequirementCard({ allocation, requirement, linkRef }: {
   allocation: RequirementAllocation
   requirement?: PlanningRequirement
+  linkRef?: Ref<HTMLAnchorElement>
 }) {
   const { t } = useI18n()
   const actions = useContext(PlanningActions)
@@ -142,7 +158,7 @@ function ScheduledRequirementCard({ allocation, requirement }: {
     <div className="flex items-start gap-1.5">
       <GripVertical className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/55" aria-hidden />
       <div className="min-w-0 flex-1">
-        <Link to={`/requirements/${encodeURIComponent(id)}`} draggable={false} className="block text-[0.78rem] leading-snug font-medium break-words [overflow-wrap:anywhere] text-heading hover:underline">{title}</Link>
+        <Link ref={linkRef} to={`/requirements/${encodeURIComponent(id)}`} draggable={false} className="block text-[0.78rem] leading-snug font-medium break-words [overflow-wrap:anywhere] text-heading hover:underline">{title}</Link>
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.65rem] text-muted-foreground">
           {requirement && <><PriorityBadge priority={requirement.priority} className="px-1 py-0 text-[0.65rem]" /><span className="max-w-28 truncate">{requirement.project.name}</span></>}
           <span className="ml-auto font-mono tabular-nums text-primary">{t('planning.allocatedMinutes', { minutes: formatMinutes(allocation.minutes) })}</span>
