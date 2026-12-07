@@ -12,7 +12,8 @@ import {
   AuditEvent, ConfirmationFeedback, KnowledgeError, KnowledgeLoading, RecordChanges, RecordLabels,
   RecordBody, RecordSection, SourceDetails,
 } from './KnowledgeUI'
-import { LibraryPanel } from './LibraryPanel'
+import { SkillFilterPanel, SkillFilterSummary } from './SkillListFilters'
+import { matchSkillName, skillListSearch, useSkillListFilters } from './skillListQuery'
 import { SkillSourceMenu, SkillSourceReview, SourceReviewBadge } from './SkillSourceReview'
 import { skillSourcePath } from './skillSourceVersions'
 import { useConfirmationAction } from './useConfirmationAction'
@@ -23,19 +24,43 @@ const noSources: SkillSource[] = []
 
 function SkillList() {
   const t = useT()
-  const query = useAsync(signal => listKnowledge('skill', {}, signal))
+  const filters = useSkillListFilters()
+  const { name, labelIds, labelMatch, search, active } = filters
+  const heading = useRef<HTMLHeadingElement>(null)
+  const labelQueryKey = JSON.stringify([labelIds, labelMatch])
+  const query = useAsync(async signal => ({
+    ...await listKnowledge('skill', { labelIds, labelMatch }, signal),
+    labelQueryKey,
+  }), [labelQueryKey])
+  const labels = query.data?.labels ?? []
+  const records = useMemo(() => query.status === 'success' && query.data.labelQueryKey === labelQueryKey
+    ? matchSkillName(query.data.records, name) : undefined, [query.status, query.data, labelQueryKey, name])
+
   return (
     <div className="grid gap-5">
-      <LibraryPanel />
+      <SkillFilterPanel filters={filters} labels={labels} />
       <WorkbenchLocation current={t('knowledge.skills')} />
-      <h1 className="m-0 font-sans text-xl font-semibold text-heading sm:text-2xl">{t('knowledge.skills')}</h1>
-      {query.status === 'loading' && <KnowledgeLoading />}
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 ref={heading} tabIndex={-1} className="m-0 font-sans text-xl font-semibold text-heading sm:text-2xl">{t('knowledge.skills')}</h1>
+        <span role="status" className="text-sm text-muted-foreground">
+          {records && t(records.length === 1 ? 'knowledge.skill.resultOne' : 'knowledge.skill.resultCount', { count: records.length })}
+        </span>
+      </div>
+      <SkillFilterSummary name={name.trim()} labelIds={labelIds} labelMatch={labelMatch} labels={labels} />
+      {(query.status === 'loading' || query.status === 'success' && !records) && <KnowledgeLoading />}
       {query.status === 'error' && <KnowledgeError error={query.error} retry={query.reload} />}
-      {query.status === 'success' && (query.data.records.length === 0
-        ? <EmptyState title={t('knowledge.skill.empty')} />
+      {records && (records.length === 0
+        ? active
+          ? <EmptyState title={t('knowledge.skill.noMatches')} action={
+            <Button onClick={() => {
+              heading.current?.focus({ preventScroll: true })
+              filters.clear()
+            }}>{t('knowledge.skill.clearFilters')}</Button>
+          } />
+          : <EmptyState title={t('knowledge.skill.empty')} />
         : <ul className="m-0 list-none divide-y divide-border rounded border border-border bg-card p-0">
-          {query.data.records.map(skill => <li key={skill.id}>
-            <Link to={`${libraryPath}/${encodeURIComponent(skill.id)}`}
+          {records.map(skill => <li key={skill.id}>
+            <Link to={`${libraryPath}/${encodeURIComponent(skill.id)}${search}`}
               className="flex items-center gap-2 px-3 py-3 text-inherit no-underline hover:bg-muted/60 hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:gap-4 sm:px-4">
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex items-start gap-2 font-medium text-heading">
@@ -69,7 +94,9 @@ function SkillRecord({ id }: { id: string }) {
   const query = useAsync(signal => getKnowledge('skill', id, signal), [id])
   const action = useConfirmationAction(query.reload)
   const skill = query.data?.detail
-  const path = `${libraryPath}/${encodeURIComponent(id)}`
+  const search = skillListSearch(params)
+  const back = `${libraryPath}${search}`
+  const path = `${libraryPath}/${encodeURIComponent(id)}${search}`
   const sources = useMemo(() => skill ? [...skill.sources].sort((a, b) => Number(b.review_needed) - Number(a.review_needed))
     : noSources, [skill])
   const reviewCount = sources.filter(source => source.review_needed).length
@@ -87,11 +114,11 @@ function SkillRecord({ id }: { id: string }) {
 
   return (
     <div ref={view} tabIndex={-1} className="min-w-0 space-y-5 focus:outline-none">
-      <WorkbenchLocation ancestors={[{ label: t('knowledge.skills'), to: libraryPath }]}
+      <WorkbenchLocation ancestors={[{ label: t('knowledge.skills'), to: back }]}
         current={selected && skill ? t('knowledge.skill.reviewCrumb', { name: skill.name }) : skill?.name ?? id} />
       {skill && <SkillSourceMenu path={path} sources={sources} rows={rows} selected={selected} />}
       {query.status === 'loading' && <KnowledgeLoading />}
-      {query.status === 'error' && <KnowledgeError error={query.error} retry={query.reload} back={libraryPath} />}
+      {query.status === 'error' && <KnowledgeError error={query.error} retry={query.reload} back={back} />}
       {selected ? <SkillSourceReview source={selected} row={rows?.get(selected.habit_id)} retry={() => retry(selected)} />
         : skill && query.data && <div className="max-w-4xl space-y-5">
           <div className="space-y-2">
@@ -144,7 +171,7 @@ function SkillRecord({ id }: { id: string }) {
               {t('knowledge.action.confirmVersion')}
             </Button>
           )}
-          <ConfirmationFeedback state={action} back={libraryPath} />
+          <ConfirmationFeedback state={action} back={back} />
           <RecordLabels labels={query.data.labels} />
           <RecordSection title={t('knowledge.source.title')} icon={<Stamp aria-hidden />}>
             <AuditEvent label={t('knowledge.registered')} timestamp={skill.recorded_at} />

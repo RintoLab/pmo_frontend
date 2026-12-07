@@ -124,9 +124,7 @@ export async function listKnowledge<T extends LibraryTab>(tab: T, filters: Libra
   if (filters.labelIds?.length) {
     query.set('label_ids', filters.labelIds.join(','))
     query.set('label_match', filters.labelMatch ?? 'any')
-  } else if (filters.labelId) {
-    query.set('label_id', filters.labelId)
-  }
+  } else if (filters.labelId) query.set('label_id', filters.labelId)
   if (filters.confirmed !== undefined) query.set('confirmed', String(filters.confirmed))
   if (filters.archived !== undefined) query.set('archived', String(filters.archived))
 

@@ -40,10 +40,19 @@ const release = makeSkill('release', '发布前检查', 'release/preflight-check
   source(archive, 1, 1, false), source(regression, 2, 5, true), source(gap, 2, 4, true), source(rollback, 3, 3, false),
 ])
 const records = { habit: [regression, archive, gap, rollback], fact: [], skill: [release,
-  makeSkill('requirements', '需求评审准备', 'planning/requirements-review'),
-  makeSkill('delivery', '文档交付检查', 'docs/delivery-checklist'),
+  // The requirements skill matches only by binding, not by its body or artifact reference.
+  makeSkill('requirements', '需求评审准备', 'planning/检查'),
+  // The delivery skill matches by name but only its source habit has the release label.
+  makeSkill('delivery', '文档交付检查', 'docs/delivery-checklist', true, [source(regression, 4, 5, false)]),
   makeSkill('retro', '迭代回顾', 'planning/iteration-retrospective'),
 ] }
+const releaseLabel = { id: 'b7131242-4ec9-4fd6-a29c-f4b5441299eb', name: '领域', value: '发布' }
+const docsLabel = { id: '5d2f4e41-d67f-4ccf-adcf-71a0cea15f88', name: '类型', value: '文档' }
+const labelCatalog = [releaseLabel, docsLabel]
+const bindings = {
+  habit: { regression: [releaseLabel] },
+  skill: { release: [releaseLabel, docsLabel], requirements: [releaseLabel], delivery: [docsLabel] },
+}
 const changes = [{ action: 'created', version: { content_seq: 7 }, performed_at: time,
   operator_id: null, channel: 'mcp', channel_subject: null }]
 const writes = []
@@ -70,7 +79,8 @@ try {
         writes.push(url.pathname)
         return send({ error: 'not_expected' }, 500)
       }
-      if (['/api/v1/actors', '/api/v1/chat/sessions', '/api/v1/chat/agents'].includes(url.pathname)) return send({ data: [] })
+      if (['/api/v1/actors', '/api/v1/chat/sessions', '/api/v1/chat/agents', '/api/v1/requirements', '/api/v1/projects'].includes(url.pathname)) return send({ data: [] })
+      if (url.pathname === '/api/v1/requirements/label-candidates') return send({ data: labelCatalog })
       if (url.pathname === '/api/v1/habits/regression/revisions/regression-4/approval') {
         const current = regression.revisions.find(row => row.revision_id === regression.current_revision_id)
         return send({ ...current, habit_id: regression.id, current_revision_id: regression.current_revision_id,
@@ -82,13 +92,20 @@ try {
         unexpected.push(url.pathname)
         return send({ error: 'not_expected' }, 500)
       }
-      const { id, tab } = Object.fromEntries(url.searchParams)
+      const { id, tab, label_id: labelId, label_ids: labelIds, label_match: labelMatch } = Object.fromEntries(url.searchParams)
       if (!id) {
-        if (tab === 'skill') skillListQueries.push(url.search)
+        if (tab === 'skill') {
+          skillListQueries.push(url.search)
+          assert.deepEqual([...url.searchParams.keys()], labelIds ? ['tab', 'label_ids', 'label_match'] : ['tab'])
+        }
         const confirmed = url.searchParams.get('confirmed')
-        const rows = tab === 'habit' && confirmed !== null
-          ? records.habit.filter(row => String(Boolean(row.confirmed_at)) === confirmed) : records[tab]
-        return send({ tab, records: tab === 'skill' && empty ? [] : rows, labels: [] })
+        const rows = (tab === 'skill' && empty ? [] : records[tab]).filter(row => {
+          const bound = (bindings[tab]?.[row.id] ?? []).map(label => label.id)
+          const selected = labelIds?.split(',') ?? (labelId ? [labelId] : [])
+          return (tab !== 'habit' || confirmed === null || String(Boolean(row.confirmed_at)) === confirmed) &&
+            (!selected.length || selected[labelMatch === 'all' ? 'every' : 'some'](id => bound.includes(id)))
+        })
+        return send({ tab, records: rows, labels: labelCatalog })
       }
       if (id === gap.id && failGap) {
         failGap = false
@@ -96,7 +113,7 @@ try {
       }
       const detail = records[tab].find(record => record.id === id)
       if (!detail) return send({ error: 'not_found' }, 404)
-      return send({ tab, detail, labels: tab === 'skill' ? [{ id: 'qa', name: '领域', value: '发布' }] : [], changes })
+      return send({ tab, detail, labels: bindings[tab]?.[id] ?? [], changes })
     })
     return page
   }
@@ -218,9 +235,151 @@ try {
   await main(mobile).locator('[data-action-id="skill.confirm"]').waitFor()
   assert.equal(await toggle(mobile).getAttribute('aria-expanded'), 'false')
   assert(skillListQueries.length > 0 && skillListQueries.every(query => query === '?tab=skill'))
+  empty = false
+  const nameInput = page => panel(page).getByRole('searchbox', { name: '技能名称' })
+  const labelPanel = page => panel(page).getByRole('region', { name: '标签筛选' })
+  const addLabel = page => labelPanel(page).getByRole('button', { name: '添加标签' })
+  const mode = (page, match) => labelPanel(page).getByRole('button', { name: match, exact: true })
+  const chooseLabel = async (page, { name, value }) => {
+    await addLabel(page).press('Enter')
+    await labelPanel(page).getByRole('button', { name: '选择键' }).press('Enter')
+    await page.getByRole('menuitemradio', { name, exact: true }).press('Enter')
+    await labelPanel(page).getByRole('button', { name: '选择值' }).click()
+    const search = page.getByRole('searchbox', { name: '搜索候选值' })
+    await search.fill('没有候选值')
+    await page.getByText('无匹配候选值', { exact: true }).waitFor()
+    await search.fill(value[0])
+    await page.getByRole('button', { name: value, exact: true }).click()
+    await search.waitFor({ state: 'hidden' })
+    await exact(labelPanel(page), `${name}: ${value}`).waitFor()
+  }
+  const assertLabelURL = (page, ids, match) => {
+    const params = new URL(page.url()).searchParams
+    assert.equal(params.get('label_ids'), ids.join(','))
+    assert.equal(params.get('label_match'), match)
+    assert(!params.has('label_id'))
+  }
+  const captureFilters = async (page, name) => {
+    if (process.env.WORKBENCH_SCREENSHOTS) await page.screenshot({
+      path: resolve(process.env.WORKBENCH_SCREENSHOTS, `rinto-210-${name}.png`), animations: 'disabled',
+    })
+  }
+  // Capture the unchanged requirements control with the same conditions for visual comparison.
+  const bothIds = [releaseLabel.id, docsLabel.id]
+  const referenceParams = new URLSearchParams({ label_ids: bothIds.join(','), label_match: 'all' })
+  await desktop.goto(`${origin}/?${referenceParams}`)
+  await exact(labelPanel(desktop), '领域: 发布').waitFor()
+  await exact(labelPanel(desktop), '类型: 文档').waitFor()
+  assert.equal(await mode(desktop, 'ALL').getAttribute('aria-pressed'), 'true')
+  await captureFilters(desktop, 'reference-requirements')
+
+  const assertResults = async (page, ids) => {
+    await exact(main(page).getByRole('status'), `${ids.length} 项结果`).waitFor()
+    const rows = main(page).getByRole('listitem').getByRole('link')
+    assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(node => new URL(node.href).pathname)),
+      ids.map(id => `/skills/${id}`))
+  }
+
+  await desktop.goto(`${origin}/skills`)
+  await assertResults(desktop, ['release', 'requirements', 'delivery', 'retro'])
+  await exact(labelPanel(desktop), '不限标签').waitFor()
+  assert((await nameInput(desktop).boundingBox()).y >
+    (await panel(desktop).getByRole('link', { name: '技能', exact: true }).boundingBox()).y)
+  const fetches = skillListQueries.length
+  await nameInput(desktop).fill('检查')
+  await assertResults(desktop, ['release', 'delivery'])
+  assert.equal(skillListQueries.length, fetches, 'Name edits should not refetch the list')
+  await nameInput(desktop).fill('planning')
+  await assertResults(desktop, [])
+  await nameInput(desktop).fill('')
+  await chooseLabel(desktop, releaseLabel)
+  await assertResults(desktop, ['release', 'requirements'])
+  assertLabelURL(desktop, [releaseLabel.id], 'any')
+  assert.equal(await mode(desktop, 'ANY').count(), 0, 'Single label does not show modes')
+  await chooseLabel(desktop, docsLabel)
+  await assertResults(desktop, ['release', 'requirements', 'delivery'])
+  assertLabelURL(desktop, bothIds, 'any')
+  assert.equal(await mode(desktop, 'ANY').getAttribute('aria-pressed'), 'true')
+  await nameInput(desktop).fill('检查')
+  await assertResults(desktop, ['release', 'delivery'])
+  await mode(desktop, 'ALL').press('Enter')
+  await assertResults(desktop, ['release'])
+  assertLabelURL(desktop, bothIds, 'all')
+  await captureFilters(desktop, 'desktop')
+
+  await main(desktop).getByRole('link', { name: /发布前检查/ }).press('Enter')
+  await main(desktop).getByRole('link', { name: '查看差异' }).press('Enter')
+  await assertPair(desktop, false)
+  assert.equal(await nameInput(desktop).count(), 0)
+  await crumb(desktop).getByRole('link', { name: '技能', exact: true }).click()
+  await assertResults(desktop, ['release'])
+  assert.equal(await nameInput(desktop).inputValue(), '检查')
+  await exact(labelPanel(desktop), '领域: 发布').waitFor()
+  await exact(labelPanel(desktop), '类型: 文档').waitFor()
+  assert.equal(await mode(desktop, 'ALL').getAttribute('aria-pressed'), 'true')
+  assertLabelURL(desktop, bothIds, 'all')
+  await main(desktop).getByRole('link', { name: /发布前检查/ }).click()
+  await desktop.goBack()
+  await assertResults(desktop, ['release'])
+
+  assertLabelURL(desktop, bothIds, 'all')
+  await nameInput(desktop).fill('交付')
+  await assertResults(desktop, [])
+  await exact(main(desktop), '没有符合条件的技能').waitFor()
+  await captureFilters(desktop, 'empty')
+  await main(desktop).getByRole('button', { name: '清除筛选' }).click()
+  await assertResults(desktop, ['release', 'requirements', 'delivery', 'retro'])
+  assert.equal(await nameInput(desktop).inputValue(), '')
+  await exact(labelPanel(desktop), '不限标签').waitFor()
+  assert.equal(new URL(desktop.url()).search, '')
+  await desktop.goto(`${origin}/skills?label_id=${releaseLabel.id}`)
+  await assertResults(desktop, ['release', 'requirements'])
+  await exact(labelPanel(desktop), '领域: 发布').waitFor()
+  await labelPanel(desktop).getByRole('button', { name: '移除 领域: 发布' }).press('Enter')
+  await assertResults(desktop, ['release', 'requirements', 'delivery', 'retro'])
+  assert.equal(new URL(desktop.url()).search, '')
+
+  await mobile.goto(`${origin}/skills`)
+  await assertResults(mobile, ['release', 'requirements', 'delivery', 'retro'])
+  await toggle(mobile).press('Enter')
+  await addLabel(mobile).press('Enter')
+  await labelPanel(mobile).getByRole('button', { name: '选择键' }).waitFor()
+  await labelPanel(mobile).getByRole('button', { name: '取消' }).press('Enter')
+  assert(await addLabel(mobile).evaluate(el => el === document.activeElement))
+  assert.equal(new URL(mobile.url()).search, '')
+  await nameInput(mobile).fill('检查')
+  await chooseLabel(mobile, releaseLabel)
+  await chooseLabel(mobile, docsLabel)
+  await assertResults(mobile, ['release', 'delivery'])
+  await mode(mobile, 'ALL').press('Enter')
+  await assertResults(mobile, ['release'])
+  assertLabelURL(mobile, bothIds, 'all')
+  assert(await panel(mobile).evaluate(el => el.scrollWidth === el.clientWidth))
+  await captureFilters(mobile, 'mobile-drawer')
+  await mobile.keyboard.press('Escape')
+  await panel(mobile).waitFor({ state: 'hidden' })
+  await assertResults(mobile, ['release'])
+  await exact(main(mobile), '技能名称：检查').waitFor()
+  await exact(main(mobile), '领域: 发布').waitFor()
+  await exact(main(mobile), '类型: 文档').waitFor()
+  await exact(main(mobile), 'ALL（全部）').waitFor()
+  assert(await main(mobile).evaluate(el => el.scrollWidth === el.clientWidth))
+  await captureFilters(mobile, 'mobile-collapsed')
+  await toggle(mobile).press('Enter')
+  await labelPanel(mobile).getByRole('button', { name: '移除 领域: 发布' }).press('Enter')
+  await assertResults(mobile, ['release', 'delivery'])
+  assert.equal(await mode(mobile, 'ALL').count(), 0)
+  assertLabelURL(mobile, [docsLabel.id], 'all')
+  await panel(mobile).getByRole('button', { name: '清除筛选' }).press('Enter')
+  assert(await nameInput(mobile).evaluate(el => el === document.activeElement))
+  await mobile.keyboard.press('Escape')
+  await assertResults(mobile, ['release', 'requirements', 'delivery', 'retro'])
+  assert.equal(await exact(main(mobile), '当前筛选').count(), 0)
+
   assert.deepEqual(writes, [])
   assert.deepEqual(unexpected, [])
-  console.log('PASS: Skill library, shared Habit naming, exact v2/v4, archive only, missing history, retry, read-only selection, keyboard and drawer')
+  console.log('PASS: Skill library and source review (exact v2/v4, archive, missing history, retry, read-only, keyboard and drawer)')
+  console.log('PASS: Name only, direct label ANY/ALL, name intersection, detail/source return, empty results, clear, capsule removal, collapsed mobile summary')
 } finally {
   await browser?.close()
   await new Promise(done => {

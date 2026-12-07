@@ -31,6 +31,26 @@ describe('knowledge API', () => {
     ])
   })
 
+  it('requests the management skill list with the selected label ID', async () => {
+    const labels = [{ id: 'label-id', name: 'area', value: 'release' }]
+    const view = { tab: 'skill', records: [], labels }
+    const mock = stubFetch(view)
+    const { signal } = new AbortController()
+    await expect(listKnowledge('skill', { labelId: 'label-id' }, signal)).resolves.toEqual(view)
+    expect(mock).toHaveBeenCalledExactlyOnceWith('/api/v1/knowledge-library?tab=skill&label_id=label-id',
+      expect.objectContaining({ method: 'GET', signal }))
+  })
+
+  it.each(['any', 'all'] as const)('requests skill labels with %s matching and omits both parameters when cleared', async labelMatch => {
+    const mock = stubFetch({ tab: 'skill', records: [], labels: [] })
+    await listKnowledge('skill', { labelIds: ['a', 'b'], labelMatch })
+    await listKnowledge('skill', { labelIds: [], labelMatch })
+    expect(mock.mock.calls.map(([path]) => path)).toEqual([
+      `/api/v1/knowledge-library?tab=skill&label_ids=a%2Cb&label_match=${labelMatch}`,
+      '/api/v1/knowledge-library?tab=skill',
+    ])
+  })
+
   it('reads a fact detail by ID only and rejects a contradictory candidate snapshot', async () => {
     const detail = { id: 'some/fact', current_revision_id: 'A', archived_at: null, current: { id: 'A' }, history: [],
       pending: [{ id: 'B', statement: 'correction', state: 'pending', confirmed_at: null, base_revision_id: 'A' }] }
