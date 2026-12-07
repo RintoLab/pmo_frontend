@@ -5,7 +5,7 @@ import { formatMinutes } from '@/components/board/format'
 import { PriorityBadge } from '@/components/board/PriorityBadge'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n/context'
-import { formatIsoDay, formatWeekRange, mondayOf, todayIso, weekdayLabel } from '@/lib/date'
+import { formatIsoDay, formatWeekRange, mondayOf, weekdayLabel } from '@/lib/date'
 import { cn } from '@/lib/utils'
 import type { PlanningRequirement, RequirementAllocation, RequirementScheduleDay, RequirementScheduleWeek } from '@/types/requirementSchedule'
 import type { CalendarDay } from '@/types/schedule'
@@ -15,8 +15,9 @@ import { dragRequirement } from './requirementDragData'
 import { PlanningRequirementFacts } from './PlanningRequirementFacts'
 import { RemoveFromScheduleButton } from './RemoveFromScheduleButton'
 
-export function ScheduleBoard({ weeks, requirements, calendarDays, onAdd, onMove }: {
+export function ScheduleBoard({ weeks, today, requirements, calendarDays, onAdd, onMove }: {
   weeks: readonly RequirementScheduleWeek[]
+  today: string
   requirements: ReadonlyMap<string, PlanningRequirement>
   calendarDays: readonly CalendarDay[]
   onAdd: (id: string, day: string) => void
@@ -25,7 +26,6 @@ export function ScheduleBoard({ weeks, requirements, calendarDays, onAdd, onMove
   const { t, locale } = useI18n()
   const busy = useContext(PlanningActions)?.busy ?? false
   const calendarByDay = new Map(calendarDays.map(day => [day.day, day]))
-  const today = todayIso()
   const thisWeek = mondayOf(today)
   return <div className="planning-week-scroll @container w-full min-w-0 overflow-x-scroll overscroll-x-contain pb-2">
     <div className="flex min-w-max items-start gap-3">
@@ -61,6 +61,10 @@ export function ScheduleBoard({ weeks, requirements, calendarDays, onAdd, onMove
             <p className="mt-1.5 text-[0.68rem] leading-snug text-muted-foreground">
               {t('planning.capacityHint')}
             </p>
+            {week.conflict_minutes > 0 && <p className="mt-1.5 flex items-center gap-1 text-[0.72rem] font-semibold text-warning">
+              <AlertTriangle className="size-3 shrink-0" aria-hidden />
+              {t('planning.capacityConflict', { minutes: formatMinutes(week.conflict_minutes) })}
+            </p>}
           </PlanningDropZone>
           <div className="flex flex-col divide-y divide-border/70">
             {week.days.map(day => <ScheduleDayCell key={day.day} {...{ day, today, requirements, busy, onAdd, onMove }} calendar={calendarByDay.get(day.day)} />)}
@@ -83,13 +87,20 @@ function ScheduleDayCell({ day, today, calendar, requirements, busy, onAdd, onMo
   const { t, locale } = useI18n()
   const date = day.day
   const isPast = date < today
+  const isToday = date === today
   const fullDayLeave = Boolean(calendar?.leave && calendar.base_capacity_minutes > 0 && calendar.capacity_minutes === 0)
-  return <PlanningDropZone date={date} className={cn('min-h-[88px] px-2.5 py-2', day.capacity === 0 && 'bg-muted/25')}
+  return <PlanningDropZone date={date} className={cn('min-h-[88px] px-2.5 py-2',
+    isToday ? 'bg-primary-soft/45 ring-1 ring-inset ring-primary/35' : day.capacity === 0 && 'bg-muted/25')}
     disabled={busy} onAdd={id => onAdd(id, date)} onMove={id => onMove(id, date)}>
-    <div className="mb-1.5 flex items-center gap-1.5 text-[0.72rem]">
-      <span className="font-semibold text-heading">{weekdayLabel(date, locale)}</span>
-      <span className="text-muted-foreground">{formatIsoDay(date, locale)}</span>
-      <div className="ml-auto flex items-center gap-1">
+    <div className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.72rem]">
+      <time dateTime={date} aria-current={isToday ? 'date' : undefined} className="flex items-center gap-1.5">
+        <span className="font-semibold text-heading">{weekdayLabel(date, locale)}</span>
+        <span className="text-muted-foreground">{formatIsoDay(date, locale)}</span>
+        {isToday && <span className="rounded bg-primary-soft px-1 py-0.5 text-[0.65rem] font-semibold text-primary">
+          {t('planning.businessToday')}
+        </span>}
+      </time>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
         {calendar?.kind && <span title={calendar.name ?? undefined}
           className={cn('rounded px-1 py-0.5 text-[0.65rem] font-semibold', calendar.kind === 'workday' ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
           {t(`planning.calendar.${calendar.kind}`)}
@@ -98,6 +109,9 @@ function ScheduleDayCell({ day, today, calendar, requirements, busy, onAdd, onMo
           {fullDayLeave ? t('planning.leaveFullDay') : t('planning.leaveMinutesBadge', { minutes: calendar.leave.minutes })}
         </span>}
         <span className="font-mono tabular-nums text-muted-foreground">{day.allocated}/{day.capacity}m</span>
+        {day.conflict_minutes > 0 && <span className="rounded bg-warning-soft px-1 py-0.5 text-[0.65rem] font-semibold text-warning">
+          {t('planning.capacityConflict', { minutes: formatMinutes(day.conflict_minutes) })}
+        </span>}
       </div>
     </div>
     {day.allocations.length ? <ul className="flex flex-col gap-1.5">

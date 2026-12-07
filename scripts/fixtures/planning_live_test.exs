@@ -68,7 +68,8 @@ defmodule RintoPMOWeb.PlanningClientTest do
       end
     end
 
-    friday = Date.add(Calendar.next_week(Date.utc_today()), 4)
+    business_day = Calendar.planning_today()
+    friday = Date.add(Calendar.next_week(business_day), 4)
     monday = Date.add(friday, 3)
     tuesday = Date.add(monday, 1)
     {:ok, _} = Calendar.put_leave(friday, Calendar.daily_capacity() - 20)
@@ -90,7 +91,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
 
     run_browser(
       "check-planning-live",
-      ids ++ Enum.map([friday, monday, tuesday], &Date.to_iso8601/1)
+      ids ++ Enum.map([friday, monday, tuesday, business_day], &Date.to_iso8601/1)
     )
 
     refute Repo.exists?(Task)
@@ -152,7 +153,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
     b = estimated_leaf(create, "Closing leaf B", 20, %{parent_id: parent.id})
     reopenable = estimated_leaf(create, "Reopenable leaf", 10)
     outside = estimated_leaf(create, "Unrelated scheduled leaf", 30)
-    day = ~D[2026-12-09]
+    day = Calendar.planning_today() |> Calendar.monday_of() |> Date.add(2)
 
     for {status, sequence} <-
           Enum.with_index(
@@ -188,6 +189,42 @@ defmodule RintoPMOWeb.PlanningClientTest do
       reopenable.id,
       outside.id
     ])
+
+    refute Repo.exists?(Task)
+  end
+
+  test "v1.2.2 browsers share the business date; explicit dates and stable allocations do not move",
+       %{
+         current_actor: owner
+       } do
+    create = create_fixture(insert(:project), owner)
+    explicit = estimated_leaf(create, "Explicit Monday", 15)
+    auto_london = estimated_leaf(create, "London automatic", 10)
+    auto_shanghai = estimated_leaf(create, "Shanghai automatic", 10)
+    long = estimated_leaf(create, "Ten-hour requirement", 600)
+    no_capacity = estimated_leaf(create, "Too large for the search window", 130_000)
+
+    today = Calendar.planning_today()
+    monday = Calendar.monday_of(today)
+    friday = Date.add(monday, 11)
+    holiday = Date.add(friday, 3)
+
+    exceptions = [{holiday, :holiday, "Fixture holiday"}]
+
+    exceptions =
+      if Date.day_of_week(today) > 5, do: [{today, :workday, nil} | exceptions], else: exceptions
+
+    exceptions
+    |> Enum.group_by(fn {day, _, _} -> day.year end)
+    |> Enum.each(fn {year, days} ->
+      assert {:ok, _} = Calendar.import_year(year, "v1.2.2 fixture", days)
+    end)
+
+    run_browser(
+      "check-planning-v12-live",
+      Enum.map([monday, today, friday, holiday], &Date.to_iso8601/1) ++
+        Enum.map([explicit, auto_london, auto_shanghai, long, no_capacity], & &1.id)
+    )
 
     refute Repo.exists?(Task)
   end

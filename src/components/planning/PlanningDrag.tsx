@@ -14,8 +14,8 @@ export function PlanningDropZone({ children, className, disabled, date, onAdd, o
   const accepts = (transfer: DataTransfer) => !disabled && (
     transfer.types.includes(scheduledMime) || (onAdd && transfer.types.includes(pendingMime))
   )
-  return <div data-plan-date={date} className={cn('outline-none transition-colors',
-    over && !disabled && 'bg-primary-soft/55 ring-2 ring-primary/45 ring-inset', className)}
+  return <div data-plan-date={date} className={cn('outline-none transition-colors', className,
+    over && !disabled && 'bg-primary-soft/55 ring-2 ring-primary/45 ring-inset')}
     onDragEnter={event => {
       if (!accepts(event.dataTransfer)) return
       event.preventDefault()

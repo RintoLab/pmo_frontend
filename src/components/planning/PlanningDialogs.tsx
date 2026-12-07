@@ -3,12 +3,11 @@ import { useI18n } from '@/i18n/context'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { todayIso } from '@/lib/date'
 import type { DateTarget } from './planningActions'
 
-export function DateDialog({ target, onClose, onChoose }: { target: DateTarget; onClose: () => void; onChoose: (date: string) => void }) {
+export function DateDialog({ target, today, onClose, onChoose }: { target: DateTarget; today: string; onClose: () => void; onChoose: (date: string) => void }) {
   const { t } = useI18n()
-  const [date, setDate] = useState(() => target.currentDay ?? todayIso())
+  const [date, setDate] = useState(() => target.currentDay ?? today)
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}><DialogContent>
     <DialogHeader>
       <DialogTitle>{t(target.kind === 'move' ? 'planning.reschedule' : 'planning.pickTask')}</DialogTitle>

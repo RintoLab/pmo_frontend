@@ -28,9 +28,18 @@ const expectNoAllocations = async ids => {
 let browser
 async function openPage(viewport) {
   const page = await makePage(browser, viewport)
-  await page.clock.setFixedTime(new Date(`${wednesday}T12:00:00Z`))
-  await page.goto(`${server.resolvedUrls.local[0]}planning?tab=schedule`)
-  await boardFor(page).waitFor()
+  if (mode === 'week') {
+    // Drive this historical Wednesday view while retaining actual service allocations and calendar data.
+    await page.route('**/api/v1/requirement-schedule*', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), today: wednesday } })
+    })
+  }
+  await page.goto(`${server.url}planning?tab=schedule`)
+  await boardFor(page).waitFor().catch(async error => {
+    console.error((await page.locator('body').innerText())?.slice(0, 2400))
+    throw error
+  })
   return page
 }
 

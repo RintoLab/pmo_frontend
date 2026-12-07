@@ -4,7 +4,7 @@ import {
   boardFor, button, chooseDate, dayFor, launchChrome, makePage, pending, planningServer, railFor, resultOf, scheduled, screenshot,
 } from './planning-browser-helpers.mjs'
 
-const [port, actual, parent, middle, split, missing, existing, closed, hidden, zero, friday, monday, tuesday] = process.argv.slice(2)
+const [port, actual, parent, middle, split, missing, existing, closed, hidden, zero, friday, monday, tuesday, businessDay] = process.argv.slice(2)
 assert.match(port, /^\d{1,5}$/)
 const target = `http://127.0.0.1:${port}`
 const server = await planningServer('planning-live', target)
@@ -40,7 +40,7 @@ try {
     if (request.method() === 'GET' && url.pathname === '/api/v1/requirements') queries.push(url.searchParams)
     if (request.method() !== 'GET') writes.push([request.method(), url.pathname, request.postDataJSON()])
   })
-  const base = server.resolvedUrls.local[0]
+  const base = server.url
   await page.goto(`${base}planning?project=ignored`)
   await button(railFor(page), 'Iteration schedule').click()
   await boardFor(page).waitFor()
@@ -59,13 +59,14 @@ try {
   assert.deepEqual(added.request().postDataJSON(), {})
   const { planned_start_on: autoDay, added_count } = (await added.json()).data
   assert.equal(added_count, 1)
-  const firstWorkday = new Date()
+  assert.equal(autoDay, businessDay)
+  const firstWorkday = new Date(`${businessDay}T00:00:00Z`)
   while ([0, 6].includes(firstWorkday.getUTCDay())) firstWorkday.setUTCDate(firstWorkday.getUTCDate() + 1)
-  assert.equal(autoDay, firstWorkday.toISOString().slice(0, 10))
+  const firstAllocation = firstWorkday.toISOString().slice(0, 10)
   const actualBoard = scheduled(boardFor(page), actual)
   await actualBoard.getByText('10m allocated', {exact: true}).waitFor()
   await actualBoard.getByText('Over estimate by 190m', {exact: true}).waitFor()
-  assert.deepEqual(await allocations(actual, autoDay, autoDay), [[autoDay, 10]])
+  assert.deepEqual(await allocations(actual, autoDay, firstAllocation), [[firstAllocation, 10]])
 
   // 2/3. A parent under a name + label filter still sends the full subtree, once.
   const group = pending(page, parent)
@@ -89,16 +90,17 @@ try {
   const result = (await (await response).json()).data
   assert.deepEqual(result.added.map(row => row.requirement_id), [split])
   assert.deepEqual(new Map(result.skipped.map(row => [row.requirement_id, row.reason])), new Map([[missing, 'unestimated'], [existing, 'already_scheduled']]))
-  const fridayCard = scheduled(dayFor(page, friday), split)
+  const fridayCell = dayFor(page, friday)
   const mondayCard = scheduled(dayFor(page, monday), split)
-  await fridayCard.getByText('20m allocated', {exact: true}).waitFor()
-  await mondayCard.getByText('45m allocated', {exact: true}).waitFor()
-  assert.equal(await fridayCard.getByRole('link').getAttribute('href'), `/requirements/${split}`)
+  await mondayCard.getByText('65m allocated', {exact: true}).waitFor()
+  await fridayCell.getByText('0/20m', {exact: true}).waitFor()
+  assert.equal(await scheduled(fridayCell, split).count(), 0)
+  assert.equal((await leaf(split)).planned_start_on, friday, 'the requested start is not the actual allocation day')
   assert.equal(await mondayCard.getByRole('link').getAttribute('href'), `/requirements/${split}`)
   await page.getByText('Inspect packages: Missing estimate', {exact: true}).waitFor()
   await page.getByText('Already placed: Already scheduled', {exact: true}).waitFor()
-  assert.deepEqual(await allocations(split, friday, monday), [[friday, 20], [monday, 45]])
-  assert.deepEqual(await allocations(split, monday, monday), [[monday, 45]])
+  assert.deepEqual(await allocations(split, friday, monday), [[monday, 65]])
+  assert.deepEqual(await allocations(split, monday, monday), [[monday, 65]])
   for (const id of [parent, middle, missing, closed, hidden]) assert.equal(await scheduled(boardFor(page), id).count(), 0)
   await screenshot(page, 'desktop-cross-week-and-skips')
 
@@ -108,19 +110,19 @@ try {
   assert.equal(repeat.added_count, 0)
   assert.equal(repeat.skipped.find(row => row.requirement_id === split)?.reason, 'already_scheduled')
   await status.getByText('Estimate the requirement before scheduling it.', {exact: true}).waitFor()
-  assert.deepEqual(await allocations(split, friday, monday), [[friday, 20], [monday, 45]])
+  assert.deepEqual(await allocations(split, friday, monday), [[monday, 65]])
   await page.reload()
-  await mondayCard.getByText('45m allocated', {exact: true}).waitFor()
+  await mondayCard.getByText('65m allocated', {exact: true}).waitFor()
   assert.equal(await search.inputValue(), 'Release checklist')
 
   // 4. Rejection uses the real API, not a fake error. First arm and cancel by keyboard.
   const removeLabel = 'Remove from schedule: Verify manifest'
   const confirmLabel = 'Confirm removal from schedule: Verify manifest'
   const before = writes.length
-  await button(fridayCard, removeLabel).press('Enter')
-  await button(fridayCard, confirmLabel).waitFor()
+  await button(mondayCard, removeLabel).press('Enter')
+  await button(mondayCard, confirmLabel).waitFor()
   await page.keyboard.press('Escape')
-  await button(fridayCard, removeLabel).waitFor()
+  await button(mondayCard, removeLabel).waitFor()
   assert.equal(writes.length, before)
   const rejectMutation = async route => {
     if (route.request().method() !== 'DELETE') return route.fallback()
@@ -130,11 +132,11 @@ try {
   }
   await page.route(`**/requirements/${split}/schedule`, rejectMutation)
   response = resultOf(page, split, 'DELETE')
-  await button(fridayCard, removeLabel).click()
-  await button(fridayCard, confirmLabel).click()
+  await button(mondayCard, removeLabel).click()
+  await button(mondayCard, confirmLabel).click()
   assert.equal((await response).status(), 401)
   await status.getByText(/Removed: 0\. Failed: 1\./).waitFor()
-  assert.deepEqual(await allocations(split, friday, monday), [[friday, 20], [monday, 45]])
+  assert.deepEqual(await allocations(split, friday, monday), [[monday, 65]])
   await page.unroute(`**/requirements/${split}/schedule`, rejectMutation)
 
   // Move from a continuation card by date control on narrow screens.
@@ -178,7 +180,7 @@ try {
     (method === 'DELETE' ? body === null : ['POST', 'PATCH'].includes(method) && Object.keys(body).every(key => key === 'planned_start_on'))))
   assert(queries.every(query => query.get('parent_id') === 'all' && !query.has('status')))
   assert.deepEqual(errors, [])
-  console.log('PASS: real no-Task leaves; actual 200 / estimate 10 / overrun 190; 20 + 45 cross-week; filtered parent skips; same ID and dates in list and board; real 401, mobile reschedule and confirmed removal; no Task requests.')
+  console.log('PASS: real no-Task leaves; actual 200 / estimate 10 / overrun 190; 65m moves whole to Monday, leaving 20m free on Friday; filtered parent skips; same ID and dates in list and board; real 401, mobile reschedule and confirmed removal; no Task requests.')
 } catch (error) {
   console.error((await page?.locator('body').innerText())?.slice(-6000))
   throw error

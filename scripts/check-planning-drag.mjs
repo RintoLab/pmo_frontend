@@ -44,7 +44,7 @@ try {
     }
     if (path === '/requirements/ready/schedule' && request.method() === 'PATCH') {
       writes.push([request.method(), path, request.postDataJSON()])
-      return route.fulfill({ status: 400, json: { error: 'bad_request', message: 'Date rejected by test service' } })
+      return route.fulfill({ status: 422, json: { error: 'schedule_no_capacity', message: 'No complete schedule slot was found within 52 weeks.' } })
     }
     if (path === '/requirements/ready/schedule' && request.method() === 'DELETE') {
       writes.push([request.method(), path, request.postDataJSON()])
@@ -61,21 +61,25 @@ try {
       const days = Array.from({ length: 28 }, (_, index) => {
         const day = plus(monday, index)
         const allocated = rows[1].planned_start_on === day ? 10 : 0
-        return { day, capacity: 480, allocated, calendar_known: true,
+        return { day, capacity: 480, allocated, conflict_minutes: 0, calendar_known: true,
           allocations: allocated ? [{ requirement_id: 'ready', day, minutes: allocated }] : [] }
       })
-      return data(Array.from({ length: 4 }, (_, index) => {
+      return route.fulfill({ json: { today, data: Array.from({ length: 4 }, (_, index) => {
         const weekDays = days.slice(index * 7, index * 7 + 7)
-        return { week: weekDays[0].day, capacity: 3360, allocated: weekDays.reduce((sum, day) => sum + day.allocated, 0), calendar_known: true, days: weekDays }
-      }))
+        return { week: weekDays[0].day, capacity: 3360, allocated: weekDays.reduce((sum, day) => sum + day.allocated, 0),
+          conflict_minutes: 0, calendar_known: true, days: weekDays }
+      }) } })
     }
     return data([])
   })
-  await page.goto(`${server.resolvedUrls.local[0]}planning?tab=schedule`)
+  await page.goto(`${server.url}planning?tab=schedule`)
   const group = pending(page, 'parent')
   const source = group.locator('[draggable="true"]').first()
   const target = dayFor(page, friday)
-  await source.waitFor()
+  await source.waitFor().catch(async error => {
+    console.error((await page.locator('body').innerText())?.slice(0, 2400))
+    throw error
+  })
   await target.waitFor()
   const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/requirements/parent/schedule'))
   // Dispatch two drops in the same browser task, before React could render the busy state.
@@ -96,8 +100,8 @@ try {
 
   const denied = resultOf(page, 'ready', 'PATCH')
   await card.dragTo(dayFor(page, nextMonday))
-  assert.equal((await denied).status(), 400)
-  await page.getByText(/Date rejected by test service/).waitFor()
+  assert.equal((await denied).status(), 422)
+  await page.getByText(/No complete slot within 52 weeks.*existing plan is unchanged/).waitFor()
   assert.equal(await scheduled(dayFor(page, nextMonday), 'ready').count(), 0)
   await card.getByText('10m allocated').waitFor()
 

@@ -1,16 +1,32 @@
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
+import { createServer as createHttpServer } from 'node:http'
+import { once } from 'node:events'
 import { chromium } from 'playwright-core'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { createServer } from 'vite'
 
-export function planningServer(cache, proxyTarget) {
-  return createServer({ configFile: false, cacheDir: `node_modules/.vite-${cache}`,
+export async function planningServer(cache, proxyTarget) {
+  // Vite treats port 0 as its default port. Bind an actual ephemeral listener, including Vite's development socket.
+  const http = createHttpServer()
+  const vite = await createServer({ configFile: false, cacheDir: `node_modules/.vite-${cache}`,
     plugins: [react(), tailwindcss()], resolve: { alias: { '@': resolve('src') } },
-    server: { host: '127.0.0.1', port: 0, hmr: false, watch: null,
+    server: { middlewareMode: true, hmr: false, ws: { server: http }, watch: null,
       ...(proxyTarget ? { proxy: { '/api': { target: proxyTarget, changeOrigin: true } } } : {}) } })
+  http.on('request', vite.middlewares)
+  return {
+    async listen() { await once(http.listen(0, '127.0.0.1'), 'listening') },
+    get url() { return `http://127.0.0.1:${http.address().port}/` },
+    async close() {
+      try {
+        if (http.listening) await new Promise((resolve, reject) => http.close(error => error ? reject(error) : resolve()))
+      } finally {
+        await vite.close()
+      }
+    },
+  }
 }
 
 export function launchChrome() {
@@ -20,9 +36,9 @@ export function launchChrome() {
   return chromium.launch(executablePath ? { executablePath } : { channel: 'chrome' })
 }
 
-export async function makePage(browser, { width = 1440, height = 920, token = 'test-actor-token' } = {}) {
-  const page = await browser.newPage({ viewport: { width, height }, locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce' })
-  page.setDefaultTimeout(10000)
+export async function makePage(browser, { width = 1440, height = 920, token = 'test-actor-token', timezoneId = 'UTC' } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, locale: 'en-US', timezoneId, reducedMotion: 'reduce' })
+  page.setDefaultTimeout(20000)
   await page.routeWebSocket('**/socket/**', () => {})
   await page.route('**/config.json', route => route.fulfill({ json: { apiToken: token, resourceLinkAllowedHosts: [] } }))
   return page
