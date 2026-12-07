@@ -45,7 +45,7 @@ import {
   todayIso,
 } from '@/lib/date'
 import { readFirstAvailableDay } from '@/api/planningAvailability'
-import { schedulingErrorMessage } from '@/lib/scheduleErrors'
+import { removalErrorMessage, schedulingErrorMessage } from '@/lib/scheduleErrors'
 import type { ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
 
@@ -70,7 +70,6 @@ export function PlanningPage() {
   const { sort } = backlogFilters(filterParams)
   const [removeTask, setRemoveTask] = useState<Task | null>(null)
   const [dateTarget, setDateTarget] = useState<DateTarget | null>(null)
-  const [removeReport, setRemoveReport] = useState('')
   const [rangeStart, setRangeStart] = useState(() => mondayOf(todayIso()))
   const rangeEnd = addDays(rangeStart, 27)
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null)
@@ -220,7 +219,10 @@ export function PlanningPage() {
       }
       await reloadPlanning()
     } catch (error) {
-      await reportMoveError(error)
+      if (plannedStartOn === null) {
+        flash.error(`${t('planning.removeResult', { ok: 0, failed: 1 })} · ${removalFailure(task, error)}`)
+        await reloadPlanning()
+      } else await reportMoveError(error)
     } finally {
       moveInFlight.current = false
       setMovingTaskId(null)
@@ -276,6 +278,13 @@ export function PlanningPage() {
     })
   }
 
+  function removalFailure(task: Task, err: unknown) {
+    const reason = err instanceof ApiError
+      ? removalErrorMessage(err, id => tasksById.get(id)?.title)
+      : t('common.unknownError')
+    return `${task.title}: ${reason}`
+  }
+
   async function clearDates(rows: Task[]) {
     if (!removeTask || moveInFlight.current) return
     const candidates = removalScope(removeTask, taskPoolQuery.data?.scheduled ?? [])
@@ -284,21 +293,17 @@ export function PlanningPage() {
     moveInFlight.current = true
     setMovingTaskId(removeTask.id)
     setRemoveTask(null)
-    setRemoveReport('')
     try {
       const failures: string[] = []
       for (const task of selected) {
         try {
           await patchTask(task.id, { planned_start_on: null })
         } catch (err) {
-          const reason = err instanceof ApiError
-            ? schedulingErrorMessage(err, id => tasksById.get(id)?.title)
-            : t('common.unknownError')
-          failures.push(task.title + ': ' + reason)
+          failures.push(removalFailure(task, err))
         }
       }
       const summary = t('planning.removeResult', { ok: selected.length - failures.length, failed: failures.length })
-      if (failures.length) setRemoveReport([summary, ...failures].join(' · '))
+      if (failures.length) flash.error([summary, ...failures].join(' · '))
       else flash.success(summary)
       await reloadPlanning()
     } finally {
@@ -325,9 +330,6 @@ export function PlanningPage() {
             <Icon className="size-4" />{t(`planning.tab.${value}`)}{value === 'schedule' && <ChevronRight className="ml-auto size-4" />}
           </button>)}</nav>}</WorkbenchPanel>
       {tab !== 'calendar' && <PageHeader title={t(tab === 'schedule' ? 'planning.tab.schedule' : 'planning.title')} description={t(tab === 'schedule' ? 'planning.scheduleIntro' : 'planning.subtitle')} />}
-      {showWeeks && removeReport && <Alert variant="error">{removeReport}
-        <Button size="sm" variant="ghost" onClick={() => setRemoveReport('')}>{t('flash.clear')}</Button>
-      </Alert>}
       {showWeeks && <>
           <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2.5">
             <div role="group" aria-label={t('planning.weekSwitcher')} className="flex items-center gap-0.5">
