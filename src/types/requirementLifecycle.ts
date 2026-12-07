@@ -44,6 +44,7 @@ export interface RequirementStatusLog {
   entries: RequirementStatusEntry[]
 }
 
+export const requirementComplexities = [1, 2, 3, 4, 5] as const
 export const requirementDifficulties = [1, 2, 3, 5, 8, 13, 21] as const
 /** Full-duration effective minutes, from start to delivery, excluding waits. */
 export interface RequirementEstimateInput {
@@ -51,9 +52,12 @@ export interface RequirementEstimateInput {
   likely: number
   pessimistic: number
   difficulty: typeof requirementDifficulties[number]
+  complexity: typeof requirementComplexities[number]
 }
 
-export type RequirementLeafEstimate = RequirementEstimateInput & { readonly expected: number }
+/** Fields used by the tracking display (a projection, not an estimate write payload). */
+export type RequirementLeafEstimate = Omit<RequirementEstimateInput, 'complexity'> & { readonly expected: number }
+export type RequirementSavedEstimate = RequirementEstimateInput & { readonly expected: number }
 export type RequirementAggregateEstimate = Omit<RequirementLeafEstimate, 'difficulty'>
 
 export interface RequirementLeafTracking {

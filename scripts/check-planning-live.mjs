@@ -1,182 +1,190 @@
-// Run only via planning_live_test.exs on a disposable DB. Real Phoenix /api/v1.
+// Invoked by fixtures/planning_live_test.exs with a disposable real Phoenix service.
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-import { chromium } from 'playwright-core'
-import { resolve } from 'node:path'
-import react from '@vitejs/plugin-react'
-import tailwindcss from '@tailwindcss/vite'
-import { createServer } from 'vite'
+import {
+  boardFor, button, chooseDate, dayFor, launchChrome, makePage, pending, planningServer, railFor, resultOf, scheduled, screenshot,
+} from './planning-browser-helpers.mjs'
 
-const [port, group, alpha, beta, a, b, c, unrelated, monday] = process.argv.slice(2)
+const [port, actual, parent, middle, split, missing, existing, closed, hidden, zero, friday, monday, tuesday, businessDay] = process.argv.slice(2)
 assert.match(port, /^\d{1,5}$/)
 const target = `http://127.0.0.1:${port}`
-const server = await createServer({ configFile: false, cacheDir: 'node_modules/.vite-planning-live', plugins: [react(), tailwindcss()],
-  resolve: { alias: { '@': resolve('src') } }, server: { host: '127.0.0.1', port: 0, hmr: false, watch: null, proxy: { '/api': { target, changeOrigin: true } } } })
-const read = async path => {
-  const res = await fetch(`${target}/api/v1/${path}`, { headers: { Authorization: 'Bearer test-actor-token' } })
-  assert.equal(res.status, 200, path)
-  return (await res.json()).data
+const server = await planningServer('planning-live', target)
+const headers = { Authorization: 'Bearer test-actor-token', 'Content-Type': 'application/json' }
+async function api(path, method = 'GET', body) {
+  const response = await fetch(`${target}/api/v1/${path}`, { headers, method, body: body && JSON.stringify(body) })
+  assert.equal(response.status, 200, `${method} ${path}`)
+  return (await response.json()).data
 }
-const dates = async () => Promise.all([a, b, c, unrelated].map(async id => {
-  const row = await read(`tasks/${id}`); assert.equal(row.status, 'open'); return row.planned_start_on
-}))
+const leaf = id => api(`requirements/${id}`)
+const byDate = (from, to) => api(`requirements?parent_id=all&scheduled_from=${from}&scheduled_to=${to}`)
+async function allocations(id, from, to) {
+  const weeks = await api(`requirement-schedule?from=${from}&to=${to}`)
+  const rows = weeks.flatMap(week => week.days.flatMap(day => day.allocations)).filter(item => item.requirement_id === id && item.day >= from && item.day <= to)
+  const listed = (await byDate(from, to)).filter(row => row.id === id)
+  assert.equal(listed.length, rows.length ? 1 : 0)
+  assert.deepEqual(listed[0]?.allocations ?? [], rows)
+  return rows.map(({ day, minutes }) => [day, minutes])
+}
+const drag = (source, target) => source.locator('[draggable="true"]').first().dragTo(target)
+
 let browser, page
 try {
   await server.listen()
-  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
-  page = await browser.newPage({ viewport: { width: 1440, height: 920 }, locale: 'en-US', reducedMotion: 'reduce' })
-  page.setDefaultTimeout(10000)
-  const dir = process.env.PLANNING_SHOTS
-  if (dir) await mkdir(dir, { recursive: true })
-  const shot = name => dir && page.screenshot({ path: join(dir, `${name}.png`), animations: 'disabled' })
-  const errors = [], writes = [], queries = []
-  page.on('pageerror', e => errors.push(e.message))
-  page.on('request', req => {
-    const url = new URL(req.url())
-    if (url.pathname === '/api/v1/requirements' && req.method() === 'GET') queries.push(url.searchParams)
-    if (url.pathname.startsWith('/api/v1/') && req.method() !== 'GET') writes.push([req.method(), url.pathname, req.postDataJSON()])
+  browser = await launchChrome()
+  page = await makePage(browser)
+  const paths = new Set(), writes = [], errors = [], queries = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (!url.pathname.startsWith('/api/v1/')) return
+    paths.add(url.pathname)
+    if (request.method() === 'GET' && url.pathname === '/api/v1/requirements') queries.push(url.searchParams)
+    if (request.method() !== 'GET') writes.push([request.method(), url.pathname, request.postDataJSON()])
   })
-  await page.routeWebSocket('**/socket/**', () => {})
-  await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
-  const base = server.resolvedUrls.local[0]
-  const rail = page.locator('#workbench-context'), board = page.locator('.planning-week-scroll')
-  const btn = (scope, name) => scope.getByRole('button', { name, exact: true })
-  const select = async (scope, label, value) => {
-    await btn(scope, label).click(); await page.getByRole('menuitemradio', { name: value, exact: true }).click()
-  }
-  const groupCard = id => rail.locator(`[data-requirement-id="${id}"]`)
-  const remove = title => btn(board, `Remove from schedule: ${title}`).first()
-  const confirm = title => btn(board, `Confirm removal from schedule: ${title}`)
+  const base = server.url
+  await page.goto(`${base}planning?project=ignored`)
+  await button(railFor(page), 'Iteration schedule').click()
+  await boardFor(page).waitFor()
+  const rail = railFor(page)
   const status = page.locator('footer').getByRole('status')
-  async function checkCancellation(view) {
-    const first = 'Check manifest', other = 'Verify totals'
-    const before = writes.length
-    await remove(first).press('Enter')
-    await confirm(first).waitFor()
-    assert.equal(await page.getByRole('dialog').count(), 0)
-    if (view === 'mobile') {
-      await confirm(first).evaluate(el => el.closest('article').scrollIntoView({ block: 'nearest', inline: 'center' }))
-    }
-    await shot(`${view}-confirm-remove`)
-    await page.keyboard.press('Escape'); await remove(first).waitFor()
-    await remove(first).click()
-    await page.getByRole('heading', { name: 'Iteration schedule', exact: true }).click()
-    await remove(first).waitFor()
-    await remove(first).click(); await remove(other).click()
-    await remove(first).waitFor(); await confirm(other).waitFor()
-    assert.equal(await board.getByRole('button', { name: /^Confirm removal/ }).count(), 1)
-    await task(first).click(); await page.getByRole('dialog').waitFor()
-    await page.keyboard.press('Escape'); await remove(other).waitFor()
-    await remove(first).click(); await btn(page, 'Next four weeks').click()
-    await task(first).waitFor({ state: 'hidden' })
-    await btn(page, 'Previous four weeks').click(); await remove(first).waitFor()
-    assert.equal(writes.length, before, `${view}: arming and cancelling never write`)
-  }
-  async function clearOne(title, id, { rejected = false, keyboard = false } = {}) {
-    const before = writes.length
-    if (keyboard) await remove(title).press('Space')
-    else await remove(title).click()
-    await confirm(title).waitFor(); assert.equal(writes.length, before)
-    if (keyboard) await confirm(title).press('Enter')
-    else await confirm(title).click()
-    if (rejected) {
-      const message = 'Removed: 0. Failed: 1. · Verify totals: Remove dependent task “Sign package” from the schedule first.'
-      await status.getByText(message, { exact: true }).waitFor()
-      assert.equal(await page.getByText(message, { exact: true }).count(), 1)
-      await remove(title).waitFor()
-    } else {
-      await task(title).waitFor({ state: 'hidden' })
-      await status.getByText('Removed: 1. Failed: 0.', { exact: true }).waitFor()
-    }
-    assert.equal((await read('tasks?live=true&scheduled=false')).some(row => row.id === id), !rejected)
-    assert.deepEqual(writes.slice(before), [['PATCH', `/api/v1/tasks/${id}`, { planned_start_on: null }]])
-  }
-  const task = title => board.getByText(title, { exact: true }).first()
-  // A legacy tab with a now-hidden condition must still open the full pending pool.
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('rinto.planning.backlog.v1') === null)
-      sessionStorage.setItem('rinto.planning.backlog.v1', 'status=cancelled')
-  })
-  await page.goto(`${base}planning?project=ignored`); await page.waitForURL('**/planning')
-  await btn(rail, 'Iteration schedule').click()
-  await task('Unrelated scheduled card').waitFor()
   const search = rail.getByRole('searchbox')
-  const pending = await read('tasks?live=true&scheduled=false')
-  assert.equal(pending.length, 4); assert.equal(new Set(pending.map(row => row.project_id)).size, 2)
-  for (const title of ['Quarterly delivery', 'Release checklist', 'Verify manifest', 'Inspect packages', 'Release audit']) await btn(rail, title).click()
-  for (const row of pending) await rail.getByText(row.title, { exact: true }).waitFor()
-  assert.equal(await rail.locator('article').count(), pending.length)
-  assert.equal(await rail.getByText('Unrelated scheduled card', { exact: true }).count(), 0)
-  await shot('desktop-all-backlog')
-  assert.equal(await btn(rail, 'Filter by status').count(), 0)
-  assert.equal(await page.evaluate(() => new URLSearchParams(sessionStorage.getItem('rinto.planning.backlog.v1')).has('status')), false)
-  await search.fill('Release'); await select(rail, 'Priority', 'P2')
-  for (const value of ['API', 'UI']) {
-    await btn(rail, 'Add label').click(); await select(rail, 'Select key', 'area'); await btn(rail, 'Select value').click()
-    await groupCard(group).waitFor()
-    const before = queries.length
-    await page.getByRole('searchbox').last().fill(value); await btn(page, value).waitFor()
-    assert.equal(queries.length, before, 'candidate text is not a committed filter')
-    await btn(page, value).click()
+
+  // 1. Read real actual + overwritten estimate, then use the no-date shortcut.
+  const actualCard = pending(page, actual)
+  for (const text of ['Actual 200m', 'Estimate 10m', 'Over estimate by 190m']) await actualCard.getByText(text, {exact: true}).waitFor()
+  await pending(page, zero).getByText('Estimate 0m', {exact: true}).waitFor()
+  await screenshot(page, 'desktop-backlog-actual-estimate')
+  let response = resultOf(page, actual, 'POST')
+  await button(actualCard, 'Auto-schedule: Review actual time').click()
+  const added = await response
+  assert.deepEqual(added.request().postDataJSON(), {})
+  const { planned_start_on: autoDay, added_count } = (await added.json()).data
+  assert.equal(added_count, 1)
+  assert.equal(autoDay, businessDay)
+  const firstWorkday = new Date(`${businessDay}T00:00:00Z`)
+  while ([0, 6].includes(firstWorkday.getUTCDay())) firstWorkday.setUTCDate(firstWorkday.getUTCDate() + 1)
+  const firstAllocation = firstWorkday.toISOString().slice(0, 10)
+  const actualBoard = scheduled(boardFor(page), actual)
+  await actualBoard.getByText('10m allocated', {exact: true}).waitFor()
+  await actualBoard.getByText('Over estimate by 190m', {exact: true}).waitFor()
+  assert.deepEqual(await allocations(actual, autoDay, firstAllocation), [[firstAllocation, 10]])
+
+  // 2/3. A parent under a name + label filter still sends the full subtree, once.
+  const group = pending(page, parent)
+  await button(group, 'Release checklist').click()
+  await pending(page, missing).getByText('Missing estimate', {exact: true}).waitFor()
+  await button(pending(page, missing), 'Auto-schedule: Inspect packages').click()
+  await status.getByText('Estimate the requirement before scheduling it.', {exact: true}).waitFor()
+  assert.equal((await leaf(missing)).planned_start_on, null)
+  await search.fill('Release checklist')
+  await button(rail, 'Add label').click()
+  await button(rail, 'Select key').click()
+  await page.getByRole('menuitemradio', { name: 'area', exact: true }).click()
+  await button(rail, 'Select value').click()
+  await button(page, 'UI').click()
+  await rail.getByText('Matched requirements · 1', {exact: true}).waitFor()
+  await pending(page, zero).waitFor({state: 'detached'})
+  await scheduled(boardFor(page), existing).waitFor()
+
+  response = resultOf(page, parent, 'POST')
+  await drag(group, dayFor(page, friday))
+  const result = (await (await response).json()).data
+  assert.deepEqual(result.added.map(row => row.requirement_id), [split])
+  assert.deepEqual(new Map(result.skipped.map(row => [row.requirement_id, row.reason])), new Map([[missing, 'unestimated'], [existing, 'already_scheduled']]))
+  const fridayCell = dayFor(page, friday)
+  const mondayCard = scheduled(dayFor(page, monday), split)
+  await mondayCard.getByText('65m allocated', {exact: true}).waitFor()
+  await fridayCell.getByText('0/20m', {exact: true}).waitFor()
+  assert.equal(await scheduled(fridayCell, split).count(), 0)
+  assert.equal((await leaf(split)).planned_start_on, friday, 'the requested start is not the actual allocation day')
+  assert.equal(await mondayCard.getByRole('link').getAttribute('href'), `/requirements/${split}`)
+  await page.getByText('Inspect packages: Missing estimate', {exact: true}).waitFor()
+  await page.getByText('Already placed: Already scheduled', {exact: true}).waitFor()
+  assert.deepEqual(await allocations(split, friday, monday), [[monday, 65]])
+  assert.deepEqual(await allocations(split, monday, monday), [[monday, 65]])
+  for (const id of [parent, middle, missing, closed, hidden]) assert.equal(await scheduled(boardFor(page), id).count(), 0)
+  await screenshot(page, 'desktop-cross-week-and-skips')
+
+  response = resultOf(page, parent, 'POST')
+  await drag(group, dayFor(page, tuesday))
+  const repeat = (await (await response).json()).data
+  assert.equal(repeat.added_count, 0)
+  assert.equal(repeat.skipped.find(row => row.requirement_id === split)?.reason, 'already_scheduled')
+  await status.getByText('Estimate the requirement before scheduling it.', {exact: true}).waitFor()
+  assert.deepEqual(await allocations(split, friday, monday), [[monday, 65]])
+  await page.reload()
+  await mondayCard.getByText('65m allocated', {exact: true}).waitFor()
+  assert.equal(await search.inputValue(), 'Release checklist')
+
+  // 4. Rejection uses the real API, not a fake error. First arm and cancel by keyboard.
+  const removeLabel = 'Remove from schedule: Verify manifest'
+  const confirmLabel = 'Confirm removal from schedule: Verify manifest'
+  const before = writes.length
+  await button(mondayCard, removeLabel).press('Enter')
+  await button(mondayCard, confirmLabel).waitFor()
+  await page.keyboard.press('Escape')
+  await button(mondayCard, removeLabel).waitFor()
+  assert.equal(writes.length, before)
+  const rejectMutation = async route => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    const clean = { ...route.request().headers() }
+    delete clean.authorization
+    return route.continue({ headers: clean })
   }
-  await search.fill(''); await groupCard(alpha).waitFor()
-  await btn(rail, 'ALL').click(); await groupCard(alpha).waitFor({ state: 'detached' }); await groupCard(group).waitFor()
-  await search.fill('does not exist'); await rail.getByText('No matching requirements.').waitFor()
-  await search.fill('Release'); await select(rail, 'Sort requirements', 'Created: newest first'); await groupCard(group).waitFor()
-  const wire = queries.findLast(query => query.has('label_ids'))
-  assert.deepEqual([wire.get('parent_id'), wire.get('name'), wire.get('priority'), wire.get('status'), wire.get('label_match'), wire.get('sort')], ['all', 'Release', '3', null, 'all', 'created'])
-  assert.equal(wire.get('label_ids').split(',').length, 2); assert(!wire.has('limit') && !wire.has('project'))
-  await rail.getByText('Matched requirements · 1', { exact: true }).waitFor()
-  await task('Unrelated scheduled card').waitFor(); await shot('desktop-backlog')
-  const crumb = btn(page.getByRole('navigation', { name: 'Workbench path' }), 'Planning')
-  await crumb.click(); await btn(rail, 'Iteration schedule').click(); assert.equal(await search.inputValue(), 'Release')
-  assert.equal(await btn(rail, 'ALL').getAttribute('aria-pressed'), 'true')
-  const week = board.locator(':scope > div > section').nth(1).locator(':scope > div').first()
-  await groupCard(group).locator(':scope > [draggable]').dragTo(week)
-  await page.getByText('Added 3 tasks to the schedule.', { exact: true }).waitFor()
-  assert.deepEqual(await dates(), [monday, monday, monday, monday]); await rail.getByText('No matching requirements.').waitFor()
-  await rail.getByText('Matched requirements · 0', { exact: true }).waitFor(); assert.equal(await groupCard(group).count(), 0)
-  await checkCancellation('desktop')
-  await clearOne('Verify totals', b, { rejected: true }); await shot('desktop-rejected')
-  assert.deepEqual(await dates(), [monday, monday, monday, monday])
-  await clearOne('Check manifest', a, { keyboard: true }); await groupCard(group).waitFor()
-  await page.reload(); await groupCard(group).waitFor(); await remove('Verify totals').waitFor()
-  assert.deepEqual(await dates(), [null, monday, monday, monday])
-  await shot('desktop-after-refresh')
-  await clearOne('Sign package', c)
-  assert.deepEqual(await dates(), [null, monday, null, monday])
-  // Return to the group on a narrow screen, schedule both pending tasks without dragging.
-  await page.setViewportSize({ width: 390, height: 844 }); await btn(page, 'Show context panel').click(); await shot('mobile-backlog')
-  const tuesdayDate = new Date(`${monday}T00:00:00Z`); tuesdayDate.setUTCDate(tuesdayDate.getUTCDate() + 1)
-  const tuesday = tuesdayDate.toISOString().slice(0, 10)
-  await btn(groupCard(group), 'Auto-schedule: Release checklist').click()
-  await page.getByText(`Scheduled 2 starting ${tuesday}.`, { exact: true }).waitFor(); await btn(page, 'Show context panel').waitFor()
-  assert.deepEqual(await dates(), [tuesday, monday, tuesday, monday])
-  await crumb.click(); await btn(rail, 'Iteration schedule').click(); assert.equal(await search.inputValue(), 'Release'); await btn(rail, 'ALL').waitFor()
-  await btn(page, 'Hide context panel').click()
-  await checkCancellation('mobile')
-  await clearOne('Verify totals', b, { rejected: true }); await shot('mobile-rejected')
-  assert.deepEqual(await dates(), [tuesday, monday, tuesday, monday])
-  await clearOne('Sign package', c); await clearOne('Verify totals', b); await clearOne('Check manifest', a)
-  await page.reload(); assert.deepEqual(await dates(), [null, null, null, monday])
-  await btn(page, 'Show context panel').click(); await btn(groupCard(group), 'Release checklist').click(); await btn(groupCard(alpha), 'Verify manifest').click()
-  await btn(groupCard(alpha), 'Choose date: Check manifest').click(); await page.locator('input[type=date]').fill(monday); await shot('mobile-date'); await btn(page.getByRole('dialog'), 'Confirm').click()
-  await task('Check manifest').waitFor(); assert.deepEqual(await dates(), [monday, null, null, monday])
-  await btn(page, 'Show context panel').click()
-  if (await btn(groupCard(group), 'Release checklist').getAttribute('aria-expanded') === 'false') await btn(groupCard(group), 'Release checklist').click()
-  if (await btn(groupCard(alpha), 'Verify manifest').getAttribute('aria-expanded') === 'false') await btn(groupCard(alpha), 'Verify manifest').click()
-  await btn(groupCard(alpha), 'Auto-schedule: Verify totals').click(); await page.getByText(`Scheduled 1 starting ${tuesday}.`, { exact: true }).waitFor()
-  assert.deepEqual(await dates(), [monday, tuesday, null, monday])
-  await btn(page, 'Show context panel').click(); await btn(rail, 'Remove area: UI').click(); await btn(rail, 'Remove area: API').waitFor()
-  assert.equal(await btn(rail, 'Remove area: UI').count(), 0); assert.equal(await search.inputValue(), 'Release')
-  await page.goto(`${base}calendar?project=ignored`); await page.waitForURL('**/planning?tab=calendar'); await page.getByRole('heading', { name: 'Work calendar', exact: true }).waitFor()
-  assert.equal(await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /Calendar/i }).count(), 0)
-  for (const id of [group, alpha, beta]) assert.equal((await read(`requirements/${id}`)).status, 'waiting_analysis')
-  assert(writes.every(([method, path, body]) => method === 'POST' && path.endsWith('/schedule') || method === 'PATCH' && Object.keys(body).join() === 'planned_start_on'))
-  assert(queries.every(query => !query.has('status')), 'Planning never sends a requirement status condition')
+  await page.route(`**/requirements/${split}/schedule`, rejectMutation)
+  response = resultOf(page, split, 'DELETE')
+  await button(mondayCard, removeLabel).click()
+  await button(mondayCard, confirmLabel).click()
+  assert.equal((await response).status(), 401)
+  await status.getByText(/Removed: 0\. Failed: 1\./).waitFor()
+  assert.deepEqual(await allocations(split, friday, monday), [[monday, 65]])
+  await page.unroute(`**/requirements/${split}/schedule`, rejectMutation)
+
+  // Move from a continuation card by date control on narrow screens.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mondayCard.scrollIntoViewIfNeeded()
+  response = resultOf(page, split, 'PATCH')
+  await chooseDate(page, mondayCard, 'Change date: Verify manifest', tuesday)
+  assert.equal((await response).status(), 200)
+  const moved = scheduled(dayFor(page, tuesday), split)
+  await moved.getByText('65m allocated', {exact: true}).waitFor()
+  await mondayCard.waitFor({state: 'detached'})
+  assert.deepEqual(await allocations(split, friday, monday), [])
+  assert.deepEqual(await allocations(split, tuesday, tuesday), [[tuesday, 65]])
+
+  const writesBeforeConfirm = writes.length
+  await button(moved, removeLabel).click()
+  await button(moved, confirmLabel).waitFor()
+  assert.equal(writes.length, writesBeforeConfirm)
+  await screenshot(page, 'mobile-confirm-remove')
+  response = resultOf(page, split, 'DELETE')
+  await button(moved, confirmLabel).click()
+  assert.equal((await response).status(), 204)
+  await moved.waitFor({state: 'detached'})
+  assert.deepEqual(writes.slice(writesBeforeConfirm), [['DELETE', `/api/v1/requirements/${split}/schedule`, null]])
+  await page.reload()
+  await button(page, 'Show context panel').click()
+  await button(group, 'Release checklist').click()
+  await button(pending(page, middle), 'Nested validation').click()
+  await pending(page, split).getByRole('link', { name: 'Verify manifest', exact: true }).waitFor()
+  assert.equal((await leaf(split)).planned_start_on, null)
+  assert.equal((await leaf(existing)).planned_start_on, tuesday)
+  assert.equal((await leaf(actual)).tracking.effective_minutes, 200)
+  await screenshot(page, 'mobile-backlog-after-refresh')
+  await api(`requirements/${missing}/estimate`, 'PUT', { optimistic: 5, likely: 5, pessimistic: 5, difficulty: 1, complexity: 1 })
+  assert.equal((await leaf(missing)).planned_start_on, null)
+  assert.deepEqual(await allocations(missing, friday, tuesday), [])
+
+  assert(paths.has('/api/v1/requirement-schedule'))
+  assert(![...paths].some(path => ['/api/v1/history', '/api/v1/schedule'].includes(path) || path.startsWith('/api/v1/tasks')))
+  assert(writes.every(([method, path, body]) => /\/requirements\/[^/]+\/schedule$/.test(path) &&
+    (method === 'DELETE' ? body === null : ['POST', 'PATCH'].includes(method) && Object.keys(body).every(key => key === 'planned_start_on'))))
+  assert(queries.every(query => query.get('parent_id') === 'all' && !query.has('status')))
   assert.deepEqual(errors, [])
-  console.log('PASS: complete unfiltered backlog across projects, all-level intersection, cross-week group drag (3), desktop/mobile inline confirmation, zero-write cancellation, single PATCH, dependency rejection (0/1), refresh, automatic first free date for group and task, narrow manual date, retained filters, old calendar; no deletes or lifecycle writes.')
+  console.log('PASS: real no-Task leaves; actual 200 / estimate 10 / overrun 190; 65m moves whole to Monday, leaving 20m free on Friday; filtered parent skips; same ID and dates in list and board; real 401, mobile reschedule and confirmed removal; no Task requests.')
 } catch (error) {
-  console.error(await page?.locator('body').innerText()); throw error
-} finally { await browser?.close(); await server.close() }
+  console.error((await page?.locator('body').innerText())?.slice(-6000))
+  throw error
+} finally {
+  await browser?.close()
+  await server.close()
+}

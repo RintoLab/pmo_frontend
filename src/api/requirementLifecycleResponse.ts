@@ -1,6 +1,6 @@
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
-import { requirementStatuses, requirementDifficulties, type RequirementLeafEstimate, type RequirementStatusEntry, type RequirementStatusLog,
+import { requirementStatuses, requirementDifficulties, requirementComplexities, type RequirementSavedEstimate, type RequirementLeafEstimate, type RequirementStatusEntry, type RequirementStatusLog,
   type RequirementTracking, type RequirementAggregateEstimate } from '@/types/requirementLifecycle'
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -43,6 +43,10 @@ function isTimeEstimate(v: unknown): v is RequirementAggregateEstimate {
 
 export function isLeafEstimate(v: unknown): v is RequirementLeafEstimate {
   return isTimeEstimate(v) && v.pessimistic <= 2147483647 && 'difficulty' in v && requirementDifficulties.some(d => d === v.difficulty)
+}
+
+export function isSavedEstimate(v: unknown): v is RequirementSavedEstimate {
+  return isLeafEstimate(v) && 'complexity' in v && requirementComplexities.some(c => c === v.complexity)
 }
 
 export function isTracking(v: unknown): v is RequirementTracking {

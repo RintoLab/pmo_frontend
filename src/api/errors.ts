@@ -33,6 +33,7 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   review_round_open: 'error.code.review_round_open',
   invalid_block_op: 'error.code.invalid_block_op',
   invalid_estimate: 'error.code.invalid_estimate',
+  schedule_no_capacity: 'error.code.schedule_no_capacity',
   invalid_difficulty: 'error.code.invalid_difficulty',
   invalid_actual: 'error.code.invalid_actual',
   nothing_to_estimate: 'error.code.nothing_to_estimate',
