@@ -2,7 +2,10 @@ import type { HabitDetail, SkillSource } from '@/api/knowledge'
 import { habitDisplayName } from './habitDisplayName'
 
 export function skillSourcePath(path: string, habitId: string) {
-  return `${path}?${new URLSearchParams({ source: habitId })}`
+  const [pathname, search] = path.split('?')
+  const params = new URLSearchParams(search)
+  params.set('source', habitId)
+  return `${pathname}?${params}`
 }
 
 export function skillSourceVersions(source: SkillSource, habit: HabitDetail) {
