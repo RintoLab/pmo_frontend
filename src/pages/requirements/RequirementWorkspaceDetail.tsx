@@ -19,7 +19,7 @@ import type { Project } from '@/types/api'
 import type { OpenRequirement } from './requirementWorkspaceLocation'
 import { requirementUpdatedTime } from './requirementUpdatedTime'
 import { RequirementDocumentReader } from './RequirementDocumentReader'
-import { menuRow, RequirementMenuGroup } from './RequirementMenuGroup'
+import { menuRow, MenuSectionLabel, RequirementMenuGroup } from './RequirementMenuGroup'
 import { RequirementMulticaIssues } from './RequirementMulticaIssues'
 import { RequirementsTabContent } from './RequirementsTab'
 import { useDirectRequirements } from './useDirectRequirements'
@@ -69,11 +69,12 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
     } else heading.current?.focus({ preventScroll: true })
   }
   function entry(name: string, next: Section, active: boolean, detail?: ReactNode) {
+    const viewEntry = next === 'children' || next === 'history'
     return <button type="button" aria-current={active ? 'page' : undefined} onClick={() => select(next)}
       className={menuRow}>
-      <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{viewEntry ? <MenuSectionLabel>{name}</MenuSectionLabel> : name}</span>
       <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">{detail}
-        {next === 'children' || next === 'history' ? <ChevronRight aria-hidden className="size-3.5" /> : null}
+        {viewEntry ? <ChevronRight aria-hidden className="size-3.5" /> : null}
       </span>
     </button>
   }
@@ -87,9 +88,9 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
     ]} />
     <WorkbenchPanel>
       <div className="p-3 font-[family-name:var(--ui)]">
-        <h2 className="mb-2 font-[family-name:var(--ui)] text-base font-semibold text-heading [overflow-wrap:anywhere]">{requirement.title}</h2>
-        <section className="space-y-2">
-          <div className="flex items-center justify-between gap-1"><h3 className="font-[family-name:var(--ui)] text-[13px] font-medium">{t('requirements.workbench.basic')}</h3>
+        <h2 className="mb-3 px-2 font-[family-name:var(--ui)] text-base font-semibold text-heading [overflow-wrap:anywhere]">{requirement.title}</h2>
+        <section className="space-y-2 pl-2">
+          <div className="flex items-center justify-between gap-1"><h3 className="text-sm"><MenuSectionLabel>{t('requirements.workbench.basic')}</MenuSectionLabel></h3>
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums">
               <RequirementPriorityLabel priority={requirement.priority} />
               {requirement.tracking.kind === 'leaf' && requirement.tracking.estimate ? <>
@@ -102,16 +103,21 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
           <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
           <p className="flex justify-between gap-1 text-xs text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at} title={formatDateTime(requirement.updated_at, locale)}>{requirementUpdatedTime(requirement.updated_at, locale)}</time></p>
         </section>
-        <Button size="sm" className="my-2 min-h-8 max-[640px]:min-h-11 font-normal aria-[current=page]:border-primary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary"
-          aria-current={section === 'manage' ? 'page' : undefined} onClick={() => select('manage')}>{t('requirements.workbench.manage')}</Button>
+        <Button size="sm" className="my-2 min-h-8 max-[640px]:min-h-11 pl-[7px] aria-[current=page]:border-primary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary"
+          aria-current={section === 'manage' ? 'page' : undefined} onClick={() => select('manage')}><MenuSectionLabel>{t('requirements.workbench.manage')}</MenuSectionLabel></Button>
         <nav aria-label={t('requirements.workbench.sections')} className="border-t border-border pt-2 [&>*+*]:mt-2 [&>*+*]:border-t [&>*+*]:border-border [&>*+*]:pt-2">
           <RequirementMenuGroup title={t('requirements.workbench.ownedDocs')} count={owned.length} empty={t('requirements.workbench.emptyDocs')}>
             {owned.map(d => <li key={d.id}>{entry(documentTitle(d), { documentId: d.id }, selectedDoc?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}
           </RequirementMenuGroup>
           <div>{entry(t('requirements.children.title'), 'children', section === 'children', childProgress)}</div>
           <RequirementMulticaIssues inNavigation issues={requirement.multica_issues ?? []} />
-          {references.error ? <div><Alert variant="error" title={t('requirements.refs.title')}><p className="mb-1 break-words text-xs">{references.error.summary}</p><Button className="min-h-8 max-[640px]:min-h-11" onClick={() => void references.reload()}>{t('common.retry')}</Button></Alert></div>
-            : references.status === 'loading' ? <p role="status">{t('requirements.refs.loading')}</p>
+          {references.error || references.status === 'loading' ? <section>
+            <h3 className="px-2 text-sm"><MenuSectionLabel>{t('requirements.refs.title')}</MenuSectionLabel></h3>
+            {references.error ? <div role="alert" className="ml-2 mt-1 rounded border border-destructive/25 bg-destructive-soft p-2 text-destructive">
+              <p className="mb-1 break-words text-xs">{references.error.summary}</p>
+              <Button className="min-h-8 max-[640px]:min-h-11" onClick={() => void references.reload()}>{t('common.retry')}</Button>
+            </div> : <p role="status" className="pl-4 text-xs text-muted-foreground">{t('requirements.refs.loading')}</p>}
+          </section>
             : targets.length ? <RequirementMenuGroup title={t('requirements.refs.title')} count={targets.length}>
               {targets.map(d => <li key={d.id}>{entry(d.title, { referenceId: d.id }, reference?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}
             </RequirementMenuGroup> : null}

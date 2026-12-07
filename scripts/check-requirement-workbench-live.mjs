@@ -135,6 +135,22 @@ try {
     const nav = rail.getByRole('navigation', { name: '需求目录' })
     const open = async () => { if (width === 390) await page.getByRole('button', { name: '显示上下文面板' }).click() }
     const shot = state => dir && page.screenshot({ path: join(dir, `rinto-195-menu-${width}-${state}.png`) })
+    async function checkHeadingColumn(names) {
+      // Measure glyph runs, not row boxes: extra button borders or padding can move only the text.
+      const measure = locator => locator.evaluate(el => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const style = getComputedStyle(el)
+        return { x: range.getBoundingClientRect().x, size: parseFloat(style.fontSize), weight: Number(style.fontWeight) }
+      })
+      const title = await measure(rail.getByRole('heading', { level: 2 }))
+      for (const name of names) {
+        const label = await measure(rail.getByText(name, { exact: true }))
+        assert.ok(Math.abs(title.x - label.x) < 1, `${name}: text starts at ${label.x}, expected ${title.x}`)
+        assert.ok(label.weight >= 700 && label.size >= 14 && label.size < title.size, `${name}: section emphasis`)
+      }
+    }
+    const sections = ['基础信息', '管理需求', '本需求文档', '子需求', '关联 Multica 议题', '文档中引用', '状态记录']
     const refsUrl = id => `/api/v1/requirements/${id}/document-references`
     const visit = async (id, status) => {
       const response = page.waitForResponse(r => new URL(r.url()).pathname === refsUrl(id) && r.status() === status)
@@ -159,12 +175,15 @@ try {
       assert.ok((await row.boundingBox()).height >= (width === 390 ? 44 : 32))
     }
     assert.ok(await longRow.evaluate(el => el.scrollWidth <= el.clientWidth))
+    await checkHeadingColumn(sections)
+    assert.ok((await longRow.locator('span').first().boundingBox()).x > (await rail.getByText('本需求文档', { exact: true }).boundingBox()).x)
     await shot('selected')
     await visit(branch, 200)
     await nav.getByText('暂无所属文档', { exact: true }).waitFor()
     await nav.getByText('暂无关联议题', { exact: true }).waitFor()
     assert.deepEqual(await nav.getByRole('heading', { level: 3 }).allTextContents(), ['本需求文档 0', '关联 Multica 议题 0'])
     await nav.getByRole('button', { name: /子需求.*0 \/ 1/ }).waitFor()
+    await checkHeadingColumn(sections.filter(name => name !== '文档中引用'))
     await shot('empty')
 
     // Exercise a real Phoenix 401 for the reference read only; the other reads stay authenticated.
@@ -173,7 +192,9 @@ try {
     await visit(leaf, 401)
     const retry = nav.getByRole('alert').getByRole('button', { name: '重试' })
     await retry.waitFor()
-    assert.equal(await nav.getByRole('heading', { name: /文档中引用/ }).count(), 0)
+    await nav.getByRole('heading', { name: '文档中引用', exact: true }).waitFor()
+    assert.equal(await nav.getByRole('heading', { name: /文档中引用.*\d/ }).count(), 0)
+    await checkHeadingColumn(sections)
     await shot('error')
     await page.unroute(pattern)
     await retry.click()
