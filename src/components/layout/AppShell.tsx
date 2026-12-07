@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Bell, BookOpen, CalendarDays, ClipboardList, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
+import { Bell, BookOpen, ClipboardList, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
@@ -20,7 +20,6 @@ const destinations = [
   { to: '/documents', label: 'nav.documents', icon: Files },
   { to: '/habits', label: 'knowledge.library', icon: BookOpen },
   { to: '/planning', label: 'nav.planning', icon: PanelsTopLeft },
-  { to: '/calendar', label: 'nav.calendar', icon: CalendarDays },
   { to: '/conversations', label: 'nav.sessions', icon: MessagesSquare },
   { to: '/notifications', label: 'nav.notifications', icon: Bell },
 ] as const
@@ -85,6 +84,11 @@ export function AppShell() {
     if (narrow) setDrawerPath(pathname)
   }, [narrow, pathname])
 
+  const showPanel = useCallback(() => {
+    if (narrow) showMobilePanel()
+    else setDesktopPreference(true)
+  }, [narrow, showMobilePanel])
+
   const dismissMobilePanel = useCallback(() => {
     if (!mobileOpen) return
     setDrawerPath(null)
@@ -124,7 +128,7 @@ export function AppShell() {
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
             <WorkbenchContext value={{
-              panel, setHasPanel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, showMobilePanel, dismissMobilePanel,
+              panel, setHasPanel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, showPanel, showMobilePanel, dismissMobilePanel,
             }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">

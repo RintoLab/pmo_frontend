@@ -8,8 +8,8 @@ import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { assetPath, bundleError, encodeBundle, validPath } from './prototypeBundle'
 
-export function PrototypeUpload({ book, saved, onClose, onSaved }: {
-  book: string; saved?: PrototypeSummary; onClose: () => void; onSaved: (item: PrototypeSummary) => void
+export function PrototypeUpload({ book, saved, onClose, onCloseAutoFocus, onSaved }: {
+  book: string; saved?: PrototypeSummary; onClose: () => void; onCloseAutoFocus?: (event: Event) => void; onSaved: (item: PrototypeSummary) => void
 }) {
   const t = useT()
   const [title, setTitle] = useState('')
@@ -40,7 +40,7 @@ export function PrototypeUpload({ book, saved, onClose, onSaved }: {
     finally { if (mounted.current) setBusy(false) }
   }
 
-  return <Modal open title={t(saved ? 'prototypes.append' : 'prototypes.new')} onClose={() => { if (!busy) onClose() }}>
+  return <Modal open title={t(saved ? 'prototypes.append' : 'prototypes.new')} onClose={() => { if (!busy) onClose() }} onCloseAutoFocus={onCloseAutoFocus}>
     <form className="flex flex-col gap-4" onSubmit={submit}>
       {!saved && <Field label={t('prototypes.name')}><TextInput required maxLength={255} value={title} disabled={busy} onChange={e => setTitle(e.target.value)} /></Field>}
       <p className="text-sm text-muted-foreground">{t('prototypes.bundleHint')}</p>

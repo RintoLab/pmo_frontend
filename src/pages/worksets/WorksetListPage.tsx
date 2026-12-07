@@ -1,7 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Archive, CheckCircle2, Circle, Layers, List, Plus, Search } from 'lucide-react'
+import { Layers, Plus } from 'lucide-react'
 import { createWorkset, listWorksets } from '@/api/worksets'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
@@ -10,6 +9,7 @@ import { MarkdownSummary } from '@/components/docs/MarkdownContent'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
@@ -30,7 +30,9 @@ export function WorksetListPage() {
   const query = useAsync(async (signal) => (await listWorksets({ status: status === 'all' ? undefined : status, q, archived }, signal)).data, [status, q, archived])
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [focusRequest, setFocusRequest] = useState(0)
   const search = useRef<HTMLInputElement>(null)
+  const showPanel = workbench?.showPanel
   const createButton = useRef<HTMLButtonElement>(null)
   const resultCount = query.status === 'success' ? t('worksets.results', { n: query.data.length }) : null
 
@@ -39,11 +41,17 @@ export function WorksetListPage() {
       if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'k') return
       if (document.querySelector('[data-slot="dialog-content"][data-state="open"], [role="menu"][data-state="open"]')) return
       event.preventDefault()
-      search.current?.focus()
+      showPanel?.()
+      setFocusRequest((request) => request + 1)
     }
     window.addEventListener('keydown', focusSearch)
     return () => window.removeEventListener('keydown', focusSearch)
-  }, [])
+  }, [showPanel])
+
+  // After the shell opens the panel (and focuses the drawer on narrow screens).
+  useEffect(() => {
+    if (focusRequest) search.current?.focus()
+  }, [focusRequest])
 
   function filter(key: string, value: string) {
     setParams((current) => {
@@ -51,49 +59,42 @@ export function WorksetListPage() {
       if (value) next.set(key, value); else next.delete(key)
       return next
     }, { replace: true })
-    if (key !== 'q') workbench?.dismissMobilePanel()
   }
 
-  const filters = <div className="flex flex-col gap-3 px-2 py-3">
-    <div role="group" aria-label={t('worksets.status')}>
-      <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.status')}</p>
-      {[
-        { value: 'open', label: t('worksets.status.open'), icon: Circle },
-        { value: 'completed', label: t('worksets.status.completed'), icon: CheckCircle2 },
-        { value: 'all', label: t('worksets.allStatuses'), icon: Layers },
-      ].map(({ value, label, icon: Icon }) => <button key={value} type="button" className="workbench-filter" aria-pressed={status === value}
-        onClick={() => filter('status', value === 'open' ? '' : value)}><Icon aria-hidden />{label}</button>)}
-    </div>
-    <div role="group" aria-label={t('worksets.scope')}>
-      <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.scope')}</p>
-      <button type="button" className="workbench-filter" aria-pressed={!archived} onClick={() => filter('archived', '')}><Layers aria-hidden />{t('worksets.active')}</button>
-      <button type="button" className="workbench-filter" aria-pressed={archived} onClick={() => filter('archived', 'true')}><Archive aria-hidden />{t('worksets.archived')}</button>
-    </div>
+  const statusOptions = [
+    { value: 'open', label: t('worksets.status.open') },
+    { value: 'completed', label: t('worksets.status.completed') },
+    { value: 'all', label: t('worksets.allStatuses') },
+  ]
+  const scopeOptions = [
+    { value: 'active', label: t('worksets.active') },
+    { value: 'archived', label: t('worksets.archived') },
+  ]
+  const scope = archived ? 'archived' : 'active'
+  const controlClass = 'min-w-0 min-h-8 max-[640px]:min-h-11'
+  const filters = <div className="workset-context grid grid-cols-[4.5em_minmax(0,1fr)] items-center gap-x-2 gap-y-2 p-3 text-xs">
+    <label htmlFor="workset-keyword">{t('worksets.keyword')}</label>
+    <Input id="workset-keyword" ref={search} className={controlClass} type="search" placeholder={t('worksets.search')}
+      aria-keyshortcuts="Control+K Meta+K" value={q} onChange={(e) => filter('q', e.target.value)} />
+    <span aria-hidden>{t('worksets.status')}</span>
+    <Select className={controlClass} aria-label={`${t('worksets.status')}: ${statusOptions.find((option) => option.value === status)?.label}`}
+      value={status} options={statusOptions} onValueChange={(value) => filter('status', value === 'open' ? '' : value)} />
+    <span aria-hidden>{t('worksets.scope')}</span>
+    <Select className={controlClass} aria-label={`${t('worksets.scope')}: ${t(archived ? 'worksets.archived' : 'worksets.active')}`}
+      value={scope} options={scopeOptions} onValueChange={(value) => filter('archived', value === 'archived' ? 'true' : '')} />
   </div>
 
   return <div className="workset-workbench">
-    <header className="flex min-h-[75px] items-center gap-2 px-2.5 py-2 min-[641px]:px-4">
-      <div className="min-w-0 flex-1">
-        <div className="mb-0.5 truncate font-mono text-[10px] uppercase text-muted-foreground">Rinto PMO / worksets</div>
-        <h1 className="font-sans text-lg">{t('worksets.title')}</h1>
-        <p className="truncate text-xs text-muted-foreground" title={t('worksets.subtitle')}>{t('worksets.subtitle')}</p>
+    <WorkbenchPanel>{filters}</WorkbenchPanel>
+    <header className="flex min-h-[56px] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-2.5 py-2 min-[641px]:px-4">
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h1 className="font-sans text-lg font-semibold">{t('worksets.title')}</h1>
+        <span role="status" className="text-xs text-muted-foreground">{resultCount}</span>
       </div>
       <Button ref={createButton} variant="primary" className="max-[640px]:size-11" aria-label={t('worksets.new')} title={t('worksets.new')} onClick={() => setCreating(true)}>
         <Plus aria-hidden className="size-3.5" /><span className="hidden min-[641px]:inline">{t('worksets.new')}</span>
       </Button>
     </header>
-    <WorkbenchPanel>{filters}</WorkbenchPanel>
-    {workbench?.status && createPortal(resultCount, workbench.status)}
-    <div className="flex min-h-[42px] items-center justify-between gap-3 border-y border-border bg-card px-2.5 min-[641px]:px-4">
-      <div className="relative w-full max-w-[360px]">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input ref={search} className="bg-background pl-7 min-[901px]:pr-[74px]" type="search" aria-label={t('worksets.search')} placeholder={t('worksets.search')} value={q} onChange={(e) => filter('q', e.target.value)} />
-        <kbd aria-hidden className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded-[3px] border border-border px-1 font-mono text-[10px] text-muted-foreground min-[901px]:inline">⌘/Ctrl K</kbd>
-      </div>
-      <span role="status" className="sr-only shrink-0 items-center gap-2 text-xs text-muted-foreground min-[641px]:not-sr-only min-[641px]:flex">
-        {resultCount && <><List aria-hidden className="size-3.5" />{resultCount}</>}
-      </span>
-    </div>
     {query.error ? <Alert className="m-3" variant="error">{query.error.summary}<Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert> : null}
     {query.status === 'loading' ? <div className="p-4"><Spinner /></div> : null}
     {query.status === 'success' && query.data.length === 0 ? <p className="p-4 text-muted-foreground">{t('worksets.empty')}</p> : null}

@@ -4,9 +4,8 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
-  GanttChart,
+  CalendarDays,
   LayoutDashboard,
-  LayoutGrid,
   RotateCcw,
 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
@@ -20,58 +19,58 @@ import {
 import { listRequirementOverview, scheduleRequirement } from '@/api/requirements'
 import { listProjects } from '@/api/projects'
 import { PageHeader } from '@/components/PageHeader'
-import { TaskBoard } from '@/components/board/TaskBoard'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
-import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import { CalibrationPanel } from '@/components/planning/CalibrationPanel'
-import { PlanningGanttPanel } from '@/components/planning/PlanningGanttPanel'
+import { CalendarPage } from '@/pages/calendar/CalendarPage'
+import { BacklogPanel } from '@/components/planning/BacklogPanel'
+import { backlogFilters, loadBacklogFilters, saveBacklogFilters } from '@/components/planning/backlogFilters'
+import { PlanningActions, removalScope, type DateTarget } from '@/components/planning/planningActions'
+import { DateDialog, RemoveDialog } from '@/components/planning/PlanningDialogs'
+import type { RequirementOverview } from '@/types/requirements'
 import { ScheduleBoard } from '@/components/planning/ScheduleBoard'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useFlash } from '@/components/ui/flashContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useSearchParamOverlay } from '@/hooks/useSearchParamOverlay'
 import { useI18n } from '@/i18n/context'
-import { taskDetailCard, tasksToBoard } from '@/lib/boardFromTasks'
-import { cn } from '@/lib/utils'
+import { taskDetailCard } from '@/lib/boardFromTasks'
 import {
   addDays,
   formatWeekRange,
   mondayOf,
   todayIso,
 } from '@/lib/date'
+import { readFirstAvailableDay } from '@/api/planningAvailability'
 import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import type { ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
 
 const PLANNING_MENU = [
-  { value: 'board', icon: LayoutGrid },
-  { value: 'gantt', icon: GanttChart },
   { value: 'schedule', icon: LayoutDashboard },
+  { value: 'calendar', icon: CalendarDays },
   { value: 'calibration', icon: BarChart3 },
 ] as const
-type PlanningTab = (typeof PLANNING_MENU)[number]['value']
-const TASK_PARAM = 'task'
+const AUTO = Symbol('first available date')
 
-function planningTab(value: string | null): PlanningTab {
-  return value && PLANNING_MENU.some((item) => item.value === value)
-    ? (value as PlanningTab)
-    : 'board'
-}
+const TASK_PARAM = 'task'
+const emptyRequirements: RequirementOverview[] = []
 
 export function PlanningPage() {
   const { t, locale } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const [params, setParams] = useSearchParams()
-  const tab = planningTab(params.get('tab'))
-  const rawProjectFilter = params.get('project') ?? ''
-  const { revision } = useRequirementCards()
+  const tab = PLANNING_MENU.find(item => item.value === params.get('tab'))?.value ?? 'menu'
+  const showWeeks = tab === 'schedule' || tab === 'menu'
+  const [filterParams, setFilterParams] = useState(loadBacklogFilters)
+  const { sort } = backlogFilters(filterParams)
+  const [removeTask, setRemoveTask] = useState<Task | null>(null)
+  const [dateTarget, setDateTarget] = useState<DateTarget | null>(null)
+  const [removeReport, setRemoveReport] = useState('')
   const [rangeStart, setRangeStart] = useState(() => mondayOf(todayIso()))
   const rangeEnd = addDays(rangeStart, 27)
   const [movingTaskId, setMovingTaskId] = useState<string | null>(null)
@@ -80,19 +79,19 @@ export function PlanningPage() {
 
   const scheduleQuery = useAsync(
     async (signal) => {
-      if (tab !== 'schedule') return { weeks: [], history: [] }
+      if (!showWeeks) return { weeks: [], history: [] }
       const [schedule, history] = await Promise.all([
         getSchedule({ from: rangeStart, to: rangeEnd }, signal),
         getHistory({ from: rangeStart, to: rangeEnd }, signal),
       ])
       return { weeks: schedule.data, history: history.data }
     },
-    [tab, rangeStart, rangeEnd],
+    [showWeeks, rangeStart, rangeEnd],
   )
   const taskPoolQuery = useAsync(
     async (signal) => {
-      if (tab !== 'schedule') {
-        return { backlog: [], allBacklogRows: [], scheduled: [], unestimated: [] }
+      if (!showWeeks) {
+        return { backlog: [], scheduled: [], unestimated: [] }
       }
       const [backlog, scheduled] = await Promise.all([
         listTasks({ live: true, scheduled: false, sort: 'plan' }, signal),
@@ -100,54 +99,38 @@ export function PlanningPage() {
       ])
       return {
         backlog: backlog.data,
-        allBacklogRows: backlog.data,
         scheduled: scheduled.data,
         unestimated: scheduled.data.filter((task) => task.estimate === null),
       }
     },
-    [tab],
+    [showWeeks],
   )
   const requirementsQuery = useAsync(
-    async (signal) => tab === 'schedule'
-      ? (await listRequirementOverview(signal, 'priority', 'all')).data
-      : [],
-    [tab],
+    async (signal) => showWeeks ? (await listRequirementOverview(signal, sort, 'all')).data : [],
+    [showWeeks, sort],
   )
   const calendarQuery = useAsync(
     async (signal) =>
-      tab === 'schedule'
+      showWeeks
         ? listCalendarDays({ from: rangeStart, to: rangeEnd }, signal)
         : { data: [], imports: [] },
-    [tab, rangeStart, rangeEnd],
+    [showWeeks, rangeStart, rangeEnd],
   )
   const projectsQuery = useAsync(
     async (signal) => (await listProjects(signal)).data,
     [],
   )
 
-  const projects = projectsQuery.data ?? []
-  const projectFilter = projects.find((project) =>
-    project.id === rawProjectFilter || project.slug === rawProjectFilter,
-  )?.id ?? rawProjectFilter
-  const boardQuery = useAsync(
-    async (signal) => tab === 'board' ? (await listTasks({}, signal)).data : [],
-    [tab, revision],
-  )
-  const boardTasks = useMemo(() => boardQuery.data ?? [], [boardQuery.data])
-  const board = useMemo(() => tasksToBoard(
-    projectFilter ? boardTasks.filter((task) => task.project_id === projectFilter) : boardTasks,
-  ), [boardTasks, projectFilter])
-
   const weeks = useMemo(() => scheduleQuery.data?.weeks ?? [], [scheduleQuery.data])
   const history = useMemo(() => scheduleQuery.data?.history ?? [], [scheduleQuery.data])
   const allTasks = useMemo(
     () => collectTasks(
       weeks,
-      [...(taskPoolQuery.data?.allBacklogRows ?? []), ...boardTasks],
+      taskPoolQuery.data?.backlog ?? [],
       taskPoolQuery.data?.scheduled ?? [],
       history.map((record) => record.task),
     ),
-    [weeks, taskPoolQuery.data, history, boardTasks],
+    [weeks, taskPoolQuery.data, history],
   )
   const tasksById = useMemo(
     () => new Map(allTasks.map((task) => [task.id, task])),
@@ -185,7 +168,7 @@ export function PlanningPage() {
   const selectedCard = selectedTaskId ? cardsById.get(selectedTaskId) ?? null : null
 
   async function reloadPlanning() {
-    await Promise.all([scheduleQuery.reload(), taskPoolQuery.reload(), requirementsQuery.reload(), boardQuery.reload()])
+    await Promise.all([scheduleQuery.reload(), taskPoolQuery.reload(), requirementsQuery.reload()])
   }
 
   async function reportMoveError(error: unknown) {
@@ -207,14 +190,34 @@ export function PlanningPage() {
     await reloadPlanning()
   }
 
-  async function moveTask(taskId: string, plannedStartOn: string | null) {
+  function revealAutoDate(day: string) {
+    if (day < rangeStart || day > rangeEnd) setRangeStart(mondayOf(day))
+    workbench?.dismissMobilePanel()
+  }
+
+  async function moveTask(taskId: string, plannedStartOn: string | null | typeof AUTO) {
     if (moveInFlight.current) return
     const task = tasksById.get(taskId)
     if (!task || task.status === 'done' || task.status === 'cancelled') return
     moveInFlight.current = true
     setMovingTaskId(taskId)
     try {
-      await patchTask(taskId, { planned_start_on: plannedStartOn })
+      const day = plannedStartOn === AUTO ? await readFirstAvailableDay() : plannedStartOn
+      if (plannedStartOn === AUTO) {
+        if (!day) { flash.info(t('planning.noSpace')); return }
+        // A stale Backlog card is not permission to reschedule an already moved task.
+        const current = (await getTask(taskId)).data
+        if (current.planned_start_on || current.status === 'done' || current.status === 'cancelled') {
+          flash.info(t('planning.noLongerPending'))
+          await reloadPlanning()
+          return
+        }
+      }
+      await patchTask(taskId, { planned_start_on: day })
+      if (plannedStartOn === AUTO && day) {
+        revealAutoDate(day)
+        flash.success(t('planning.autoAdded', { n: 1, date: day }))
+      }
       await reloadPlanning()
     } catch (error) {
       await reportMoveError(error)
@@ -224,15 +227,20 @@ export function PlanningPage() {
     }
   }
 
-  async function addRequirement(requirementId: string, plannedStartOn: string) {
+  async function addRequirement(requirementId: string, plannedStartOn: string | typeof AUTO) {
     if (moveInFlight.current) return
     moveInFlight.current = true
     setMovingRequirementId(requirementId)
     try {
-      const { data } = await scheduleRequirement(requirementId, plannedStartOn)
+      const day = plannedStartOn === AUTO ? await readFirstAvailableDay() : plannedStartOn
+      if (!day) { flash.info(t('planning.noSpace')); return }
+      const { data } = await scheduleRequirement(requirementId, day)
       await reloadPlanning()
       if (data.tasks.length === 0) flash.info(t('planning.requirementNoTasks'))
-      else flash.success(t('planning.requirementAdded', { n: data.tasks.length }))
+      else if (plannedStartOn === AUTO) {
+        revealAutoDate(day)
+        flash.success(t('planning.autoAdded', { n: data.tasks.length, date: day }))
+      } else flash.success(t('planning.requirementAdded', { n: data.tasks.length }))
     } catch (error) {
       await reportMoveError(error)
     } finally {
@@ -243,7 +251,7 @@ export function PlanningPage() {
 
   const taskPoolHasRows = Boolean(
     taskPoolQuery.data &&
-      (taskPoolQuery.data.allBacklogRows.length > 0 ||
+      (taskPoolQuery.data.backlog.length > 0 ||
         taskPoolQuery.data.scheduled.length > 0),
   )
   const loadingSchedule =
@@ -255,87 +263,72 @@ export function PlanningPage() {
       ? taskPoolQuery.error
       : null
 
-  function changeProject(projectId: string) {
-    setParams((previous) => {
+  function navigate(value: typeof tab) {
+    if (value === 'menu') workbench?.showPanel()
+    else if (value !== 'schedule') workbench?.dismissMobilePanel()
+    setParams(previous => {
       const next = new URLSearchParams(previous)
-      if (projectId) next.set('project', projectId)
-      else next.delete('project')
+      if (value === 'menu') next.delete('tab')
+      else next.set('tab', value)
       next.delete(TASK_PARAM)
+      next.delete('project')
       return next
     })
   }
 
+  async function clearDates(rows: Task[]) {
+    if (!removeTask || moveInFlight.current) return
+    const candidates = removalScope(removeTask, taskPoolQuery.data?.scheduled ?? [])
+    const selected = candidates.filter(task => rows.some(row => row.id === task.id))
+    if (!selected.length) return
+    moveInFlight.current = true
+    setMovingTaskId(removeTask.id)
+    setRemoveTask(null)
+    setRemoveReport('')
+    try {
+      const failures: string[] = []
+      for (const task of selected) {
+        try {
+          await patchTask(task.id, { planned_start_on: null })
+        } catch (err) {
+          const reason = err instanceof ApiError
+            ? schedulingErrorMessage(err, id => tasksById.get(id)?.title)
+            : t('common.unknownError')
+          failures.push(task.title + ': ' + reason)
+        }
+      }
+      const summary = t('planning.removeResult', { ok: selected.length - failures.length, failed: failures.length })
+      if (failures.length) setRemoveReport([summary, ...failures].join(' · '))
+      else flash.success(summary)
+      await reloadPlanning()
+    } finally {
+      moveInFlight.current = false
+      setMovingTaskId(null)
+    }
+  }
+
+  const busy = !!(movingTaskId || movingRequirementId)
   return (
-    <div className={cn('flex min-w-0 flex-col', tab === 'board' ? 'min-h-0 flex-1' : 'shrink-0 pb-8')}>
-      <WorkbenchLocation ancestors={[{ label: t('nav.planning'), to: '/planning' }]} current={t(`planning.tab.${tab}`)} />
-      <div className="shrink-0 border-b border-border pb-3">
-        <PageHeader title={t('planning.title')} description={t('planning.subtitle')} />
-      </div>
-
-      <Tabs
-        value={tab}
-        orientation="vertical"
-        activationMode="manual"
-        className={cn('gap-2.5 pt-3', tab === 'board' && 'min-h-0 flex-1')}
-        onValueChange={(value) => {
-          workbench?.dismissMobilePanel()
-          setParams((previous) => {
-            const next = new URLSearchParams(previous)
-            if (value === 'board') next.delete('tab')
-            else next.set('tab', value)
-            next.delete(TASK_PARAM)
-            return next
-          })
-        }}
-      >
-        <WorkbenchPanel>
-          <TabsList variant="menu" aria-label={t('planning.tabsAria')}>
-            {PLANNING_MENU.map(({ value, icon: Icon }) => <TabsTrigger key={value} value={value} variant="menu">
-              <Icon aria-hidden />{t(`planning.tab.${value}`)}
-            </TabsTrigger>)}
-          </TabsList>
-          {tab !== 'schedule' && (
-            <div className="space-y-1.5 border-t border-border p-2">
-              <p className="text-[11px] font-semibold text-muted-foreground">{t('planning.projectFilter')}</p>
-              <Select
-                aria-label={t('planning.projectFilter')}
-                value={projectFilter}
-                placeholder={t('planning.allProjects')}
-                options={[
-                  { value: '', label: t('planning.allProjects') },
-                  ...projects.map((project) => ({ value: project.id, label: project.name })),
-                ]}
-                onValueChange={(value) => {
-                  workbench?.dismissMobilePanel()
-                  changeProject(value)
-                }}
-              />
-            </div>
-          )}
-        </WorkbenchPanel>
-
-        <TabsContent value="board" className="min-h-0 flex-1 data-[state=active]:flex data-[state=active]:flex-col">
-          {boardQuery.error ? (
-            <Alert variant="error" title={t('planning.tasksLoadFailed')}>
-              {boardQuery.error.summary}
-              <Button size="sm" className="mt-2" onClick={() => void boardQuery.reload()}>
-                {t('common.retry')}
-              </Button>
-            </Alert>
-          ) : null}
-          {boardQuery.status === 'loading' && !boardQuery.data ? <Spinner /> : (
-            <TaskBoard
-              board={board}
-              embedded
-              fillHeight
-              className="flex-1"
-              projectNames={projectFilter ? undefined : projectNames}
-              onOpenCard={openTask}
-            />
-          )}
-        </TabsContent>
-
-        <TabsContent value="schedule" className="data-[state=active]:flex data-[state=active]:flex-col gap-2.5">
+    <PlanningActions value={{ busy, chooseDate: setDateTarget, remove: setRemoveTask, autoPlace: target => {
+      if (target.kind === 'task') void moveTask(target.id, AUTO)
+      else void addRequirement(target.id, AUTO)
+    } }}>
+    <div className="flex min-w-0 flex-col gap-3 pb-8">
+      <WorkbenchLocation ancestors={[{ label: t('nav.planning'), onSelect: () => navigate('menu') }]} current={t(tab === 'menu' ? 'planning.menu' : `planning.tab.${tab}`)} />
+      <WorkbenchPanel>{tab === 'schedule' ? <BacklogPanel params={filterParams} change={next => { setFilterParams(next); saveBacklogFilters(next) }}
+        tasks={taskPoolQuery.data?.backlog ?? []} requirements={requirementsQuery.data ?? emptyRequirements} projectNames={projectNames}
+        busy={busy} movingTaskId={movingTaskId} movingRequirementId={movingRequirementId}
+        loading={(!taskPoolQuery.data && taskPoolQuery.status === 'loading') || (!requirementsQuery.data && requirementsQuery.status === 'loading')} error={taskPoolQuery.error?.summary ?? requirementsQuery.error?.summary}
+        reload={() => void reloadPlanning()} onOpenTask={id => { workbench?.dismissMobilePanel(); openTask(id) }} onReturn={id => void moveTask(id, null)} />
+        : <nav aria-label={t('planning.tabsAria')} className="grid gap-1 p-2">{PLANNING_MENU.map(({ value, icon: Icon }) =>
+          <button type="button" key={value} aria-current={tab === value ? 'page' : undefined} className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-muted aria-[current=page]:bg-primary-soft" onClick={() => navigate(value)}>
+            <Icon className="size-4" />{t(`planning.tab.${value}`)}{value === 'schedule' && <ChevronRight className="ml-auto size-4" />}
+          </button>)}</nav>}</WorkbenchPanel>
+      {tab !== 'calendar' && <PageHeader title={t(tab === 'schedule' ? 'planning.tab.schedule' : 'planning.title')} description={t(tab === 'schedule' ? 'planning.scheduleIntro' : 'planning.subtitle')} />}
+      {showWeeks && removeReport && <Alert variant="error">{removeReport}
+        <Button size="sm" variant="ghost" onClick={() => setRemoveReport('')}>{t('flash.clear')}</Button>
+      </Alert>}
+      {showWeeks && <>
           <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2.5">
             <div role="group" aria-label={t('planning.weekSwitcher')} className="flex items-center gap-0.5">
               <Button
@@ -398,35 +391,25 @@ export function PlanningPage() {
             <ScheduleBoard
               weeks={weeks}
               history={history}
-              backlog={taskPoolQuery.data?.backlog ?? []}
               unestimated={taskPoolQuery.data?.unestimated ?? []}
               calendarDays={calendarQuery.data?.data ?? []}
               projectNames={projectNames}
-              backlogProjectId={projectFilter}
               movingTaskId={movingTaskId}
-              requirements={requirementsQuery.error ? [] : requirementsQuery.data ?? []}
               movingRequirementId={movingRequirementId}
               onScheduleRequirement={(id, day) => void addRequirement(id, day)}
-              onBacklogProjectChange={changeProject}
               onMoveTask={(id, day) => void moveTask(id, day)}
               onOpenTask={openTask}
             />
           )}
-        </TabsContent>
-
-        <TabsContent value="gantt">
-          <PlanningGanttPanel
-            weekNavigation
-            projectId={projectFilter || undefined}
-            onOpenTask={openTask}
-          />
-        </TabsContent>
-
-        <TabsContent value="calibration">
-          <CalibrationSection projectId={projectFilter || undefined} />
-        </TabsContent>
-      </Tabs>
-
+      </>}
+      {tab === 'calendar' && <CalendarPage />}
+      {tab === 'calibration' && <CalibrationSection />}
+      {removeTask && <RemoveDialog clicked={removeTask} scheduled={taskPoolQuery.data?.scheduled ?? []} requirementTitle={requirementsQuery.data?.find(row => row.id === removeTask.requirement_id)?.title} onClose={() => setRemoveTask(null)} onConfirm={rows => void clearDates(rows)} />}
+      {dateTarget && <DateDialog target={dateTarget} onClose={() => setDateTarget(null)} onChoose={date => {
+        setDateTarget(null); workbench?.dismissMobilePanel()
+        if (dateTarget.kind === 'task') void moveTask(dateTarget.id, date)
+        else void addRequirement(dateTarget.id, date)
+      }} />}
       <TaskCardDetail
         card={selectedCard}
         cardsById={cardsById}
@@ -436,14 +419,15 @@ export function PlanningPage() {
         onMutated={reloadPlanning}
       />
     </div>
+    </PlanningActions>
   )
 }
 
-function CalibrationSection({ projectId }: { projectId?: string }) {
+function CalibrationSection() {
   const { t } = useI18n()
   const query = useAsync(
-    async (signal) => (await getCalibration({ project_id: projectId }, signal)).data,
-    [projectId],
+    async (signal) => (await getCalibration({}, signal)).data,
+    [],
   )
   if (query.status === 'loading' && !query.data) return <Spinner />
   if (query.error && !query.data) {
