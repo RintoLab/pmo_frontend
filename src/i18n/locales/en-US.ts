@@ -365,6 +365,18 @@ const dict: Record<MessageKey, string> = {
 
   // API errors (errors.ts)
   'error.code.validation_error': 'The submitted content failed validation',
+  'globalSearch.title': 'Global search',
+  'globalSearch.hint': 'Enter keywords, a stable PMO URL, or a rinto:// reference',
+  'globalSearch.scope': 'Search in',
+  'globalSearch.document': 'Documents',
+  'globalSearch.block': 'Blocks',
+  'globalSearch.annotation': 'Annotations',
+  'globalSearch.task': 'Tasks',
+  'globalSearch.submit': 'Search or open',
+  'globalSearch.shortcut': 'Global shortcut (saved in this browser)',
+  'globalSearch.empty': 'No matching resources.',
+  'globalSearch.failed': 'Request failed. Check the address or try again later.',
+  'globalSearch.invalid': 'Cannot open this address. Use a stable link from this site or a valid resource reference.',
   'reference.invalidTarget': 'The server did not return a valid resource page.',
   'error.code.not_found': 'Resource not found; it may have been archived or deleted',
   'error.code.stale_document':
