@@ -105,7 +105,7 @@ try {
   const flash = footer.locator('[data-slot="flash"]')
   const clear = flash.getByRole('button', { name: 'Clear', exact: true })
   const home = page.locator('.workbench-activity').getByRole('link', { name: 'Requirements', exact: true })
-  const icon = home.locator('svg')
+  const brand = page.locator('.workbench-activity .workbench-topbar').filter({ has: page.getByRole('img', { name: 'Rinto PMO' }) })
   const ruleSwitch = page.getByRole('article', { name: rule.name }).getByRole('switch')
   const bounds = async locator => {
     const box = await locator.boundingBox()
@@ -137,9 +137,9 @@ try {
   assert.equal(await footer.getByRole('navigation').count(), 0)
   for (const width of [1440, 641, 640, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 })
-    const [left, right, glyph, location] = await Promise.all([home, topbar, icon, trail].map(bounds))
+    const [left, right, firstItem, location] = await Promise.all([brand, topbar, home, trail].map(bounds))
     assert.equal(left.y + left.height, right.y + right.height, `${width}px: left and right dividers must align`)
-    assert.ok(glyph.y >= left.y && glyph.y + glyph.height <= left.y + left.height, `${width}px: list icon fits in the first rail item`)
+    assert.ok(firstItem.y >= left.y + left.height, `${width}px: Requirements starts below the brand`)
     assert.equal(right.height, 44)
     assert.ok(location.x >= left.x + left.width)
     await pageFits()
@@ -151,6 +151,7 @@ try {
     const links = rail.getByRole('link')
     assert.equal(await links.count(), labels.length)
     for (const [index, label] of labels.entries()) {
+      assert.equal(await links.nth(index).getAttribute('title'), label)
       const caption = links.nth(index).getByText(label, { exact: true })
       await caption.waitFor()
       const box = await bounds(caption)
