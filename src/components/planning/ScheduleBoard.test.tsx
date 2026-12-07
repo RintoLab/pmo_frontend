@@ -43,13 +43,10 @@ describe('ScheduleBoard completed history', () => {
         <ScheduleBoard
           weeks={weeks}
           history={history}
-          backlog={[]}
           unestimated={[]}
           calendarDays={[]}
           projectNames={new Map([['p1', 'Test project']])}
-          backlogProjectId=""
           movingTaskId={null}
-          onBacklogProjectChange={noop}
           onMoveTask={noop}
           onOpenTask={noop}
         />

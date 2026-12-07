@@ -16,7 +16,6 @@ import { NotificationsPage } from '@/pages/notifications/NotificationsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
-import { CalendarPage } from '@/pages/calendar/CalendarPage'
 import { ConversationsPage } from '@/pages/conversations/ConversationsPage'
 import { PlanningPage } from '@/pages/planning/PlanningPage'
 import { WorksetListPage } from '@/pages/worksets/WorksetListPage'
@@ -59,7 +58,7 @@ export default function App() {
         <Route path="documents/:docId/review" element={<DocumentPage reviewMode />} />
         <Route path="facts" element={<FactsPage />} />
         <Route path="planning" element={<PlanningRoute />} />
-        <Route path="calendar" element={<CalendarPage />} />
+        <Route path="calendar" element={<PlanningRoute calendar />} />
         <Route path="conversations" element={<ConversationsPage />} />
         <Route path="sessions" element={<Navigate to="/conversations" replace />} />
         <Route path="notifications" element={<NotificationsPage />} />
@@ -87,12 +86,15 @@ function LegacyNotificationsRedirect({ section }: { section?: 'feishu-notify' | 
   return <Navigate to={{ pathname: '/notifications', search: `?${params}`, hash: hash || `#${section}` }} replace />
 }
 
-function PlanningRoute() {
-  const { search } = useLocation()
-  const legacyTab = new URLSearchParams(search).get('tab')
-  return legacyTab === 'calendar'
-    ? <Navigate to="/calendar" replace />
-    : <PlanningPage />
+function PlanningRoute({ calendar = false }: { calendar?: boolean }) {
+  const { search, hash } = useLocation()
+  const params = new URLSearchParams(search)
+  if (calendar || params.has('project')) {
+    params.delete('project')
+    if (calendar) params.set('tab', 'calendar')
+    return <Navigate to={{ pathname: '/planning', search: params.toString(), hash }} replace />
+  }
+  return <PlanningPage />
 }
 
 function LegacyDraftBookRedirect() {

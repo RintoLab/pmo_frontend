@@ -1,4 +1,4 @@
-import { hasLifecycleFields, invalidLifecycleResponse } from './requirementLifecycleResponse'
+import { hasLifecycleFields, invalidLifecycleResponse, readData } from './requirementLifecycleResponse'
 import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type { Task } from '@/types/tasks'
@@ -31,6 +31,32 @@ export function listRequirementOverview(signal?: AbortSignal, sort?: Requirement
   if (parentId) params.set('parent_id', parentId)
   const query = params.size ? `?${params}` : ''
   return list(api.get<ListResponse<RequirementOverview>>(`/requirements${query}`, signal))
+}
+
+export type RequirementLabel = { id: string; name: string; value: string }
+export type RequirementSearch = {
+  name: string; priority?: Requirement['priority']; status?: Requirement['status'];
+  labelIds: readonly string[]; match: 'any' | 'all'
+}
+
+const withSlug = (slug?: string) => slug ? collectionPath(slug) : '/requirements'
+
+// The complete matched tree (no limit) uses the same all-level scope as the candidates.
+export function searchRequirements(filters: RequirementSearch, sort: RequirementSort, slug?: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ parent_id: 'all', sort })
+  if (filters.name.trim()) params.set('name', filters.name.trim())
+  if (filters.priority) params.set('priority', String(filters.priority))
+  if (filters.status) params.set('status', filters.status)
+  if (filters.labelIds.length) {
+    params.set('label_ids', filters.labelIds.join(','))
+    params.set('label_match', filters.match)
+  }
+  return list(api.get<ListResponse<Requirement>>(`${withSlug(slug)}?${params}`, signal))
+}
+
+export function listRequirementLabels(slug?: string, signal?: AbortSignal) {
+  return readData(api.get<unknown>(`${withSlug(slug)}/label-candidates?parent_id=all`, signal),
+    (rows): rows is RequirementLabel[] => Array.isArray(rows) && rows.every(row => row && typeof row.id === 'string' && typeof row.name === 'string' && typeof row.value === 'string'))
 }
 
 export type RequirementScheduleResult = {

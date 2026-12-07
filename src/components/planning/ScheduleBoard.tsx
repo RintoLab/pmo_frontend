@@ -1,6 +1,7 @@
-import { useId, useMemo, useState } from 'react'
+import { useContext, useId, useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  CalendarDays,
   CalendarX2,
   CheckCircle2,
   ChevronDown,
@@ -11,10 +12,10 @@ import {
   LoaderCircle,
   LockKeyhole,
 } from 'lucide-react'
-import { formatMinutes } from '@/components/board/format'
+import { formatMinutes, formatPriority } from '@/components/board/format'
 import { PriorityBadge } from '@/components/board/PriorityBadge'
-import { Badge } from '@/components/ui/badge'
-import { Select } from '@/components/ui/field'
+import { PlanningActions, type DateTarget } from './planningActions'
+import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n/context'
 import {
   eachDay,
@@ -25,8 +26,7 @@ import {
   weekdayLabel,
 } from '@/lib/date'
 import { cn } from '@/lib/utils'
-import { planningRequirementGroups, type PlanningRequirementGroup } from '@/lib/planningRequirements'
-import type { RequirementOverview } from '@/types/requirements'
+import type { PlanningRequirementGroup } from '@/lib/planningRequirements'
 import { completedHistoryByWeek } from '@/lib/planningHistory'
 import type { CalendarDay, HistoryRecord, ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
@@ -37,51 +37,31 @@ export const REQUIREMENT_DRAG_MIME = 'application/x-rinto-requirement-id'
 export function ScheduleBoard({
   weeks,
   history,
-  backlog,
   unestimated,
   calendarDays,
   projectNames,
-  backlogProjectId,
   movingTaskId,
-  requirements = [],
   movingRequirementId = null,
   onScheduleRequirement,
-  onBacklogProjectChange,
   onMoveTask,
   onOpenTask,
 }: {
   weeks: ScheduleWeek[]
   history: HistoryRecord[]
-  backlog: Task[]
   unestimated: Task[]
   calendarDays: CalendarDay[]
   projectNames: Map<string, string>
-  backlogProjectId: string
   movingTaskId: string | null
-  requirements?: RequirementOverview[]
   movingRequirementId?: string | null
   onScheduleRequirement?: (requirementId: string, plannedStartOn: string) => void
-  onBacklogProjectChange: (projectId: string) => void
   onMoveTask: (taskId: string, plannedStartOn: string | null) => void
   onOpenTask: (taskId: string) => void
 }) {
-  const { t } = useI18n()
-  const [backlogOpen, setBacklogOpen] = useState(true)
   const completedByWeek = useMemo(
     () => completedHistoryByWeek(history, weeks.map((week) => week.week)),
     [history, weeks],
   )
-  const filteredBacklog = useMemo(
-    () => backlogProjectId
-      ? backlog.filter((task) => task.project_id === backlogProjectId)
-      : backlog,
-    [backlog, backlogProjectId],
-  )
   const busy = Boolean(movingTaskId || movingRequirementId)
-  const { groups, ungrouped } = useMemo(
-    () => planningRequirementGroups(requirements, filteredBacklog),
-    [requirements, filteredBacklog],
-  )
   const calendarByDay = useMemo(
     () => new Map(calendarDays.map((day) => [day.day, day])),
     [calendarDays],
@@ -103,75 +83,6 @@ export function ScheduleBoard({
   }, [unestimated, weeks])
 
   return (
-    <div className="grid min-h-0 grid-cols-1 items-start gap-3 xl:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="min-w-0 rounded-[3px] border border-border bg-card">
-        <button
-          type="button"
-          className={cn('flex min-h-9 w-full items-center gap-2 bg-muted px-2.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', backlogOpen && 'border-b border-border')}
-          aria-expanded={backlogOpen}
-          onClick={() => setBacklogOpen((value) => !value)}
-        >
-          {backlogOpen ? (
-            <ChevronDown className="size-4 text-muted-foreground" aria-hidden />
-          ) : (
-            <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
-          )}
-          <span className="text-[13px] font-semibold text-heading">{t('planning.backlog')}</span>
-          <Badge className="ml-auto" variant="muted">
-            {backlogProjectId ? `${filteredBacklog.length}/${backlog.length}` : backlog.length}
-          </Badge>
-        </button>
-        {backlogOpen ? (
-          <>
-            <div className="border-b border-border p-2.5">
-              <Select
-                aria-label={t('planning.backlogProjectFilter')}
-                value={backlogProjectId}
-                placeholder={t('planning.allProjects')}
-                options={[
-                  { value: '', label: t('planning.allProjects') },
-                  ...[...projectNames].map(([value, label]) => ({ value, label })),
-                ]}
-                onValueChange={onBacklogProjectChange}
-              />
-            </div>
-            {groups.length > 0 ? (
-              <p className="px-3 pt-2 text-[0.68rem] leading-snug text-muted-foreground">
-                {t('planning.requirementDragHint')}
-              </p>
-            ) : null}
-            <DropList
-              className="max-h-[calc(100svh-270px)] min-h-32 overflow-y-auto p-2.5"
-              empty={backlogProjectId
-                ? t('planning.backlogProjectEmpty')
-                : t('planning.backlogEmpty')}
-              disabled={busy}
-              onDropTask={(id) => onMoveTask(id, null)}
-            >
-              {[...groups.map((group) => (
-                <RequirementGroup
-                  key={group.requirement.id}
-                  group={group}
-                  busy={busy}
-                  movingRequirementId={movingRequirementId}
-                  movingTaskId={movingTaskId}
-                  projectNames={projectNames}
-                  onOpenTask={onOpenTask}
-                />
-              )), ...ungrouped.map((task) => (
-                <PlanningTaskCard
-                  key={task.id}
-                  task={task}
-                  projectName={projectNames.get(task.project_id)}
-                  moving={movingTaskId === task.id}
-                  onOpen={() => onOpenTask(task.id)}
-                />
-              ))]}
-            </DropList>
-          </>
-        ) : null}
-      </aside>
-
       <div className="planning-week-scroll w-full min-w-0 overflow-x-scroll overscroll-x-contain pb-2">
         <div className="flex min-w-max items-start gap-3">
           {weeks.map((week) => (
@@ -191,7 +102,6 @@ export function ScheduleBoard({
           ))}
         </div>
       </div>
-    </div>
   )
 }
 
@@ -520,7 +430,7 @@ function FactSection({
   )
 }
 
-function RequirementGroup({
+export function RequirementGroup({
   group, busy, movingRequirementId, movingTaskId, projectNames, onOpenTask,
 }: {
   group: PlanningRequirementGroup
@@ -568,10 +478,11 @@ function RequirementGroup({
             {expanded ? <ChevronDown className="size-3.5 shrink-0" aria-hidden /> : <ChevronRight className="size-3.5 shrink-0" aria-hidden />}
           </button>
         </div>
-        <p className="mt-1 text-muted-foreground">{group.requirement.project.name}</p>
+        <p className="mt-1 text-muted-foreground">{group.requirement.project.name} · {formatPriority(group.requirement.priority)} · {t(`requirements.status.${group.requirement.status}`)}</p>
         <p className="mt-1">{t('planning.requirementPending', { n: group.pendingCount })}</p>
         <p className="text-muted-foreground">{t('planning.requirementEstimate', { minutes: formatMinutes(group.estimatedMinutes) })}</p>
         {group.unestimatedCount > 0 ? <p className="text-warning">{t('planning.requirementUnestimated', { n: group.unestimatedCount })}</p> : null}
+        <BacklogActions target={{ kind: 'requirement', id: group.requirement.id, title: group.requirement.title }} />
         {moving ? <p role="status" className="mt-1 text-primary">{t('planning.requirementAdding')}</p> : null}
       </div>
       {expanded ? (
@@ -602,7 +513,22 @@ function RequirementGroup({
   )
 }
 
-function PlanningTaskCard({
+function BacklogActions({ target }: { target: DateTarget }) {
+  const actions = useContext(PlanningActions)
+  const { t } = useI18n()
+  if (!actions) return null
+  const manual = t(target.kind === 'requirement' ? 'planning.pickGroup' : 'planning.pickTask')
+  return <div className="mt-1 flex flex-wrap items-center gap-1">
+    <Button size="sm" disabled={actions.busy} aria-label={t('planning.autoTarget', { title: target.title })}
+      onClick={() => actions.autoPlace(target)}>{t('planning.autoPlace')}</Button>
+    <Button size="icon" variant="ghost" className="min-[641px]:hidden" disabled={actions.busy}
+      aria-label={manual + ': ' + target.title} title={manual} onClick={() => actions.chooseDate(target)}>
+      <CalendarDays aria-hidden />
+    </Button>
+  </div>
+}
+
+export function PlanningTaskCard({
   task,
   minutes,
   projectName,
@@ -618,6 +544,7 @@ function PlanningTaskCard({
   onOpen: () => void
 }) {
   const { t, locale } = useI18n()
+  const actions = useContext(PlanningActions)
   const estimated = task.estimate?.expected ?? null
   const completed = task.status === 'done'
   const draggable = !completed && task.status !== 'cancelled'
@@ -685,12 +612,15 @@ function PlanningTaskCard({
             </span>
           ) : null}
         </button>
+        {draggable && actions && task.planned_start_on && <Button size="sm" variant="ghost" disabled={actions.busy}
+          aria-label={t('planning.removeTarget', { title: task.title })} onClick={() => actions.remove(task)}>{t('planning.remove')}</Button>}
       </div>
+      {draggable && !task.planned_start_on && <BacklogActions target={{ kind: 'task', id: task.id, title: task.title }} />}
     </article>
   )
 }
 
-function DropList({
+export function DropList({
   children,
   empty,
   disabled,

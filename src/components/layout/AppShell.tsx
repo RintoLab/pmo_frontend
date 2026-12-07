@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Bell, BookOpen, CalendarDays, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
+import { Bell, BookOpen, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
@@ -20,7 +20,6 @@ const destinations = [
   { to: '/documents', label: 'nav.documents', icon: Files },
   { to: '/habits', label: 'knowledge.library', icon: BookOpen },
   { to: '/planning', label: 'nav.planning', icon: PanelsTopLeft },
-  { to: '/calendar', label: 'nav.calendar', icon: CalendarDays },
   { to: '/conversations', label: 'nav.sessions', icon: MessagesSquare },
   { to: '/notifications', label: 'nav.notifications', icon: Bell },
 ] as const
