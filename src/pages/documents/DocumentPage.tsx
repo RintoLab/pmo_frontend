@@ -2,6 +2,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -11,6 +12,7 @@ import {
   ArrowLeft,
   ChevronDown,
   GitCompareArrows,
+  MessageSquare,
   PackageCheck,
   Stamp,
 } from 'lucide-react'
@@ -154,6 +156,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const { t, locale } = useI18n()
   const flash = useFlash()
   const dismissMobilePanel = useContext(WorkbenchContext)?.dismissMobilePanel
+  const navigationTitleId = useId()
+  const annotationRailId = useId()
   const navigate = useNavigate()
   const linkedRevisionId = reviewMode ? null : searchParams.get('revision')
   const linkedProposalDiscussion = searchParams.get('discussion')
@@ -1279,6 +1283,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       : t('docs.history.revisionNumber', { n: previousRevisionNumber })
 
   const pagePath = `/documents/${encodeURIComponent(docId)}`
+  const activePage = reviewMode ? 'review' : mode
+  const pageNavClass = 'workbench-filter aria-[current=page]:shadow-[inset_2px_0_var(--accent)]'
   const ancestor = doc.requirement_id && project && typeof listBack === 'string'
     ? { label: t('docs.classification.requirement'), to: requirementHomeLocation(new URLSearchParams({
         project: project.slug, requirement: doc.requirement_id,
@@ -1338,7 +1344,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   </>
 
   const discussionRail = (
-          <DocumentAnnotationRail open={showAnnMarks} count={scopedAnnotations.length} onToggle={() => {
+          <DocumentAnnotationRail id={annotationRailId} open={showAnnMarks} count={scopedAnnotations.length} onToggle={() => {
             if (showAnnMarks) {
               clearFocusedAnnotation()
               setHoveredAnnotationId(null)
@@ -1395,39 +1401,45 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
       <WorkbenchPanel>
-        <aside aria-label={t('docs.info.navigation')}
-          className="flex min-h-0 flex-col">
-          <nav aria-label={t('docs.info.navigation')} className="space-y-0.5 border-b border-border p-2">
-              <button type="button" aria-pressed={!reviewMode && mode === 'read'} className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={returnToRead}>
-                <DocumentInfoCount label={t('docReview.read')} action />
+        <div className="flex min-h-0 flex-col">
+          <nav aria-labelledby={navigationTitleId} className="space-y-0.5 border-b border-border p-2">
+            <h2 id={navigationTitleId} className="px-2.5 py-1 font-sans text-[13px] font-semibold text-heading">{t('docs.info.navigation')}</h2>
+            <button type="button" aria-current={activePage === 'read' ? 'page' : undefined} className={pageNavClass} onClick={returnToRead}>
+              {t('docReview.read')}
+            </button>
+            {!isDemo && !archived && doc.status !== 'applied' && (activePage === 'read' || activePage === 'edit') && (
+              <button type="button" aria-current={activePage === 'edit' ? 'page' : undefined} className={pageNavClass}
+                onClick={() => { setMode('edit'); dismissMobilePanel?.() }}>
+                {t('docReview.edit')}
               </button>
-              {!isDemo && !archived && doc.status !== 'applied' && !reviewMode && mode === 'read' && (
-                <button type="button" className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={() => { setMode('edit'); dismissMobilePanel?.() }}>
-                  <DocumentInfoCount label={t('docReview.edit')} action />
-                </button>
-              )}
-              <button type="button" className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={openAllDiscussions}>
-                <DocumentInfoCount label={t('ann.sidebar.title')} count={annotations.length} action />
+            )}
+            <button type="button" aria-controls={annotationRailId} aria-expanded={showAnnMarks}
+              className="workbench-filter" onClick={openAllDiscussions}>
+              <DocumentInfoCount label={t('ann.sidebar.title')} count={annotations.length} />
+              <MessageSquare aria-hidden />
+            </button>
+            {revisions.length > 0 && (
+              <button type="button" aria-current={activePage === 'history' ? 'page' : undefined}
+                aria-label={t('docs.reader.revisions', { n: revisions.length })}
+                className={pageNavClass}
+                onClick={() => {
+                  setMode('history')
+                  setHistoryDisplay('snapshot')
+                  dismissMobilePanel?.()
+                  if (reviewMode) navigate(pagePath, { state: listState })
+                }}>
+                <DocumentInfoCount label={t('docs.info.revisions')} count={revisions.length} />
               </button>
-              {revisions.length > 0 && (
-                <button type="button" aria-pressed={!reviewMode && mode === 'history'}
-                  aria-label={t('docs.reader.revisions', { n: revisions.length })}
-                  className={DOCUMENT_INFO_ACTION_CLASS_NAME}
-                  onClick={() => {
-                    setMode('history')
-                    setHistoryDisplay('snapshot')
-                    dismissMobilePanel?.()
-                    if (reviewMode) navigate(pagePath, { state: listState })
-                  }}>
-                  <DocumentInfoCount label={t('docs.info.revisions')} count={revisions.length} action />
-                </button>
-              )}
-              {!isDemo && doc.status === 'formal' && (
-                <button type="button" onClick={() => { openProposalReview(); dismissMobilePanel?.() }}
-                  aria-label={t('proposal.review.title')} className={DOCUMENT_INFO_ACTION_CLASS_NAME}>
-                  <DocumentInfoCount label={t('docs.info.changes')} count={liveProposals.length} action />
-                </button>
-              )}
+            )}
+            {!isDemo && doc.status === 'formal' && (
+              <button type="button" aria-current={reviewMode ? 'page' : undefined} className={pageNavClass}
+                onClick={() => {
+                  dismissMobilePanel?.()
+                  if (!reviewMode) openProposalReview()
+                }}>
+                <DocumentInfoCount label={t('docs.info.changes')} count={liveProposals.length} />
+              </button>
+            )}
           </nav>
           <DocumentInfo key={docId} toggleRef={infoHeaderRef}>
             <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-1.5 pb-2">
@@ -1475,8 +1487,10 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
               )}
             </div>
           </DocumentInfo>
-          {!reviewMode && mode === 'read' && <DocumentToc headings={tocHeadings} scrollContainerRef={docColumnRef} />}
-        </aside>
+          {activePage === 'read' && (
+            <DocumentToc headings={tocHeadings} scrollContainerRef={docColumnRef} onJump={dismissMobilePanel} />
+          )}
+        </div>
       </WorkbenchPanel>
       <WorkbenchLocation ancestors={isDemo ? [] : [
         ancestor,

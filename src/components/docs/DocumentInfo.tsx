@@ -20,14 +20,14 @@ export function DocumentInfo({ children, toggleRef }: { children: ReactNode; tog
   const label = t(expanded ? 'docs.info.collapse' : 'docs.info.expand')
   const Chevron = expanded ? ChevronUp : ChevronDown
   return (
-    <section aria-labelledby={`${id}-title`} className="shrink-0 border-b border-border bg-muted">
-      <header className="flex h-11 items-center justify-between gap-2 px-3 min-[641px]:h-10">
-        <h2 id={`${id}-title`} className="font-sans font-semibold text-heading">{t('docs.info.title')}</h2>
-        <button ref={toggleRef} type="button" className="workbench-icon shrink-0" aria-label={label} title={label}
-          aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+    <section aria-label={t('docs.info.title')} className="shrink-0 border-b border-border px-2 py-1">
+      <h2 className="font-sans text-[13px]">
+        <button ref={toggleRef} type="button" className="workbench-filter justify-between font-semibold text-heading min-[641px]:min-h-10"
+          aria-label={label} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+          {t('docs.info.title')}
           <Chevron aria-hidden />
         </button>
-      </header>
+      </h2>
       <div id={id} hidden={!expanded} className="h-[min(11.5rem,26dvh)] overflow-y-auto px-2.5 pb-2">
         {children}
       </div>

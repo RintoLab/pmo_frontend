@@ -5,11 +5,13 @@ import type { DocumentTocHeading } from '@/lib/documentToc'
 type DocumentTocProps = {
   headings: readonly DocumentTocHeading[]
   scrollContainerRef: RefObject<HTMLElement | null>
+  onJump?: () => void
 }
 
 export function DocumentToc({
   headings,
   scrollContainerRef,
+  onJump,
 }: DocumentTocProps) {
   const t = useT()
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -69,47 +71,47 @@ export function DocumentToc({
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     setActiveId(id)
     container.scrollTo({ top, behavior: reduceMotion ? 'instant' : 'smooth' })
+    onJump?.()
   }
 
   return (
-    <nav aria-label={t('docs.toc.title')} className="min-h-0 flex-1 overflow-y-auto p-2">
+    <nav aria-label={t('docs.toc.title')} className="min-h-0 flex-1 p-2">
+      <h2 className="px-2.5 py-1 font-sans text-[13px] font-semibold text-heading">
+        {t('docs.toc.title')}
+      </h2>
       <button
         type="button"
         aria-current={activeId === null ? 'location' : undefined}
         onClick={() => {
           setActiveId(null)
-          scrollContainerRef.current?.scrollTo({ top: 0 })
+          scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'instant' })
+          onJump?.()
         }}
         className="workbench-filter"
       >
         {t('docs.toc.overview')}
       </button>
       {headings.length > 0 && (
-        <>
-          <h2 className="mt-2 border-t border-border px-2.5 pt-3 pb-1 font-sans text-xs font-semibold text-heading">
-            {t('docs.toc.title')}
-          </h2>
-          <ol>
-            {headings.map((heading) => {
-              const depth = Math.min(heading.level - minimumLevel, 3)
-              return (
-                <li key={heading.id}>
-                  <button
-                    type="button"
-                    aria-current={heading.id === activeId ? 'location' : undefined}
-                    title={heading.text}
-                    onClick={() => jumpToHeading(heading.id)}
-                    className="workbench-filter leading-snug"
-                    style={{ paddingInlineStart: `${0.625 + depth * 0.75}rem` }}
-                  >
-                    <span aria-hidden>§</span>
-                    <span className="line-clamp-2">{heading.text}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ol>
-        </>
+        <ol>
+          {headings.map((heading) => {
+            const depth = Math.min(heading.level - minimumLevel, 3)
+            return (
+              <li key={heading.id}>
+                <button
+                  type="button"
+                  aria-current={heading.id === activeId ? 'location' : undefined}
+                  title={heading.text}
+                  onClick={() => jumpToHeading(heading.id)}
+                  className="workbench-filter leading-snug"
+                  style={{ paddingInlineStart: `${0.625 + depth * 0.75}rem` }}
+                >
+                  <span aria-hidden>§</span>
+                  <span className="line-clamp-2">{heading.text}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
       )}
     </nav>
   )
