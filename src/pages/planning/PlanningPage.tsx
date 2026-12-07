@@ -26,8 +26,8 @@ import { CalibrationPanel } from '@/components/planning/CalibrationPanel'
 import { CalendarPage } from '@/pages/calendar/CalendarPage'
 import { BacklogPanel } from '@/components/planning/BacklogPanel'
 import { backlogFilters, loadBacklogFilters, saveBacklogFilters } from '@/components/planning/backlogFilters'
-import { PlanningActions, removalScope, type DateTarget } from '@/components/planning/planningActions'
-import { DateDialog, RemoveDialog } from '@/components/planning/PlanningDialogs'
+import { PlanningActions, type DateTarget } from '@/components/planning/planningActions'
+import { DateDialog } from '@/components/planning/PlanningDialogs'
 import type { RequirementOverview } from '@/types/requirements'
 import { ScheduleBoard } from '@/components/planning/ScheduleBoard'
 import { Alert } from '@/components/ui/alert'
@@ -68,7 +68,6 @@ export function PlanningPage() {
   const showWeeks = tab === 'schedule' || tab === 'menu'
   const [filterParams, setFilterParams] = useState(loadBacklogFilters)
   const { sort } = backlogFilters(filterParams)
-  const [removeTask, setRemoveTask] = useState<Task | null>(null)
   const [dateTarget, setDateTarget] = useState<DateTarget | null>(null)
   const [rangeStart, setRangeStart] = useState(() => mondayOf(todayIso()))
   const rangeEnd = addDays(rangeStart, 27)
@@ -213,6 +212,7 @@ export function PlanningPage() {
         }
       }
       await patchTask(taskId, { planned_start_on: day })
+      if (day === null) flash.success(t('planning.removeResult', { ok: 1, failed: 0 }))
       if (plannedStartOn === AUTO && day) {
         revealAutoDate(day)
         flash.success(t('planning.autoAdded', { n: 1, date: day }))
@@ -285,36 +285,9 @@ export function PlanningPage() {
     return `${task.title}: ${reason}`
   }
 
-  async function clearDates(rows: Task[]) {
-    if (!removeTask || moveInFlight.current) return
-    const candidates = removalScope(removeTask, taskPoolQuery.data?.scheduled ?? [])
-    const selected = candidates.filter(task => rows.some(row => row.id === task.id))
-    if (!selected.length) return
-    moveInFlight.current = true
-    setMovingTaskId(removeTask.id)
-    setRemoveTask(null)
-    try {
-      const failures: string[] = []
-      for (const task of selected) {
-        try {
-          await patchTask(task.id, { planned_start_on: null })
-        } catch (err) {
-          failures.push(removalFailure(task, err))
-        }
-      }
-      const summary = t('planning.removeResult', { ok: selected.length - failures.length, failed: failures.length })
-      if (failures.length) flash.error([summary, ...failures].join(' · '))
-      else flash.success(summary)
-      await reloadPlanning()
-    } finally {
-      moveInFlight.current = false
-      setMovingTaskId(null)
-    }
-  }
-
   const busy = !!(movingTaskId || movingRequirementId)
   return (
-    <PlanningActions value={{ busy, chooseDate: setDateTarget, remove: setRemoveTask, autoPlace: target => {
+    <PlanningActions value={{ busy, chooseDate: setDateTarget, remove: id => void moveTask(id, null), autoPlace: target => {
       if (target.kind === 'task') void moveTask(target.id, AUTO)
       else void addRequirement(target.id, AUTO)
     } }}>
@@ -406,7 +379,6 @@ export function PlanningPage() {
       </>}
       {tab === 'calendar' && <CalendarPage />}
       {tab === 'calibration' && <CalibrationSection />}
-      {removeTask && <RemoveDialog clicked={removeTask} scheduled={taskPoolQuery.data?.scheduled ?? []} requirementTitle={requirementsQuery.data?.find(row => row.id === removeTask.requirement_id)?.title} onClose={() => setRemoveTask(null)} onConfirm={rows => void clearDates(rows)} />}
       {dateTarget && <DateDialog target={dateTarget} onClose={() => setDateTarget(null)} onChoose={date => {
         setDateTarget(null); workbench?.dismissMobilePanel()
         if (dateTarget.kind === 'task') void moveTask(dateTarget.id, date)
