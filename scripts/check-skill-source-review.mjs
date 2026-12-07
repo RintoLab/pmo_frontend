@@ -156,10 +156,8 @@ try {
   await habitLink.click()
   await exact(crumb(desktop), regression.body).waitFor()
   await crumb(desktop).getByRole('link', { name: '习惯', exact: true }).click()
-  await panel(desktop).getByRole('button', { name: '确认状态' }).click()
-  await desktop.getByRole('menuitemradio', { name: '全部', exact: true }).click()
-  await exact(main(desktop).locator('a[href="/habits/regression?confirmed=all"]'), regression.body).waitFor()
-  const archiveRow = main(desktop).locator('a[href="/habits/archive?confirmed=all"]')
+  await exact(main(desktop).locator('a[href="/habits/regression"]'), regression.body).waitFor()
+  const archiveRow = main(desktop).locator('a[href="/habits/archive"]')
   await exact(archiveRow, archiveLabel).waitFor()
   for (const [element, text] of [['strong', '发布说明'], ['em', '团队文档'], ['code', 'release']]) {
     assert.equal(await archiveRow.locator(element).textContent(), text)

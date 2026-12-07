@@ -44,8 +44,11 @@ const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, r
     habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
     habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
 Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
-const binding = new Set([habit.id, first.id, parallel.id, archived.id])
-const records = { habit: [habit, activeHabit], fact: [first, parallel, archived], skill: [skill] }
+const secondLabel = { id: 'review', name: 'topic', value: 'review' }
+const bothHabit = { ...habit, id: 'both', body: 'Rule with both labels' }
+const binding = new Set([habit.id, bothHabit.id, first.id, archived.id])
+const secondBinding = new Set([activeHabit.id, bothHabit.id, parallel.id, archived.id])
+const records = { habit: [habit, activeHabit, bothHabit], fact: [first, parallel, archived], skill: [skill] }
 const requests = []
 const posts = []
 const explorationKeys = new Set()
@@ -159,9 +162,9 @@ const server = createServer(async (req, res) => {
         proposed_by: null, reviewed_by: null, reviewed_at: target.confirmed_at, snapshot_backfilled: false })
     }
     if (path === '/api/v1/knowledge-library') {
-      const { tab, id, label_id, confirmed, archived } = Object.fromEntries(url.searchParams)
+      const { tab, id, label_id, label_ids, label_match, confirmed, archived } = Object.fromEntries(url.searchParams)
       assert(tab in records)
-      assert([...url.searchParams.keys()].every(key => ['tab', 'id', 'label_id', 'confirmed', 'archived'].includes(key)))
+      assert([...url.searchParams.keys()].every(key => ['tab', 'id', 'label_id', 'label_ids', 'label_match', 'confirmed', 'archived'].includes(key)))
       if (id) {
         const detail = tab === 'skill' && id === 'malformed-skill'
           ? { ...skill, id, body: null }
@@ -169,9 +172,13 @@ const server = createServer(async (req, res) => {
         if (!detail) return send(404, { error: 'not_found' })
         return send(200, { tab, detail, labels: binding.has(id) ? [label] : [], changes: [] })
       }
-      if (label_id && label_id !== label.id) return send(422, { error: 'validation_error' })
-      return send(200, { tab, labels: [label], records: records[tab].filter(record => (
-        (!label_id || binding.has(record.id)) &&
+      assert(!(label_id && label_ids))
+      assert(!label_match || (label_ids && ['any', 'all'].includes(label_match)))
+      const ids = label_ids?.split(',') ?? (label_id ? [label_id] : [])
+      const bindings = new Map([[label.id, binding], [secondLabel.id, secondBinding]])
+      if (!ids.every(id => bindings.has(id))) return send(422, { error: 'validation_error' })
+      return send(200, { tab, labels: [label, secondLabel], records: records[tab].filter(record => (
+        (!ids.length || ids[label_match === 'all' ? 'every' : 'some'](id => bindings.get(id).has(record.id))) &&
         (!confirmed || confirmed === String(Boolean(record.current_revision_id ?? record.confirmed_at))) &&
         (!archived || archived === String(Boolean(record.archived_at)))
       )) })
@@ -219,6 +226,24 @@ try {
   await page.waitForURL(url => url.pathname === '/documents/doc-fixture' && url.searchParams.get('block') === 'test')
   await page.goto(`${origin}/projects/obsolete/requirements/req-fixture`)
   await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('requirement') === 'req-fixture')
+  for (const [path, title, both] of [['/habits', 'Habits', bothHabit.body], ['/facts', 'Facts', archived.subject]]) {
+    const rows = main(page).getByRole('region', { name: title, exact: true }).getByRole('link')
+    for (const [search, count] of [['', 3], ['?label_id=review', 2], ['?label_ids=verification,review', 3], ['?label_ids=verification,review&label_match=all', 1]]) {
+      await page.goto(origin + path + search)
+      await rows.first().waitFor()
+      await page.reload()
+      await rows.first().waitFor()
+      assert.equal(await rows.count(), count, path + search)
+      await checkText(main(page), both)
+    }
+    await page.goto(`${origin}${path}?label_id=review&confirmed=false&archived=true`)
+    await checkText(main(page), both)
+    await pick(page, 'Filter by label', 'All')
+    assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { confirmed: 'false', archived: 'true' })
+    await page.goBack()
+    await checkText(main(page), both)
+    assert.equal(new URL(page.url()).searchParams.get('label_id'), 'review')
+  }
   await page.goto(`${origin}/habits?archived=true`)
   await checkText(main(page), habit.body)
   assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
@@ -234,7 +259,7 @@ try {
   const trail = tab => tab.getByRole('navigation', { name: 'Workbench path' })
   const toggleFor = tab => tab.getByRole('button', { name: /^(Show|Hide) context panel$/ })
   await trail(page).getByRole('link', { name: 'Habits', exact: true }).click()
-  assert.equal(new URL(page.url()).searchParams.get('label_id'), label.id)
+  assert.equal(new URL(page.url()).searchParams.get('label_ids'), label.id)
 
   await library(page).getByRole('link', { name: 'Facts' }).click()
   await main(page).getByRole('heading', { name: 'Facts', exact: true }).waitFor()
@@ -513,6 +538,7 @@ try {
 
   await trail(other).getByRole('link', { name: 'Skills', exact: true }).click()
   await other.waitForURL('**/skills')
+  await main(other).getByRole('link', { name: /Evidence review/ }).waitFor()
   const toggle = toggleFor(other)
   await toggle.press('Enter')
   await library(other).getByRole('link', { name: 'Habits', exact: true }).press('Enter')

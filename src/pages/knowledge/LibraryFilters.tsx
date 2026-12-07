@@ -21,8 +21,8 @@ export function LibraryFilterPanel({ filters, labels }: {
     <LibraryPanel>
       <div className="grid grid-cols-1 gap-3 border-t border-border px-3 py-4">
         <Field label={t('knowledge.labels.filter')}>
-          <Select className="w-full" aria-label={t('knowledge.labels.filter')} value={filters.labelId}
-            placeholder={filters.labelId} onValueChange={value => filters.setFilter('label_id', value)}
+          <Select className="w-full" aria-label={t('knowledge.labels.filter')} value={filters.labelIds.join(',')}
+            placeholder={filters.labelIds.join(', ')} onValueChange={value => filters.setLabelIds(value ? [value] : [])}
             options={[{ value: '', label: all.label }, ...labels.map(labelOption)]} />
         </Field>
         <Field label={t('knowledge.confirmationFilter')}>
@@ -55,23 +55,23 @@ export function LibraryResults({ filters, labels, title, children }: {
   const t = useT()
   const results = useRef<HTMLElement>(null)
   const workbench = useContext(WorkbenchContext)
-  const selected = labels.find(label => label.id === filters.labelId)
-  const label = selected ? labelOption(selected).label : filters.labelId
   return (
     <div className="space-y-3">
-      {filters.labelId && (
-        <Button size="sm" className={cn('max-w-full rounded-full',
+      {filters.labelIds.map(id => {
+        const selected = labels.find(label => label.id === id)
+        const label = selected ? labelOption(selected).label : id
+        return <Button key={id} size="sm" className={cn('max-w-full rounded-full',
           workbench?.mobilePanelOpen && 'hidden', workbench?.desktopPanelOpen ? 'min-[641px]:hidden' : 'min-[641px]:inline-flex')}
           aria-label={t('knowledge.labels.clearFilter', { label })}
           onClick={() => {
             results.current?.focus()
-            filters.setFilter('label_id', '')
+            filters.setLabelIds(filters.labelIds.filter(other => other !== id))
           }}>
           <Tag aria-hidden className="size-3.5" />
           <span className="min-w-0 truncate">{label}</span>
           <X aria-hidden className="size-3.5" />
         </Button>
-      )}
+      })}
       <section aria-label={title} ref={results} tabIndex={-1}
         className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         {children}

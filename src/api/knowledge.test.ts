@@ -19,9 +19,15 @@ describe('knowledge API', () => {
     const { signal } = new AbortController()
     await listKnowledge(tab, {}, signal)
     await listKnowledge(tab, { confirmed: false, archived: true, labelId: 'label/id' }, signal)
+    await listKnowledge(tab, { labelIds: ['A', 'B'] }, signal)
+    await listKnowledge(tab, { labelIds: ['A', 'B'], labelMatch: 'all' }, signal)
+    await listKnowledge(tab, { labelIds: [], labelMatch: 'all', confirmed: true, archived: false }, signal)
     expect(mock.mock.calls.map(([path, init]) => [path, init?.signal])).toEqual([
       [`/api/v1/knowledge-library?tab=${tab}`, signal],
       [`/api/v1/knowledge-library?tab=${tab}&label_id=label%2Fid&confirmed=false&archived=true`, signal],
+      [`/api/v1/knowledge-library?tab=${tab}&label_ids=A%2CB&label_match=any`, signal],
+      [`/api/v1/knowledge-library?tab=${tab}&label_ids=A%2CB&label_match=all`, signal],
+      [`/api/v1/knowledge-library?tab=${tab}&confirmed=true&archived=false`, signal],
     ])
   })
 
