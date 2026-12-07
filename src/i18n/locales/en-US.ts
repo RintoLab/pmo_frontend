@@ -282,6 +282,8 @@ const dict: Record<MessageKey, string> = {
   'requirements.workbench.manage': 'Manage requirement',
   'requirements.workbench.basic': 'Basic information',
   'requirements.workbench.ownedDocs': 'Requirement documents',
+  'requirements.workbench.emptyDocs': 'No owned documents',
+  'requirements.workbench.emptyIssues': 'No linked issues',
   'requirements.workbench.noDocs': 'No documents belong to this requirement.',
   'requirements.workbench.noBody': 'This document has no content.',
   'requirements.workbench.difficultyUnknown': 'Difficulty: not estimated',

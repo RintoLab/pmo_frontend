@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, ChevronRight, TriangleAlert } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
@@ -19,6 +19,7 @@ import type { Project } from '@/types/api'
 import type { OpenRequirement } from './requirementWorkspaceLocation'
 import { requirementUpdatedTime } from './requirementUpdatedTime'
 import { RequirementDocumentReader } from './RequirementDocumentReader'
+import { menuRow, RequirementMenuGroup } from './RequirementMenuGroup'
 import { RequirementMulticaIssues } from './RequirementMulticaIssues'
 import { RequirementsTabContent } from './RequirementsTab'
 import { useDirectRequirements } from './useDirectRequirements'
@@ -69,8 +70,11 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
   }
   function entry(name: string, next: Section, active: boolean, detail?: ReactNode) {
     return <button type="button" aria-current={active ? 'page' : undefined} onClick={() => select(next)}
-      className={cn('flex min-h-8 w-full items-center justify-between gap-1 rounded border-l-2 border-transparent px-2 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring', active && 'border-primary bg-primary/10 font-medium text-primary')}>
-      <span className="min-w-0 break-words">{name}</span>{detail}
+      className={menuRow}>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">{detail}
+        {next === 'children' || next === 'history' ? <ChevronRight aria-hidden className="size-3.5" /> : null}
+      </span>
     </button>
   }
   const childRows = children.status === 'success' ? children.data : null
@@ -82,36 +86,38 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
       { label: requirement.title, currentContext: true },
     ]} />
     <WorkbenchPanel>
-      <section className="space-y-2 border-b border-border px-3 py-3">
-        <h2 className="break-words text-base font-semibold text-heading">{requirement.title}</h2>
-        <div className="flex items-center justify-between gap-1"><h3 className="font-medium">{t('requirements.workbench.basic')}</h3>
-          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums">
-            <RequirementPriorityLabel priority={requirement.priority} />
-            {requirement.tracking.kind === 'leaf' && requirement.tracking.estimate ? <>
-              <span aria-hidden>·</span><span title={t('requirements.lifecycle.difficulty', { points: requirement.tracking.estimate.difficulty })}><span className="sr-only">{t('task.difficulty')} </span>{requirement.tracking.estimate.difficulty}</span>
-            </> : null}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-1 text-xs"><span className="text-muted-foreground">{t('requirements.filters.status')}</span><RequirementStatusLabel status={requirement.status} /></div>
-        {readOnlyProject ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
-        <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
-        <p className="flex justify-between gap-1 text-xs text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at} title={formatDateTime(requirement.updated_at, locale)}>{requirementUpdatedTime(requirement.updated_at, locale)}</time></p>
-        <div className="border-t border-border pt-1">{entry(t('requirements.workbench.manage'), 'manage', section === 'manage')}</div>
-      </section>
-      <nav aria-label={t('requirements.workbench.sections')} className="space-y-2 divide-y divide-border px-2 py-2">
-        <section><h3 className="flex justify-between px-2 font-medium">{t('requirements.workbench.ownedDocs')} <span>{owned.length}</span></h3>
-          {owned.length ? <ul>{owned.map(d => <li key={d.id}>{entry(documentTitle(d), { documentId: d.id }, selectedDoc?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}</ul>
-            : <p className="px-2 text-xs text-muted-foreground">{t('requirements.workbench.noDocs')}</p>}
+      <div className="p-3 font-[family-name:var(--ui)]">
+        <h2 className="mb-2 font-[family-name:var(--ui)] text-base font-semibold text-heading [overflow-wrap:anywhere]">{requirement.title}</h2>
+        <section className="space-y-2">
+          <div className="flex items-center justify-between gap-1"><h3 className="font-[family-name:var(--ui)] text-[13px] font-medium">{t('requirements.workbench.basic')}</h3>
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums">
+              <RequirementPriorityLabel priority={requirement.priority} />
+              {requirement.tracking.kind === 'leaf' && requirement.tracking.estimate ? <>
+                <span aria-hidden>·</span><span title={t('requirements.lifecycle.difficulty', { points: requirement.tracking.estimate.difficulty })}><span className="sr-only">{t('task.difficulty')} </span>{requirement.tracking.estimate.difficulty}</span>
+              </> : null}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-1 text-xs"><span className="text-muted-foreground">{t('requirements.filters.status')}</span><RequirementStatusLabel status={requirement.status} /></div>
+          {readOnlyProject ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
+          <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
+          <p className="flex justify-between gap-1 text-xs text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at} title={formatDateTime(requirement.updated_at, locale)}>{requirementUpdatedTime(requirement.updated_at, locale)}</time></p>
         </section>
-        {entry(t('requirements.children.title'), 'children', section === 'children', childProgress)}
-        <RequirementMulticaIssues inNavigation issues={requirement.multica_issues ?? []} />
-        {references.error ? <Alert variant="error" title={t('requirements.refs.title')}>{references.error.summary}<Button onClick={() => void references.reload()}>{t('common.retry')}</Button></Alert>
-          : references.status === 'loading' ? <p role="status">{t('requirements.refs.loading')}</p>
-          : targets.length ? <section><h3 className="flex justify-between px-2 font-medium">{t('requirements.refs.title')} <span>{targets.length}</span></h3>
-            <ul>{targets.map(d => <li key={d.id}>{entry(d.title, { referenceId: d.id }, reference?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}</ul>
-          </section> : null}
-        {entry(t('requirements.lifecycle.statusHistory'), 'history', section === 'history')}
-      </nav>
+        <Button size="sm" className="my-2 min-h-8 max-[640px]:min-h-11 font-normal aria-[current=page]:border-primary aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary"
+          aria-current={section === 'manage' ? 'page' : undefined} onClick={() => select('manage')}>{t('requirements.workbench.manage')}</Button>
+        <nav aria-label={t('requirements.workbench.sections')} className="border-t border-border pt-2 [&>*+*]:mt-2 [&>*+*]:border-t [&>*+*]:border-border [&>*+*]:pt-2">
+          <RequirementMenuGroup title={t('requirements.workbench.ownedDocs')} count={owned.length} empty={t('requirements.workbench.emptyDocs')}>
+            {owned.map(d => <li key={d.id}>{entry(documentTitle(d), { documentId: d.id }, selectedDoc?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}
+          </RequirementMenuGroup>
+          <div>{entry(t('requirements.children.title'), 'children', section === 'children', childProgress)}</div>
+          <RequirementMulticaIssues inNavigation issues={requirement.multica_issues ?? []} />
+          {references.error ? <div><Alert variant="error" title={t('requirements.refs.title')}><p className="mb-1 break-words text-xs">{references.error.summary}</p><Button className="min-h-8 max-[640px]:min-h-11" onClick={() => void references.reload()}>{t('common.retry')}</Button></Alert></div>
+            : references.status === 'loading' ? <p role="status">{t('requirements.refs.loading')}</p>
+            : targets.length ? <RequirementMenuGroup title={t('requirements.refs.title')} count={targets.length}>
+              {targets.map(d => <li key={d.id}>{entry(d.title, { referenceId: d.id }, reference?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}
+            </RequirementMenuGroup> : null}
+          <div>{entry(t('requirements.lifecycle.statusHistory'), 'history', section === 'history')}</div>
+        </nav>
+      </div>
     </WorkbenchPanel>
     <article ref={reader} className="min-h-0 flex-1 overflow-auto" aria-labelledby="requirement-page-title">
       <header className="flex min-h-11 flex-wrap items-center gap-2 border-b border-border px-3 sm:px-5">
@@ -153,7 +159,7 @@ function RequirementBudgetSummary({ requirement, onUnestimated }: { requirement:
     </div>
     {missing > 0 ? <div className="flex items-center justify-end gap-1">
       {expected != null ? <span className="text-muted-foreground">{t('requirements.workbench.knownSubtotal')}</span> : null}
-      <Button size="sm" className="min-h-8 gap-1 px-1 text-warning hover:text-warning" variant="ghost"
+      <Button size="sm" className="min-h-8 max-[640px]:min-h-11 gap-1 px-1 text-warning hover:text-warning" variant="ghost"
         aria-label={missingLabel} title={missingLabel} onClick={onUnestimated}><TriangleAlert aria-hidden className="size-4" />{missing}</Button>
     </div> : null}
     {expected != null ? <div className="flex items-center gap-2">

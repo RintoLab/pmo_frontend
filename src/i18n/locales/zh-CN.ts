@@ -280,6 +280,8 @@ export default {
   'requirements.workbench.manage': '管理需求',
   'requirements.workbench.basic': '基础信息',
   'requirements.workbench.ownedDocs': '本需求文档',
+  'requirements.workbench.emptyDocs': '暂无所属文档',
+  'requirements.workbench.emptyIssues': '暂无关联议题',
   'requirements.workbench.noDocs': '暂无所属文档。',
   'requirements.workbench.noBody': '本文档暂无正文。',
   'requirements.workbench.difficultyUnknown': '难度：未估',

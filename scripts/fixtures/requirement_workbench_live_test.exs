@@ -64,6 +64,19 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       |> json_response(201)
     end
 
+    rest |> post("/api/v1/documents", %{title: "季度交付核验：跨项目数据导出的验收条件与兼容性说明",
+      kind: "spec", requirement_id: leaf, markdown: "长标题正文。", actor_id: owner.id}) |> json_response(201)
+
+    old_origin = Application.fetch_env(:rinto_pmo_web, :multica_web_origin)
+    on_exit(fn ->
+      case old_origin do
+        {:ok, value} -> Application.put_env(:rinto_pmo_web, :multica_web_origin, value)
+        :error -> Application.delete_env(:rinto_pmo_web, :multica_web_origin)
+      end
+    end)
+    Application.put_env(:rinto_pmo_web, :multica_web_origin, "https://multica.example.test")
+    {:ok, _} = RintoPMO.Requirements.bind_requirement_issue(leaf, Ecto.UUID.generate(), "menu-test")
+
     refs_path = "/api/v1/requirements/#{leaf}/document-references"
     assert [%{"id" => ^target}] = rest |> get(refs_path) |> json_response(200) |> Map.fetch!("data")
     denied = build_conn() |> get(refs_path) |> json_response(401)

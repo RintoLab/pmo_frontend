@@ -126,6 +126,62 @@ try {
     console.log(`PASS ${name}: filter, two levels, independent by-ID route, explicit return and browser Back restore ${start}px and original link focus.`)
     await page.close()
   }
+  async function menuEvidence(width, height) {
+    const page = await browser.newPage({ viewport: { width, height }, locale: 'zh-CN', reducedMotion: 'reduce' })
+    page.setDefaultTimeout(10000)
+    await page.routeWebSocket('**/socket/**', () => {})
+    await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
+    const rail = page.locator('#workbench-context')
+    const nav = rail.getByRole('navigation', { name: '需求目录' })
+    const open = async () => { if (width === 390) await page.getByRole('button', { name: '显示上下文面板' }).click() }
+    const shot = state => dir && page.screenshot({ path: join(dir, `rinto-195-menu-${width}-${state}.png`) })
+    const refsUrl = id => `/api/v1/requirements/${id}/document-references`
+    const visit = async (id, status) => {
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === refsUrl(id) && r.status() === status)
+      await page.goto(new URL(`requirements/${id}`, base).href)
+      await response
+      await open()
+    }
+    await visit(leaf, 200)
+    const longTitle = '季度交付核验：跨项目数据导出的验收条件与兼容性说明'
+    const longRow = nav.getByRole('button', { name: new RegExp(longTitle) })
+    await longRow.press('Enter')
+    await page.getByRole('article').getByRole('heading', { name: longTitle }).and(page.locator(':focus')).waitFor()
+    await open()
+    assert.equal(await longRow.getAttribute('aria-current'), 'page')
+    assert.ok(await longRow.evaluate(el => getComputedStyle(el).boxShadow.includes('inset')), 'selected row has a visible left indicator')
+    const menuTitle = rail.getByRole('heading', { level: 2 })
+    assert.ok(await menuTitle.evaluate(el => getComputedStyle(el).fontSize === '16px' && getComputedStyle(el).fontFamily === getComputedStyle(document.body).fontFamily))
+    assert.deepEqual(await nav.getByRole('heading', { level: 3 }).allTextContents(), ['本需求文档 3', '关联 Multica 议题 1', '文档中引用 1'])
+    assert.equal(await nav.getByRole('link').getAttribute('target'), '_blank')
+    assert.equal(await nav.getByRole('button', { name: '管理需求' }).count(), 0)
+    for (const row of [...await nav.locator('a,button').all(), rail.getByRole('button', { name: '管理需求' })]) {
+      assert.ok((await row.boundingBox()).height >= (width === 390 ? 44 : 32))
+    }
+    assert.ok(await longRow.evaluate(el => el.scrollWidth <= el.clientWidth))
+    await shot('selected')
+    await visit(branch, 200)
+    await nav.getByText('暂无所属文档', { exact: true }).waitFor()
+    await nav.getByText('暂无关联议题', { exact: true }).waitFor()
+    assert.deepEqual(await nav.getByRole('heading', { level: 3 }).allTextContents(), ['本需求文档 0', '关联 Multica 议题 0'])
+    await nav.getByRole('button', { name: /子需求.*0 \/ 1/ }).waitFor()
+    await shot('empty')
+
+    // Exercise a real Phoenix 401 for the reference read only; the other reads stay authenticated.
+    const pattern = `**${refsUrl(leaf)}`
+    await page.route(pattern, route => route.continue({ headers: { ...route.request().headers(), authorization: undefined } }))
+    await visit(leaf, 401)
+    const retry = nav.getByRole('alert').getByRole('button', { name: '重试' })
+    await retry.waitFor()
+    assert.equal(await nav.getByRole('heading', { name: /文档中引用/ }).count(), 0)
+    await shot('error')
+    await page.unroute(pattern)
+    await retry.click()
+    await nav.getByRole('heading', { name: '文档中引用 1' }).waitFor()
+    await page.close()
+  }
+  await menuEvidence(1360, 900)
+  await menuEvidence(390, 844)
   await scenario('desktop', 1360, 900)
   await scenario('mobile', 390, 844)
 
