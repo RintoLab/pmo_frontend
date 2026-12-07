@@ -119,6 +119,7 @@ try {
       if (path === '/history') return reply({ data: [] })
       if (path === '/calendar/days') return reply({ data: [], imports: [] })
       if (path === '/schedule') {
+        if (mode === 'full') return reply({ data: [{ week: url.searchParams.get('from'), capacity: 100, allocated: 100, calendar_known: true, days: [], overflow: [], blocked: [] }] })
         const scheduled = rows.filter((row) => row.planned_start_on && row.estimate)
         return reply({ data: [{ week: '2026-10-19', capacity: 120, allocated: scheduled.length * 30, calendar_known: true,
           days: [{ day: '2026-10-21', allocated: scheduled.length * 30, capacity: 120, tasks: scheduled.slice(0, 2).map((task) => ({ task, minutes: 30 })) }],
@@ -148,6 +149,17 @@ try {
     return { page, errors, writes, reads, release, group, header, week, day, backlog, expand, drag, rows: () => rows }
   }
 
+  // A full initial window must not fall back to today or write a guessed date.
+  {
+    const s = await scenario({ mode: 'full', locale: 'en-US' })
+    const before = s.reads.filter(path => path.startsWith('/schedule?')).length
+    await s.page.getByRole('button', { name: 'Auto-schedule: Parent', exact: true }).click()
+    await s.page.getByText('No free capacity in the next 52 weeks. Nothing scheduled.').waitFor()
+    assert.equal(s.writes.length, 0)
+    assert.equal(s.reads.filter(path => path.startsWith('/schedule?')).length, before + 2)
+    await s.page.close()
+    console.log('PASS full planning horizon: read next window, no write')
+  }
   // Parent hierarchy, preview excludes scheduled work, pending lock, server count, refresh, overflow.
   {
     const s = await scenario()
@@ -171,8 +183,8 @@ try {
     assert(s.reads.slice(beforeReads).some((path) => path.startsWith('/schedule?')))
     assert(s.reads.slice(beforeReads).some((path) => path.startsWith('/tasks?')))
     assert(s.reads.some((path) => path.includes('parent_id=all')))
-    await s.page.getByRole('button', { name: /Unestimated/ }).waitFor()
-    await s.page.getByRole('button', { name: /Sibling task/ }).waitFor()
+    await s.page.getByRole('button', { name: /^Unestimated/ }).waitFor()
+    await s.page.getByRole('button', { name: /^Sibling task/ }).waitFor()
     assert.equal(s.errors.length, 0, s.errors.join('\n'))
     await s.page.close()
     console.log('PASS parent, partial scheduling, unestimated, duplicate lock, actual count, refresh and overflow')
@@ -216,7 +228,7 @@ try {
   {
     const s = await scenario({ mode: 'task-conflict', locale: 'en-US', viewport: { width: 390, height: 844 } })
     await s.expand('Parent'); await s.expand('Child'); await s.expand('Leaf')
-    await s.group('Leaf').locator('article').filter({ hasText: /^Estimated/ }).getByRole('button', { name: /Estimated/ }).click()
+    await s.group('Leaf').locator('article').filter({ hasText: /^Estimated/ }).getByRole('button', { name: /^Estimated/ }).click()
     const dialog = s.page.getByRole('dialog')
     await dialog.getByRole('button', { name: /Current plan/ }).click()
     const date = s.page.locator('input[type="date"]')
@@ -263,7 +275,7 @@ try {
     await s.expand('Parent'); await s.expand('Child'); await s.expand('Leaf')
     if (process.env.PLANNING_SCREENSHOT) await s.page.screenshot({ path: process.env.PLANNING_SCREENSHOT, fullPage: true })
     const card = s.group('Leaf').locator('article').filter({ hasText: /^Estimated/ })
-    await card.getByRole('button', { name: /Estimated/ }).click()
+    await card.getByRole('button', { name: /^Estimated/ }).click()
     await s.page.getByRole('dialog').waitFor()
     assert(new URL(s.page.url()).searchParams.get('task') === 'Estimated')
     await s.page.keyboard.press('Escape')

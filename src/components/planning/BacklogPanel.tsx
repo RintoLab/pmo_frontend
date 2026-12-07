@@ -73,7 +73,7 @@ export function BacklogPanel({ params, change, tasks, requirements, projectNames
     </div>
     {failure ? <Alert variant="error">{failure}<Button onClick={() => { reload(); void matches.reload() }}>{t('common.retry')}</Button></Alert>
       : loading || (filtered && (!ids || matches.status === 'loading')) ? <Spinner /> : <>
-        <p className="px-2 pt-2 text-xs">{t('planning.matchCount', { n: visible.length })}</p>
+        <p className="px-2 pt-2 text-xs">{t(filtered ? 'planning.matchCount' : 'planning.pendingCount', { n: visible.length })}</p>
         <DropList className="min-h-32 p-2" empty={t(filtered ? ids?.length ? 'planning.noPending' : 'planning.noMatches' : 'planning.backlogEmpty')} disabled={busy} onDropTask={onReturn}>
           {[...visible.map(group => <RequirementGroup key={group.requirement.id} {...{ group, busy, movingTaskId, movingRequirementId, projectNames, onOpenTask }} />),
             ...independent.map(task => <PlanningTaskCard key={task.id} task={task} projectName={projectNames.get(task.project_id)} moving={movingTaskId === task.id} onOpen={() => onOpenTask(task.id)} />)]}

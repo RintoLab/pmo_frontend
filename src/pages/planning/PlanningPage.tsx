@@ -44,6 +44,7 @@ import {
   mondayOf,
   todayIso,
 } from '@/lib/date'
+import { readFirstAvailableDay } from '@/api/planningAvailability'
 import { schedulingErrorMessage } from '@/lib/scheduleErrors'
 import type { ScheduleWeek } from '@/types/schedule'
 import type { Task } from '@/types/tasks'
@@ -53,6 +54,8 @@ const PLANNING_MENU = [
   { value: 'calendar', icon: CalendarDays },
   { value: 'calibration', icon: BarChart3 },
 ] as const
+const AUTO = Symbol('first available date')
+
 const TASK_PARAM = 'task'
 const emptyRequirements: RequirementOverview[] = []
 
@@ -187,14 +190,34 @@ export function PlanningPage() {
     await reloadPlanning()
   }
 
-  async function moveTask(taskId: string, plannedStartOn: string | null) {
+  function revealAutoDate(day: string) {
+    if (day < rangeStart || day > rangeEnd) setRangeStart(mondayOf(day))
+    workbench?.dismissMobilePanel()
+  }
+
+  async function moveTask(taskId: string, plannedStartOn: string | null | typeof AUTO) {
     if (moveInFlight.current) return
     const task = tasksById.get(taskId)
     if (!task || task.status === 'done' || task.status === 'cancelled') return
     moveInFlight.current = true
     setMovingTaskId(taskId)
     try {
-      await patchTask(taskId, { planned_start_on: plannedStartOn })
+      const day = plannedStartOn === AUTO ? await readFirstAvailableDay() : plannedStartOn
+      if (plannedStartOn === AUTO) {
+        if (!day) { flash.info(t('planning.noSpace')); return }
+        // A stale Backlog card is not permission to reschedule an already moved task.
+        const current = (await getTask(taskId)).data
+        if (current.planned_start_on || current.status === 'done' || current.status === 'cancelled') {
+          flash.info(t('planning.noLongerPending'))
+          await reloadPlanning()
+          return
+        }
+      }
+      await patchTask(taskId, { planned_start_on: day })
+      if (plannedStartOn === AUTO && day) {
+        revealAutoDate(day)
+        flash.success(t('planning.autoAdded', { n: 1, date: day }))
+      }
       await reloadPlanning()
     } catch (error) {
       await reportMoveError(error)
@@ -204,15 +227,20 @@ export function PlanningPage() {
     }
   }
 
-  async function addRequirement(requirementId: string, plannedStartOn: string) {
+  async function addRequirement(requirementId: string, plannedStartOn: string | typeof AUTO) {
     if (moveInFlight.current) return
     moveInFlight.current = true
     setMovingRequirementId(requirementId)
     try {
-      const { data } = await scheduleRequirement(requirementId, plannedStartOn)
+      const day = plannedStartOn === AUTO ? await readFirstAvailableDay() : plannedStartOn
+      if (!day) { flash.info(t('planning.noSpace')); return }
+      const { data } = await scheduleRequirement(requirementId, day)
       await reloadPlanning()
       if (data.tasks.length === 0) flash.info(t('planning.requirementNoTasks'))
-      else flash.success(t('planning.requirementAdded', { n: data.tasks.length }))
+      else if (plannedStartOn === AUTO) {
+        revealAutoDate(day)
+        flash.success(t('planning.autoAdded', { n: data.tasks.length, date: day }))
+      } else flash.success(t('planning.requirementAdded', { n: data.tasks.length }))
     } catch (error) {
       await reportMoveError(error)
     } finally {
@@ -281,7 +309,10 @@ export function PlanningPage() {
 
   const busy = !!(movingTaskId || movingRequirementId)
   return (
-    <PlanningActions value={{ busy, chooseDate: setDateTarget, remove: setRemoveTask }}>
+    <PlanningActions value={{ busy, chooseDate: setDateTarget, remove: setRemoveTask, autoPlace: target => {
+      if (target.kind === 'task') void moveTask(target.id, AUTO)
+      else void addRequirement(target.id, AUTO)
+    } }}>
     <div className="flex min-w-0 flex-col gap-3 pb-8">
       <WorkbenchLocation ancestors={[{ label: t('nav.planning'), onSelect: () => navigate('menu') }]} current={t(tab === 'menu' ? 'planning.menu' : `planning.tab.${tab}`)} />
       <WorkbenchPanel>{tab === 'schedule' ? <BacklogPanel params={filterParams} change={next => { setFilterParams(next); saveBacklogFilters(next) }}

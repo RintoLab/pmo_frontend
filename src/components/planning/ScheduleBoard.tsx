@@ -1,6 +1,7 @@
 import { useContext, useId, useMemo, useState } from 'react'
 import {
   AlertTriangle,
+  CalendarDays,
   CalendarX2,
   CheckCircle2,
   ChevronDown,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react'
 import { formatMinutes, formatPriority } from '@/components/board/format'
 import { PriorityBadge } from '@/components/board/PriorityBadge'
-import { PlanningActions } from './planningActions'
+import { PlanningActions, type DateTarget } from './planningActions'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n/context'
 import {
@@ -441,7 +442,6 @@ export function RequirementGroup({
 }) {
   const { t } = useI18n()
   const [expanded, setExpanded] = useState(false)
-  const actions = useContext(PlanningActions)
   const childrenId = useId()
   const moving = movingRequirementId === group.requirement.id
   return (
@@ -482,7 +482,7 @@ export function RequirementGroup({
         <p className="mt-1">{t('planning.requirementPending', { n: group.pendingCount })}</p>
         <p className="text-muted-foreground">{t('planning.requirementEstimate', { minutes: formatMinutes(group.estimatedMinutes) })}</p>
         {group.unestimatedCount > 0 ? <p className="text-warning">{t('planning.requirementUnestimated', { n: group.unestimatedCount })}</p> : null}
-        {actions && <Button size="sm" disabled={busy} onClick={() => actions.chooseDate({ kind: 'requirement', id: group.requirement.id, title: group.requirement.title })}>{t('planning.pickGroup')}</Button>}
+        <BacklogActions target={{ kind: 'requirement', id: group.requirement.id, title: group.requirement.title }} />
         {moving ? <p role="status" className="mt-1 text-primary">{t('planning.requirementAdding')}</p> : null}
       </div>
       {expanded ? (
@@ -511,6 +511,21 @@ export function RequirementGroup({
       ) : null}
     </section>
   )
+}
+
+function BacklogActions({ target }: { target: DateTarget }) {
+  const actions = useContext(PlanningActions)
+  const { t } = useI18n()
+  if (!actions) return null
+  const manual = t(target.kind === 'requirement' ? 'planning.pickGroup' : 'planning.pickTask')
+  return <div className="mt-1 flex flex-wrap items-center gap-1">
+    <Button size="sm" disabled={actions.busy} aria-label={t('planning.autoTarget', { title: target.title })}
+      onClick={() => actions.autoPlace(target)}>{t('planning.autoPlace')}</Button>
+    <Button size="icon" variant="ghost" className="min-[641px]:hidden" disabled={actions.busy}
+      aria-label={manual + ': ' + target.title} title={manual} onClick={() => actions.chooseDate(target)}>
+      <CalendarDays aria-hidden />
+    </Button>
+  </div>
 }
 
 export function PlanningTaskCard({
@@ -597,10 +612,10 @@ export function PlanningTaskCard({
             </span>
           ) : null}
         </button>
-        {draggable && actions && (task.planned_start_on
-          ? <Button size="sm" variant="ghost" disabled={actions.busy} onClick={() => actions.remove(task)}>{t('planning.remove')}</Button>
-          : <Button size="sm" variant="ghost" disabled={actions.busy} onClick={() => actions.chooseDate({ kind: 'task', id: task.id, title: task.title })}>{t('planning.pickTask')}</Button>)}
+        {draggable && actions && task.planned_start_on && <Button size="sm" variant="ghost" disabled={actions.busy}
+          aria-label={t('planning.removeTarget', { title: task.title })} onClick={() => actions.remove(task)}>{t('planning.remove')}</Button>}
       </div>
+      {draggable && !task.planned_start_on && <BacklogActions target={{ kind: 'task', id: task.id, title: task.title }} />}
     </article>
   )
 }

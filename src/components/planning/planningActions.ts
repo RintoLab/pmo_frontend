@@ -4,6 +4,7 @@ import type { Task } from '@/types/tasks'
 export type DateTarget = { kind: 'requirement' | 'task'; id: string; title: string }
 export const PlanningActions = createContext<{
   busy: boolean
+  autoPlace: (target: DateTarget) => void
   chooseDate: (target: DateTarget) => void
   remove: (task: Task) => void
 } | null>(null)
