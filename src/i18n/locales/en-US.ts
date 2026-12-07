@@ -1368,6 +1368,8 @@ const dict: Record<MessageKey, string> = {
   'docs.refile.success': 'Filed "{title}" under "{project}"',
   'docs.refile.failed': 'Failed to correct document filing',
   'docs.library.basic': 'Basic filters',
+  'docs.library.name': 'Name',
+  'docs.library.type': 'Type',
   'docs.library.pin': 'Pin status',
   'docs.library.pinned': 'Pinned',
   'docs.library.unpinned': 'Not pinned',

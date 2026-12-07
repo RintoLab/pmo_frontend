@@ -90,12 +90,12 @@ export function DocumentListPage() {
     {docs.error ? <Alert variant="error" title={t('common.loadFailed')}>{docs.error.summary}
       <Button size="sm" onClick={() => void docs.reload()}>{t('common.retry')}</Button></Alert>
       : !result || !pages || page > pages ? <Spinner /> : <section className="space-y-3" aria-labelledby="document-list-heading">
-        <div className="flex items-center justify-between gap-2"><h2 id="document-list-heading" className="text-sm font-semibold">{t('docs.library.list')}</h2>
+        <div className="flex flex-wrap items-baseline gap-2"><h2 id="document-list-heading" className="font-sans text-sm font-semibold">{t('docs.library.list')}</h2>
           <span className="text-xs text-muted-foreground">{t('docs.library.total', { total: result.total })}</span></div>
         {!result.total ? <EmptyState title={t(restricted ? 'docs.filter.noMatches' : 'docs.emptyTitle')}
           description={t(restricted ? 'docs.filter.noMatchesDesc' : 'docs.emptyDesc')} /> : <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {result.data.map(doc => <li key={doc.id} className={cn('relative flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 shadow-card hover:border-input',
-            doc.status === 'formal' && 'border-[var(--success)]')}>
+          {result.data.map(doc => <li key={doc.id} className={cn('relative flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 shadow-card',
+            doc.status === 'formal' ? 'border-[var(--success)]' : 'border-border hover:border-input')}>
             <h3 className="min-w-0 pr-8 font-serif text-base"><Link className="line-clamp-2 text-heading no-underline after:absolute after:inset-0 after:rounded-xl"
               to={`/documents/${doc.id}`} state={listState} aria-label={`${documentTitle(doc)} · ${t(`docs.status.${doc.status}`)}`}>{documentTitle(doc)}</Link></h3>
             <Button variant="ghost" size="sm" className="absolute right-2 top-2" aria-pressed={doc.pin} aria-busy={pinBusy.has(doc.id)}

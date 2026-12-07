@@ -1324,6 +1324,8 @@ export default {
   'docs.refile.success': '已将「{title}」归到「{project}」',
   'docs.refile.failed': '纠正文档归属失败',
   'docs.library.basic': '基本条件',
+  'docs.library.name': '名称',
+  'docs.library.type': '类型',
   'docs.library.pin': '置顶',
   'docs.library.pinned': '已置顶',
   'docs.library.unpinned': '未置顶',
