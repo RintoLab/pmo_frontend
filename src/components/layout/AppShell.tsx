@@ -133,8 +133,11 @@ export function AppShell() {
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
+                    <div className="workbench-topbar flex shrink-0 items-center justify-center border-b border-border">
+                      <span role="img" aria-label="Rinto PMO" className="font-serif text-base font-bold tracking-wide text-primary">PMO</span>
+                    </div>
                     <nav aria-label={t('nav.main')} className="flex flex-col pb-1">
-                      <NavLink to="/" end title={t('requirements.title')} className={cn('workbench-activity-item workbench-topbar shadow-[inset_0_-1px_0_var(--border)]', isRequirementDetail && 'is-current')}>
+                      <NavLink to="/" end title={t('requirements.title')} className={cn('workbench-activity-item', isRequirementDetail && 'is-current')}>
                         <ClipboardList aria-hidden />
                         <span className="max-w-full truncate text-[10px]">{t('requirements.title')}</span>
                       </NavLink>
