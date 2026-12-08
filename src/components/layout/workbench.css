@@ -192,6 +192,11 @@
     .workbench-icon, .workbench-status-action { min-width: 44px; min-height: 44px; }
     .workbench-chat { inset-inline-start: calc(var(--wb-activity-width) + var(--wb-dock-gap)); width: auto; }
   }
+
+  @media (width < 368px) {
+    /* A document can show eight status tools. Keep their 44px row height. */
+    .workbench-status-tools .workbench-status-action { min-width: 38px; }
+  }
 }
 
 .workbench-context:has(.conv-workbench-list, .workset-context) {

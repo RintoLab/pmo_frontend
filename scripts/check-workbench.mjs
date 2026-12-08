@@ -113,7 +113,7 @@ try {
   await contextPanel.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: 'Show context panel' }).click()
   await contextPanel.waitFor()
-  await page.keyboard.press('Control+k')
+  await search.click()
   assert.equal(await search.evaluate((input) => input === document.activeElement), true)
   await search.fill('不存在')
   await page.getByText('No draft books match these filters.').waitFor()

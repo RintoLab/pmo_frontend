@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { GlobalSearch } from '@/components/GlobalSearch'
 import { AppShell } from '@/components/layout/AppShell'
 import { AnnotationDemoPage } from '@/pages/demo/AnnotationDemoPage'
 import { BoardDemoPage } from '@/pages/demo/BoardDemoPage'
@@ -25,7 +26,7 @@ import { LegacyWorksetRedirect } from '@/pages/worksets/LegacyWorksetRedirect'
 
 export default function App() {
   return (
-    <Routes>
+    <GlobalSearch><Routes>
       <Route path="r/*" element={<StableReferencePage />} />
       {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
       <Route path="requirements" element={<RequirementsRedirect />} />
@@ -75,7 +76,7 @@ export default function App() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-    </Routes>
+    </Routes></GlobalSearch>
   )
 }
 
