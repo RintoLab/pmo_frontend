@@ -7,9 +7,9 @@ import { Button } from '@/components/ui/button'
 import { ApiError } from '@/api/errors'
 import { useT } from '@/i18n/context'
 import { searchDestination, searchResources, searchTypes, type SearchHit, type SearchType } from '@/lib/globalSearch'
+import { implicitShortcuts, shortcutAriaKeys } from '@/lib/globalSearchShortcut'
 
 const storageKey = 'pmo.global-search.shortcut'
-const implicitShortcuts = ['K', 'Shift+K', 'Shift+F']
 function readShortcut() {
   try { return localStorage.getItem(storageKey) || 'K' } catch { return 'K' }
 }
@@ -62,7 +62,8 @@ export function GlobalSearchButton() {
   const title = t('globalSearch.title')
   const keys = shortcutLabel(launcher.shortcut)
   return <button type="button" className="workbench-status-action" aria-label={title} aria-haspopup="dialog"
-    title={`${title} (${keys})`} onClick={event => launcher.openSearch(event.currentTarget)}>
+    aria-keyshortcuts={shortcutAriaKeys(launcher.shortcut)} title={`${title} (${keys})`}
+    onClick={event => launcher.openSearch(event.currentTarget)}>
     <Search aria-hidden />
     <span className="hidden min-[641px]:inline">{title}</span>
     <kbd aria-hidden className="ml-0.5 hidden max-w-36 truncate rounded-sm border border-white/30 px-1 font-mono leading-tight min-[641px]:inline-block">{keys}</kbd>
