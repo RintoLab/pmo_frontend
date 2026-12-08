@@ -35,7 +35,8 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       optimistic: 30,
       likely: 60,
       pessimistic: 120,
-      difficulty: 5
+      difficulty: 5,
+      complexity: 3
     })
     |> json_response(200)
 
@@ -145,7 +146,8 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       optimistic: 40,
       likely: 80,
       pessimistic: 150,
-      difficulty: 5
+      difficulty: 5,
+      complexity: 3
     })
     |> json_response(200)
 
@@ -205,7 +207,8 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
             optimistic: minutes,
             likely: minutes,
             pessimistic: minutes,
-            difficulty: 5
+            difficulty: 5,
+            complexity: 3
           })
           |> json_response(200)
         end
@@ -222,7 +225,7 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
 
     {:ok, _, read_token} =
       RintoPMO.MCPCredentials.issue(owner, insert(:multica_agent).id, [
-        "tool:requirement_tracking"
+        "resource_template:rinto://requirement/{id}"
       ])
 
     {output, code} =
