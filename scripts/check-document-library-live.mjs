@@ -244,18 +244,40 @@ try {
   await button('归档', page.getByRole('dialog', { name: '归档文档' })).click()
   await expectList(24)
   assert.ok((await rest('GET', `/documents/${first.id}`)).data.archived_at)
-  const project = (await rest('GET', '/projects')).data.find(row => row.slug === 'personal')
+  const projectReads = []
+  const trackProjectRead = request => {
+    if (new URL(request.url()).pathname === '/api/v1/projects') projectReads.push(request.url())
+  }
+  page.on('request', trackProjectRead)
   await button('导入文档').click()
   const importBody = '# 导入验收\n\n这段内容通过浏览器上传。'
   await importDialog.locator('input[type="file"]').setInputFiles({
     name: 'import-proof.md', mimeType: 'text/markdown', buffer: Buffer.from(importBody),
   })
-  await importDialog.locator('label').filter({ hasText: '所属项目' }).getByRole('button').click()
-  await page.getByRole('menuitemradio', { name: project.name, exact: true }).click()
-  await button('导入', importDialog).click()
+  assert.equal(await importDialog.getByText('所属项目', { exact: true }).count(), 0)
+  const [created] = await Promise.all([
+    page.waitForResponse(res => res.request().method() === 'POST' && new URL(res.url()).pathname === '/api/v1/documents'),
+    button('导入', importDialog).click(),
+  ])
+  page.off('request', trackProjectRead)
+  assert.deepEqual(projectReads, [])
+  assert.equal(created.status(), 201)
+  const submitted = created.request().postDataJSON()
+  assert.equal(Object.hasOwn(submitted, 'project_id'), false)
+  assert.equal(Object.hasOwn(submitted, 'requirement_id'), false)
   await page.getByRole('region', { name: '文档正文' }).getByText('这段内容通过浏览器上传。', { exact: true }).waitFor()
-  const imported = (await rest('GET', new URL(page.url()).pathname)).data
-  assert.equal(imported.project_id, project.id)
+  const importedPath = new URL(page.url()).pathname
+  const imported = (await rest('GET', importedPath)).data
+  assert.equal(imported.id, (await created.json()).data.id)
+  assert.equal(imported.latest_revision.title, submitted.title)
+  assert.equal(imported.requirement_id, null)
+  for (const token of ['', 'invalid-local-token']) {
+    await rest('POST', '/documents', submitted, 401, token)
+    await rest('GET', importedPath, null, 401, token)
+  }
+  // The API may file it under the default project; the UI never supplied or looked up that project.
+  const defaultProject = (await rest('GET', '/projects')).data.find(row => row.slug === 'personal')
+  assert.equal(imported.project_id, defaultProject.id)
   await crumb.click()
   await text('第 2 / 2 页')
   await expectList(24) // Imported title does not match the existing V5 name search.

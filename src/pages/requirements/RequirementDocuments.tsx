@@ -45,7 +45,7 @@ export function RequirementDocuments({ project, requirement, onChanged }: { proj
         </Link>
       </li>)}
     </ul>
-    <DocumentImportModal open={importing} projects={[project]} initialProjectId={project.id} projectLocked requirementId={requirement.id} onClose={() => setImporting(false)} onImported={(doc) => { cards.changed(); cards.close(); navigate(`/documents/${doc.id}`) }} />
+    <DocumentImportModal open={importing} requirement={{ id: requirement.id, projectId: project.id }} onClose={() => setImporting(false)} onImported={(doc) => { cards.changed(); cards.close(); navigate(`/documents/${doc.id}`) }} />
     {linking ? <LinkDocumentModal project={project} requirement={requirement} onClose={() => setLinking(false)} onLinked={onChanged} /> : null}
   </section>
 }

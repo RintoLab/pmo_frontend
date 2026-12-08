@@ -4,7 +4,6 @@ import { Archive, Plus, Star } from 'lucide-react'
 import { listDocumentLibrary } from '@/api/documentLibrary'
 import { archiveDocument, setDocumentPin } from '@/api/documents'
 import { ApiError } from '@/api/errors'
-import { listProjects } from '@/api/projects'
 import { DocumentChangesBadge } from '@/components/docs/DocumentChangesBadge'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { MarkdownSummary } from '@/components/docs/MarkdownContent'
@@ -53,8 +52,6 @@ export function DocumentListPage() {
   }
 
   const [importOpen, setImportOpen] = useState(false)
-  // Only the existing import workflow needs the project catalog.
-  const projects = useAsync(async signal => importOpen ? (await listProjects(signal)).data : null, [importOpen])
   const [pinBusy, setPinBusy] = useState(() => new Set<string>())
   const [archiving, setArchiving] = useState<Document | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
@@ -116,10 +113,7 @@ export function DocumentListPage() {
           <span className="text-sm">{t('docs.pagination.page', { page, total: pages })}</span>
           <Button size="sm" disabled={page >= pages} onClick={() => change({ page: String(page + 1) })}>{t('docs.pagination.next')}</Button></nav>}
       </section>}
-    {importOpen && projects.error ? <Alert variant="error" title={t('common.loadFailed')}>{projects.error.summary}
-      <Button onClick={() => void projects.reload()}>{t('common.retry')}</Button><Button onClick={() => setImportOpen(false)}>{t('common.cancel')}</Button></Alert> : null}
-    {importOpen && !projects.error && !projects.data && <Spinner />}
-    <DocumentImportModal open={importOpen && projects.status === 'success' && projects.data !== null} projects={projects.data ?? []} onClose={() => setImportOpen(false)}
+    <DocumentImportModal open={importOpen} onClose={() => setImportOpen(false)}
       onImported={doc => { setImportOpen(false); navigate(`/documents/${doc.id}`, { state: listState }) }} />
     <ConfirmDialog open={!!archiving} title={t('docs.archiveConfirmTitle')} confirmLabel={t('docs.archive')} loading={archiveBusy} danger
       onConfirm={() => void confirmArchive()} onCancel={() => { if (!archiveBusy) setArchiving(null) }}>

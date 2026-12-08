@@ -13,30 +13,22 @@ import {
   parseImportDocument,
 } from '@/lib/documentImport'
 import { cn } from '@/lib/utils'
-import type { ProjectSummary } from '@/types/api'
 import { DOCUMENT_KINDS, type DocumentDetail, type DocumentKind } from '@/types/docs'
 
 export function DocumentImportModal({
   open,
-  projects,
-  initialProjectId = '',
-  projectLocked = false,
-  requirementId,
+  requirement,
   onClose,
   onImported,
 }: {
   open: boolean
-  projects: ProjectSummary[]
-  initialProjectId?: string
-  projectLocked?: boolean
-  requirementId?: string
+  requirement?: { id: string; projectId: string }
   onClose: () => void
   onImported: (document: DocumentDetail) => void
 }) {
   const { t } = useI18n()
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
-  const [projectId, setProjectId] = useState(initialProjectId)
   const [kind, setKind] = useState<DocumentKind>('general')
   const [markdown, setMarkdown] = useState('')
   const [dragging, setDragging] = useState(false)
@@ -47,12 +39,11 @@ export function DocumentImportModal({
     if (!open) return
     setFile(null)
     setTitle('')
-    setProjectId(initialProjectId)
     setKind('general')
     setMarkdown('')
     setDragging(false)
     setError(null)
-  }, [open, initialProjectId])
+  }, [open, requirement?.id])
 
   async function selectFile(nextFile: File | null) {
     if (!nextFile) return
@@ -82,7 +73,7 @@ export function DocumentImportModal({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (!file || !title.trim() || !projectId || !markdown.trim()) return
+    if (!file || !title.trim() || !markdown.trim()) return
 
     setSubmitting(true)
     setError(null)
@@ -96,9 +87,8 @@ export function DocumentImportModal({
 
       const { data } = await createDocument({
         title: title.trim(),
-        project_id: projectId,
         kind,
-        requirement_id: requirementId,
+        ...(requirement && { requirement_id: requirement.id, project_id: requirement.projectId }),
         change_summary: t('docs.import.changeSummary'),
         actor_id: actor.id,
         markdown,
@@ -124,7 +114,7 @@ export function DocumentImportModal({
           <Button
             variant="primary"
             loading={submitting}
-            disabled={!file || !title.trim() || !projectId || !markdown.trim()}
+            disabled={!file || !title.trim() || !markdown.trim()}
             onClick={(e) => {
               e.preventDefault()
               const form = document.getElementById(
@@ -223,25 +213,6 @@ export function DocumentImportModal({
         <Field label={t('docs.kind.label')} error={error instanceof ApiError ? error.fieldErrors.kind : undefined}>
           <Select value={kind} onValueChange={(value) => setKind(value as DocumentKind)} options={DOCUMENT_KINDS.map((value) => ({ value, label: t(`docs.kind.${value}`) }))} />
         </Field>
-
-        {!projectLocked ? (
-          <Field
-            label={t('docs.form.project')}
-            hint={t('docs.form.projectHint')}
-            error={
-              error instanceof ApiError ? error.fieldErrors.project_id : undefined
-            }
-          >
-            <Select
-              value={projectId}
-              onValueChange={setProjectId}
-              options={projects.map((project) => ({
-                value: project.id,
-                label: project.name,
-              }))}
-            />
-          </Field>
-        ) : null}
       </form>
     </Modal>
   )
