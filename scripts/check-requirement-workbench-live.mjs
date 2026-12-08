@@ -372,14 +372,20 @@ try {
   }
   async function mcpTracking(id) {
     const version = '2026-07-28'
-    const name = 'requirement_tracking'
+    const method = 'resources/read'
+    const uri = `rinto://requirement/${id}`
     const response = await fetch(`http://localhost:${port}/mcp`, { method: 'POST', headers: {
       Authorization: `Bearer ${process.env.FIXTURE_READ_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
-      'MCP-Protocol-Version': version, 'Mcp-Method': 'tools/call', 'Mcp-Name': name,
-    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { id },
+      'MCP-Protocol-Version': version, 'Mcp-Method': method, 'Mcp-Name': uri,
+    }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { uri,
       _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {} } } }) })
     assert.equal(response.status, 200)
-    return JSON.parse((await response.json()).result.content[0].text)
+    const { error, result } = await response.json()
+    assert.ifError(error)
+    const [content] = result.contents
+    assert.equal(content.uri, uri)
+    assert.equal(content.mimeType, 'application/json')
+    return JSON.parse(content.text).tracking
   }
   for (const fixture of JSON.parse(scenariosJson)) {
     const overviewPath = `/requirements/${fixture.parent}`
