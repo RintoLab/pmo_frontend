@@ -12,12 +12,33 @@ const gitea = [
   { type: 'gitea.workflow_run.started', zh: '工作流开始', en: 'Workflow started', rule: '仅通知开始' },
   { type: 'gitea.workflow_run.completed', zh: '工作流结束', en: 'Workflow completed', rule: '仅通知结束' },
 ]
+const pmoEvents = [
+  ['document.created', '文档创建', 'Document created'],
+  ['document.published', '文档发布', 'Document published'],
+  ['requirement.status_changed', '需求状态变更', 'Requirement status changed'],
+  ['fact.revision_proposed', '事实修订已提出', 'Fact revision proposed'],
+  ['fact.revision_decided', '事实修订审批完成', 'Fact revision review completed'],
+  ['fact.updated', '事实更新', 'Fact updated'],
+  ['fact.exploration_requested', '已请求探索事实修订', 'Fact revision exploration requested'],
+  ['fact.resource_exploration_requested', '已请求探索事实资源', 'Fact resource exploration requested'],
+  ['habit.revision_proposed', '习惯修订已提出', 'Habit revision proposed'],
+  ['habit.revision_decided', '习惯修订审批完成', 'Habit revision review completed'],
+  ['habit.updated', '习惯更新', 'Habit updated'],
+  ['habit.exploration_requested', '已请求探索习惯修订', 'Habit revision exploration requested'],
+  ['habit.resource_exploration_requested', '已请求探索习惯资源', 'Habit resource exploration requested'],
+  ['skill.created', '技能创建', 'Skill created'],
+  ['skill.updated', '技能更新', 'Skill updated'],
+  ['skill.source_review_needed', '技能来源待审查', 'Skill source review needed'],
+]
+const multicaEvents = [['conversation.stage_completed', '阶段性对话完成', 'Conversation turn completed']]
+const unknownType = 'fixture.event_with_an_unusually_long_unrecognized_identifier'
+const pmoEvent = ([type]) => ({ source: 'pmo', type })
 const events = [
-  { source: 'pmo', type: 'document.created' },
-  { source: 'pmo', type: 'document.published' },
-  { source: 'external/multica', type: 'conversation.stage_completed' },
+  ...pmoEvents.slice(0, 2).map(pmoEvent),
+  { source: 'external/multica', type: multicaEvents[0][0] },
   ...gitea.map(({ type }) => ({ source: 'external/gitea', type })),
-  { source: 'external/fixture', type: 'fixture.event_with_an_unusually_long_unrecognized_identifier' },
+  ...pmoEvents.slice(2).map(pmoEvent),
+  { source: 'external/fixture', type: unknownType },
 ]
 let catalogMode = 'full', catalogGate
 const inbound = []
@@ -299,11 +320,26 @@ try {
   await button('清除', page.getByRole('contentinfo')).click()
   await section('支持的事件').click()
   await page.waitForURL(`${origin}/notifications?tab=events`)
-  await main.getByRole('table', { name: 'PMO', exact: true }).getByText('文档发布', { exact: true }).waitFor()
-  await main.getByRole('table', { name: 'Multica', exact: true }).getByText('阶段性对话完成', { exact: true }).waitFor()
-  await main.getByRole('table', { name: 'Gitea', exact: true }).getByText(gitea[1].type, { exact: true }).waitFor()
-  const unknownEvent = main.getByRole('table', { name: 'external/fixture', exact: true })
-  assert.equal(await unknownEvent.getByRole('cell', { name: events.at(-1).type, exact: true }).count(), 2)
+  const eventTable = name => main.getByRole('table', { name, exact: true })
+  const unknownEvent = eventTable('external/fixture')
+  async function checkCatalog(identifierHeader) {
+    await eventTable('Gitea').getByRole('columnheader', { name: identifierHeader, exact: true }).waitFor()
+    for (const [source, entries] of [
+      ['PMO', pmoEvents],
+      ['Multica', multicaEvents],
+      ['Gitea', gitea.map(({ type, zh, en }) => [type, zh, en])],
+    ]) {
+      const actual = await eventTable(source).locator('tbody tr').evaluateAll(rows => rows.map(({ cells: [name, id] }) => [
+        id.textContent,
+        name.textContent,
+        name.querySelector('[lang="zh-CN"]')?.textContent,
+        name.querySelector('[lang="en-US"]')?.textContent,
+      ]))
+      assert.deepEqual(actual, entries.map(([type, zh, en]) => [type, `${zh}（${en}）`, zh, en]), source)
+    }
+    assert.deepEqual(await unknownEvent.getByRole('cell').allTextContents(), [unknownType, unknownType])
+  }
+  await checkCatalog('事件标识')
   assert.equal(await main.getByRole('button').count(), 0)
   assert.equal(await main.getByRole('checkbox').count(), 0)
   await shot('desktop-events')
@@ -491,8 +527,12 @@ try {
   }
   const supportedEvents = page.getByRole('navigation', { name: 'Notification system' }).getByRole('link', { name: 'Supported events', exact: true })
   await supportedEvents.click()
-  await main.getByRole('table', { name: 'Gitea' }).getByRole('columnheader', { name: 'Event identifier' }).waitFor()
-  await main.getByText('Workflow completed', { exact: true }).waitFor()
+  await checkCatalog('Event identifier')
+  if (process.env.SCREENSHOT_DIR) {
+    await page.setViewportSize({ width: 1440, height: 1200 })
+    await shot('desktop-events-en')
+    await page.setViewportSize({ width: 1440, height: 1000 })
+  }
   catalogMode = 'failed'
   await page.goto(`${origin}/notifications?tab=sources`)
   await main.getByRole('button', { name: 'New webhook source', exact: true }).waitFor()
@@ -513,7 +553,7 @@ try {
   await main.getByText('No supported events are available.').waitFor()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: workbench navigation, read-only event states, rule actions and history context, source copy and scoped subscriptions in zh-CN/en-US (isolated HTTP fixtures)',
+    'PASS: all 19 bilingual event names and identifiers, read-only event states, workbench navigation, rule actions and history context, source copy and scoped subscriptions in zh-CN/en-US (isolated HTTP fixtures)',
   )
 } finally {
   await browser?.close()
