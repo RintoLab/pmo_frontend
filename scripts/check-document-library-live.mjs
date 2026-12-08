@@ -187,11 +187,32 @@ try {
   await addLabel('规范')
   await button('ALL', scope).click()
   await expectList(1, [formal])
-  await button('未置顶', scope).click()
+  const matchesList = url => new URL(url).pathname === `/api/v1${libraryPath}`
+  // The previous filter has the same rows and total. Ensure this query really loaded before holding the next GET.
+  await Promise.all([
+    page.waitForResponse(response => response.ok() && matchesList(response.url()) && new URL(response.url()).searchParams.get('pin') === 'false'),
+    button('未置顶', scope).click(),
+  ])
   await expectList(1, [formal])
-  await button(`置顶「${formal.title}」`).click()
+  const pin = button(`置顶「${formal.title}」`)
+  const beforeRefresh = await headingTitles.first().boundingBox()
+  const pinRefresh = Promise.withResolvers()
+  // Keep the post-pin list read pending without replacing the real API response.
+  await page.route(matchesList, async route => {
+    await pinRefresh.promise
+    await route.continue()
+  }, { times: 1 })
+  try {
+    await pin.click()
+    await list.and(page.locator('[aria-busy="true"]')).waitFor()
+    await expectList(1, [formal])
+    assert.equal(await pin.isDisabled(), true)
+    assert.deepEqual(await headingTitles.first().boundingBox(), beforeRefresh)
+    await capture('rinto-216-pin-refresh-pending')
+  } finally { pinRefresh.resolve() }
   await expectList(0, [])
   await text('没有匹配的文档')
+  await capture('rinto-216-pin-refresh-result')
   await button('已置顶', scope).click()
   await expectList(1, [formal])
   await button(`取消置顶「${formal.title}」`).click()
@@ -222,10 +243,9 @@ try {
   await crumb.click()
   await text('第 2 / 2 页')
   assert.equal(new URL(page.url()).search, '?q=V5&sort=title_desc&page=2')
-  console.log('ANY/ALL, remove/restore label, Clear scope, pin/unpin membership and canonical list return (including page 2) passed.')
+  console.log('ANY/ALL, remove/restore label, Clear scope, pin retention and updated membership, and canonical list return (including page 2) passed.')
 
   // Simulate one transport interruption, not a fake application/API response.
-  const matchesList = url => new URL(url).pathname === `/api/v1${libraryPath}`
   await page.route(matchesList, route => route.abort())
   await button('上一页').click()
   await button('重试').waitFor()

@@ -19,17 +19,25 @@ try {
   page.setDefaultTimeout(8000)
   const errors = [], reads = [], writes = []
   let candidateReads = 0, fail = false, pinned = false
+  let heldPinRefresh, heldNewFilter
   page.on('pageerror', err => errors.push(err.message))
   await page.addInitScript(() => localStorage.setItem('pmo-locale', 'en-US'))
   await page.routeWebSocket('**/socket/**', () => {})
   await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [], apiToken: 'fixture' } }))
-  await page.route('**/api/v1/**', route => {
+  await page.route('**/api/v1/**', async route => {
     const req = route.request(), { pathname, searchParams } = new URL(req.url())
     if (pathname.endsWith('/documents/library')) {
       reads.push(Object.fromEntries(searchParams))
       if (fail) return route.fulfill({ status: 503, json: { message: 'Fixture unavailable' } })
-      if (pinned && searchParams.get('pin') === 'false') return route.fulfill({ json: { data: [], total: 0 } })
       const secondPage = searchParams.get('offset') === '20'
+      if (searchParams.get('name') === 'Changed filter') {
+        await heldNewFilter.promise
+        return route.fulfill({ json: { data: [{ ...doc, id: 'changed', latest_revision: { ...doc.latest_revision, title: 'Fresh filter result' } }], total: 1 } })
+      }
+      if (pinned && searchParams.get('pin') === 'false') {
+        if (secondPage) await heldPinRefresh?.promise
+        return route.fulfill({ json: { data: [], total: 0 } })
+      }
       // Intentionally opaque server order/count: never regroup, sort, or count this page locally.
       const data = secondPage ? [doc] : ['Zulu', 'Alpha'].map((title, i) => ({ ...doc, id: `first-${i}`, latest_revision: { ...doc.latest_revision, title } }))
       return route.fulfill({ json: { data, total: 21 } })
@@ -46,6 +54,12 @@ try {
     return route.fulfill({ json: { data: [] } })
   })
   const scope = page.getByRole('complementary', { name: 'Context panel' })
+  const refreshingList = page.locator('section[aria-labelledby="document-list-heading"][aria-busy="true"]')
+  const pin = page.getByRole('button', { name: 'Pin “Server page two”', exact: true })
+  const waitsForLibraryRead = predicate => page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/v1/documents/library' && predicate(url.searchParams)
+  })
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const text = value => page.getByText(value, { exact: true }).waitFor()
   const path = `/documents?project=old&q=API&fleeting=1&kind=spec&pin=false&page=2&label_ids=${labels.map(l => l.id)}&label_match=all&sort=title_asc`
@@ -56,7 +70,14 @@ try {
   const first = reads.at(-1)
   assert.deepEqual(first, { status: 'draft', pin: 'false', name: 'API', kind: 'spec', label_ids: labels.map(l => l.id).join(','), label_match: 'all', sort: 'title_asc', limit: '20', offset: '20' })
   assert.equal(new URL(page.url()).searchParams.has('project'), false)
-  await button('Pin “Server page two”').click()
+  async function startHeldPinRefresh() {
+    heldPinRefresh = Promise.withResolvers()
+    await Promise.all([waitsForLibraryRead(params => params.get('offset') === '20'), pin.click()])
+    await refreshingList.waitFor()
+    await text('Server page two'); await text('Page 2 of 2'); await text('21 documents')
+    assert.equal(await pin.isDisabled(), true)
+  }
+  try { await startHeldPinRefresh() } finally { heldPinRefresh.resolve() }
   await text('No matching documents'); await text('0 documents')
   assert.deepEqual(writes, [['POST','/api/v1/documents/late/pin']])
   assert.ok(reads.some(r => r.offset === '0' && r.pin === 'false')) // last filtered page disappeared
@@ -80,6 +101,28 @@ try {
   await page.getByRole('menuitemradio', { name: 'area' }).click(); await button('Select value', scope).click()
   await Promise.all([labelRequest(first.label_ids), button('Web').click()]); await text('21 documents')
   assert.equal(reads.at(-1).label_ids, first.label_ids)
-  assert.equal(candidateReads, initialCandidateReads); assert.deepEqual(errors, [])
-  console.log('Document library browser contract passed: old URL, shared labels, remote sort/count/page, pin invalidation, clear boundaries and retry.')
+  assert.equal(candidateReads, initialCandidateReads)
+
+  // Switching filters during a held pin refresh must hide the old page, and the
+  // old response must not overwrite or correct the new query's page.
+  pinned = false
+  await page.goto(new URL(path, server.resolvedUrls.local[0]).href)
+  await text('Server page two')
+  heldNewFilter = Promise.withResolvers()
+  try {
+    await startHeldPinRefresh()
+    await Promise.all([
+      waitsForLibraryRead(params => params.get('name') === 'Changed filter'),
+      scope.getByRole('searchbox', { name: 'Filter by name' }).fill('Changed filter'),
+    ])
+    await page.getByText('Server page two', { exact: true }).waitFor({ state: 'hidden' })
+  } finally {
+    heldPinRefresh.resolve()
+    heldNewFilter.resolve()
+  }
+  await text('Fresh filter result'); await text('1 documents')
+  assert.equal(new URL(page.url()).searchParams.get('q'), 'Changed filter')
+  assert.equal(await page.getByText('No matching documents', { exact: true }).count(), 0)
+  assert.deepEqual(errors, [])
+  console.log('Document library browser contract passed: old URL, shared labels, remote sort/count/page, same-query pin refresh, filter race, clear boundaries and retry.')
 } finally { await browser?.close(); await server.close() }

@@ -32,27 +32,29 @@ export function DocumentListPage() {
   const [params, setParams] = useSearchParams()
   const listState = workbenchListState(useLocation())
   const query = useMemo(() => documentLibrarySearch(params), [params])
+  const [pinBusy, setPinBusy] = useState(() => new Set<string>())
   const docs = useAsync(async signal => ({ query, ...await listDocumentLibrary(query, signal) }), [query])
-  // useAsync retains previous data while reloading. Never redirect from an older query's count.
-  const result = docs.status === 'success' && docs.data.query === query ? docs.data : null
+  // During a pin refresh only, keep the last page for this exact query until the server replaces it.
+  const refreshing = docs.status === 'loading' && pinBusy.size > 0
+  const result = (docs.status === 'success' || refreshing) && docs.data?.query === query ? docs.data : null
   const page = query.offset / query.limit + 1
   const pages = result && Math.max(1, Math.ceil(result.total / query.limit))
   useEffect(() => {
     const next = new URLSearchParams(params)
     next.delete('project'); next.delete('requirements')
     if (!query.kind) next.delete('kind')
-    if (pages !== null && page > pages) {
+    // Never correct the page number from a retained (pre-mutation) total.
+    if (docs.status === 'success' && pages !== null && page > pages) {
       if (pages === 1) next.delete('page')
       else next.set('page', String(pages))
     }
     if (next.toString() !== params.toString()) setParams(next, { replace: true })
-  }, [params, query.kind, page, pages, setParams])
+  }, [params, query.kind, page, pages, docs.status, setParams])
   function change(changes: Parameters<typeof changeLibrarySearch>[1]) {
     setParams(previous => changeLibrarySearch(previous, changes), { replace: true })
   }
 
   const [importOpen, setImportOpen] = useState(false)
-  const [pinBusy, setPinBusy] = useState(() => new Set<string>())
   const [archiving, setArchiving] = useState<Document | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
   const [candidateVersion, setCandidateVersion] = useState(0)
@@ -86,7 +88,7 @@ export function DocumentListPage() {
     <WorkbenchPanel><DocumentLibraryFilters query={query} change={change} candidateVersion={candidateVersion} /></WorkbenchPanel>
     {docs.error ? <Alert variant="error" title={t('common.loadFailed')}>{docs.error.summary}
       <Button size="sm" onClick={() => void docs.reload()}>{t('common.retry')}</Button></Alert>
-      : !result || !pages || page > pages ? <Spinner /> : <section className="space-y-3" aria-labelledby="document-list-heading">
+      : !result || !pages || page > pages ? <Spinner /> : <section className="space-y-3" aria-labelledby="document-list-heading" aria-busy={refreshing || undefined}>
         <div className="flex flex-wrap items-baseline gap-2"><h2 id="document-list-heading" className="font-sans text-sm font-semibold">{t('docs.library.list')}</h2>
           <span className="text-xs text-muted-foreground">{t('docs.library.total', { total: result.total })}</span></div>
         {!result.total ? <EmptyState title={t(restricted ? 'docs.filter.noMatches' : 'docs.emptyTitle')}
