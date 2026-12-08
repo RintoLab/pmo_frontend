@@ -1,7 +1,6 @@
 export type ReferenceState = 'ok' | 'broken' | 'unknown_type' | 'invalid'
 
 export type ReferenceType =
-  | 'project'
   | 'requirement'
   | 'draft_book'
   | 'document'
@@ -23,7 +22,6 @@ export interface ResolvedReference {
   excerpt: string | null
   document_id: string | null
   document_title: string | null
-  project_slug: string | null
   archived: boolean
 }
 

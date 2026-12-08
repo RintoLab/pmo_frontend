@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { mockBoardCardsById, mockProjectBoard } from '@/api/mock/board'
+import { mockBoard, mockBoardCardsById } from '@/api/mock/board'
 import { TaskBoard } from '@/components/board/TaskBoard'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import { useI18n } from '@/i18n/context'
@@ -11,7 +11,7 @@ import { useI18n } from '@/i18n/context'
  */
 export function BoardDemoPage() {
   const { t } = useI18n()
-  const board = useMemo(() => mockProjectBoard(), [])
+  const board = useMemo(() => mockBoard(), [])
   const cardsById = useMemo(() => mockBoardCardsById(), [])
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
 

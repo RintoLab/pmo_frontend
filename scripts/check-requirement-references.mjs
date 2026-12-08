@@ -83,10 +83,10 @@ try {
   const errors = []
   const batches = []
   const reads = []
-  const project = { id: 'p1', slug: 'alpha', name: 'Alpha project', status: 'active' }
+  const subtitle = 'Delivery backlog'
   const title = (id) => id === active ? 'Resolved login' : id === archived ? 'Archived login' : id
   const detail = (id) => ({
-    id, project_id: project.id, title: title(id), description: `Body for ${id}`,
+    id, title: title(id), description: `Body for ${id}`,
     parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', documents: [],
     status_sequence: 1,
     tracking: { kind: 'leaf', as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z', effective_minutes: 0, estimate: null },
@@ -97,16 +97,13 @@ try {
   })
   const resolve = (uri) => {
     const [, type, id] = uri.match(/^rinto:\/\/([^/]+)\/(.*)$/)
-    const reference = { uri, type, state: 'ok', title: title(id), subtitle: project.name,
+    const reference = { uri, type, state: 'ok', title: title(id), subtitle,
       excerpt: `Summary for ${id}`, document_id: 'parent-doc', document_title: 'Parent document',
-      project_slug: type === 'requirement' ? project.slug : null, archived: id === archived }
+      archived: id === archived }
     if (type === 'requirement' && (id === active || id === archived)) {
       reference.web_url = `https://pmo.example.test:8443/r/requirement/${id}`
     }
     if (id === 'deleted') Object.assign(reference, { state: 'broken', title: null, archived: false })
-    if (id === 'missing') reference.project_slug = null
-    if (id === 'omitted') delete reference.project_slug
-    if (id === 'empty') reference.project_slug = ''
     if (id === 'untitled') Object.assign(reference, { title: null, subtitle: null, excerpt: null })
     if (id === 'invalid' || !id) reference.state = 'invalid'
     if (type === 'future' || type === 'conversation') reference.state = 'unknown_type'
@@ -156,7 +153,7 @@ try {
   await login.focus()
   const preview = login.locator('..').getByRole('tooltip')
   await preview.waitFor({ state: 'visible' })
-  assert.match(await preview.innerText(), /Alpha project/)
+  assert.match(await preview.innerText(), /Delivery backlog/)
   assert.match(await preview.innerText(), new RegExp(`Summary for ${active}`))
   assert.equal(await preview.locator('svg.lucide-clipboard-list').count(), 1)
 

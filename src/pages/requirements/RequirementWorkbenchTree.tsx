@@ -60,7 +60,7 @@ export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions 
         </div>
         <div className="flex w-6 shrink-0 items-start justify-center pt-2.5 sm:w-7">
           {subitems.length ? <button type="button" aria-expanded={expanded} aria-controls={expanded ? `workbench-children-${row.id}` : undefined}
-            aria-label={t(expanded ? 'project.tasks.collapse' : 'project.tasks.expand', { title: row.title })}
+            aria-label={t(expanded ? 'requirements.tree.collapse' : 'requirements.tree.expand', { title: row.title })}
             onClick={() => expansion.toggle(row.id)} className="workbench-icon">
             {expanded ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
           </button> : !legs.length ? <FileText aria-hidden className="mt-1 size-3.5 text-muted-foreground" /> : null}

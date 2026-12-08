@@ -18,11 +18,6 @@ export type ProposalRefInput = {
   document_id: string
 }
 
-export type ProjectRefInput = {
-  type: 'project'
-  slug: string
-}
-
 export type AttachmentRefInput = {
   type: 'attachment'
   id: string
@@ -35,7 +30,6 @@ export type MessageRefInput =
   | RequirementRefInput
   | AnnotationRefInput
   | ProposalRefInput
-  | ProjectRefInput
   | AttachmentRefInput
   | { type: string; [key: string]: unknown }
 
@@ -43,9 +37,9 @@ export type MessageRefInput =
 export type MessageRef = {
   id: string
   position: number
-  /** document / annotation / project / attachment / proposal；未知类型原样保留 */
+  /** document / annotation / attachment / proposal；未知类型原样保留 */
   ref_type: string
-  /** 规范化索引 id；project slug 失效时可为 null */
+  /** 规范化索引 id */
   ref_id: string | null
   /** 仅 annotation（及 proposal）有 */
   ref_document_id: string | null

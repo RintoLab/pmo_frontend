@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, ArrowLeft, CalendarPlus, Check, Clock, Ellipsis, Folder, GitBranch, Loader2, Pencil, Sparkles, X } from 'lucide-react'
+import { Archive, ArrowLeft, CalendarPlus, Check, Clock, Ellipsis, GitBranch, Loader2, Pencil, Sparkles, X } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { getProject } from '@/api/projects'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
-import { archiveRequirement, getRequirement, getRequirementById, updateRequirement } from '@/api/requirements'
+import { archiveRequirement, getRequirementById, updateRequirement } from '@/api/requirements'
 import { useRequirementCards, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
 import { useConversationLauncher, useConversationOpen } from '@/hooks/ConversationLauncherContext'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
@@ -35,7 +34,7 @@ import { RequirementsTab } from './RequirementsTab'
 import type { OpenRequirement } from './requirementWorkspaceLocation'
 import { RequirementWorkspaceDetail } from './RequirementWorkspaceDetail'
 
-export function RequirementCard({ target: { slug, id, title }, page }: { target: RequirementCardTarget; page?: { initialSection: 'default' | 'gaps' | 'children'; onBack: () => void; onOpen: OpenRequirement } }) {
+export function RequirementCard({ target: { id, title }, page }: { target: RequirementCardTarget; page?: { initialSection: 'default' | 'gaps' | 'children'; onBack: () => void; onOpen: OpenRequirement } }) {
   const cards = useRequirementCards()
   const flash = useFlash()
   const openConversation = useConversationLauncher()
@@ -55,21 +54,12 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
   const { t, locale } = useI18n()
   const shortcutsQuery = useAsync(async (signal) => (await listPromptShortcuts(signal)).data, [])
   const query = useAsync(async (signal) => {
-    if (page) {
-      const { data } = await getRequirementById(id, signal)
-      if (!data.project?.slug) {
-        throw new Error(t('common.loadFailed'))
-      }
-      const requirement = { ...data, project: data.project }
-      const { data: project } = await getProject(requirement.project.slug, signal)
-      return { project, requirement, parent: null }
-    }
-    const [project, requirement] = await Promise.all([getProject(slug, signal), getRequirement(slug, id, signal)])
-    const parent = requirement.data.parent_id
-      ? (await getRequirement(slug, requirement.data.parent_id, signal)).data
+    const { data: requirement } = await getRequirementById(id, signal)
+    const parent = !page && requirement.parent_id
+      ? (await getRequirementById(requirement.parent_id, signal)).data
       : null
-    return { project: project.data, requirement: requirement.data, parent }
-  }, [slug, id, cards.revision, !!page])
+    return { requirement, parent }
+  }, [id, cards.revision, !!page])
   const [prioritizing, setPrioritizing] = useState(false)
   const [editing, setEditing] = useState(false)
   const [titleDraft, setTitleDraft] = useState('')
@@ -101,10 +91,9 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
     chatFocusKey.current = focusKey
     setOpeningChat(true)
     try {
-      const { requirement, project } = query.data
+      const { requirement } = query.data
       const opened = await openConversation({
         key: `requirement:${id}`, type: 'requirement', id, title: requirement.title,
-        subtitle: project.name,
         href: `/requirements/${encodeURIComponent(id)}`,
         ref: { type: 'requirement', id },
       }, prompt ? `Requirement ID: ${id}\n\n${prompt}` : undefined)
@@ -123,7 +112,7 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
     }
     setSaving(true)
     try {
-      await updateRequirement(query.data.project.slug ?? slug, id, { title: nextTitle })
+      await updateRequirement(id, { title: nextTitle })
       setEditing(false)
       await refresh()
     } catch (err) {
@@ -147,7 +136,7 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
     }
     setSaving(true)
     try {
-      await updateRequirement(query.data.project.slug ?? slug, id, { description: descriptionDraft })
+      await updateRequirement(id, { description: descriptionDraft })
       closeDescriptionEditor()
       await refresh()
     } catch (err) {
@@ -161,7 +150,7 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
     if (!query.data) return
     setPrioritizing(true)
     try {
-      await updateRequirement(query.data.project.slug ?? slug, id, { priority })
+      await updateRequirement(id, { priority })
       await refresh()
     } catch (err) {
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
@@ -174,7 +163,7 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
     if (!query.data) return
     setArchiving(true)
     try {
-      await archiveRequirement(query.data.project.slug ?? slug, id)
+      await archiveRequirement(id)
       await refresh()
     } catch (err) {
       flash.error(err instanceof ApiError ? err.summary : t('requirements.archiveFailed'))
@@ -199,8 +188,8 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
     {query.status === 'loading' ? <Spinner /> : null}
   </Modal>
 
-  const { project, requirement, parent } = query.data
-  const writable = project.status === 'active' && !requirement.archived_at
+  const { requirement, parent } = query.data
+  const writable = !requirement.archived_at
   const canUseActiveActions = writable && isOpenRequirement(requirement.status)
   const editable = canUseActiveActions
 
@@ -298,10 +287,9 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
 
   if (page) return <RequirementWorkspaceDetail requirement={requirement} title={titleContent} actions={headerActions}
     description={description} workflow={workflow} errorPanel={errorPanel}
-    readOnlyProject={project.status !== 'active'} initialSection={page.initialSection} onBack={page.onBack} onOpen={page.onOpen}
-    project={project}
-    related={<RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />}
-    documents={<RequirementDocuments project={project} requirement={requirement} onChanged={refresh} />}
+    initialSection={page.initialSection} onBack={page.onBack} onOpen={page.onOpen}
+    related={<RequirementTasks requirement={requirement} disabled={busy || editing} />}
+    documents={<RequirementDocuments requirement={requirement} onChanged={refresh} />}
     confirmation={confirmation} />
 
   return <>
@@ -341,9 +329,8 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
       headerClassName="shrink-0 border-b border-border px-5 pt-5 pb-4 md:px-7"
       bodyClassName="min-h-0 p-0 md:flex md:flex-col md:overflow-hidden"
       title={titleContent}
-      headerExtra={cards.canGoBack || project.status !== 'active' ? <div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-muted-foreground">
-        {cards.canGoBack ? <Button size="sm" variant="ghost" disabled={busy || editing} onClick={cards.back}><ArrowLeft aria-hidden className="size-3.5" />{t('requirements.card.back')}</Button> : null}
-        {project.status !== 'active' ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
+      headerExtra={cards.canGoBack ? <div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-muted-foreground">
+        <Button size="sm" variant="ghost" disabled={busy || editing} onClick={cards.back}><ArrowLeft aria-hidden className="size-3.5" />{t('requirements.card.back')}</Button>
       </div> : undefined}
       headerActions={headerActions}
     >
@@ -356,11 +343,11 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
           {description}
           <RequirementLifecyclePanel key={requirement.id} requirement={requirement} />
           <RequirementMulticaIssues issues={requirement.multica_issues ?? []} />
-          <RequirementTasks project={project} requirement={requirement} disabled={busy || editing} />
+          <RequirementTasks requirement={requirement} disabled={busy || editing} />
           <section className="border-t border-border pt-5">
-            <RequirementsTab project={project} parent={requirement} />
+            <RequirementsTab parent={requirement} />
           </section>
-          <RequirementDocuments project={project} requirement={requirement} onChanged={refresh} />
+          <RequirementDocuments requirement={requirement} onChanged={refresh} />
         </div>
         <aside aria-label={t('requirements.meta.title')} className="flex min-w-0 flex-col gap-6 border-t border-border bg-muted/25 p-5 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:border-t-0 md:border-l">
           {workflow}
@@ -368,12 +355,8 @@ export function RequirementCard({ target: { slug, id, title }, page }: { target:
             <h2 className="font-[family-name:var(--ui)] text-[0.72rem] font-semibold tracking-wide text-muted-foreground uppercase">{t('requirements.meta.title')}</h2>
             <dl className="space-y-4 text-[0.82rem]">
               <div className="space-y-1.5">
-                <dt className="flex items-center gap-2 text-muted-foreground"><Folder aria-hidden className="size-3.5" />{t('requirements.meta.project')}</dt>
-                <dd className="break-words pl-5.5">{project.name}</dd>
-              </div>
-              <div className="space-y-1.5">
                 <dt className="flex items-center gap-2 text-muted-foreground"><GitBranch aria-hidden className="size-3.5" />{t('requirements.meta.parent')}</dt>
-                <dd className="pl-5.5">{parent ? <button type="button" disabled={busy || editing} onClick={() => cards.open({ slug, id: parent.id, title: parent.title })} className="cursor-pointer break-words text-left text-foreground hover:text-primary disabled:cursor-default">{parent.title}</button> : <span className="text-muted-foreground">{t('requirements.meta.root')}</span>}</dd>
+                <dd className="pl-5.5">{parent ? <button type="button" disabled={busy || editing} onClick={() => cards.open({ id: parent.id, title: parent.title })} className="cursor-pointer break-words text-left text-foreground hover:text-primary disabled:cursor-default">{parent.title}</button> : <span className="text-muted-foreground">{t('requirements.meta.root')}</span>}</dd>
               </div>
               <div className="space-y-1.5">
                 <dt className="flex items-center gap-2 text-muted-foreground"><CalendarPlus aria-hidden className="size-3.5" />{t('requirements.meta.created')}</dt>

@@ -18,7 +18,6 @@ import {
   ChevronsUpDown,
   ClipboardCheck,
   FileText,
-  Folder,
   HelpCircle,
   Link2,
   Loader2,
@@ -407,7 +406,7 @@ export function ConversationDetail({
   connecting?: boolean
   streaming?: boolean
   channelError?: string | null
-  /** 本话题关联的文档、批注、项目、附件等资源。 */
+  /** 本话题关联的文档、批注、附件等资源。 */
   topicResources?: TopicResourceRef[]
   /** 是否展示关联资源区。 */
   showTopicRefs?: boolean
@@ -1190,7 +1189,6 @@ export function ConversationDetail({
 function resourceLabel(type: string, t: ReturnType<typeof useI18n>['t']): string {
   if (type === 'document') return t('conv.ref.document')
   if (type === 'annotation') return t('conv.ref.annotation')
-  if (type === 'project') return t('conv.ref.project')
   if (type === 'requirement') return t('conv.ref.requirement')
   if (type === 'attachment') return t('conv.ref.attachment')
   if (type === 'proposal') return t('conv.ref.proposal')
@@ -1200,7 +1198,6 @@ function resourceLabel(type: string, t: ReturnType<typeof useI18n>['t']): string
 function ResourceIcon({ type }: { type: string }) {
   if (type === 'document') return <FileText className="size-3.5" />
   if (type === 'annotation') return <MessageSquare className="size-3.5" />
-  if (type === 'project') return <Folder className="size-3.5" />
   if (type === 'attachment') return <Paperclip className="size-3.5" />
   if (type === 'proposal') return <ClipboardCheck className="size-3.5" />
   return <Link2 className="size-3.5" />

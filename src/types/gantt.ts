@@ -33,7 +33,6 @@ export interface GanttBar {
   critical: boolean
   /** estimate_confirmed == false */
   unconfirmed: boolean
-  projectId?: string
   slipWeeks?: number | null
   expectedMinutes?: number | null
   actualMinutes?: number | null

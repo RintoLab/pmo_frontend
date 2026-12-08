@@ -13,14 +13,12 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
   } do
     # The application shell requests the actor directory on a separate HTTP process.
     stub(RintoPMO.ActorsMock, :list_actors, &RintoPMO.Actors.list_actors/0)
-    stub(RintoPMO.ProjectsMock, :get_project_by_slug!, &RintoPMO.Projects.get_project_by_slug!/1)
-    project = insert(:project)
 
     create = fn attrs ->
       rest |> post("/api/v1/requirements", attrs) |> json_response(201) |> get_in(["data", "id"])
     end
 
-    parent = create.(%{project_slug: project.slug, title: "Parent"})
+    parent = create.(%{title: "Parent"})
     leaf = create.(%{parent_id: parent, title: "Export CSV", description: "Export and verify."})
     sibling = create.(%{parent_id: parent, title: "Open leaf"})
     listener = start_supervised!({Bandit, plug: FixtureEndpoint, ip: {127, 0, 0, 1}, port: 0})
@@ -39,7 +37,7 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
         {:ok, _, token} =
           MCPCredentials.issue(owner, insert(:multica_agent).id, ["tool:requirement_set_estimate"])
 
-        group = %{"optimistic" => o, "likely" => l, "pessimistic" => p, "difficulty" => d}
+        group = %{"optimistic" => o, "likely" => l, "pessimistic" => p, "difficulty" => d, "complexity" => 3}
 
         assert write_mcp(port, token, Map.put(group, "id", leaf)) ==
                  Map.put(group, "expected", expected)
@@ -54,6 +52,12 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
       assert %{"error" => "invalid_requirement_estimate"} =
                rest
                |> put(path <> "/estimate", %{optimistic: 1, likely: 2, pessimistic: 3})
+               |> json_response(422)
+
+      # Complexity is required independently of difficulty.
+      assert %{"error" => "invalid_requirement_estimate"} =
+               rest
+               |> put(path <> "/estimate", %{optimistic: 1, likely: 2, pessimistic: 3, difficulty: 3})
                |> json_response(422)
 
       renamed = rest |> patch(path, %{title: "Renamed CSV"}) |> json_response(200)
@@ -115,7 +119,6 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
         [
           "scripts/check-requirement-lifecycle-live.mjs",
           to_string(port),
-          project.slug,
           parent,
           leaf,
           sibling
@@ -132,7 +135,7 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
   # The production endpoint and its publication policy are never changed.
   defp write_mcp(port, token, args) do
     version = "2026-07-28"
-    tool = "requirement_set_estimate"
+    tool = "requirement-set_estimate"
 
     meta = %{
       "io.modelcontextprotocol/protocolVersion" => version,

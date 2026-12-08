@@ -11,12 +11,10 @@ import { addDays, formatWeekRange, mondayOf, todayIso } from '@/lib/date'
 import { scheduleAndHistoryToGantt } from '@/lib/ganttFromSchedule'
 
 export function PlanningGanttPanel({
-  projectId,
   weekNavigation = false,
   embedded = false,
   onOpenTask,
 }: {
-  projectId?: string
   weekNavigation?: boolean
   embedded?: boolean
   onOpenTask?: (taskId: string) => void
@@ -39,12 +37,11 @@ export function PlanningGanttPanel({
   const query = useAsync(
     async (signal) => {
       const [history, schedule, dependencies] = await Promise.all([
-        getHistory({ from: historyFrom, to: historyTo, project_id: projectId }, signal),
+        getHistory({ from: historyFrom, to: historyTo }, signal),
         getSchedule({ from: scheduleFrom, to: scheduleTo }, signal),
-        listDependencyEdges(projectId, signal),
+        listDependencyEdges(signal),
       ])
       return scheduleAndHistoryToGantt(history.data, schedule.data, dependencies.data, {
-        projectId,
         today: chartToday,
         viewport: weekNavigation
           ? { startsOn: scheduleFrom, endsOn: scheduleTo }
@@ -52,7 +49,6 @@ export function PlanningGanttPanel({
       })
     },
     [
-      projectId,
       historyFrom,
       historyTo,
       scheduleFrom,

@@ -12,9 +12,8 @@ const screenshotDir = process.env.WORKBENCH_SCREENSHOTS
 const rule = { id: 'demo', name: 'Publication alert', events: ['document.published'], target_ids: ['hook'], enabled: false }
 const failure = 'unavailable'
 const validation = 'Choose another display name.'
-const requirementProject = { id: 'p1', slug: 'alpha', name: 'Alpha', status: 'active' }
 const requirement = {
-  id: 'example', project_id: 'p1', title: 'Fixture requirement', description: 'Original requirement description.',
+  id: 'example', title: 'Fixture requirement', description: 'Original requirement description.',
   parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', status_sequence: 1,
   tracking: { kind: 'leaf', effective_minutes: 0, estimate: null, as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z' }, documents: [], archived_at: null,
   inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
@@ -63,12 +62,9 @@ try {
       case '/api/v1/actors': return route.request().method() === 'POST'
         ? send({ error: 'validation_error', errors: { name: [validation] } }, 422)
         : send({ data: [] })
-      case '/api/v1/projects': return send({ data: [requirementProject] })
-      case '/api/v1/projects/alpha': return send({ data: requirementProject })
-      case '/api/v1/requirements': return send({ data: [{ ...requirement, project: requirementProject }] })
-      case '/api/v1/requirements/example': return send({ data: { ...requirement, project: requirementProject } })
-      case '/api/v1/requirements/example/transitions':
-      case '/api/v1/projects/alpha/requirements/example': {
+      case '/api/v1/requirements': return send({ data: url.searchParams.get('parent_id') === requirement.id ? [] : [requirement] })
+      case '/api/v1/requirements/example':
+      case '/api/v1/requirements/example/transitions': {
         const request = route.request()
         if (request.method() === 'GET') return send({ data: requirement })
         requirementWrites.push({ method: request.method(), body: request.postDataJSON() })
@@ -405,7 +401,7 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 })
   assert.equal(await menu.getByRole('searchbox').inputValue(), 'Fixture')
 
-  await page.goto(`${origin}/?project=alpha&requirement=example&view=requirements`)
+  await page.goto(`${origin}/?requirement=example&view=requirements`)
   const card = page.getByRole('dialog')
   const modalFlash = card.locator('.workbench-flash-overlay')
   const modalStatus = modalFlash.getByRole('status')
@@ -448,7 +444,7 @@ try {
   await card.getByRole('button', { name: 'Actions', exact: true }).click()
   assert.equal(await page.getByRole('menuitem', { name: 'Archive requirement', exact: true }).isDisabled(), true)
   requirement.status = 'cancelled' // Mock a terminal requirement before testing archive failure.
-  await page.goto(`${origin}/?project=alpha&requirement=example&view=requirements`)
+  await page.goto(`${origin}/?requirement=example&view=requirements`)
   await card.getByRole('button', { name: 'Actions', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Archive requirement', exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: 'Archive requirement', exact: true })

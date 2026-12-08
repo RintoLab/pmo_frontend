@@ -9,20 +9,22 @@ function mockApi() {
   return fetchMock
 }
 
-describe('document classification and scope', () => {
-  it('keeps the default library scope and explicitly requests requirement or all documents', async () => {
+describe('document classification and requirement filters', () => {
+  it('lists independent documents by default and filters by kind, status, or requirement', async () => {
     const fetchMock = mockApi()
     await listDocuments()
-    await listDocuments({ scope: 'project', projectId: 'project-1', kind: 'spec', requirementId: 'requirement/1' })
-    await listDocuments({ scope: 'all', requirementId: 'all' })
+    await listDocuments({ kind: 'spec', requirementId: 'requirement/1' })
+    await listDocuments({ requirementId: 'all' })
+    await listDocuments({ status: 'formal', kind: 'plan' })
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       '/api/v1/documents',
-      '/api/v1/documents?project_id=project-1&kind=spec&requirement_id=requirement%2F1',
+      '/api/v1/documents?kind=spec&requirement_id=requirement%2F1',
       '/api/v1/documents?requirement_id=all',
+      '/api/v1/documents?status=formal&kind=plan',
     ])
   })
 
-  it('creates typed content in its requirement without forcing a default project', async () => {
+  it('creates typed content in its requirement', async () => {
     const fetchMock = mockApi()
     await createDocument({ title: ' Spec ', kind: 'spec', requirement_id: 'req-1', markdown: '## Scope' })
     expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ title: 'Spec', kind: 'spec', requirement_id: 'req-1', markdown: '## Scope' })

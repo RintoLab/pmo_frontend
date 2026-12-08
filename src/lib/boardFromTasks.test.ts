@@ -7,7 +7,6 @@ import type { Task } from '@/types/tasks'
 
 function task(partial: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
   return {
-    project_id: 'p1',
     requirement_id: 'req1',
     document_id: 'doc-source',
     description: null,
@@ -92,13 +91,13 @@ describe('tasksToBoard', () => {
   })
 
 
-  it('builds indexed detail cards for a cross-project task pool', () => {
+  it('builds indexed detail cards for a task pool', () => {
     const tasks = [
       task({ id: 'api', title: '写接口' }),
-      task({ id: 'other', title: '另一个项目', project_id: 'p2' }),
+      task({ id: 'other', title: '另一个任务' }),
     ]
     const cards = tasksToDetailCards(tasks)
 
-    expect(cards.get('other')?.projectId).toBe('p2')
+    expect(cards.get('other')?.title).toBe('另一个任务')
   })
 })

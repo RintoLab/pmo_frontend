@@ -1,4 +1,4 @@
-/** 任务执行层：任务归属项目中的叶子需求，自身没有父子层级。 */
+/** 任务执行层：任务归属叶子需求，自身没有父子层级。 */
 export type TaskStatus = 'open' | 'in_progress' | 'done' | 'cancelled'
 
 /** 排期优先级：1 最高，3 普通，永不为空。 */
@@ -44,7 +44,6 @@ export interface TaskDependencies {
 
 export interface Task {
   id: string
-  project_id: string
   requirement_id: string
   /**
    * 实现依据。落库任务指向**被拆解的方案文档**，不是任务清单本身。

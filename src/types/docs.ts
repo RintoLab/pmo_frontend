@@ -2,7 +2,7 @@
  * 文档域类型。
  *
  * 与后端 OpenAPI 对齐：
- * - 文档是顶层资源（project_id 可空）
+ * - 文档是顶层资源（可选关联 requirement_id）
  * - 标题与正文在 latest_revision 上
  * - block = 写入侧切好的 markdown 片段（无 kind）；粒度由调用方决定
  * - revision.parent_id 是修订链（上一版），不是文档树父节点
@@ -73,7 +73,6 @@ export type DocumentMetadataInput = { kind?: DocumentKind; requirement_id?: stri
 /** 文档列表项 / 详情共用骨架 */
 export interface Document {
   id: string
-  project_id: string | null
   kind: DocumentKind
   requirement_id: string | null
   /** 是否置顶；置顶文档优先显示。 */
@@ -113,8 +112,6 @@ export interface DocumentDetail extends Document {
 
 export type DocumentCreateInput = {
   title: string
-  /** 省略时从所属需求推导；未指定需求时使用默认项目。 */
-  project_id?: string | null
   kind?: DocumentKind
   requirement_id?: string | null
   change_summary?: string | null
@@ -201,13 +198,9 @@ export type ContentUpdateResult =
   | { outcome: 'published'; revision: DocRevision }
   | { outcome: 'working_copy_saved'; working_copy: WorkingCopy }
 
-/** 列表筛选：全部 / 某项目 / 未归属；可选按生命周期 status 过滤 */
-export type DocumentListFilter = (
-  | { scope: 'all' }
-  | { scope: 'project'; projectId: string }
-  | { scope: 'unassigned' }
-) & {
-  /** 缺省 = 不过滤；与 project_id 可组合 */
+/** 列表筛选：可选按生命周期 status、类型 kind、需求关联 requirementId 过滤 */
+export type DocumentListFilter = {
+  /** 缺省 = 不过滤 */
   status?: DocumentLifecycleStatus
   kind?: DocumentKind
   /** 缺省只列公共文档；all 包含需求文档；UUID 只列该需求的直接文档。 */
@@ -221,7 +214,6 @@ export type DocumentStatus = 'draft' | 'in_review' | 'baselined'
 /** @deprecated 真实 API 用 Document；mock 阅读器仍引用 */
 export interface DocSummary {
   id: string
-  project_id: string
   parent_id: string | null
   title: string
   slug: string

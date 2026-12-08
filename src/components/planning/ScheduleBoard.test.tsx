@@ -9,8 +9,7 @@ import type { PlanningRequirement, RequirementScheduleWeek } from '@/types/requi
 
 const noop = () => undefined
 const requirement: PlanningRequirement = {
-  id: 'leaf', project_id: 'project', parent_id: null, child_count: 0, priority: 2, title: 'Deliver leaf',
-  project: { id: 'project', slug: 'project', name: 'Project', status: 'active' },
+  id: 'leaf', parent_id: null, child_count: 0, priority: 2, title: 'Deliver leaf',
   status: 'executing', archived_at: null, planned_start_on: '2026-12-11',
   tracking: { kind: 'leaf', as_of: '', status_since: null, effective_minutes: 200,
     estimate: { optimistic: 10, likely: 10, pessimistic: 10, expected: 10, difficulty: 1 } },

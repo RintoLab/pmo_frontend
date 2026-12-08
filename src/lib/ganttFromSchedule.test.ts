@@ -6,7 +6,6 @@ import type { Task } from '@/types/tasks'
 function task(id: string, partial: Partial<Task> = {}): Task {
   return {
     id,
-    project_id: 'p1',
     requirement_id: 'req1',
     document_id: null,
     title: id,
@@ -90,16 +89,16 @@ describe('scheduleAndHistoryToGantt', () => {
     ])
   })
 
-  it('filters schedule slices by project without changing global packing', () => {
-    const one = task('one', { project_id: 'p1' })
-    const two = task('two', { project_id: 'p2' })
+  it('keeps all packed schedule slices on the timeline', () => {
+    const one = task('one')
+    const two = task('two')
     const result = scheduleAndHistoryToGantt(
       [],
       [week([{ task: one, minutes: 120 }, { task: two, minutes: 120 }])],
       [],
-      { projectId: 'p1', today: '2026-09-01' },
+      { today: '2026-09-01' },
     )
-    expect(result.bars.map((bar) => bar.id)).toEqual(['one'])
+    expect(result.bars.map((bar) => bar.id)).toEqual(['one', 'two'])
   })
 
   it('pins a weekly view to the selected week even when it is empty', () => {

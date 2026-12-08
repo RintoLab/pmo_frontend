@@ -50,7 +50,6 @@ const RESOURCE_TYPES: PromptShortcutResourceType[] = [
   'attachment',
   'block',
   'document',
-  'project',
   'proposal',
   'requirement',
   'task',

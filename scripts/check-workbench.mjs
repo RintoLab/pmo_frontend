@@ -17,9 +17,8 @@ const server = await createServer({
   server: { host: '127.0.0.1', port: 0 },
 })
 const screenshotDir = process.env.WORKBENCH_SCREENSHOTS
-const project = { id: 'pmo', slug: 'pmo', name: 'Rinto PMO', description: 'Isolated example project', status: 'active' }
 const planningTask = {
-  id: 'planning-task', project_id: project.id, requirement_id: 'r1',
+  id: 'planning-task', requirement_id: 'r1',
   title: 'Review the IDE workspace', status: 'in_progress', priority: 3,
   estimate: { optimistic: 30, likely: 45, pessimistic: 60, expected: 45 },
 }
@@ -60,8 +59,6 @@ try {
         (!status || row.status === status) && `${row.title} ${row.description}`.includes(q)))
     }
     if (pathname === '/api/v1/documents/library') return route.fulfill({ json: { data: [], total: 0 } })
-    if (pathname === '/api/v1/projects') return reply([project])
-    if (pathname === '/api/v1/projects/pmo') return reply(project)
     if (pathname === '/api/v1/tasks') return reply(searchParams.get('scheduled') === 'false' ? [] : [{
       ...planningTask, planned_start_on: '2026-12-01',
     }])
@@ -240,7 +237,7 @@ try {
   }
 
   await page.setViewportSize({ width: 1440, height: 900 })
-  await go('/planning?project=pmo')
+  await go('/planning')
   const main = page.getByRole('main')
   const planning = contextPanel.getByRole('navigation', { name: 'Planning views' })
   const planningTab = name => planning.getByRole('button', { name, exact: true })

@@ -70,7 +70,6 @@ describe('global search destination', () => {
   it.each([
     `https://pmo.kenton.wang/documents/${doc}`,
     `https://PMO.kenton.wang:443/documents/${doc}/review`,
-    `https://pmo.kenton.wang/projects/example/documents/${doc}`,
     `/documents/${doc}`,
   ])('asks the server for the page behind a pasted document link: %s', async (value) => {
     const fetcher = respond({ target_path: `/documents/${doc}` })
@@ -110,6 +109,7 @@ describe('global search destination', () => {
   })
 
   it.each([
+    `https://pmo.kenton.wang/projects/example/documents/${doc}`,
     `https://foreign.example/r/document/${id}`,
     `https://user:pw@pmo.kenton.wang/documents/${doc}`,
     `https://pmo.kenton.wang/documents/${doc}?block=${id}&extra=1`,

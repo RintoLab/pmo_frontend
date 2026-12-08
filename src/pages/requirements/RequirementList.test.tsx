@@ -10,7 +10,7 @@ import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementL
 vi.mock('@/hooks/RequirementCardsContext', () => ({ useRequirementCards: () => ({ open: vi.fn() }) }))
 
 const requirement: Requirement = {
-  id: 'r1', project_id: 'p1', parent_id: null, child_count: 0,
+  id: 'r1', parent_id: null, child_count: 0,
   title: 'First requirement', description: 'Detailed description', priority: 2, status: 'executing', stage: null,
   status_sequence: 4,
   tracking: { kind: 'leaf', as_of: '', status_since: null, effective_minutes: 0, estimate: null },
@@ -18,28 +18,25 @@ const requirement: Requirement = {
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
     estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
 }
-const items = ['Alpha', 'Beta'].map((name, index) => ({
-  requirement: { ...requirement, id: `r${index}`, project_id: `p${index}`, title: `${name} requirement` },
-  project: { id: `p${index}`, slug: name.toLowerCase(), name, status: 'active' as const },
+const items: Requirement[] = ['Alpha', 'Beta'].map((name, index) => ({
+  ...requirement, id: `r${index}`, title: `${name} requirement`,
 }))
 
-function render(presentation: 'rows' | 'summary' | undefined, entries = items, { locale = 'en-US', showProject, soft, compact }: {
+function render(presentation: 'rows' | 'summary' | undefined, entries = items, { locale = 'en-US', soft, compact }: {
   locale?: LocaleId
-  showProject?: boolean
   soft?: boolean
   compact?: boolean
 } = {}) {
   return renderToStaticMarkup(<I18nContext.Provider value={{ locale, setLocale: () => undefined, t: (key, params) => translate(locale, key, params) }}>
-    <RequirementList items={entries} showProject={showProject} presentation={presentation} soft={soft} compact={compact} />
+    <RequirementList items={entries} presentation={presentation} soft={soft} compact={compact} />
   </I18nContext.Provider>)
 }
 
 describe('RequirementList', () => {
-  it('renders cross-project requirement rows without descriptions or workload details', () => {
-    const html = render('rows', items, { showProject: true })
+  it('renders requirement rows without descriptions or workload details', () => {
+    const html = render('rows', items)
     for (const name of ['Alpha', 'Beta']) {
       expect(html).toContain(`${name} requirement`)
-      expect(html).toContain(`>${name}</span>`)
     }
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(2)
     expect(html).not.toContain('Detailed description')
@@ -48,17 +45,16 @@ describe('RequirementList', () => {
   })
 
   it('preserves descriptions, requirement tracking and metadata in the default summary presentation', () => {
-    const entries = [{ ...items[0], requirement: { ...items[0].requirement, child_count: 3 } }]
-    const html = render('summary', entries, { showProject: true })
-    expect(render(undefined, entries, { showProject: true })).toBe(html)
-    expect(render('summary', entries, { showProject: true, soft: false })).toBe(html)
+    const entries = [{ ...items[0], child_count: 3 }]
+    const html = render('summary', entries)
+    expect(render(undefined, entries)).toBe(html)
+    expect(render('summary', entries, { soft: false })).toBe(html)
     expect(html).toContain('divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card')
     expect(html).not.toContain('shadow-xs')
     expect(html).toContain('lucide-circle-dot')
     expect(html).toContain('Alpha requirement')
     expect(html).toContain('Detailed description')
     expect(html).toContain('Not estimated')
-    expect(html).toContain('>Alpha</span>')
     expect(html).toContain('>Executing<')
     expect(html).toMatch(/<[^>]+\btitle="High"[^>]*>P1</)
     expect(html).toContain('3 sub-requirements')
@@ -67,13 +63,13 @@ describe('RequirementList', () => {
   })
 
   it('preserves Markdown, metadata and detail buttons, showing a partial leaf subtotal instead of the task estimate', () => {
-    const entries = [{ ...items[0], requirement: { ...items[0].requirement, child_count: 3, priority: 1 as const,
+    const entries = [{ ...items[0], child_count: 3, priority: 1 as const,
       description: '**Detailed** [description](https://example.com) with `code`',
       tracking: { kind: 'aggregate' as const, as_of: '', total_leaves: 3, completed_leaves: 2, cancelled_leaves: 0, missing_estimates: 1, estimate: { optimistic: 30, likely: 60, pessimistic: 120, expected: 65 }, effective_minutes: 135 },
       workload: { ...requirement.workload, task_count: 2,
         estimate: { ...requirement.workload.estimate, total: { optimistic: 30, likely: 60, pessimistic: 90, expected: 60 }, unestimated_tasks: 1 } },
-    } }]
-    const html = render('summary', entries, { soft: true, showProject: true })
+    }]
+    const html = render('summary', entries, { soft: true })
     expect(html).toContain('@container/requirements space-y-1.5 rounded-[18px] border border-border/70 bg-muted/60 p-1.5')
     expect(html).toContain('rounded-xl bg-card shadow-xs')
     expect(html).not.toContain('divide-y')
@@ -88,7 +84,6 @@ describe('RequirementList', () => {
     expect(html).toContain('Known PERT subtotal: 65 min')
     expect(html).toContain('Unestimated leaves: 1')
     expect(html).not.toContain('Total PERT:')
-    expect(html).toContain('>Alpha</span>')
     expect(html).toContain('lucide-circle-dot')
     expect(html).toContain('>Executing<')
     expect(html).toContain('title="Highest"')
@@ -114,19 +109,9 @@ describe('RequirementList', () => {
   })
 
   it.each(['', '   '])('preserves the no-description fallback in soft summaries for %s', (description) => {
-    const html = render('summary', [{ ...items[0], requirement: { ...requirement, description } }], { soft: true })
+    const html = render('summary', [{ ...requirement, description }], { soft: true })
     expect(html).toContain(translate('en-US', 'common.noDescription'))
     expect(html).toContain('Not estimated')
-  })
-
-  describe.each(['rows', 'summary'] as const)('%s project metadata', (presentation) => {
-    it.each([undefined, false])('hides project metadata when showProject is %s', (showProject) => {
-      const entries = [{ ...items[0], project: { ...items[0].project, name: 'Project metadata only' } }]
-      const html = render(presentation, entries, { showProject })
-      expect(html).not.toContain('Project metadata only')
-      expect(html).toContain('Alpha requirement')
-      expect(html).toContain('aria-haspopup="dialog"')
-    })
   })
 
   describe.each([
@@ -144,20 +129,20 @@ describe('RequirementList', () => {
     },
   ] as const)('$locale rows', ({ locale, listTitle, title, expand, statuses, priorityTitles, childCount, noChildren }) => {
     it.each(requirementStatuses)('renders the localized %s status', (status) => {
-      const html = render('rows', [{ ...items[0], requirement: { ...requirement, status } }], { locale })
+      const html = render('rows', [{ ...requirement, status }], { locale })
       expect(html).toContain(`>${statuses[status]}<`)
     })
 
     it.each([[1, 'P0'], [2, 'P1'], [3, 'P2'], [4, 'P3'], [5, 'P4']] as const)(
       'renders stored priority %i as %s with its localized tooltip', (priority, label) => {
-        const html = render('rows', [{ ...items[0], requirement: { ...requirement, priority } }], { locale })
+        const html = render('rows', [{ ...requirement, priority }], { locale })
         expect(html).toContain(`title="${priorityTitles[priority - 1]}"`)
         expect(html).toContain(`>${label}<`)
       },
     )
 
     it('localizes the list, title, child count and separate disclosure for parents only', () => {
-      const html = render('rows', [{ ...items[0], requirement: { ...items[0].requirement, title, child_count: 3 } }, items[1]], { locale })
+      const html = render('rows', [{ ...items[0], title, child_count: 3 }, items[1]], { locale })
       expect(html).toContain(`aria-label="${listTitle}"`)
       expect(html).toContain(childCount)
       expect(html).not.toContain(noChildren)
@@ -186,7 +171,7 @@ describe('RequirementList', () => {
 
   describe.each(['en-US', 'zh-CN'] as const)('%s state separate from document stages', (locale) => {
     it.each(['spec', 'plan', 'task', null] as const)('shows waiting analysis even when stage is %s in every list presentation', (stage) => {
-      const entries = [{ ...items[0], requirement: { ...requirement, status: 'waiting_analysis' as const, stage } }]
+      const entries = [{ ...requirement, status: 'waiting_analysis' as const, stage }]
       for (const [presentation, options] of [
         ['rows', {}], ['summary', {}], ['summary', { soft: true }], ['summary', { compact: true }],
       ] as const) {
@@ -197,7 +182,7 @@ describe('RequirementList', () => {
     })
 
     it.each(requirementStatuses)('preserves %s even with stage documents', (status) => {
-      const entries = [{ ...items[0], requirement: { ...requirement, status, stage: 'task' as const } }]
+      const entries = [{ ...requirement, status, stage: 'task' as const }]
       const html = render('rows', entries, { locale })
       expect(html).toContain(`>${translate(locale, `requirements.status.${status}`)}<`)
       expect(html).not.toContain('>Task<')

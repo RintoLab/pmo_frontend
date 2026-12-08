@@ -10,7 +10,6 @@ defmodule RintoPMOWeb.PlanningClientTest do
 
   setup do
     for {mock, context} <- [
-          {RintoPMO.ProjectsMock, RintoPMO.Projects},
           {RintoPMO.TasksMock, RintoPMO.Tasks},
           {RintoPMO.ActorsMock, RintoPMO.Actors}
         ],
@@ -20,13 +19,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
   end
 
   test "real no-Task leaf planning from the browser", %{conn: rest, current_actor: owner} do
-    project = insert(:project)
-    second_project = insert(:project)
-
-    create = fn attrs ->
-      {:ok, row} = Requirements.create_requirement(project, attrs, owner.id, :rest)
-      row
-    end
+    create = create_fixture(owner)
 
     actual = create.(%{title: "Review actual time"})
     [created] = Lifecycle.entries(actual.id)
@@ -48,13 +41,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
     estimate(hidden, 20, 20, 20)
     Repo.update!(Ecto.Changeset.change(closed, status: :completed))
 
-    {:ok, zero} =
-      Requirements.create_requirement(
-        second_project,
-        %{title: "Cross-project zero"},
-        owner.id,
-        :rest
-      )
+    zero = create.(%{title: "Zero estimate"})
 
     estimate(zero, 0, 0, 0)
 
@@ -99,7 +86,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
   end
 
   test "v1.1 current-week drop and working days from the real calendar", %{current_actor: owner} do
-    create = create_fixture(insert(:project), owner)
+    create = create_fixture(owner)
     parent = create.(%{title: "Release group"})
     a = estimated_leaf(create, "Leaf A", 30, %{parent_id: parent.id})
     b = estimated_leaf(create, "Leaf B", 60, %{parent_id: parent.id})
@@ -147,7 +134,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
   test "v1.1 closure clears subtree dates; a legal reopen returns to Backlog", %{
     current_actor: owner
   } do
-    create = create_fixture(insert(:project), owner)
+    create = create_fixture(owner)
     parent = create.(%{title: "Closing branch"})
     a = estimated_leaf(create, "Closing leaf A", 15, %{parent_id: parent.id})
     b = estimated_leaf(create, "Closing leaf B", 20, %{parent_id: parent.id})
@@ -197,7 +184,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
        %{
          current_actor: owner
        } do
-    create = create_fixture(insert(:project), owner)
+    create = create_fixture(owner)
     explicit = estimated_leaf(create, "Explicit Monday", 15)
     auto_london = estimated_leaf(create, "London automatic", 10)
     auto_shanghai = estimated_leaf(create, "Shanghai automatic", 10)
@@ -232,7 +219,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
   test "reveals the first real allocation beyond the initial four weeks on add and move", %{
     current_actor: owner
   } do
-    create = create_fixture(insert(:project), owner)
+    create = create_fixture(owner)
     pending = estimated_leaf(create, "Late placement", 20)
     scheduled = estimated_leaf(create, "Late move", 25)
     missing = create.(%{title: "Unestimated placement"})
@@ -255,9 +242,9 @@ defmodule RintoPMOWeb.PlanningClientTest do
     refute Repo.exists?(Task)
   end
 
-  defp create_fixture(project, owner) do
+  defp create_fixture(owner) do
     fn attrs ->
-      {:ok, row} = Requirements.create_requirement(project, attrs, owner.id, :rest)
+      {:ok, row} = Requirements.create_requirement(attrs, owner.id, :rest)
       row
     end
   end

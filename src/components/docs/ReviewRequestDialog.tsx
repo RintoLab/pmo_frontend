@@ -62,7 +62,7 @@ export function ReviewRequestDialog({
     setDocs(null)
     setLoadError(null)
     let cancelled = false
-    listDocuments({ scope: 'all' })
+    listDocuments({})
       .then((res) => {
         if (cancelled) return
         setDocs(

@@ -39,7 +39,7 @@ describe('Multica REST contract', () => {
   it('creates in two steps and sends exactly the PMO refs and stable submission id', async () => {
     const submission = {
       content: 'Read [this](reference#0)',
-      refs: [{ type: 'document', id: 'abc' }, { type: 'project', slug: 'work' }],
+      refs: [{ type: 'document', id: 'abc' }, { type: 'requirement', id: 'work' }],
       submission_id: 'submit-1',
     }
     const receipt = { message_id: 'first', task_id: 'run' }

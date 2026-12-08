@@ -10,24 +10,23 @@ import { Spinner } from '@/components/ui/spinner'
 import { useDirectRequirements } from './useDirectRequirements'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
-import type { Project } from '@/types/api'
 import type { Requirement } from '@/types/requirements'
 import { RequirementForm } from './RequirementForm'
 import { RequirementList } from './RequirementList'
 
-type TabProps = { project: Project; parent?: Requirement; onOpen?: (id: string) => void }
+type TabProps = { parent?: Requirement; onOpen?: (id: string) => void }
 
 export function RequirementsTab(props: TabProps) {
-  const query = useDirectRequirements(props.project.slug, props.parent?.id)
+  const query = useDirectRequirements(props.parent?.id)
   return <RequirementsTabContent {...props} query={query} />
 }
 
-export function RequirementsTabContent({ project, parent, onOpen, query }: TabProps & { query: ReturnType<typeof useDirectRequirements> }) {
+export function RequirementsTabContent({ parent, onOpen, query }: TabProps & { query: ReturnType<typeof useDirectRequirements> }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
-  const canCreate = project.status === 'active' && (!parent || (!parent.archived_at && isOpenRequirement(parent.status)))
+  const canCreate = !parent || (!parent.archived_at && isOpenRequirement(parent.status))
   const newLabel = t(parent ? 'requirements.children.new' : 'requirements.new')
   const createButton = canCreate ? <Button size={parent ? 'sm' : 'md'} variant={parent ? 'ghost' : 'primary'} className={parent ? undefined : 'text-sm font-medium'} onClick={() => setCreating(true)}><Plus aria-hidden className={parent ? 'size-3.5' : 'size-4'} />{newLabel}</Button> : undefined
 
@@ -52,7 +51,7 @@ export function RequirementsTabContent({ project, parent, onOpen, query }: TabPr
           <p className="max-w-prose text-[0.82rem] leading-relaxed text-muted-foreground">{t(parent ? 'requirements.children.emptyDescription' : 'requirements.emptyDescription')}</p>
         </div>
       </div> : null}
-      {query.data && query.data.length > 0 ? <RequirementList items={query.data.map((requirement) => ({ requirement, project }))} compact={Boolean(parent)} soft={!parent} onOpen={onOpen} /> : null}
+      {query.data && query.data.length > 0 ? <RequirementList items={query.data} compact={Boolean(parent)} soft={!parent} onOpen={onOpen} /> : null}
       <Modal open={creating} title={newLabel} onClose={() => !busy && setCreating(false)}>
         {parent ? <p className="mb-4 flex items-center gap-2 text-[0.82rem] text-muted-foreground"><GitBranch aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{parent.title}</span></p> : null}
         {creating ? <RequirementForm
@@ -61,11 +60,11 @@ export function RequirementsTabContent({ project, parent, onOpen, query }: TabPr
           onBusyChange={setBusy}
           onCancel={() => setCreating(false)}
           onSubmit={async (input) => {
-            const { data } = await createRequirement(project.slug, { ...input, ...(parent ? { parent_id: parent.id } : {}) })
+            const { data } = await createRequirement({ ...input, ...(parent ? { parent_id: parent.id } : {}) })
             setCreating(false)
             cards.changed()
             if (onOpen) onOpen(data.id)
-            else cards.open({ slug: project.slug, id: data.id, title: data.title })
+            else cards.open({ id: data.id, title: data.title })
           }}
         /> : null}
       </Modal>

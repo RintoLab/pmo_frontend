@@ -7,8 +7,8 @@ const intent = { requirement_id: 'leaf', planned_start_on: fri }
 const result = { requirement_id: 'parent', planned_start_on: fri, added: [intent], added_count: 1,
   skipped: [{ requirement_id: 'b', reason: 'unestimated' }, { requirement_id: 'c', reason: 'already_scheduled' },
     { requirement_id: 'd', reason: 'no_capacity' }], skipped_count: 3 }
-const leaf = { id: 'leaf', title: 'Leaf', parent_id: null, child_count: 0, project_id: 'p',
-  project: { id: 'p', slug: 'p', name: 'P', status: 'active' }, status_sequence: 1, archived_at: null,
+const leaf = { id: 'leaf', title: 'Leaf', parent_id: null, child_count: 0,
+  status_sequence: 1, archived_at: null,
   priority: 3, status: 'waiting_analysis', tracking: { kind: 'leaf', as_of: fri, status_since: fri,
     effective_minutes: 200, estimate: { optimistic: 10, likely: 10, pessimistic: 10, expected: 10, difficulty: 1 } }, planned_start_on: null }
 const allocation = (day: string, minutes: number) => ({ requirement_id: 'leaf', day, minutes })

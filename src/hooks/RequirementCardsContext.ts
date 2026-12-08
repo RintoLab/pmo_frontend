@@ -1,7 +1,6 @@
 import { createContext, useContext } from 'react'
 
 export interface RequirementCardTarget {
-  slug: string
   id: string
   title?: string
 }

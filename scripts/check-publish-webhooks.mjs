@@ -6,9 +6,7 @@ const server = await preview({ configFile: false, preview: { host: '127.0.0.1', 
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const legacy = {
   id: 'legacy-id',
-  name: '旧项目订阅',
-  scope: 'project',
-  project_id: 'legacy-project',
+  name: '旧发布订阅',
   enabled: true,
   destination_host: 'old.invalid',
 }
@@ -103,7 +101,7 @@ try {
   await button('停用旧配置').click()
   await button('停用旧配置', dialog).click()
   await dialog.waitFor({ state: 'hidden' })
-  await page.getByText('旧项目订阅', { exact: true }).waitFor({ state: 'hidden' })
+  await page.getByText('旧发布订阅', { exact: true }).waitFor({ state: 'hidden' })
   assert.equal(retired, 1)
   await page.getByText('查看旧发送历史', { exact: true }).click()
   await page.getByText('近期投递', { exact: true }).waitFor()

@@ -32,8 +32,6 @@ describe('publish webhook client', () => {
     id: 'rule/id',
     name: 'Release notifications',
     enabled: true,
-    scope: 'project',
-    project_id: 'project-id',
     destination_host: 'hooks.example.test',
     inserted_at: time,
     updated_at: time,
@@ -43,7 +41,6 @@ describe('publish webhook client', () => {
     rule_id: rule.id,
     rule_name: rule.name,
     event_id: 'event-id',
-    project_id: rule.project_id,
     document_id: 'document-id',
     revision_id: 'revision-id',
     test: false,
@@ -54,7 +51,7 @@ describe('publish webhook client', () => {
   }
 
   it('keeps the destination address in write inputs and retains it on an omitted update', async () => {
-    const updated = { ...rule, scope: 'all', project_id: null, enabled: false }
+    const updated = { ...rule, enabled: false }
     const fetcher = vi.fn()
       .mockResolvedValueOnce(json({ data: rule }, 201))
       .mockResolvedValueOnce(json({ data: [rule] }))
@@ -65,8 +62,6 @@ describe('publish webhook client', () => {
 
     const input = {
       name: rule.name,
-      scope: 'project',
-      project_id: rule.project_id,
       destination_url: 'https://hooks.example.test/private?token=fixture',
       enabled: true,
     } satisfies PublishWebhookRuleCreateInput
@@ -76,7 +71,7 @@ describe('publish webhook client', () => {
     expectTypeOf(created.data).not.toHaveProperty('destination_url')
     expect((await listPublishWebhookRules(signal)).data).toEqual([rule])
     expect((await getPublishWebhookRule(rule.id, signal)).data).toEqual(rule)
-    const update = { scope: 'all', project_id: null, enabled: false } satisfies PublishWebhookRuleUpdateInput
+    const update = { enabled: false } satisfies PublishWebhookRuleUpdateInput
     expect((await updatePublishWebhookRule(rule.id, update, signal)).data).toEqual(updated)
     await expect(deletePublishWebhookRule(rule.id, signal)).resolves.toBeUndefined()
 

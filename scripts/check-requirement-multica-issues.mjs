@@ -19,7 +19,7 @@ import { RequirementCardsProvider } from '/src/pages/requirements/RequirementCar
 import '/src/index.css'
 function Trigger() {
   const cards = useRequirementCards()
-  return h('button', { onClick: () => cards.open({ slug: 'alpha', id: 'requirement-a' }) }, '打开需求')
+  return h('button', { onClick: () => cards.open({ id: 'requirement-a' }) }, '打开需求')
 }
 const locale = 'zh-CN'
 createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
@@ -42,7 +42,6 @@ const server = await createServer({
   }],
 })
 
-const project = { id: 'project-a', slug: 'alpha', name: 'Alpha 项目', status: 'active' }
 const issueX = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
 const issueY = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1e'
 const issueZ = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1f'
@@ -52,7 +51,7 @@ const originalY = `https://multica-a.test/fixture/issues/${issueY}`
 // cannot pass if the frontend reconstructs any part of the URL itself.
 const updatedX = `https://multica-b.test/fixture/issue-view?id=${issueX}`
 const detail = {
-  id: 'requirement-a', project_id: project.id, project, title: '整理项目交付流程',
+  id: 'requirement-a', title: '整理交付流程',
   description: '需求说明与已有文档、子需求、任务继续独立展示。', parent_id: null, child_count: 0,
   status_sequence: 1,
   tracking: { kind: 'leaf', effective_minutes: 0, estimate: null, as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z' },
@@ -79,11 +78,10 @@ try {
   await page.route('**/api/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname
     if (route.request().method() === 'GET') {
-      if (path === '/api/v1/projects/alpha') return route.fulfill({ json: { data: project } })
-      if (path === '/api/v1/projects/alpha/requirements/requirement-a') {
+      if (path === '/api/v1/requirements/requirement-a') {
         return route.fulfill({ json: { data: { ...detail, multica_issues: issues } } })
       }
-      if (['/api/v1/projects/alpha/requirements', '/api/v1/projects/alpha/tasks', '/api/v1/prompt_shortcuts'].includes(path)) {
+      if (['/api/v1/requirements', '/api/v1/tasks', '/api/v1/prompt_shortcuts'].includes(path)) {
         return route.fulfill({ json: { data: [] } })
       }
     }

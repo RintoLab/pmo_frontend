@@ -140,7 +140,7 @@ function initialStore(): Annotation[] {
         },
         {
           block_id: B.pModel,
-          anchor_quote: '核心实体包括项目、文档、版本、block 与批注。block 是文档正文的最小单位。',
+          anchor_quote: '核心实体包括文档、版本、block 与批注。block 是文档正文的最小单位。',
           selected_text: 'block 是文档正文的最小单位',
           position: 1,
           stale: false,

@@ -34,7 +34,7 @@ export function BacklogRequirement({ group }: { group: PlanningRequirementGroup 
         </button> : <Link to={`/requirements/${encodeURIComponent(row.id)}`} draggable={false}
           className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] font-semibold text-heading hover:underline">{row.title}</Link>}
       </div>
-      <p className="mt-1 text-muted-foreground">{row.project.name} · {formatPriority(row.priority)} · {t(`requirements.status.${row.status}`)}</p>
+      <p className="mt-1 text-muted-foreground">{formatPriority(row.priority)} · {t(`requirements.status.${row.status}`)}</p>
       {children.length ? <div className="mt-1">
         <p>{t('planning.requirementPending', { n: pendingCount })}</p>
         {pendingCount > unestimatedCount && <p className="text-muted-foreground">{t('planning.requirementEstimate', { minutes: formatMinutes(estimatedMinutes) })}</p>}

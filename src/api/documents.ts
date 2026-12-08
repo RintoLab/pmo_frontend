@@ -1,21 +1,7 @@
 /**
- * 文档域 API（顶层资源，不挂在 /projects/:slug 下）。
- *
- *   GET    /documents[?project_id=<uuid>|none][&status=draft|formal|applied]
- *   POST   /documents
- *   GET    /documents/:id
- *   DELETE /documents/:id                       → 软归档
- *   POST   /documents/:id/pin                  → 置顶
- *   POST   /documents/:id/unpin                → 取消置顶
- *   POST   /documents/:id/refile                 → 纠正所属项目
- *   POST   /documents/:id/formalize             → draft → formal
- *   POST   /documents/:id/decompose             → 202 attempt
- *   GET    /documents/:id/decomposition         → 最近一次 attempt | null
- *   POST   /documents/:id/file_breakdown        → 201 扁平任务列表
- *   GET    /documents/:id/revisions
- *   GET    /documents/:id/revisions/:revId
- *
- * 批注仍走 annotations.ts；提案/提交走 proposals.ts。
+ * 顶层文档、元信息和修订 API。路由与参数以配套后端的 openapi.yaml 为准。
+ * PATCH /documents/:id 只修改分类和需求关联；正文变更不经此接口。
+ * 批注见 annotations.ts；提案与提交见 proposals.ts。
  */
 import { api } from '@/api/client'
 import {
@@ -37,13 +23,8 @@ import type {
 } from '@/types/docs'
 import type { Task } from '@/types/tasks'
 
-function listPath(filter: DocumentListFilter = { scope: 'all' }): string {
+function listPath(filter: DocumentListFilter = {}): string {
   const params = new URLSearchParams()
-  if (filter.scope === 'project') {
-    params.set('project_id', filter.projectId)
-  } else if (filter.scope === 'unassigned') {
-    params.set('project_id', 'none')
-  }
   if (filter.status) {
     params.set('status', filter.status)
   }
@@ -54,7 +35,7 @@ function listPath(filter: DocumentListFilter = { scope: 'all' }): string {
 }
 
 export async function listDocuments(
-  filter: DocumentListFilter = { scope: 'all' },
+  filter: DocumentListFilter = {},
   signal?: AbortSignal,
 ): Promise<ListResponse<Document>> {
   return api.get<ListResponse<Document>>(listPath(filter), signal)
@@ -81,9 +62,6 @@ export async function createDocument(
 ): Promise<DataResponse<DocumentDetail>> {
   const body: Record<string, unknown> = {
     title: input.title.trim(),
-  }
-  if (input.project_id) {
-    body.project_id = input.project_id
   }
   if (input.kind) body.kind = input.kind
   if (input.requirement_id) body.requirement_id = input.requirement_id
@@ -126,22 +104,6 @@ export async function setDocumentPin(
 }
 
 /**
- * 人工纠正刚创建文档的项目归属。
- * 这不是整理或批量移动工具；已落库任务不会跟随文档移动。
- */
-export async function refileDocument(
-  docId: string,
-  projectId: string,
-  signal?: AbortSignal,
-): Promise<DataResponse<DocumentDetail>> {
-  return api.post<DataResponse<DocumentDetail>>(
-    `/documents/${encodeURIComponent(docId)}/refile`,
-    { project_id: projectId },
-    signal,
-  )
-}
-
-/**
  * 人采纳文档：draft → formal（幂等）。
  * applied 会被 422 拒绝。
  */
@@ -158,7 +120,7 @@ export async function formalizeDocument(
 
 /**
  * 把正式的任务文档落成任务。只能一次；文档随后变 applied。
- * 答 201 + 扁平任务列表（与 GET /projects/{slug}/tasks 同构）。
+ * 答 201 + 扁平任务列表。
  */
 export async function fileBreakdownDocument(
   docId: string,

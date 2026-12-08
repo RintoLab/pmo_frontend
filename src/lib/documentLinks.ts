@@ -4,9 +4,9 @@ import { parseInternalResourceLink } from '@/lib/resourceLinks'
 import { documentTitle, type Document } from '@/types/docs'
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-const DOCUMENT_PATH = new RegExp(`^/(?:projects/[^/]+/)?documents/(${UUID})(?:/review)?/?$`, 'i')
+const DOCUMENT_PATH = new RegExp(`^/documents/(${UUID})(?:/review)?/?$`, 'i')
 const INTERNAL_PATH = new RegExp(`^/(${UUID})/?$`, 'i')
-const URL_SOURCE = String.raw`(?<![a-z0-9_/:])(?:https?://|rinto://|/documents/|/projects/)[^\s<>\[\]()"'，。！？；、（）]+`
+const URL_SOURCE = String.raw`(?<![a-z0-9_/:])(?:https?://|rinto://|/documents/)[^\s<>\[\]()"'，。！？；、（）]+`
 const LINKS = new RegExp(
   `\`{3}[\\s\\S]*?\`{3}|\`[^\`\\n]*\`|\\[[^\\]\\n]+\\]\\((${URL_SOURCE})\\)|<(${URL_SOURCE})>|(${URL_SOURCE})`,
   'gi',

@@ -9,7 +9,7 @@ import { createServer } from 'vite'
 const server = await createServer({ configFile: false, cacheDir: 'node_modules/.vite-document-library',
   plugins: [react(), tailwindcss()], resolve: { alias: { '@': resolve('src') } }, server: { host: '127.0.0.1', port: 0 } })
 const labels = [1, 2].map(n => ({ id: `0193a000-0000-7000-8000-00000000000${n}`, name: 'area', value: n === 1 ? 'API' : 'Web' }))
-const doc = { id: 'late', kind: 'spec', status: 'draft', pin: false, project_id: null, requirement_id: null,
+const doc = { id: 'late', kind: 'spec', status: 'draft', pin: false, requirement_id: null,
   latest_revision: { id: 'r1', title: 'Server page two', inserted_at: null, change_summary: null } }
 let browser
 try {

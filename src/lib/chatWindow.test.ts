@@ -53,7 +53,7 @@ describe('chat window application flow', () => {
 
   it('retains the new session and immutable first-send payload after a timeout; reconciles before explicit retry', async () => {
     const { controller, view, createSession, listMessages, sendMessage, submissionId } = setup()
-    const composerRefs = [{ type: 'attachment', id: 'file' }, { type: 'project', slug: 'one' }]
+    const composerRefs = [{ type: 'attachment', id: 'file' }, { type: 'requirement', id: 'one' }]
     const page = { type: 'document', id: 'page-a' }
     sendMessage.mockImplementationOnce(async (id) => {
       expect(id).toBe(first.id)
@@ -63,7 +63,7 @@ describe('chat window application flow', () => {
       throw timeout
     })
     controller.startDraft(agent)
-    await expect(controller.send('Please review [project](reference#1)', composerRefs, [page, { type: 'project', slug: 'one' }]))
+    await expect(controller.send('Please review [requirement](reference#1)', composerRefs, [page, { type: 'requirement', id: 'one' }]))
       .rejects.toBe(timeout)
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(listMessages).toHaveBeenCalledWith(first.id, undefined, expect.any(AbortSignal))
@@ -71,7 +71,7 @@ describe('chat window application flow', () => {
     await expect(controller.send('Different message')).rejects.toMatchObject({ code: 'chat_send_unresolved' })
     await expect(controller.retrySend()).resolves.toEqual(receipt)
     expect(sendMessage.mock.calls).toEqual(Array(2).fill([first.id, {
-      content: 'Please review [project](reference#1)',
+      content: 'Please review [requirement](reference#1)',
       refs: [...composerRefs, { type: 'document', id: 'page-a' }],
       submission_id: 'submission-1',
     }]))

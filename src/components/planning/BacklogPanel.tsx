@@ -34,9 +34,9 @@ export function BacklogPanel({ params, change, requirements, loading, error, rel
   const { filters, filtered, sort } = backlogFilters(params)
   const searchKey = params.toString()
   const matches = useAsync(async signal => filtered ? {
-    key: searchKey, ids: (await searchRequirements(filters, sort, undefined, signal)).data.map(row => row.id),
+    key: searchKey, ids: (await searchRequirements(filters, sort, signal)).data.map(row => row.id),
   } : null, [searchKey, requirements])
-  const labels = useAsync(async signal => (await listRequirementLabels(undefined, signal)).data, [])
+  const labels = useAsync(async signal => (await listRequirementLabels(signal)).data, [])
   function update(key: string, value: string | readonly string[]) {
     const next = new URLSearchParams(params)
     next.delete(key)

@@ -8,9 +8,8 @@ const today = iso(new Date())
 const monday = plus(today, -((new Date(today).getUTCDay() + 6) % 7))
 const friday = plus(monday, 11)
 const nextMonday = plus(friday, 3)
-const project = { id: 'project', slug: 'project', name: 'Project', status: 'active' }
 const row = (id, title, parent_id, expected, child_count = 0) => ({
-  id, title, parent_id, child_count, project_id: project.id, project, priority: 2, status: 'waiting_analysis',
+  id, title, parent_id, child_count, priority: 2, status: 'waiting_analysis',
   status_sequence: 1, archived_at: null, planned_start_on: null,
   tracking: child_count
     ? { kind: 'aggregate', as_of: new Date().toISOString(), total_leaves: child_count, completed_leaves: 0, cancelled_leaves: 0, missing_estimates: 1, estimate: null, effective_minutes: 0 }

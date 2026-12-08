@@ -41,7 +41,7 @@ try {
     if (request.method() !== 'GET') writes.push([request.method(), url.pathname, request.postDataJSON()])
   })
   const base = server.url
-  await page.goto(`${base}planning?project=ignored`)
+  await page.goto(`${base}planning`)
   await button(railFor(page), 'Iteration schedule').click()
   await boardFor(page).waitFor()
   const rail = railFor(page)

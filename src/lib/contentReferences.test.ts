@@ -22,7 +22,6 @@ function resolved(
     excerpt: null,
     document_id: documentId,
     document_title: documentId ? 'Parent' : null,
-    project_slug: null,
     archived: false,
   }
 }
@@ -64,14 +63,10 @@ describe('reference routes', () => {
     expect(referenceRoute({ ...resolved(row.type, row.uri, parent), id: row.id, web_url: row.web_url })).toBe(row.location)
   })
 
-  const requirement = {
-    ...resolved('requirement', 'rinto://requirement/req-1'),
-    project_slug: 'project & 中文',
-  }
+  const requirement = resolved('requirement', 'rinto://requirement/req-1')
 
-  it('uses only the requirement ID even when a project slug is present', () => {
+  it('uses only the requirement ID', () => {
     expect(referenceRoute(requirement)).toBe('/requirements/req-1')
-    expect(referenceRoute({ ...requirement, project_slug: null })).toBe('/requirements/req-1')
     expect(referenceRoute({ ...requirement, archived: true })).toBe('/requirements/req-1')
   })
 

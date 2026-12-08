@@ -40,9 +40,8 @@ function week(v: unknown): v is RequirementScheduleWeek {
     rows(day)(v.days) && v.days.length === 7
 }
 function requirement(v: unknown): v is PlanningRequirement {
-  return record(v) && id(v.id) && id(v.project_id) && (v.parent_id === null || id(v.parent_id)) &&
-    record(v.project) && v.project.id === v.project_id && typeof v.project.name === 'string' && typeof v.project.slug === 'string' &&
-    (v.project.status === 'active' || v.project.status === 'archived') && count(v.child_count) && typeof v.title === 'string' &&
+  return record(v) && id(v.id) && (v.parent_id === null || id(v.parent_id)) &&
+    count(v.child_count) && typeof v.title === 'string' &&
     TASK_PRIORITIES.some(p => p === v.priority) && (v.archived_at === null || typeof v.archived_at === 'string') &&
     hasLifecycleFields(v) && (v.planned_start_on === null || date(v.planned_start_on))
 }

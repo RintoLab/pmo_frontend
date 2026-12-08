@@ -32,9 +32,8 @@ export function RequirementCardsProvider({ children }: { children: ReactNode }) 
   useEffect(() => {
     const params = new URLSearchParams(search)
     const id = params.get('requirement')
-    const slug = params.get('project')
-    if (id && slug) {
-      setStack([{ id, slug }])
+    if (id) {
+      setStack([{ id }])
       params.delete('requirement')
       navigate({ pathname, search: params.toString() }, { replace: true })
     } else if (previousPath.current !== pathname) {
@@ -46,6 +45,6 @@ export function RequirementCardsProvider({ children }: { children: ReactNode }) 
   const active = stack.at(-1)
   return <RequirementCardsContext value={{ open, close, restoreFocus, back, canGoBack: stack.length > 1, changed, revision }}>
     {children}
-    {active ? <RequirementCard key={`${active.slug}/${active.id}`} target={active} /> : null}
+    {active ? <RequirementCard key={active.id} target={active} /> : null}
   </RequirementCardsContext>
 }

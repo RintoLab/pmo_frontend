@@ -79,7 +79,7 @@ try {
         writes.push(url.pathname)
         return send({ error: 'not_expected' }, 500)
       }
-      if (['/api/v1/actors', '/api/v1/chat/sessions', '/api/v1/chat/agents', '/api/v1/requirements', '/api/v1/projects'].includes(url.pathname)) return send({ data: [] })
+      if (['/api/v1/actors', '/api/v1/chat/sessions', '/api/v1/chat/agents', '/api/v1/requirements'].includes(url.pathname)) return send({ data: [] })
       if (url.pathname === '/api/v1/requirements/label-candidates') return send({ data: labelCatalog })
       if (url.pathname === '/api/v1/habits/regression/revisions/regression-4/approval') {
         const current = regression.revisions.find(row => row.revision_id === regression.current_revision_id)

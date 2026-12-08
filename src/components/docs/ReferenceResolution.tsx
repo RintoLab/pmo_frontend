@@ -11,7 +11,6 @@ import {
   Archive,
   ClipboardList,
   FileText,
-  Folder,
   ListTodo,
   Layers,
   MessageSquare,
@@ -103,8 +102,6 @@ export function ReferenceResolutionProvider({
 function ReferenceIcon({ type }: { type: string | null }) {
   const className = 'size-4 shrink-0 text-primary'
   switch (type) {
-    case 'project':
-      return <Folder className={className} aria-hidden="true" />
     case 'requirement':
       return <ClipboardList className={className} aria-hidden="true" />
     case 'draft_book':

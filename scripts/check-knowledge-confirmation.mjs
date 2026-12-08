@@ -241,10 +241,6 @@ try {
     await page.goto(origin + route)
     await page.waitForURL(url => url.pathname === '/')
   }
-  await page.goto(`${origin}/projects/obsolete/documents/doc-fixture?block=test`)
-  await page.waitForURL(url => url.pathname === '/documents/doc-fixture' && url.searchParams.get('block') === 'test')
-  await page.goto(`${origin}/projects/obsolete/requirements/req-fixture`)
-  await page.waitForURL(url => url.pathname === '/' && url.searchParams.get('requirement') === 'req-fixture')
   for (const [path, title, both] of [['/habits', 'Habits', bothHabit.body], ['/facts', 'Facts', archived.subject]]) {
     const rows = main(page).getByRole('region', { name: title, exact: true }).getByRole('link')
     const pair = `${label.id},${secondLabel.id}`
@@ -608,24 +604,9 @@ try {
   await checkText(main(page), archived.subject)
 
   const beforeRetired = requests.length
-  for (const oldPath of [
-    '/facts?project=sandbox',
-    '/facts?project=sandbox&facts=search&factQuery=Parallel',
-    '/facts?project_id=sandbox&fact=parallel',
-  ]) {
-    await page.goto(origin + oldPath)
-    await checkText(main(page), 'Project-scoped Fact links have been retired')
-    assert.equal(await main(page).getByText(parallel.subject, { exact: true }).count(), 0)
-  }
-  await capture(page, 'fact-project-entry-retired')
   await page.goto(`${origin}/projects/sandbox?tab=facts&facts=search&factQuery=Parallel`)
   await page.waitForURL(url => url.pathname === '/' && url.search === '')
   assert(!requests.slice(beforeRetired).some(path => /\/api\/v1\/(knowledge-library|projects\/sandbox)/.test(path)))
-
-  await page.goto(`${origin}/facts?project=sandbox&facts=search&factQuery=Parallel`)
-  await main(page).getByRole('link', { name: 'Open Facts library' }).click()
-  await page.waitForURL(url => url.pathname === '/facts' && url.search === '')
-  await checkText(main(page), archived.subject)
 
   await page.goto(`${origin}/skills/malformed-skill`)
   await checkText(main(page), 'HTTP 200 · invalid_response')

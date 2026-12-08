@@ -7,7 +7,7 @@ const id = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
 const uri = `rinto://draft_book/${id}`
 const reference: ResolvedReference = {
   uri, type: 'draft_book', state: 'ok', title: 'Investigation', subtitle: 'open', excerpt: 'Purpose',
-  document_id: null, document_title: null, project_slug: null, archived: false,
+  document_id: null, document_title: null, archived: false,
 }
 
 describe('workset references', () => {

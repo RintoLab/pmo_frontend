@@ -36,7 +36,6 @@ import {
 import { ApiError } from '@/api/errors'
 import { commitProposalSelection, getProposal, listProposals } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
-import { listProjects } from '@/api/projects'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
 import { DocumentAnnotationRail } from '@/components/docs/DocumentAnnotationRail'
@@ -99,7 +98,6 @@ import { writeAnnotationDrag } from '@/lib/annotationDrag'
 import { uniqueIds } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
 import { discussionIsHistorical, proposalsAtBlocks, selectionForQuote } from '@/lib/documentReview'
-import { requirementHomeLocation } from '@/lib/requirementLocation'
 import { formatDateTime } from '@/lib/format'
 import {
   documentTocHeadings,
@@ -176,10 +174,6 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const docQuery = useAsync(
     async (signal) => (await getDocument(docId, signal)).data,
     [docId],
-  )
-  const projectsQuery = useAsync(
-    async (signal) => (await listProjects(signal)).data,
-    [],
   )
   const revisionsQuery = useAsync(
     async (signal) => (await listRevisions(docId, signal)).data,
@@ -357,17 +351,12 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     if (!docId || fileBusy || isDemo) return
     setFileBusy(true)
     setFileError(null)
-    const knownProjectId = docQuery.data?.project_id ?? null
     try {
       const res = await fileBreakdownDocument(docId)
       setFileConfirmOpen(false)
       flash.success(t('docs.file.success', { n: res.data.length }))
       await docQuery.reload()
-      const projectId = knownProjectId ?? res.data[0]?.project_id ?? null
-      const slug = projectId
-        ? (projectsQuery.data ?? []).find((p) => p.id === projectId)?.slug
-        : null
-      if (slug) navigate(`/planning?${new URLSearchParams({ project: slug })}`)
+      navigate('/planning')
     } catch (err) {
       if (!(err instanceof ApiError)) {
         flash.error(t('docs.file.failed'))
@@ -409,7 +398,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     } finally {
       setFileBusy(false)
     }
-  }, [docId, fileBusy, isDemo, docQuery, projectsQuery.data, flash, t, navigate])
+  }, [docId, fileBusy, isDemo, docQuery, flash, t, navigate])
 
   const currentRevisionId = doc?.latest_revision.id ?? ''
   const proposalReviewRevisionId = proposalsQuery.data?.meta.current_revision_id ?? ''
@@ -524,10 +513,6 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   }, [annotations])
   const human = findHumanProfile(actorsQuery.data ?? [])
   const contextAnnIdSet = useMemo(() => new Set(contextAnnotationIds), [contextAnnotationIds])
-  const project = useMemo(() => {
-    if (!doc?.project_id) return null
-    return (projectsQuery.data ?? []).find((p) => p.id === doc.project_id) ?? null
-  }, [doc?.project_id, projectsQuery.data])
   const pageChatResources: ComposerResourceRef[] = doc?.id === docId && !isDemo ? [
     {
       key: `document:${doc.id}`, type: 'document', id: doc.id, title: documentTitle(doc),
@@ -1285,10 +1270,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const pagePath = `/documents/${encodeURIComponent(docId)}`
   const activePage = reviewMode ? 'review' : mode
   const pageNavClass = 'workbench-filter aria-[current=page]:shadow-[inset_2px_0_var(--accent)]'
-  const ancestor = doc.requirement_id && project && typeof listBack === 'string'
-    ? { label: t('docs.classification.requirement'), to: requirementHomeLocation(new URLSearchParams({
-        project: project.slug, requirement: doc.requirement_id,
-      }).toString()) }
+  const ancestor = doc.requirement_id && typeof listBack === 'string'
+    ? { label: t('docs.classification.requirement'), to: `/requirements/${encodeURIComponent(doc.requirement_id)}` }
     : { label: t('nav.documents'), to: listBack }
 
   function returnToRead() {
@@ -1473,9 +1456,9 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                   <DocumentInfoCount label={t('docs.info.unconfirmed')} count={unconfirmedCount} />
                 </div>
               )}
-              {!isDemo && project && doc.requirement_id && (
+              {!isDemo && doc.requirement_id && (
                 <div className={DOCUMENT_INFO_ROW_CLASS_NAME}>
-                  <DocumentRequirement document={doc} project={project} />
+                  <DocumentRequirement document={doc} />
                 </div>
               )}
               {!reviewMode && mode === 'read' && !isDemo && !archived && doc.status === 'formal' && doc.requirement_id && (

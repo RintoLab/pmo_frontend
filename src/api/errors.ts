@@ -116,7 +116,6 @@ const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
   username: 'error.field.username',
   token: 'error.field.token',
   title: 'error.field.title',
-  project_id: 'error.field.project_id',
   actor_id: 'error.field.actor_id',
   estimate: 'error.field.estimate',
   optimistic: 'error.field.optimistic',

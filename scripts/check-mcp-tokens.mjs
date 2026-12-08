@@ -28,7 +28,7 @@ const directory = {
     { id: 'fixture-agent', name: '联调 Agent', kind: 'agent' },
   ],
   tools: [
-    { key: 'tool:project_list', kind: 'tool', name: 'project_list', description: 'List projects', aliases: [] },
+    { key: 'tool:actor_list', kind: 'tool', name: 'actor_list', description: 'List actors', aliases: [] },
     { key: 'tool:workset_list', kind: 'tool', name: 'workset_list', description: 'List worksets', aliases: ['review_list'] },
   ],
   prompts: [], resources: [], resource_templates: [],
@@ -36,10 +36,10 @@ const directory = {
 const bulkDirectory = {
   ...directory,
   resources: [
-    { key: 'resource:summary', kind: 'resource', name: 'summary', description: 'Project summary', aliases: [] },
+    { key: 'resource:summary', kind: 'resource', name: 'summary', description: 'Actor summary', aliases: [] },
   ],
   resource_templates: [
-    { key: 'resource_template:record', kind: 'resource_template', name: 'record', description: '', aliases: ['project_record'] },
+    { key: 'resource_template:record', kind: 'resource_template', name: 'record', description: '', aliases: ['actor_record'] },
   ],
 }
 const scopedDirectory = {
@@ -51,8 +51,8 @@ const scopedDirectory = {
     { key: 'tool:sample_scope-show', name: 'sample_scope-show', description: '查看演示条目详情。' },
     ...['legacy_tool', '-leading', 'trailing-'].map(name => ({ key: `tool:${name}`, name })),
   ].map(tool => ({ kind: 'tool', description: '', aliases: [], ...tool })),
-  resources: [{ kind: 'resource', key: 'resource:project-summary', name: 'project-summary', description: '', aliases: [] }],
-  resource_templates: [{ kind: 'resource_template', key: 'resource:project-record', name: 'project-record', description: '', aliases: [] }],
+  resources: [{ kind: 'resource', key: 'resource:actor-summary', name: 'actor-summary', description: '', aliases: [] }],
+  resource_templates: [{ kind: 'resource_template', key: 'resource:actor-record', name: 'actor-record', description: '', aliases: [] }],
 }
 const invoke = (token, method, params) => sandboxRpc(`${backend}/mcp/all`, token, method, params)
 
@@ -173,7 +173,7 @@ try {
     const actorId = await option.inputValue()
     await option.check()
     assert.equal(await dialog.locator('input[type=checkbox]:checked').count(), 0)
-    const name = kind === 'human' ? 'project_list' : 'workset_list'
+    const name = kind === 'human' ? 'actor_list' : 'workset_list'
     const query = kind === 'human' ? name : 'review_list'
     await search.fill(query)
     const grant = dialog.getByRole('checkbox', { name, exact: true })
@@ -203,7 +203,7 @@ try {
     assert.ok(await button('取消全选').isDisabled())
 
     await dialog.getByRole('checkbox', { name: 'workset_list', exact: true }).check()
-    await search.fill('  PrOjEcT  ')
+    await search.fill('  AcToR  ')
     assert.equal(await dialog.getByRole('checkbox').count(), 3)
     await button('全选匹配项').click()
     assert.equal(await checked(), 3)
@@ -211,7 +211,7 @@ try {
     await search.fill('no matches')
     assert.ok(await button('全选匹配项').isDisabled())
     assert.ok(await button('取消选择匹配项').isDisabled())
-    await search.fill('project')
+    await search.fill('actor')
     await button('取消选择匹配项').click()
     assert.equal(await checked(), 0)
     // Only the hidden workset grant should remain in the outgoing request.
@@ -263,7 +263,7 @@ try {
     const target = page.getByRole('listitem').filter({ has: page.getByText(agentCredential.id, { exact: true }) })
     const edit = target.getByRole('button', { name: `编辑 ${agentCredential.actor.name} 的 Token 权限（${agentCredential.id}）` })
     const save = dialog.getByRole('button', { name: '保存', exact: true })
-    const project = dialog.getByRole('checkbox', { name: 'project_list', exact: true })
+    const actorTool = dialog.getByRole('checkbox', { name: 'actor_list', exact: true })
     const workset = dialog.getByRole('checkbox', { name: 'workset_list', exact: true })
     await edit.waitFor()
     assert.equal(await page.getByRole('button', { name: /编辑.*unavailable-id/ }).count(), 0)
@@ -273,35 +273,35 @@ try {
     await dialog.getByText('tool:retired', { exact: true }).waitFor()
     await dialog.getByText(agentCredential.actor.id, { exact: true }).waitFor()
     await expectAbsent()
-    assert.ok(await workset.isChecked() && !await project.isChecked())
+    assert.ok(await workset.isChecked() && !await actorTool.isChecked())
     await workset.uncheck()
-    await project.check()
+    await actorTool.check()
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
     assert.equal(patches.length, 0)
 
     await edit.click()
-    assert.ok(await workset.isChecked() && !await project.isChecked())
+    assert.ok(await workset.isChecked() && !await actorTool.isChecked())
     await workset.uncheck()
-    await project.check()
+    await actorTool.check()
     await save.click()
     await dialog.getByText(/所选能力已无效/).waitFor()
     assert.ok(await save.isDisabled())
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
     await edit.click()
-    assert.ok(await workset.isChecked() && !await project.isChecked())
+    assert.ok(await workset.isChecked() && !await actorTool.isChecked())
     await workset.uncheck()
-    await project.check()
+    await actorTool.check()
     await save.click()
     await dialog.waitFor({ state: 'hidden' })
     await target.getByText('已授予 1 项能力').click()
-    await target.getByText('tool:project_list', { exact: true }).waitFor()
+    await target.getByText('tool:actor_list', { exact: true }).waitFor()
     await edit.click()
-    assert.ok(await project.isChecked() && !await workset.isChecked() && await save.isDisabled())
+    assert.ok(await actorTool.isChecked() && !await workset.isChecked() && await save.isDisabled())
     await dialog.getByRole('button', { name: '取消全选', exact: true }).click()
     await save.click()
     await target.getByText('已授予 0 项能力').waitFor()
-    assert.deepEqual(patches, [['tool:project_list'], ['tool:project_list'], []].map(capability_keys => ({
+    assert.deepEqual(patches, [['tool:actor_list'], ['tool:actor_list'], []].map(capability_keys => ({
       pathname: `${path}/${agentCredential.id}`, body: { capability_keys },
     })))
     assert.deepEqual(sibling.capability_keys, ['tool:workset_list'])
@@ -316,7 +316,7 @@ try {
   const { credential: humanCredential, token: humanToken } = await (await humanPost).json()
   assert.equal(humanCredential.actor.id, humanId)
   assert.notEqual(humanId, agentId)
-  assert.deepEqual(humanCredential.capability_keys, ['tool:project_list'])
+  assert.deepEqual(humanCredential.capability_keys, ['tool:actor_list'])
   secrets.push(humanToken)
   await plaintext.waitFor()
   assert.ok((await plaintext.inputValue()) === humanToken)
@@ -325,8 +325,8 @@ try {
   await expectAbsent()
 
   if (backend) {
-    await verifyGrants(humanToken, 'project_list', 'workset_list', ['project_list'])
-    await verifyGrants(agentToken, 'workset_list', 'project_list', ['review_list', 'workset_list'])
+    await verifyGrants(humanToken, 'actor_list', 'workset_list', ['actor_list'])
+    await verifyGrants(agentToken, 'workset_list', 'actor_list', ['review_list', 'workset_list'])
     for (const [method, suffix, body] of [
       ['GET', '/catalog'], ['GET', ''],
       ['POST', '', { actor_id: humanId, capability_keys: [] }],
@@ -347,7 +347,7 @@ try {
   await revoke.click()
   await dialog.getByText(humanCredential.id, { exact: true }).waitFor()
   await dialog.getByText(humanCredential.actor.name, { exact: true }).waitFor()
-  await dialog.getByText('tool:project_list', { exact: true }).waitFor()
+  await dialog.getByText('tool:actor_list', { exact: true }).waitFor()
   assert.ok(await dialog.getByRole('button', { name: '取消' }).evaluate((node) => node === document.activeElement), 'Revocation should focus cancel')
   await screenshot('04-revoke-mobile')
   await dialog.getByRole('button', { name: '取消' }).click()
@@ -406,7 +406,7 @@ try {
       ['list', 'list_candidates-preview', 'list', 'show', 'legacy_tool', '-leading', 'trailing-'])
     await tools.getByRole('heading', { name: '未分组' }).waitFor()
     assert.equal(await tools.getByRole('checkbox').count(), 9) // No bulk control for the fallback heading.
-    for (const name of ['project-summary', 'project-record']) {
+    for (const name of ['actor-summary', 'actor-record']) {
       assert.equal(await checkbox(name).locator('..').locator('code').textContent(), name)
     }
     assert.ok(!await fact.isChecked() && !await mixed(fact))
@@ -448,7 +448,7 @@ try {
     assert.ok(await mixed(fact))
     await batch('取消选择匹配项')
     await count('已选择 1 项')
-    await filter('project')
+    await filter('actor')
     assert.equal(await tools.getByRole('heading', { level: 4 }).count(), 0)
     assert.equal(await tools.getByText('此组没有匹配的能力。', { exact: true }).count(), 1)
     await filter('list_candidates-preview')
@@ -472,7 +472,7 @@ try {
     }
   } else {
     assert.equal((await invoke(humanToken, 'tools/list')).status, 401)
-    await verifyGrants(agentToken, 'workset_list', 'project_list', ['review_list', 'workset_list'])
+    await verifyGrants(agentToken, 'workset_list', 'actor_list', ['review_list', 'workset_list'])
     const response = await fetch(`${backend}${path}/${encodeURIComponent(agentCredential.id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${webBearer}` }, redirect: 'error', signal: AbortSignal.timeout(5000) })
     assert.equal(response.status, 204)
   }

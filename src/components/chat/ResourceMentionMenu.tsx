@@ -12,7 +12,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
-  Folder,
   Layers3,
   Loader2,
   MessageSquare,
@@ -20,24 +19,16 @@ import {
 } from 'lucide-react'
 import { listAnnotations } from '@/api/annotations'
 import { listDocuments } from '@/api/documents'
-import { getProject, listProjects } from '@/api/projects'
 import { Input } from '@/components/ui/input'
 import { useT } from '@/i18n/context'
 import { documentResource } from '@/lib/documentLinks'
 import { cn } from '@/lib/utils'
-import type { ProjectSummary } from '@/types/api'
 import type { MessageRefInput } from '@/types/conversations'
 import type { Annotation, Document } from '@/types/docs'
 import { documentTitle } from '@/types/docs'
 
 export type ResourceMentionContext =
   | { kind: 'document'; documentId: string; annotations?: Annotation[] }
-  | {
-      kind: 'project'
-      projectSlug: string
-      projectId?: string
-      documents?: Document[]
-    }
   | { kind: 'home' }
   | { kind: 'global' }
 
@@ -58,29 +49,16 @@ export type ResourceMentionMenuHandle = {
 type Level =
   | { kind: 'local' }
   | { kind: 'root' }
-  | { kind: 'projects' }
   | { kind: 'documents' }
-  | { kind: 'project'; project: ProjectSummary }
   | { kind: 'document'; document: Document }
 
 type MenuItem = {
   key: string
   label: string
   detail?: string
-  type: 'project' | 'document' | 'annotation' | 'group'
+  type: 'document' | 'annotation' | 'group'
   resource?: ComposerResourceRef
   next?: Level
-}
-
-function projectResource(project: ProjectSummary): ComposerResourceRef {
-  return {
-    key: `project:${project.slug}`,
-    type: 'project',
-    id: project.slug,
-    title: project.name,
-    subtitle: project.slug,
-    ref: { type: 'project', slug: project.slug },
-  }
 }
 
 function annotationResource(annotation: Annotation): ComposerResourceRef {
@@ -99,7 +77,6 @@ function annotationResource(annotation: Annotation): ComposerResourceRef {
 }
 
 function iconFor(type: MenuItem['type']) {
-  if (type === 'project') return <Folder className="size-3.5" />
   if (type === 'document') return <FileText className="size-3.5" />
   if (type === 'annotation') return <MessageSquare className="size-3.5" />
   return <Layers3 className="size-3.5" />
@@ -149,13 +126,9 @@ export const ResourceMentionMenu = forwardRef<
   const contextKey = JSON.stringify({
     kind: context.kind,
     documentId: context.kind === 'document' ? context.documentId : undefined,
-    projectSlug: context.kind === 'project' ? context.projectSlug : undefined,
   })
   const providedAnnotations = context.kind === 'document' ? context.annotations : undefined
-  const providedDocuments = context.kind === 'project' ? context.documents : undefined
-  const providedProjectId = context.kind === 'project' ? context.projectId : undefined
   const documentId = context.kind === 'document' ? context.documentId : undefined
-  const projectSlug = context.kind === 'project' ? context.projectSlug : undefined
 
   useEffect(() => {
     if (!open) return
@@ -177,170 +150,23 @@ export const ResourceMentionMenu = forwardRef<
       try {
         let nextItems: MenuItem[] = []
 
-        if (searchingAll) {
-          const [projects, documents] = await Promise.all([
-            listProjects(controller.signal).then((result) => result.data),
-            listDocuments({ scope: 'all' }, controller.signal).then((result) => result.data),
-          ])
-          const projectNames = new Map(projects.map((project) => [project.id, project.name]))
-          nextItems = [
-            ...projects.map((project): MenuItem => ({
-              key: `project:${project.slug}`,
-              label: project.name,
-              detail: project.slug,
-              type: 'project',
-              resource: projectResource(project),
-              next: { kind: 'project', project },
-            })),
-            ...documents.map((document): MenuItem => ({
-              key: `document:${document.id}`,
-              label: documentTitle(document),
-              detail: projectNames.get(document.project_id ?? ''),
-              type: 'document',
-              resource: documentResource(document),
-              next: { kind: 'document', document },
-            })),
-          ]
-          if (context.kind === 'document' && level.kind === 'local') {
-            const annotations = providedAnnotations ??
-              (await listAnnotations(documentId!, {}, controller.signal)).data
-            nextItems.unshift(...annotations.map((annotation): MenuItem => {
-              const resource = annotationResource(annotation)
-              return { key: resource.key, label: resource.title, type: 'annotation', resource }
-            }))
-          }
-        } else if (level.kind === 'local' && context.kind === 'document') {
-          const annotations =
-            providedAnnotations ??
-            (await listAnnotations(documentId!, {}, controller.signal)).data
-          nextItems = annotations.map((annotation) => {
-            const resource = annotationResource(annotation)
-            return {
-              key: resource.key,
-              label: resource.title,
-              detail: resource.subtitle,
-              type: 'annotation',
-              resource,
-            }
-          })
-        } else if (level.kind === 'local' && context.kind === 'project') {
-          let projectId = providedProjectId
-          if (!projectId) {
-            projectId = (await getProject(projectSlug!, controller.signal)).data.id
-          }
-          const documents =
-            providedDocuments ??
-            (await listDocuments(
-              { scope: 'project', projectId },
-              controller.signal,
-            )).data
-          nextItems = documents.map((document) => {
+        const annotationDocId = level.kind === 'document' ? level.document.id : level.kind === 'local' ? documentId : undefined
+        if (searchingAll || level.kind === 'documents' || (level.kind === 'local' && context.kind === 'home')) {
+          const { data } = await listDocuments({}, controller.signal)
+          nextItems = data.map(document => {
             const resource = documentResource(document)
-            return {
-              key: resource.key,
-              label: resource.title,
-              type: 'document',
-              resource,
-              next: { kind: 'document', document },
-            }
+            return { key: resource.key, label: resource.title, type: 'document', resource, next: { kind: 'document', document } }
           })
-        } else if (level.kind === 'local' && context.kind === 'home') {
-          const [projects, documents] = await Promise.all([
-            listProjects(controller.signal).then((result) => result.data),
-            listDocuments({ scope: 'all' }, controller.signal).then(
-              (result) => result.data,
-            ),
-          ])
-          const projectIds = new Set(projects.map((project) => project.id))
-          nextItems = [
-            ...projects.map((project): MenuItem => {
-              const resource = projectResource(project)
-              return {
-                key: resource.key,
-                label: resource.title,
-                detail: resource.subtitle,
-                type: 'project',
-                resource,
-                next: { kind: 'project', project },
-              }
-            }),
-            ...documents
-              .filter(
-                (document) =>
-                  document.project_id && projectIds.has(document.project_id),
-              )
-              .map((document): MenuItem => {
-                const resource = documentResource(document)
-                return {
-                  key: resource.key,
-                  label: resource.title,
-                  type: 'document',
-                  resource,
-                  next: { kind: 'document', document },
-                }
-              }),
-          ]
-        } else if (level.kind === 'root') {
-          nextItems = [
-            {
-              key: 'group:projects',
-              label: t('conv.mention.projects'),
-              type: 'group',
-              next: { kind: 'projects' },
-            },
-            {
-              key: 'group:documents',
-              label: t('conv.mention.documents'),
-              type: 'group',
-              next: { kind: 'documents' },
-            },
-          ]
-        } else if (level.kind === 'projects') {
-          const projects = (await listProjects(controller.signal)).data
-          nextItems = projects.map((project) => {
-            const resource = projectResource(project)
-            return {
-              key: resource.key,
-              label: resource.title,
-              detail: resource.subtitle,
-              type: 'project',
-              resource,
-              next: { kind: 'project', project },
-            }
-          })
-        } else if (level.kind === 'project' || level.kind === 'documents') {
-          const documents = (
-            await listDocuments(
-              level.kind === 'project'
-                ? { scope: 'project', projectId: level.project.id }
-                : { scope: 'all' },
-              controller.signal,
-            )
-          ).data
-          nextItems = documents.map((document) => {
-            const resource = documentResource(document)
-            return {
-              key: resource.key,
-              label: resource.title,
-              type: 'document',
-              resource,
-              next: { kind: 'document', document },
-            }
-          })
-        } else if (level.kind === 'document') {
-          const annotations = (
-            await listAnnotations(level.document.id, {}, controller.signal)
-          ).data
-          nextItems = annotations.map((annotation) => {
+        }
+        if (annotationDocId) {
+          const local = level.kind === 'local' ? providedAnnotations : undefined
+          const annotations = local ?? (await listAnnotations(annotationDocId, {}, controller.signal)).data
+          nextItems.unshift(...annotations.map((annotation): MenuItem => {
             const resource = annotationResource(annotation)
-            return {
-              key: resource.key,
-              label: resource.title,
-              detail: resource.subtitle,
-              type: 'annotation',
-              resource,
-            }
-          })
+            return { key: resource.key, label: resource.title, type: 'annotation', resource }
+          }))
+        } else if (level.kind === 'root' && !searchingAll) {
+          nextItems = [{ key: 'group:documents', label: t('conv.mention.documents'), type: 'group', next: { kind: 'documents' } }]
         }
 
         if (!cancelled) setItems(nextItems)
@@ -359,7 +185,7 @@ export const ResourceMentionMenu = forwardRef<
       cancelled = true
       controller.abort()
     }
-  }, [open, level, context.kind, documentId, projectSlug, providedAnnotations, providedDocuments, providedProjectId, t, searchingAll])
+  }, [open, level, context.kind, documentId, providedAnnotations, t, searchingAll])
 
   const filteredItems = useMemo(
     () => items.filter((item) => matches(item, effectiveQuery)),
@@ -457,16 +283,13 @@ export const ResourceMentionMenu = forwardRef<
   const title =
     level.kind === 'local'
       ? t('conv.mention.suggestions')
-      : level.kind === 'project'
-        ? level.project.name
-        : level.kind === 'document'
+      : level.kind === 'document'
           ? documentTitle(level.document)
           : level.kind === 'documents'
             ? t('conv.mention.documents')
             : t('conv.mention.all')
   const searchPlaceholder = t(
-    level.kind === 'documents' || level.kind === 'project' ||
-    (level.kind === 'local' && context.kind === 'project')
+    level.kind === 'documents'
       ? 'conv.mention.searchDocuments'
       : 'conv.mention.search',
   )

@@ -18,7 +18,6 @@ const server = await createServer({
 })
 const date = '2026-12-03T10:00:00Z'
 const actor = { id: 'reader', kind: 'human', source: 'human', name: 'Reader', enabled: true }
-const project = { id: 'fixture', slug: 'fixture', name: 'Fixture project' }
 const stableBlock = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c11'
 const blocks = [
   '# 身份模型',
@@ -35,7 +34,7 @@ const blocks = [
 const title = 'PMO MCP Agent Token：身份、能力范围与管理契约'
 const revision = { id: 'r1', document_id: 'reader', title, parent_id: null, change_summary: null, inserted_at: date }
 const doc = {
-  id: 'reader', project_id: project.id, requirement_id: 'requirement', kind: 'rfc', status: 'draft',
+  id: 'reader', requirement_id: 'requirement', kind: 'rfc', status: 'draft',
   archived_at: null, latest_revision: { ...revision, blocks },
 }
 const base = '/api/v1/documents/reader'
@@ -141,7 +140,6 @@ try {
       !searchParams.has('confirmed') || (note.confirmed_at === null) === (searchParams.get('confirmed') === 'false')))
     if (pathname.startsWith(`${base}/annotations/`)) return reply(notes.find(note => note.id === pathname.split('/').at(-1)))
     if (pathname === '/api/v1/actors') return reply([actor])
-    if (pathname === '/api/v1/projects') return reply([project])
     if (pathname === '/api/v1/backlinks') return reply({ total: 0, groups: [] })
     return reply([])
   })
@@ -210,7 +208,6 @@ try {
   assert.ok((await bounds(body)).width > originalWidth + 200)
   assert.equal(await hideInfo.getAttribute('aria-expanded'), 'true')
   await info.getByText('Unconfirmed annotations', { exact: true }).waitFor()
-  assert.equal(await info.getByText(project.name, { exact: true }).count(), 0)
   assert.equal(await button('Actions').count(), 0)
   await waitForCount(markSelector, 0)
   await showNotes(2).blur()
@@ -302,7 +299,7 @@ try {
   await confirmFile.waitFor()
   assert.ok(!writes.some(([, path]) => path.endsWith('/file_breakdown')))
   await button('File tasks', confirmFile).click()
-  await page.waitForURL('**/planning?project=fixture')
+  await page.waitForURL('**/planning')
   await readSettings.waitFor({ state: 'hidden' })
 
   await page.setViewportSize({ width: 390, height: 844 })

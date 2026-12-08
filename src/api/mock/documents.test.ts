@@ -12,7 +12,7 @@ const EMPTY_DOC_ID = '01JYB0DOC0000000000000D2'
 
 describe('mock 文档数据层', () => {
   it('列表包含示例文档与空文档', async () => {
-    const docs = await mockListDocuments('any-slug')
+    const docs = await mockListDocuments()
     expect(docs.map((d) => d.id).sort()).toEqual([DOC_ID, EMPTY_DOC_ID].sort())
   })
 

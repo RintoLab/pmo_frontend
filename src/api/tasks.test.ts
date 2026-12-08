@@ -5,7 +5,6 @@ import {
   claimTask,
   completeTask,
   deleteTask,
-  listProjectTasks,
   listTaskDependencies,
   listTasks,
   parseTask,
@@ -19,8 +18,7 @@ import type { Task } from '@/types/tasks'
 
 const work: Task = {
   id: 't-work',
-  project_id: 'p1',
-    requirement_id: 'req1',
+  requirement_id: 'req1',
   document_id: 'doc-source',
   title: '写接口',
   description: '按 `document\\_id` 落字段',
@@ -42,8 +40,7 @@ const work: Task = {
 
 const otherTask: Task = {
   id: 't-sum',
-  project_id: 'p1',
-    requirement_id: 'req1',
+  requirement_id: 'req1',
   document_id: 'doc-source',
   title: '后端',
   description: null,
@@ -160,9 +157,9 @@ describe('parseTask', () => {
     expect(parseTask(work)).toEqual(work)
   })
 
-  it('drops rows without id / project / title', () => {
+  it('drops rows without id / requirement / title', () => {
     expect(parseTask({ ...work, id: '' })).toBeNull()
-    expect(parseTask({ ...work, project_id: 1 })).toBeNull()
+    expect(parseTask({ ...work, requirement_id: 1 })).toBeNull()
     expect(parseTask({ title: 'x' })).toBeNull()
   })
 
@@ -195,22 +192,22 @@ describe('parseTask', () => {
   })
 })
 
-describe('listProjectTasks', () => {
+describe('listTasks', () => {
   it('accepts a task with only business ownership', () => {
     expect(parseTask(work)?.requirement_id).toBe(work.requirement_id)
   })
 
-  it('lists a project and skips malformed rows', async () => {
+  it('lists tasks and skips malformed rows', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({ data: [otherTask, work, { title: 'nope' }] }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(listProjectTasks('kenton/app')).resolves.toEqual({
+    await expect(listTasks()).resolves.toEqual({
       data: [otherTask, work],
     })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/projects/kenton%2Fapp/tasks',
+      '/api/v1/tasks',
       expect.objectContaining({ method: 'GET' }),
     )
   })
@@ -219,9 +216,9 @@ describe('listProjectTasks', () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await listProjectTasks('p', { live: true })
+    await listTasks({ live: true })
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/projects/p/tasks?live=true',
+      '/api/v1/tasks?live=true',
       expect.objectContaining({ method: 'GET' }),
     )
   })

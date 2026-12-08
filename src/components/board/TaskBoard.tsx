@@ -17,7 +17,7 @@ import {
   type TaskBoard as TaskBoardData,
 } from '@/types/board'
 
-/** 看板和项目任务列表共用的任务详情 URL 参数：?task=<id> */
+/** 看板和任务列表共用的任务详情 URL 参数：?task=<id> */
 export const BOARD_TASK_PARAM = 'task'
 
 /** backlog 列可见性持久化 key（真实任务中 open 且未排期也会归入此列） */
@@ -35,13 +35,12 @@ function readShowBacklog(): boolean {
 }
 
 /**
- * 项目详情用的 Trello 式状态泳道。
+ * Trello 式状态泳道。
  * 默认四列；backlog（最左）与 cancelled（最右）默认隐藏；点击卡片打开详情。
  */
 export function TaskBoard({
   board,
   className,
-  projectNames,
   embedded = false,
   fillHeight = false,
   columnMaxHeight = DEFAULT_COLUMN_MAX_HEIGHT,
@@ -49,7 +48,6 @@ export function TaskBoard({
 }: {
   board: TaskBoardData
   className?: string
-  projectNames?: ReadonlyMap<string, string>
   /** 嵌入工作区时，去掉自己的外框与重复标题。 */
   embedded?: boolean
   /** 填满父级工作区，任务列表在各泳道内滚动。 */
@@ -274,7 +272,6 @@ export function TaskBoard({
               status={col.status}
               title={t(STATUS_LABEL_KEY[col.status])}
               cards={col.cards}
-              projectNames={projectNames}
               maxHeight={columnMaxHeight}
               embedded={embedded}
               fillHeight={fillHeight}
@@ -302,7 +299,6 @@ function BoardColumn({
   status,
   title,
   cards,
-  projectNames,
   maxHeight,
   embedded,
   fillHeight,
@@ -311,7 +307,6 @@ function BoardColumn({
   status: BoardTaskStatus
   title: string
   cards: BoardCard[]
-  projectNames?: ReadonlyMap<string, string>
   maxHeight: string
   embedded: boolean
   fillHeight: boolean
@@ -367,7 +362,6 @@ function BoardColumn({
             <BoardCardView
               key={card.id}
               card={card}
-              projectName={card.projectId ? projectNames?.get(card.projectId) : undefined}
               embedded={embedded}
               onOpen={() => onOpenCard(card.id)}
             />
@@ -380,12 +374,10 @@ function BoardColumn({
 
 function BoardCardView({
   card,
-  projectName,
   embedded,
   onOpen,
 }: {
   card: BoardCard
-  projectName?: string
   embedded: boolean
   onOpen: () => void
 }) {
@@ -456,11 +448,6 @@ function BoardCardView({
             muted={isCancelled || isBacklog}
             className="px-1 py-0 text-[0.6875rem] leading-[18px]"
           />
-          {projectName ? (
-            <span className="min-w-0 truncate text-primary" title={projectName}>
-              {projectName}
-            </span>
-          ) : null}
           <span
             className="shrink-0 whitespace-nowrap"
             title={`${t('task.difficulty')}: ${card.difficulty ?? t('task.difficultyNone')}`}
