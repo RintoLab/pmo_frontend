@@ -115,8 +115,7 @@ services:
 
 `/habits/:id`、`/skills/:id`、`/facts?fact=…&evidence=…` 按资源 ID 读取。旧项目级 Fact 列表、检索及项目书签不再支持，不转换为标签或全库查询。Web 不再调用旧知识 REST。
 
-- 浏览器回归（仅假 HTTP 数据）：`pnpm build && node scripts/check-knowledge-confirmation.mjs`。
-- 实服务联调：用 [pmo_backend PR #37](https://gitea.kenton.wang/Rinto/pmo_backend/pulls/37) 的隔离 pgvector 实例。运行 `node scripts/check-knowledge-live.mjs`，设置 `KNOWLEDGE_SANDBOX=1`、回环 `API_PROXY_TARGET=http://127.0.0.1:<port>`、沙箱 `API_TOKEN` 和具备所需知识工具 grant 的沙箱 agent `KNOWLEDGE_MCP_TOKEN`。MCP 凭据不进入浏览器。脚本会创建测试数据，完成后销毁测试库。两套脚本可设置 `CHROME_PATH` 和 `WORKBENCH_SCREENSHOTS`。
+运行 `pnpm build && node scripts/check-knowledge-confirmation.mjs` 验证前端行为。该浏览器回归使用模拟 HTTP 数据，不连接真实后端。可用 `CHROME_PATH` 指定 Chromium，用 `WORKBENCH_SCREENSHOTS` 指定已有的截图目录。
 
 ## 聊天图片隔离联调（RINTO-151）
 

@@ -17,4 +17,6 @@ CHROME_PATH=/path/to/chromium node scripts/check-workbench-topbar.mjs
 CHROME_PATH=/path/to/chromium WORKBENCH_SCREENSHOTS=/existing/output-dir node scripts/check-knowledge-confirmation.mjs
 ```
 
-Chromium 回归用生产构建和随机回环端口运行隔离 API fixture，无真实通知。脚本断言 Fact/Habit 精确决定、历史直达、冲突、归档、Actor 筛选、取消/重试和资源级请求体，保存 1280×900 / 390×844 的页面截图。真实后端复验参见 `scripts/check-knowledge-live.mjs` 的一次性 sandbox 前提；外部通知投递不属于本前端回归。
+Chromium 回归用生产构建和随机回环端口运行隔离 API fixture，无真实通知。脚本断言 Fact/Habit 精确决定、历史直达、冲突、归档、Actor 筛选、取消/重试和资源级请求体，保存 1280×900 / 390×844 的页面截图。
+
+此前的手工联调连接一次性真实后端沙箱，所用的知识 MCP 工具现已退役，联调脚本随之移除。上述浏览器回归只验证前端行为，不替代实服务联调，也不验证外部通知投递。
