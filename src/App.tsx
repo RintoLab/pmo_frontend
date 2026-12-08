@@ -26,7 +26,7 @@ import { LegacyWorksetRedirect } from '@/pages/worksets/LegacyWorksetRedirect'
 
 export default function App() {
   return (
-    <><GlobalSearch /><Routes>
+    <GlobalSearch><Routes>
       <Route path="r/*" element={<StableReferencePage />} />
       {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
       <Route path="requirements" element={<RequirementsRedirect />} />
@@ -76,7 +76,7 @@ export default function App() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-    </Routes></>
+    </Routes></GlobalSearch>
   )
 }
 

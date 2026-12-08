@@ -7,6 +7,7 @@ import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
 import { ConversationLauncherContext, ConversationOpenContext } from '@/hooks/ConversationLauncherContext'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
+import { GlobalSearchButton } from '@/components/GlobalSearch'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchTrail } from '@/components/layout/WorkbenchNavigation'
 import { FlashViewport } from '@/components/ui/flash'
@@ -187,6 +188,7 @@ export function AppShell() {
                   <FlashViewport />
                   <div ref={setStatus} className="hidden shrink-0 font-mono min-[641px]:block" />
                   <div className="workbench-status-tools ml-auto flex shrink-0 items-center">
+                    <GlobalSearchButton />
                     <div ref={setChatActions} className="flex h-full items-center" />
                     <LanguageSwitcher />
                     <ThemeSwitcher />
