@@ -8,13 +8,14 @@ const backend = process.env.MCP_TEST_BACKEND
 const apiToken = process.env.MCP_TEST_WEB_BEARER
 assert.ok(/^http:\/\/127\.0\.0\.1:\d+$/.test(backend) && apiToken, 'Set a loopback MCP_TEST_BACKEND and sandbox MCP_TEST_WEB_BEARER')
 const path = '/api/v1/mcp-tokens'
-const prompt = 'planning-estimate_requirement', tool = 'planning-calibration', other = 'prepare_skill'
+const prompt = 'requirement-estimate', tool = 'planning-calibration', other = 'skill-prepare'
+const promptKey = 'prompt:planning-estimate_requirement', otherKey = 'prompt:prepare_skill'
 const states = [
-  [`prompt:${other}`, `prompt:${prompt}`],
-  [`prompt:${other}`, `prompt:${prompt}`, `tool:${tool}`],
-  [`prompt:${other}`, `tool:${tool}`],
-  [`prompt:${other}`, `prompt:${prompt}`, `tool:${tool}`],
-  [`prompt:${other}`, `prompt:${prompt}`],
+  [otherKey, promptKey],
+  [otherKey, promptKey, `tool:${tool}`],
+  [otherKey, `tool:${tool}`],
+  [otherKey, promptKey, `tool:${tool}`],
+  [otherKey, promptKey],
 ]
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, proxy: { '/api': backend } } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
@@ -55,10 +56,10 @@ try {
     await row.getByText(`已授予 ${keys.length} 项能力`, { exact: true }).click()
     for (const key of keys) await row.getByText(key, { exact: true }).waitFor()
     await page.getByRole('button', { name: `编辑 ${credential.actor.name} 的 Token 权限（${id}）` }).click()
-    for (const [name, key] of [[prompt, `prompt:${prompt}`], [tool, `tool:${tool}`], [other, `prompt:${other}`]]) {
+    for (const [name, key] of [[prompt, promptKey], [tool, `tool:${tool}`], [other, otherKey]]) {
       assert.equal(await box(name).isChecked(), keys.includes(key))
     }
-    const canEstimate = keys.includes(`prompt:${prompt}`), canCalibrate = keys.includes(`tool:${tool}`)
+    const canEstimate = keys.includes(promptKey), canCalibrate = keys.includes(`tool:${tool}`)
     assert.deepEqual((await rpc('prompts/list')).result.prompts.map(p => p.name).sort(), (canEstimate ? [other, prompt] : [other]).sort())
     assert.deepEqual((await rpc('tools/list')).result.tools.map(t => t.name), canCalibrate ? [tool] : [])
     const guide = await rpc('prompts/get', { name: prompt })
@@ -71,7 +72,7 @@ try {
     assert.ok(await save.isDisabled())
     const next = states[index + 1]
     if (!next) break
-    for (const [name, key] of [[prompt, `prompt:${prompt}`], [tool, `tool:${tool}`]]) {
+    for (const [name, key] of [[prompt, promptKey], [tool, `tool:${tool}`]]) {
       await box(name).setChecked(next.includes(key))
     }
     const patched = page.waitForResponse(r => r.url() === `${origin}${path}/${id}` && r.request().method() === 'PATCH')
