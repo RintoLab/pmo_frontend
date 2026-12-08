@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createChatSession, listChatAgents, listChatMessages, listChatSessions, sendChatMessage } from '@/api/chat'
+import { archiveChatSession, createChatSession, listChatAgents, listChatMessages, listChatSessions, sendChatMessage } from '@/api/chat'
 import { decodeChatEvent } from '@/api/chatChannel'
 
 const session = { id: 'session/one', status: 'active', agent_id: 'agent-1' }
@@ -14,7 +14,7 @@ function response(data: unknown, status = 200): Response {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Multica REST contract', () => {
-  it('reads agents and sessions, preserving descriptions and archive state', async () => {
+  it('reads the default session list, excluding archived sessions and preserving agent metadata', async () => {
     const defaults = { source: 'multica', kind: 'agent', description: null, avatar_url: null, archived_at: null }
     const agents = [
       { ...defaults, avatar_url: 'https://example.test/a.png', id: 'agent-1', name: 'A', description: 'Reviews code' },
@@ -22,11 +22,27 @@ describe('Multica REST contract', () => {
     ]
     const fetch = vi.fn()
       .mockResolvedValueOnce(response({ data: agents }))
-      .mockResolvedValueOnce(response({ data: [{ ...session, status: 'archived' }] }))
+      .mockResolvedValueOnce(response({ data: [session, { ...session, id: 'old', status: 'archived' }] }))
     vi.stubGlobal('fetch', fetch)
     await expect(listChatAgents()).resolves.toEqual(agents)
-    await expect(listChatSessions()).resolves.toEqual([{ ...session, status: 'archived' }])
+    await expect(listChatSessions()).resolves.toEqual([session])
     expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/v1/chat/agents', '/api/v1/chat/sessions'])
+  })
+
+  it('archives only the requested session and requires its archived receipt', async () => {
+    const archived = { ...session, status: 'archived' }
+    const fetch = vi.fn()
+    for (const row of [archived, session, { ...archived, id: 'other' }]) {
+      fetch.mockResolvedValueOnce(response({ data: row }))
+    }
+    vi.stubGlobal('fetch', fetch)
+    await expect(archiveChatSession(session.id)).resolves.toEqual(archived)
+    expect(fetch).toHaveBeenCalledWith('/api/v1/chat/sessions/session%2Fone/archive', expect.objectContaining({
+      method: 'PATCH', body: JSON.stringify({ archived: true }),
+    }))
+    for (let i = 0; i < 2; i++) {
+      await expect(archiveChatSession(session.id)).rejects.toMatchObject({ code: 'chat_unexpected_response' })
+    }
   })
 
   it('rejects a non-Multica entry instead of offering it as a chat agent', async () => {

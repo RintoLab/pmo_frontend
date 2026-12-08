@@ -17,7 +17,7 @@ const row = 'relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 px
 const current = 'bg-primary-soft text-primary before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-primary hover:bg-primary-soft'
 
 export function WorkbenchConversationList({
-  items, activeId, draftActive, busy, feedback, onNew, onOpen, onRefresh,
+  items, activeId, draftActive, busy, feedback, onNew, onOpen, onRefresh, renderRowAction,
 }: {
   items: ConversationListItem[]
   activeId: string | null
@@ -26,6 +26,7 @@ export function WorkbenchConversationList({
   feedback: ReactNode
   onNew: () => void
   onOpen: (id: string) => void
+  renderRowAction: (item: ConversationListItem) => ReactNode
   onRefresh: () => void
 }) {
   const { t, locale } = useI18n()
@@ -52,10 +53,10 @@ export function WorkbenchConversationList({
             const selected = item.id === activeId
             const title = conversationTitle(item, t('conv.untitled'))
             return (
-              <li key={item.id}>
+              <li key={item.id} className="flex items-stretch">
                 <button type="button" onClick={() => onOpen(item.id)} disabled={busy}
                   aria-current={selected || undefined} title={title}
-                  className={cn(row, 'min-h-14 py-2 text-heading', selected && current)}>
+                  className={cn(row, 'min-h-14 flex-1 py-2 text-heading', selected && current)}>
                   <ConversationStatusIcon status={item.status} active={selected} />
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{title}</span>
@@ -65,6 +66,7 @@ export function WorkbenchConversationList({
                     </time>
                   </span>
                 </button>
+                {renderRowAction(item)}
               </li>
             )
           })}

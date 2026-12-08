@@ -29,6 +29,8 @@ const history = (id) => ({ messages: id === 'release' ? [
 ] : [], has_more: false, next_cursor: null })
 let rows = unsorted
 let listReads = 0
+let archiveAttempts = 0
+const finishArchive = Promise.withResolvers()
 let threadReads = 0
 const writes = []
 const finishSend = Promise.withResolvers()
@@ -55,18 +57,26 @@ try {
     const data = (value) => route.fulfill({ json: { data: value } })
     if (route.request().method() !== 'GET') {
       writes.push(path)
+      if (path === '/api/v1/chat/sessions/release/archive') {
+        assert.equal(route.request().method(), 'PATCH')
+        assert.deepEqual(route.request().postDataJSON(), { archived: true })
+        if (++archiveAttempts === 1) return route.fulfill({ status: 504, json: { error: 'chat_timeout' } })
+        await finishArchive.promise
+        rows = rows.filter(topic => topic.id !== release.id)
+        return data({ ...release, status: 'archived' })
+      }
       if (path === '/api/v1/chat/sessions/release/messages') {
         await finishSend.promise
       }
       return route.fulfill({ status: 422, json: { error: 'chat_rejected', message: 'Controlled rejection' } })
     }
     if (path === '/api/v1/chat/agents') return data([agent])
-    if (path === '/api/v1/chat/sessions') { listReads++; return data(rows) }
+    if (path === '/api/v1/chat/sessions') { assert.equal(url.search, ''); listReads++; return data(rows) }
     const sessionPath = path.match(/^\/api\/v1\/chat\/sessions\/([^/]+)(\/messages)?$/)
     if (sessionPath) {
       const topic = rows.find(topic => topic.id === sessionPath[1])
       threadReads++
-      return data(sessionPath[2] ? history(topic.id) : topic)
+      return data(sessionPath[2] ? history(topic.id) : topic.id === feedback.id ? archived : topic)
     }
     return data([])
   })
@@ -85,7 +95,7 @@ try {
   const shot = (name) => screenshotDir && page.screenshot({ path: join(screenshotDir, `${name}.png`), animations: 'disabled' })
   const order = async (expected = topics) => {
     await row(expected[0]).waitFor()
-    assert.deepEqual(await list.getByRole('button').evaluateAll(buttons => buttons.map(button => button.title)), expected.map(topic => topic.title))
+    assert.deepEqual(await list.locator('button:has(time)').evaluateAll(buttons => buttons.map(button => button.title)), expected.map(topic => topic.title))
   }
   const exactTrail = (title) => trail.getByText(title, { exact: true }).waitFor()
   const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), page.viewportSize().width)
@@ -185,6 +195,42 @@ try {
   await order([latestDocs, ...topics.filter(topic => topic.id !== docs.id)])
   assert.equal(await row(release).getAttribute('aria-current'), 'true')
 
+  const remove = row(release).locator('..').getByRole('button', { name: '删除会话' })
+  const dialog = page.getByRole('dialog', { name: '删除会话' })
+  const confirm = dialog.getByRole('button', { name: '删除会话' })
+  const beforeArchive = ['/api/v1/chat/sessions/release/messages']
+  const readsBeforeDialog = [listReads, threadReads]
+  await remove.click()
+  await dialog.getByText(release.title, { exact: true }).waitFor()
+  await dialog.getByText('会话将被归档并从列表移除，聊天记录不会被删除。').waitFor()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await remove.click()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await remove.click()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(writes, beforeArchive)
+  assert.deepEqual([listReads, threadReads], readsBeforeDialog)
+  await remove.click()
+  await confirm.click()
+  await dialog.getByRole('alert').getByText(/可重试/).waitFor()
+  assert.equal(await panel.locator('li time').count(), topics.length)
+  const patch = page.waitForRequest(r => r.method() === 'PATCH')
+  await confirm.click()
+  await patch
+  assert.equal(await dialog.getByRole('button', { name: /处理中/ }).isDisabled(), true)
+  assert.equal(await panel.locator('li time').count(), topics.length)
+  finishArchive.resolve()
+  await dialog.waitFor({ state: 'hidden' })
+  await row(release).waitFor({ state: 'hidden' })
+  await exactTrail('话题')
+  await Promise.all([
+    page.waitForResponse(response => response.url() === origin + '/api/v1/chat/sessions'),
+    refresh.click(),
+  ])
+  await order([latestDocs, ...topics.filter(topic => ![docs.id, release.id].includes(topic.id))])
+
   rows = []
   await refresh.click()
   await list.waitFor({ state: 'hidden' })
@@ -195,10 +241,11 @@ try {
   await toggle.click()
   assert.equal(await newTopic.getAttribute('aria-current'), 'true')
   assert.equal(await list.count(), 0)
-  assert.deepEqual(writes, ['/api/v1/chat/sessions/release/messages'])
+  const expectedWrites = [...beforeArchive, '/api/v1/chat/sessions/release/archive', '/api/v1/chat/sessions/release/archive']
+  assert.deepEqual(writes, expectedWrites)
 
-  // The global dock still uses its original day groups and read-only view.
-  rows = [newest, release, archived]
+  // The global dock retains date groups; an entry archived after listing opens read-only.
+  rows = [newest, feedback, { ...archived, id: 'already-archived', title: 'Already archived' }]
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${origin}/notifications`)
   const footer = page.getByRole('contentinfo')
@@ -208,16 +255,21 @@ try {
   await oldGroup.waitFor()
   assert.equal(await oldGroup.getAttribute('aria-expanded'), 'false')
   await oldGroup.click()
+  assert.equal(await dock.getByText('Already archived').count(), 0)
+  await dock.getByRole('button', { name: new RegExp(archived.title) }).locator('..').getByRole('button', { name: '删除会话' }).click()
+  await dialog.getByText(archived.title, { exact: true }).waitFor()
+  await dialog.getByRole('button', { name: '取消' }).click()
   await dock.getByRole('button', { name: new RegExp(archived.title) }).click()
   await dock.getByRole('button', { name: '返回话题列表' }).waitFor()
   assert.equal(await dock.getByRole('button', { name: '发送消息' }).isDisabled(), true)
   await footer.getByRole('button', { name: '新话题', exact: true }).click()
   await dock.getByRole('heading', { name: '新话题', exact: true }).waitFor()
-  assert.deepEqual(writes, ['/api/v1/chat/sessions/release/messages'])
+  assert.deepEqual(writes, expectedWrites)
   assert.deepEqual(errors, [])
-  console.log('Conversations workbench passed: flat updated-time order, busy guards, keyboard folding and drawer, breadcrumb return, empty list and dock regression.')
+  console.log('Conversations workbench passed: flat updated-time order, busy guards, keyboard folding and drawer, breadcrumb return, cancel/close without requests, archive timeout/retry/refresh, empty list and dock regression.')
 } finally {
   finishSend.resolve()
+  finishArchive.resolve()
   await browser?.close()
   await new Promise((resolve, reject) => server.httpServer.close(error => error ? reject(error) : resolve()))
 }

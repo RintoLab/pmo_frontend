@@ -1982,6 +1982,9 @@ const dict: Record<MessageKey, string> = {
     'You are a technical writer who values architectural clarity…',
 
   // Multica chat
+  'chat.delete': 'Delete chat',
+  'chat.archiveNotice': 'The chat will be archived and removed from the list. Its messages will not be deleted.',
+  'chat.archiveRetry': 'You can retry, or close this dialog and refresh the list to check the archive status.',
   'chat.refresh': 'Refresh chats',
   'chat.refreshHistory': 'Refresh history',
   'chat.refreshHint': 'Updates may be delayed. Refresh from the saved history.',

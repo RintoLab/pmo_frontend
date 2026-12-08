@@ -143,7 +143,14 @@ export function listChatAgents(signal?: AbortSignal): Promise<ChatAgent[]> {
 }
 
 export function listChatSessions(signal?: AbortSignal): Promise<ChatSession[]> {
-  return data(api.get('/chat/sessions', chatSignal(signal)), (raw) => array(raw, session))
+  return data(api.get('/chat/sessions', chatSignal(signal)), (raw) => array(raw, session)?.filter((item) => item.status === 'active'))
+}
+
+export function archiveChatSession(id: string): Promise<ChatSession> {
+  return data(api.patch(`${sessionPath(id)}/archive`, { archived: true }, chatSignal()), (raw) => {
+    const updated = session(raw)
+    return updated?.id === id && updated.status === 'archived' ? updated : undefined
+  })
 }
 
 export function createChatSession(agentId: string): Promise<ChatSession> {

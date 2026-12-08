@@ -1,7 +1,7 @@
 import { useContext, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
-import { MessagesSquare, RefreshCw } from 'lucide-react'
+import { MessagesSquare, RefreshCw, Trash2 } from 'lucide-react'
 import { findHumanProfile, listActors } from '@/api/actors'
-import { listChatAgents, listChatSessions } from '@/api/chat'
+import { archiveChatSession, listChatAgents, listChatSessions } from '@/api/chat'
 import {
   ConversationDetail,
   ConversationList,
@@ -12,6 +12,7 @@ import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Spinner } from '@/components/ui/spinner'
 import type { ComposerResourceRef, ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
 import { useAsync } from '@/hooks/useAsync'
@@ -99,6 +100,9 @@ export function ConversationChatPanel({
   const [draftResources, setDraftResources] = useState<readonly ComposerResourceRef[]>([])
   const [requestedPrompt, setRequestedPrompt] = useState<{ text: string } | null>(null)
   const [requestedShortcutLabel, setRequestedShortcutLabel] = useState<string | null>(null)
+  const [archiveTarget, setArchiveTarget] = useState<ConversationListItem | null>(null)
+  const [archiving, setArchiving] = useState(false)
+  const [archiveProblem, setArchiveProblem] = useState<ChatProblem | null>(null)
   const [actionProblem, setActionProblem] = useState<ChatProblem | null>(null)
 
   useEffect(() => { if (workbenchLayout) controller.startDraft() }, [controller, workbenchLayout])
@@ -197,6 +201,43 @@ export function ConversationChatPanel({
     }
     if (openSession(selected) && workbenchLayout) workbench?.dismissMobilePanel()
   }
+
+  function renderRowAction(item: ConversationListItem) {
+    return <button type="button" className="workbench-icon min-w-10 shrink-0" disabled={sending}
+      aria-label={t('chat.delete')} aria-description={conversationTitle(item, t('conv.untitled'))} title={t('chat.delete')}
+      onClick={() => { setArchiveProblem(null); setArchiveTarget(item) }}>
+      <Trash2 aria-hidden className="size-4" />
+    </button>
+  }
+
+  async function confirmArchive() {
+    if (!archiveTarget || archiving || controller.getState().sending) return
+    setArchiving(true)
+    setArchiveProblem(null)
+    try {
+      const { id } = await archiveChatSession(archiveTarget.id)
+      sessions.updateData(items => items.filter(item => item.id !== id))
+      const current = controller.getState().view
+      if (current.kind === 'session' && current.session.id === id) controller.showList()
+      setArchiveTarget(null)
+    } catch (error) {
+      setArchiveProblem(chatProblem(error))
+    } finally {
+      setArchiving(false)
+    }
+  }
+
+  const confirmation = archiveTarget && (
+    <ConfirmDialog open title={t('chat.delete')} confirmLabel={t('chat.delete')} loading={archiving}
+      onConfirm={() => void confirmArchive()} onCancel={() => setArchiveTarget(null)}>
+      <strong className="block break-words">{conversationTitle(archiveTarget, t('conv.untitled'))}</strong>
+      <span className="block break-all text-xs text-muted-foreground">{archiveTarget.id}</span>
+      {t('chat.archiveNotice')}
+      {archiveProblem && <span role="alert" className="mt-2 block text-destructive">
+        {problemLabel(archiveProblem, t)} {t('chat.archiveRetry')}
+      </span>}
+    </ConfirmDialog>
+  )
 
   const listLoading = sessions.status === 'loading' && !sessions.data
   const listError = sessions.error ? (
@@ -308,11 +349,12 @@ export function ConversationChatPanel({
         <WorkbenchLocation current={currentTopic ?? topicLabel}
           ancestors={currentTopic === null ? [] : [{ label: topicLabel, onSelect: returnToTopics, disabled: sending }]} />
         <WorkbenchPanel>
-          <WorkbenchConversationList items={entries} activeId={activeId} draftActive={view.kind === 'draft'} busy={sending}
+          <WorkbenchConversationList renderRowAction={renderRowAction} items={entries} activeId={activeId} draftActive={view.kind === 'draft'} busy={sending}
             feedback={listError ?? (listLoading ? <div className="p-3 text-center"><Spinner /></div> : null)}
             onNew={() => { if (startConversation()) workbench?.dismissMobilePanel() }}
             onOpen={selectTopic} onRefresh={() => void sessions.reload()} />
         </WorkbenchPanel>
+        {confirmation}
         {detailPanel ?? <p className="m-auto px-4 text-center text-muted-foreground">{t('conv.list.prompt')}</p>}
       </section>
     )
@@ -320,6 +362,7 @@ export function ConversationChatPanel({
 
   return (
     <aside className={cn('flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card', className)} aria-label={t('conv.tab')}>
+      {confirmation}
       {detailPanel ?? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-background px-3.5">
@@ -335,7 +378,7 @@ export function ConversationChatPanel({
           {listLoading ? (
             <div className="flex min-h-0 flex-1 items-center justify-center"><Spinner /></div>
           ) : (
-            <ConversationList items={entries} onOpen={selectTopic} onNew={() => startConversation()} disabled={sending}
+            <ConversationList renderRowAction={renderRowAction} items={entries} onOpen={selectTopic} onNew={() => startConversation()} disabled={sending}
               showFooterNewAction={showFooterNewAction} activeId={activeId} />
           )}
         </div>
