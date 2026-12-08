@@ -160,7 +160,7 @@ function ScheduledRequirementCard({ allocation, requirement, linkRef }: {
       <div className="min-w-0 flex-1">
         <Link ref={linkRef} to={`/requirements/${encodeURIComponent(id)}`} draggable={false} className="block text-[0.78rem] leading-snug font-medium break-words [overflow-wrap:anywhere] text-heading hover:underline">{title}</Link>
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.65rem] text-muted-foreground">
-          {requirement && <><PriorityBadge priority={requirement.priority} className="px-1 py-0 text-[0.65rem]" /><span className="max-w-28 truncate">{requirement.project.name}</span></>}
+          {requirement && <PriorityBadge priority={requirement.priority} className="px-1 py-0 text-[0.65rem]" />}
           <span className="ml-auto font-mono tabular-nums text-primary">{t('planning.allocatedMinutes', { minutes: formatMinutes(allocation.minutes) })}</span>
         </div>
       </div>

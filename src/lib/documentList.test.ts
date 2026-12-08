@@ -5,7 +5,6 @@ import type { Document } from '@/types/docs'
 function document(id: string, title: string, revisedAt: string): Document {
   return {
     id,
-    project_id: null,
     kind: 'general',
     requirement_id: null,
     pin: false,

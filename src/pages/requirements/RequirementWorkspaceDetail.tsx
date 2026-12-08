@@ -15,7 +15,6 @@ import { cn } from '@/lib/utils'
 import type { RequirementStatusLog } from '@/types/requirementLifecycle'
 import type { RequirementDetail } from '@/types/requirements'
 import { documentTitle } from '@/types/docs'
-import type { Project } from '@/types/api'
 import type { OpenRequirement } from './requirementWorkspaceLocation'
 import { requirementUpdatedTime } from './requirementUpdatedTime'
 import { RequirementDocumentReader } from './RequirementDocumentReader'
@@ -29,14 +28,14 @@ import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementL
 
 type Section = 'default' | 'children' | 'gaps' | 'manage' | 'history' | { documentId: string } | { referenceId: string }
 
-export function RequirementWorkspaceDetail({ requirement, project, title, actions, description, workflow, related, documents, confirmation, errorPanel, readOnlyProject, initialSection, onBack, onOpen }: {
-  requirement: RequirementDetail; project: Project; title: ReactNode; actions: ReactNode; description: ReactNode; workflow: ReactNode;
+export function RequirementWorkspaceDetail({ requirement, title, actions, description, workflow, related, documents, confirmation, errorPanel, initialSection, onBack, onOpen }: {
+  requirement: RequirementDetail; title: ReactNode; actions: ReactNode; description: ReactNode; workflow: ReactNode;
   related: ReactNode; documents: ReactNode; confirmation: ReactNode; errorPanel: ReactNode;
-  readOnlyProject: boolean; initialSection: 'default' | 'children' | 'gaps'; onBack: () => void; onOpen: OpenRequirement
+  initialSection: 'default' | 'children' | 'gaps'; onBack: () => void; onOpen: OpenRequirement
 }) {
   const { t, locale } = useI18n()
   const workbench = useContext(WorkbenchContext)
-  const children = useDirectRequirements(project.slug, requirement.id)
+  const children = useDirectRequirements(requirement.id)
   const parent = useAsync(async signal => requirement.parent_id ? (await getRequirementById(requirement.parent_id, signal)).data : null, [requirement.parent_id])
   const owned = [...requirement.documents].sort((a, b) => documentTitle(a).localeCompare(documentTitle(b), locale) || a.id.localeCompare(b.id))
   const [selection, setSection] = useState<Section>(() => initialSection === 'default' && owned[0] ? { documentId: owned[0].id } : initialSection)
@@ -104,7 +103,6 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
             </span>
           </div>
           <div className="flex items-center justify-between gap-1 text-xs"><span className="text-muted-foreground">{t('requirements.filters.status')}</span><RequirementStatusLabel status={requirement.status} /></div>
-          {readOnlyProject ? <Badge variant="muted">{t('requirements.card.readOnlyProject')}</Badge> : null}
           <RequirementBudgetSummary requirement={requirement} onUnestimated={() => select('gaps')} />
           <p className="flex justify-between gap-1 text-xs text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at} title={formatDateTime(requirement.updated_at, locale)}>{requirementUpdatedTime(requirement.updated_at, locale)}</time></p>
         </section>
@@ -137,7 +135,7 @@ export function RequirementWorkspaceDetail({ requirement, project, title, action
         {selectedDoc ? <RequirementDocumentReader key={`${selectedDoc.id}:${selectedDoc.latest_revision.id}`} id={selectedDoc.id} requirementId={requirement.id} /> : null}
         {reference ? <RequirementDocumentReader key={reference.id} id={reference.id} /> : null}
         {section === 'default' && !selectedDoc ? <p>{t('requirements.workbench.noDocs')}</p> : null}
-        {section === 'children' ? <RequirementsTabContent project={project} parent={requirement} onOpen={onOpen} query={children} /> : null}
+        {section === 'children' ? <RequirementsTabContent parent={requirement} onOpen={onOpen} query={children} /> : null}
         {section === 'gaps' ? <UnestimatedLeaves requirement={requirement} onOpen={onOpen} /> : null}
         {section === 'history' ? <RequirementLog requirement={requirement} /> : null}
         {section === 'manage' ? <>{title}<div className="flex flex-wrap gap-1">{actions}</div>{description}{workflow}{documents}{related}</> : null}
@@ -184,7 +182,7 @@ function RequirementLog({ requirement }: { requirement: RequirementDetail }) {
 
 function UnestimatedLeaves({ requirement, onOpen }: { requirement: RequirementDetail; onOpen: (id: string) => void }) {
   const { t } = useI18n()
-  const query = useAsync(async (signal) => (await listRequirements(requirement.project.slug, signal, 'all')).data, [requirement.id, requirement.project.slug])
+  const query = useAsync(async (signal) => (await listRequirements(signal, 'all')).data, [requirement.id])
   return <section className="space-y-3">
     <h3 className="text-base font-semibold">{t('requirements.workbench.unestimatedLeaves')}</h3>
     <LifecycleQuery query={query}>{(all) => {

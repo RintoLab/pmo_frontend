@@ -91,7 +91,7 @@ describe('requirement lifecycle REST contract', () => {
     serve({ data: legacy })
     await expect(getRequirementById(id)).rejects.toMatchObject({ code: 'invalid_response' })
     serve({ data: [legacy] })
-    await expect(listRequirements('project')).rejects.toMatchObject({ code: 'invalid_response' })
+    await expect(listRequirements()).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
 })

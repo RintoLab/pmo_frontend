@@ -12,8 +12,7 @@ import type { Task } from '@/types/tasks'
 
 const task: Task = {
   id: 'task-1',
-  project_id: 'project-1',
-    requirement_id: 'req1',
+  requirement_id: 'req1',
   document_id: null,
   title: '接排期',
   description: null,
@@ -84,11 +83,11 @@ describe('schedule API', () => {
       }],
     }))
     vi.stubGlobal('fetch', fetchMock)
-    const result = await getHistory({ project_id: 'project-1' })
+    const result = await getHistory({ from: '2026-08-17', to: '2026-08-31' })
     expect(result.data[0].slip_weeks).toBe(-1)
     expect(result.data[0].actual_minutes).toBeNull()
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/history?project_id=project-1',
+      '/api/v1/history?from=2026-08-17&to=2026-08-31',
       expect.objectContaining({ method: 'GET' }),
     )
   })

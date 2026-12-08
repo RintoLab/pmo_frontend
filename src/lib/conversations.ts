@@ -50,7 +50,7 @@ export function messageRefsFromInputs(inputs: readonly MessageRefInput[]): Messa
       id: `local-ref-${position}`,
       position,
       ref_type: input.type,
-      ref_id: input.type === 'project' ? null : id,
+      ref_id: id,
       ref_document_id: documentId,
       payload: { ...input },
     }

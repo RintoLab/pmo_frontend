@@ -3,8 +3,8 @@ import type { PlanningRequirement } from '@/types/requirementSchedule'
 import { planningRequirementGroups } from './planningRequirements'
 
 const leaf = (id: string, parent_id: string | null = null, expected: number | null = 30, overrides: Partial<PlanningRequirement> = {}): PlanningRequirement => ({
-  id, parent_id, project_id: 'p1', title: id, status: 'waiting_analysis', archived_at: null, child_count: 0,
-  priority: 2, project: { id: 'p1', name: 'Project', slug: 'project', status: 'active' },
+  id, parent_id, title: id, status: 'waiting_analysis', archived_at: null, child_count: 0,
+  priority: 2,
   tracking: { kind: 'leaf', as_of: '', status_since: null, effective_minutes: 200,
     estimate: expected === null ? null : { optimistic: expected, likely: expected, pessimistic: expected, expected, difficulty: 1 } },
   planned_start_on: null, ...overrides,
@@ -25,7 +25,6 @@ describe('planning requirement preview', () => {
 
   it.each([
     { status: 'completed' as const }, { status: 'cancelled' as const }, { archived_at: '2026-10-01' },
-    { project: { id: 'p1', name: 'Project', slug: 'project', status: 'archived' as const } },
   ])('excludes ineligible branches and never promotes a parent to a leaf: %j', overrides => {
     expect(planningRequirementGroups([
       leaf('root', null, 10, { child_count: 1 }),

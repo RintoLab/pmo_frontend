@@ -9,7 +9,6 @@ import { useT } from '@/i18n/context'
 import { KnowledgeError, KnowledgeLoading } from './KnowledgeUI'
 import { LibraryFilterPanel, LibraryResults } from './LibraryFilters'
 import { useLibraryFilters } from './useLibraryFilters'
-import { LibraryPanel } from './LibraryPanel'
 import { KnowledgeRecord } from './KnowledgeRecord'
 
 function factsUrl(params: URLSearchParams) {
@@ -81,23 +80,12 @@ export function FactsPage() {
   const t = useT()
   const [params] = useSearchParams()
   const id = params.get('fact')
-  // Retire project-scoped links without interpreting their filters as a global query.
-  const retired = params.has('project') || params.has('project_id')
-  if (id && !retired) return <KnowledgeRecord key={id} kind="fact" id={id} />
+  if (id) return <KnowledgeRecord key={id} kind="fact" id={id} />
 
   return (
     <div className="space-y-4">
       <PageHeader title={t('knowledge.facts')} />
-      {retired ? (
-        <>
-          <LibraryPanel />
-          <WorkbenchLocation ancestors={[]} current={t('knowledge.facts')} />
-          <EmptyState
-            title={t('knowledge.fact.projectRetired')}
-            action={<Link to="/facts">{t('knowledge.fact.openLibrary')}</Link>}
-          />
-        </>
-      ) : <FactsLibrary />}
+      <FactsLibrary />
     </div>
   )
 }

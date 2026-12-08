@@ -20,7 +20,7 @@ describe('manual document actions API', () => {
     const fetchMock = vi.fn(async () => jsonResponse({ data: [] }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await listDocuments({ scope: 'all', status: 'formal' })
+    await listDocuments({ status: 'formal' })
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/documents?status=formal',
       expect.objectContaining({ method: 'GET' }),
@@ -32,7 +32,9 @@ describe('manual document actions API', () => {
       jsonResponse({
         data: {
           id: 'doc/1',
-          project_id: null,
+          kind: 'general',
+          requirement_id: null,
+          pin: false,
           status: 'formal',
           archived_at: null,
           inserted_at: null,
@@ -62,7 +64,7 @@ describe('manual document actions API', () => {
     const tasks = [
       {
         id: 't1',
-        project_id: 'p1', requirement_id: 'req1',
+        requirement_id: 'req1',
         document_id: 'doc-source',
         title: '后端',
         description: null,

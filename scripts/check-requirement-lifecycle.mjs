@@ -38,7 +38,6 @@ const server = await createServer({ configFile: false, cacheDir, resolve: { alia
     },
   }],
 })
-const project = { id: 'project-1', slug: 'delivery', name: 'Delivery', status: 'active' }
 const t0 = '2026-12-03T13:00:00Z'
 const asOf = '2026-12-04T12:00:00Z'
 const statusSteps = [
@@ -98,7 +97,7 @@ try {
     let description = 'Deliver readable reports and verify the exported audit data.'
     let rejectNext = false
     const dataFor = (id) => ({
-      id, project_id: project.id, project, parent_id: null, child_count: id === 'parent' ? 3 : 0,
+      id, parent_id: null, child_count: id === 'parent' ? 3 : 0,
       title: { leaf: 'Export audit records', parent: 'Reporting rollout', unknown: 'Export template' }[id], description,
       priority: 3, status: id === 'leaf' ? statusSteps[leafStage][0] : 'accepting', status_sequence: id === 'leaf' ? leafStage + 1 : 6,
       stage: null, archived_at: null, inserted_at: t0, updated_at: asOf, documents: [], workload,
@@ -123,7 +122,7 @@ try {
       if (request.method() !== 'GET') {
         const body = request.postDataJSON()
         writes.push([path, body])
-        if (path === '/projects/delivery/requirements/leaf' && request.method() === 'PATCH') {
+        if (path === '/requirements/leaf' && request.method() === 'PATCH') {
           assert.deepEqual(body, { description: 'Include archived audit records.' })
           description = body.description
           return reply(dataFor('leaf'))
@@ -142,11 +141,9 @@ try {
         }
         throw new Error(`Unexpected write ${path}`)
       }
-      if (path === '/projects/delivery') return reply(project)
-      if (path === '/projects') return reply([project])
       if (path === '/requirements') return reply(['leaf', 'parent', 'unknown'].map(dataFor))
-      if (path === '/projects/delivery/requirements' || path === '/projects/delivery/tasks' || path === '/prompt_shortcuts') return reply([])
-      const match = path.match(/^(?:\/projects\/delivery)?\/requirements\/(leaf|parent|unknown)(?:\/(status-log))?$/)
+      if (path === '/prompt_shortcuts') return reply([])
+      const match = path.match(/^\/requirements\/(leaf|parent|unknown)(?:\/(status-log))?$/)
       if (match) {
         const [, id, section] = match
         const row = dataFor(id)

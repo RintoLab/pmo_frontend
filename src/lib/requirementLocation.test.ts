@@ -7,7 +7,7 @@ describe('requirementHomeLocation', () => {
   })
 
   it('preserves filters, detail links, encoded search text and hash', () => {
-    const params = new URLSearchParams({ project: 'wbs-trial', status: 'draft', q: '需求 & 标签', requirement: 'r1' })
+    const params = new URLSearchParams({ status: 'draft', q: '需求 & 标签', requirement: 'r1' })
     const destination = requirementHomeLocation(`?${params}`, '#details')
     expect(destination.pathname).toBe('/')
     expect(destination.hash).toBe('#details')

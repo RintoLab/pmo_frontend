@@ -12,17 +12,16 @@ import { Modal } from '@/components/ui/modal'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
-import type { Project } from '@/types/api'
 import { documentTitle } from '@/types/docs'
 import type { Requirement, RequirementDetail } from '@/types/requirements'
 
-export function RequirementDocuments({ project, requirement, onChanged }: { project: Project; requirement: RequirementDetail; onChanged: () => Promise<unknown> }) {
+export function RequirementDocuments({ requirement, onChanged }: { requirement: RequirementDetail; onChanged: () => Promise<unknown> }) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const cards = useRequirementCards()
   const [importing, setImporting] = useState(false)
   const [linking, setLinking] = useState(false)
-  const editable = project.status === 'active' && !requirement.archived_at
+  const editable = !requirement.archived_at
 
   return <section className="space-y-3 border-t border-border pt-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -45,13 +44,12 @@ export function RequirementDocuments({ project, requirement, onChanged }: { proj
         </Link>
       </li>)}
     </ul>
-    <DocumentImportModal open={importing} requirement={{ id: requirement.id, projectId: project.id }} onClose={() => setImporting(false)} onImported={(doc) => { cards.changed(); cards.close(); navigate(`/documents/${doc.id}`) }} />
-    {linking ? <LinkDocumentModal project={project} requirement={requirement} onClose={() => setLinking(false)} onLinked={onChanged} /> : null}
+    <DocumentImportModal open={importing} requirement={{ id: requirement.id }} onClose={() => setImporting(false)} onImported={(doc) => { cards.changed(); cards.close(); navigate(`/documents/${doc.id}`) }} />
+    {linking ? <LinkDocumentModal requirement={requirement} onClose={() => setLinking(false)} onLinked={onChanged} /> : null}
   </section>
 }
 
-function LinkDocumentModal({ project, requirement, onClose, onLinked }: {
-  project: Project
+function LinkDocumentModal({ requirement, onClose, onLinked }: {
   requirement: Requirement
   onClose: () => void
   onLinked: () => Promise<unknown>
@@ -60,7 +58,7 @@ function LinkDocumentModal({ project, requirement, onClose, onLinked }: {
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const query = useAsync(async (signal) => (await listDocuments({ scope: 'project', projectId: project.id }, signal)).data, [project.id])
+  const query = useAsync(async (signal) => (await listDocuments({ requirementId: 'none' }, signal)).data, [])
 
   async function link(event: React.FormEvent) {
     event.preventDefault()

@@ -202,8 +202,6 @@ export const InlineReferenceEditor = forwardRef<
             ? t('conv.ref.annotation')
             : type === 'requirement'
               ? t('conv.ref.requirement')
-            : type === 'project'
-              ? t('conv.ref.project')
               : type === 'attachment'
                 ? t('conv.ref.attachment')
                 : t('conv.ref.resource')

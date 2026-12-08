@@ -1,5 +1,5 @@
 /**
- * 项目详情看板示例数据。
+ * 任务看板示例数据。
  * 结构对齐 design/05 §7：叶子扁平卡片、四态列 + 默认可隐藏的 cancelled、
  * 卡片详情（正文 / 三点估时 / 依赖 / 来源 / 时间戳）。
  * 任务/迭代 API 就绪后替换数据源即可。
@@ -50,7 +50,7 @@ const SEEDS: Seed[] = [
     id: 't1',
     title: '领域模型定稿',
     status: 'done',
-    body: '把项目 / 文档 / 任务 / 迭代的核心实体与不变量写进领域模型文档并定稿，作为后续分解的依据。',
+    body: '把需求 / 文档 / 任务 / 迭代的核心实体与不变量写进领域模型文档并定稿，作为后续分解的依据。',
     estimateOptimistic: 4,
     estimateLikely: 6,
     estimatePessimistic: 8,
@@ -72,7 +72,7 @@ const SEEDS: Seed[] = [
     id: 't4',
     title: '仓库同步与凭据',
     status: 'done',
-    body: '项目仓库配置 CRUD 与凭据管理；同步逻辑可后接，先把挂载配置做完。',
+    body: '仓库配置 CRUD 与凭据管理；同步逻辑可后接，先把挂载配置做完。',
     estimateOptimistic: 3,
     estimateLikely: 5,
     estimatePessimistic: 7,
@@ -94,7 +94,7 @@ const SEEDS: Seed[] = [
     id: 't2a',
     title: '文档列表与筛选',
     status: 'done',
-    body: '顶层文档库：全部 / 按项目 / 未归属筛选，新建与归档。',
+    body: '顶层文档库：按类型与状态筛选、新建与归档。',
     estimateOptimistic: 3,
     estimateLikely: 4,
     estimatePessimistic: 5,
@@ -104,7 +104,7 @@ const SEEDS: Seed[] = [
       {
         id: 'b-docs-list',
         docTitle: '文档顶层入口',
-        excerpt: '项目只是筛选器；未归属是正常状态……',
+        excerpt: '按文档类型和状态筛选列表……',
       },
     ],
     sourceChanged: false,
@@ -352,7 +352,7 @@ const SEEDS: Seed[] = [
     id: 't10',
     title: '多迭代并行',
     status: 'backlog',
-    body: '允许一个项目同时开多个迭代。当前模型是单迭代串行，需要先在领域模型里想清楚语义。',
+    body: '允许多个迭代同时进行。当前模型是单迭代串行，需要先在领域模型里想清楚语义。',
     estimateOptimistic: 5,
     estimateLikely: 8,
     estimatePessimistic: 13,
@@ -468,7 +468,7 @@ function weightedProgress(cards: BoardCard[]): number {
   return contrib / total
 }
 
-export function mockProjectBoard(_projectSlug?: string): TaskBoard {
+export function mockBoard(): TaskBoard {
   const cards = buildCards().sort((a, b) => a.position - b.position)
   return {
     sample: true,
@@ -483,5 +483,5 @@ export function mockProjectBoard(_projectSlug?: string): TaskBoard {
 
 /** 详情跳转用：板上卡片 + 容器引用一起索引（容器状态静态，不影响展示） */
 export function mockBoardCardsById(): Map<string, BoardCard> {
-  return new Map(mockProjectBoard().cards.map((card) => [card.id, card]))
+  return new Map(mockBoard().cards.map((card) => [card.id, card]))
 }

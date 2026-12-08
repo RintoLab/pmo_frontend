@@ -1,5 +1,3 @@
-export type ProjectStatus = 'active' | 'archived'
-
 type ActorIdentity =
   | { kind: 'human'; source: 'human' }
   | { kind: 'agent'; source: 'multica' }
@@ -25,30 +23,6 @@ export type ActorCreateInput = {
 }
 
 export type ActorUpdateInput = Partial<ActorCreateInput>
-
-export interface ProjectSummary {
-  id: string
-  name: string
-  slug: string
-  description: string
-  status: ProjectStatus
-  inserted_at: string | null
-  updated_at: string | null
-}
-
-export type Project = ProjectSummary
-
-export type ProjectCreateInput = {
-  name: string
-  slug: string
-  description: string
-}
-
-export type ProjectUpdateInput = {
-  name?: string
-  slug?: string
-  description?: string
-}
 
 export interface Attachment {
   id: string

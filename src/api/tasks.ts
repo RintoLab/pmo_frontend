@@ -1,7 +1,7 @@
 /**
  * 任务列表与写入。落库走 documents.fileBreakdownDocument，形状相同。
  *
- *   GET    /tasks | /projects/{slug}/tasks
+ *   GET    /tasks
  *   PATCH  /tasks/{id}                 局部更新（含排期；不含 status / kind）
  *   POST   /tasks/{id}/assign          {actor_id}
  *   POST   /tasks/{id}/claim           调用者由 token 决定
@@ -46,27 +46,11 @@ function appendListParams(params: URLSearchParams, filter: TaskListFilter): void
   if (filter.sort) params.set('sort', filter.sort)
 }
 
-function listPath(slug: string, filter: TaskListFilter = {}): string {
-  const params = new URLSearchParams()
-  appendListParams(params, filter)
-  const qs = params.toString()
-  const base = `/projects/${encodeURIComponent(slug)}/tasks`
-  return qs ? `${base}?${qs}` : base
-}
-
 function taskPath(id: string): string {
   return `/tasks/${encodeURIComponent(id)}`
 }
 
-export async function listProjectTasks(
-  slug: string,
-  filter: TaskListFilter = {},
-  signal?: AbortSignal,
-): Promise<ListResponse<Task>> {
-  return listTasksAtPath(listPath(slug, filter), signal)
-}
-
-/** 跨项目任务池；筛选与项目任务列表完全相同。 */
+/** 任务列表。 */
 export async function listTasks(
   filter: TaskListFilter = {},
   signal?: AbortSignal,
@@ -258,7 +242,6 @@ export function parseTask(raw: unknown): Task | null {
   const rec = asRecord(raw)
   if (!rec) return null
   if (typeof rec.id !== 'string' || rec.id.length === 0) return null
-  if (typeof rec.project_id !== 'string' || rec.project_id.length === 0) return null
   if (typeof rec.requirement_id !== 'string' || rec.requirement_id.length === 0) return null
   if (typeof rec.title !== 'string') return null
 
@@ -297,7 +280,6 @@ export function parseTask(raw: unknown): Task | null {
 
   return {
     id: rec.id,
-    project_id: rec.project_id,
     document_id,
     title: rec.title,
     description,

@@ -18,7 +18,6 @@ describe('document create API', () => {
     const markdown = '## Alpha\n\nFirst.\n\n## Beta\n\nSecond.'
     await createDocument({
       title: 'Imported plan',
-      project_id: 'project-1',
       change_summary: 'Imported from file',
       actor_id: 'actor-1',
       markdown,
@@ -30,7 +29,6 @@ describe('document create API', () => {
         method: 'POST',
         body: JSON.stringify({
           title: 'Imported plan',
-          project_id: 'project-1',
           change_summary: 'Imported from file',
           actor_id: 'actor-1',
           markdown,

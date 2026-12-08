@@ -1,13 +1,9 @@
 import type { ListResponse } from '@/types/api'
 
-export type PublishWebhookRuleScope = 'all' | 'project'
-
 export interface PublishWebhookRule {
   id: string
   name: string
   enabled: boolean
-  scope: PublishWebhookRuleScope
-  project_id: string | null
   destination_host: string
   inserted_at: string
   updated_at: string
@@ -17,17 +13,11 @@ export type PublishWebhookRuleCreateInput = {
   name: string
   enabled?: boolean
   destination_url: string
-} & (
-  | { scope: 'all'; project_id?: null }
-  | { scope: 'project'; project_id: string }
-)
+}
 
 export interface PublishWebhookRuleUpdateInput {
   name?: string
   enabled?: boolean
-  scope?: PublishWebhookRuleScope
-  /** Send null when switching from project scope to all projects. */
-  project_id?: string | null
   /** Omit to retain the configured address. */
   destination_url?: string
 }
@@ -40,7 +30,6 @@ export interface PublishWebhookDelivery {
   rule_name: string
   event_id: string
   test: boolean
-  project_id: string | null
   document_id: string
   revision_id: string
   status: PublishWebhookDeliveryStatus

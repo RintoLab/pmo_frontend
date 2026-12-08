@@ -150,7 +150,6 @@ export function PlanningPage() {
       if (value === 'menu') next.delete('tab')
       else next.set('tab', value)
       next.delete('task')
-      next.delete('project')
       return next
     })
   }

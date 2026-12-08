@@ -12,7 +12,7 @@ import { HabitsPage } from '@/pages/knowledge/HabitsPage'
 import { SkillsPage } from '@/pages/knowledge/SkillsPage'
 import { FactsPage } from '@/pages/knowledge/FactsPage'
 import { RequirementReferencePage } from '@/pages/requirements/RequirementReferencePage'
-import { RequirementPage, RequirementsRedirect } from '@/pages/requirements/RequirementPage'
+import { RequirementsRedirect } from '@/pages/requirements/RequirementPage'
 import { McpTokensPage } from '@/pages/settings/mcp-tokens/McpTokensPage'
 import { NotificationsPage } from '@/pages/notifications/NotificationsPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
@@ -30,10 +30,6 @@ export default function App() {
       <Route path="r/*" element={<StableReferencePage />} />
       {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
       <Route path="requirements" element={<RequirementsRedirect />} />
-      <Route path="projects/:slug/requirements/:requirementId" element={<RequirementPage />} />
-      <Route path="projects" element={<Navigate to="/" replace />} />
-      <Route path="projects/:slug" element={<Navigate to="/" replace />} />
-      <Route path="projects/:slug/documents/:docId" element={<LegacyDocumentRedirect />} />
       <Route element={<AppShell />}>
         <Route element={<RequirementWorkspace />}>
           <Route index element={null} />
@@ -91,9 +87,8 @@ function LegacyNotificationsRedirect({ section }: { section?: 'feishu-notify' | 
 function PlanningRoute({ calendar = false }: { calendar?: boolean }) {
   const { search, hash } = useLocation()
   const params = new URLSearchParams(search)
-  if (calendar || params.has('project')) {
-    params.delete('project')
-    if (calendar) params.set('tab', 'calendar')
+  if (calendar) {
+    params.set('tab', 'calendar')
     return <Navigate to={{ pathname: '/planning', search: params.toString(), hash }} replace />
   }
   return <PlanningPage />
@@ -103,10 +98,4 @@ function LegacyDraftBookRedirect() {
   const { worksetId = '' } = useParams()
   const { search, hash } = useLocation()
   return <Navigate to={{ pathname: `/draft-books/${encodeURIComponent(worksetId)}`, search, hash }} replace />
-}
-
-function LegacyDocumentRedirect() {
-  const { docId = '' } = useParams()
-  const { search, hash } = useLocation()
-  return <Navigate to={{ pathname: `/documents/${encodeURIComponent(docId)}`, search, hash }} replace />
 }

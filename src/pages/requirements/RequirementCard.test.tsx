@@ -18,7 +18,6 @@ vi.mock('@/hooks/ConversationLauncherContext', () => ({ useConversationLauncher:
 vi.mock('@/i18n/context', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 'zh-CN' }) }))
 vi.mock('@/hooks/useAsync', () => ({
   useAsync: () => ({ data: {
-    project: { status: 'active' },
     requirement: { id: 'req-123', title: 'Example', status: 'waiting_analysis', tracking: { kind: 'leaf' } },
   } }),
 }))
@@ -31,8 +30,8 @@ function findCopyMenu(node: ReactNode): unknown {
 }
 
 describe('RequirementCard link copy', () => {
-  it('passes the canonical resource identity to the copy menu without a project slug', () => {
-    expect(findCopyMenu(RequirementCard({ target: { slug: 'project', id: 'req-123' } })))
+  it('passes the canonical resource identity to the copy menu', () => {
+    expect(findCopyMenu(RequirementCard({ target: { id: 'req-123' } })))
       .toEqual({ type: 'requirement', id: 'req-123' })
   })
 })

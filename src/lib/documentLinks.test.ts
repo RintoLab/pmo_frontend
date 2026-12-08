@@ -19,7 +19,6 @@ describe('document links in chat', () => {
   it.each([
     url,
     `http://localhost:5173/documents/${id}/?block=block-1#contents`,
-    `https://pmo.kenton.wang/projects/example/documents/${id}`,
     `/documents/${id}/review`,
     `rinto://document/${id}`,
     `https://pmo.kenton.wang/documents/${id.toUpperCase()}`,
@@ -29,6 +28,8 @@ describe('document links in chat', () => {
 
   it.each([
     'https://example.com/guide',
+    `https://pmo.kenton.wang/projects/example/documents/${id}`,
+    `/projects/example/documents/${id}`,
     'https://pmo.kenton.wang/documents/not-an-id',
     `https://pmo.kenton.wang/documents/${id}/proposals/${otherId}`,
     `https://pmo.kenton.wang/documents/${id}extra`,
@@ -66,16 +67,16 @@ describe('document links in chat', () => {
   })
 
   it('reuses @ references, preserves ref order on submission and supports removal', () => {
-    const project: ComposerResourceRef = {
-      key: 'project:example', type: 'project', id: 'example', title: 'Example', ref: { type: 'project', slug: 'example' },
+    const requirement: ComposerResourceRef = {
+      key: 'requirement:req-1', type: 'requirement', id: 'req-1', title: 'Example', ref: { type: 'requirement', id: 'req-1' },
     }
-    const content = `${url} ${inlineRefToken(0, 'project')} ${url}`
-    const result = replaceDocumentLinks(content, [project, document], resolved, content.length)
-    expect(result.refs).toEqual([project, document])
+    const content = `${url} ${inlineRefToken(0, 'requirement')} ${url}`
+    const result = replaceDocumentLinks(content, [requirement, document], resolved, content.length)
+    expect(result.refs).toEqual([requirement, document])
     const compacted = compactInlineRefs(result.content, result.refs)
-    expect(compacted.refs.map((item) => item.ref)).toEqual([document.ref, project.ref])
-    expect(compacted.content).toBe(`${inlineRefToken(0, 'document')} ${inlineRefToken(1, 'project')} ${inlineRefToken(0, 'document')}`)
-    expect(removeInlineRef(compacted.content, 0)).toBe(` ${inlineRefToken(0, 'project')} `)
+    expect(compacted.refs.map((item) => item.ref)).toEqual([document.ref, requirement.ref])
+    expect(compacted.content).toBe(`${inlineRefToken(0, 'document')} ${inlineRefToken(1, 'requirement')} ${inlineRefToken(0, 'document')}`)
+    expect(removeInlineRef(compacted.content, 0)).toBe(` ${inlineRefToken(0, 'requirement')} `)
   })
 
   it('keeps inline code and fenced code literal', () => {

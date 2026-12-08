@@ -1,23 +1,17 @@
-import type { ProjectSummary } from '@/types/api'
 import type { TaskPriority } from '@/types/tasks'
 import type { RequirementStatus, RequirementTracking } from './requirementLifecycle'
 import type { Document } from '@/types/docs'
 
 export type RequirementSort = 'created' | 'updated' | 'priority'
 
-export type RequirementProject = Pick<ProjectSummary, 'id' | 'slug' | 'name' | 'status'>
 export type { RequirementStatus } from './requirementLifecycle'
-export type RequirementOverview = Requirement & { project: RequirementProject }
-export type RequirementByIdDetail = Requirement & {
-  project?: RequirementProject
+export type RequirementDetail = Requirement & {
   documents: Document[]
   multica_issues: { issue_id: string; url: string | null }[]
 }
-export type RequirementDetail = RequirementByIdDetail & { project: RequirementProject }
 
 export interface Requirement {
   id: string
-  project_id: string
   parent_id: string | null
   child_count: number
   priority: TaskPriority

@@ -22,7 +22,7 @@ export function DocumentImportModal({
   onImported,
 }: {
   open: boolean
-  requirement?: { id: string; projectId: string }
+  requirement?: { id: string }
   onClose: () => void
   onImported: (document: DocumentDetail) => void
 }) {
@@ -88,7 +88,7 @@ export function DocumentImportModal({
       const { data } = await createDocument({
         title: title.trim(),
         kind,
-        ...(requirement && { requirement_id: requirement.id, project_id: requirement.projectId }),
+        ...(requirement && { requirement_id: requirement.id }),
         change_summary: t('docs.import.changeSummary'),
         actor_id: actor.id,
         markdown,

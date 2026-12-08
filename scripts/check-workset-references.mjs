@@ -84,7 +84,7 @@ try {
         return { uri: target, type: state === 'invalid' ? null : 'draft_book', state,
           title: state === 'ok' ? workset.title : null, subtitle: workset.status,
           excerpt: workset.description, archived: id === archived,
-          document_id: null, document_title: null, project_slug: null }
+          document_id: null, document_title: null }
       }))
     }
     if (path === `/worksets/${active}/prototypes` || path === `/worksets/${archived}/prototypes`) return reply([])

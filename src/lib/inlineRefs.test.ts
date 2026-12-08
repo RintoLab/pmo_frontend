@@ -31,21 +31,21 @@ describe('inline refs', () => {
   it('removes a ref and renumbers later links', () => {
     expect(
       removeInlineRef(
-        'A[document](reference#0) B[annotation](reference#1) C[project](reference#2) [annotation](reference#1)',
+        'A[document](reference#0) B[annotation](reference#1) C[requirement](reference#2) [annotation](reference#1)',
         1,
       ),
-    ).toBe('A[document](reference#0) B C[project](reference#1) ')
+    ).toBe('A[document](reference#0) B C[requirement](reference#1) ')
   })
 
   it('compacts refs by first inline appearance and keeps repeated links', () => {
     expect(
       compactInlineRefs(
-        '先看[project](reference#2)，再看[document](reference#0)；仍是[project](reference#2)',
+        '先看[requirement](reference#2)，再看[document](reference#0)；仍是[requirement](reference#2)',
         ['A', 'B', 'C'],
       ),
     ).toEqual({
       content:
-        '先看[project](reference#0)，再看[document](reference#1)；仍是[project](reference#0)',
+        '先看[requirement](reference#0)，再看[document](reference#1)；仍是[requirement](reference#0)',
       refs: ['C', 'A'],
     })
   })

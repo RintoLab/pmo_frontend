@@ -1,9 +1,7 @@
 import type { MessageRefInput } from '@/types/conversations'
 
 function refKey(ref: MessageRefInput): string | undefined {
-  const key = ref.type === 'project'
-    ? 'slug' in ref && ref.slug
-    : 'id' in ref && ref.id
+  const key = 'id' in ref && ref.id
   if (typeof key === 'string') return `${ref.type}:${key}`
 }
 

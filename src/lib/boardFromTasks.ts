@@ -25,7 +25,7 @@ export function tasksToDetailCards(tasks: readonly Task[]): Map<string, BoardCar
 export function taskDetailCard(task: Task): BoardCard {
   const estimate = task.estimate
   return {
-    id: task.id, projectId: task.project_id, title: task.title,
+    id: task.id, title: task.title,
     status: mapTaskStatus(task), body: task.description ?? '',
     assigneeId: task.assignee_id,
     estimateOptimistic: minutes(estimate?.optimistic),

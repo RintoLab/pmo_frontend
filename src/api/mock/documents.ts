@@ -106,7 +106,7 @@ const v2: DocBlock[] = [
     id: B.pModel,
     kind: 'paragraph',
     heading_level: null,
-    content: '核心实体包括项目、文档、版本、block 与批注。block 是文档正文的最小单位。',
+    content: '核心实体包括文档、版本、block 与批注。block 是文档正文的最小单位。',
     position: 'a3V2',
   },
   { ...v1[4], position: 'a4' },
@@ -190,7 +190,6 @@ const v5: DocBlock[] = [
 export const DEMO_ANNOTATION_DOC_ID = '01JYB0DOC0000000000000D1'
 const DOC_ID = DEMO_ANNOTATION_DOC_ID
 const EMPTY_DOC_ID = '01JYB0DOC0000000000000D2'
-const PROJECT_ID = '019fb3a5-cbeb-7996-8ac1-ba690e10d6ab' // pro 项目
 
 export function isDemoAnnotationDoc(docId: string): boolean {
   return docId === DEMO_ANNOTATION_DOC_ID || docId === EMPTY_DOC_ID
@@ -254,7 +253,6 @@ const versionMeta: DocVersion[] = [
 const docSummaries: DocSummary[] = [
   {
     id: DOC_ID,
-    project_id: PROJECT_ID,
     parent_id: null,
     title: 'PMO 系统架构设计',
     slug: 'architecture',
@@ -269,7 +267,6 @@ const docSummaries: DocSummary[] = [
   },
   {
     id: EMPTY_DOC_ID,
-    project_id: PROJECT_ID,
     parent_id: null,
     title: '空文档示例',
     slug: 'empty-doc',
@@ -296,8 +293,7 @@ function findDoc(docId: string): DocSummary {
   return doc
 }
 
-export async function mockListDocuments(projectSlug: string): Promise<DocSummary[]> {
-  void projectSlug
+export async function mockListDocuments(): Promise<DocSummary[]> {
   return clone(docSummaries)
 }
 
@@ -354,8 +350,6 @@ export async function mockGetDocumentDetail(docId: string): Promise<DocumentDeta
 
   return clone({
     id: doc.id,
-    // 示例页不挂真实项目，避免依赖后端项目列表
-    project_id: null,
     kind: 'general',
     requirement_id: null,
     pin: false,

@@ -21,7 +21,6 @@ vi.mock('@/hooks/ConversationLauncherContext', () => ({ useConversationLauncher:
 vi.mock('@/i18n/context', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 'zh-CN' }) }))
 vi.mock('@/hooks/useAsync', () => ({
   useAsync: () => ({ data: {
-    project: { status: 'active' },
     requirement: { id: 'req-123', title: 'Example', status: 'waiting_analysis', tracking: { kind: 'leaf' } },
   } }),
 }))
@@ -43,7 +42,7 @@ function findWorkflow(node: ReactNode): ((prompt: string, focusKey?: string) => 
 describe('RequirementCard workflow chat', () => {
   it('restores modal mode when an open chat is closed', () => {
     vi.mocked(useState).mockReturnValueOnce([false, setState]).mockReturnValueOnce([true, setState])
-    RequirementCard({ target: { slug: 'project', id: 'req-123' } })
+    RequirementCard({ target: { id: 'req-123' } })
     const chatRef = vi.mocked(useRef).mock.results[0]!.value as { current: boolean }
     chatRef.current = true
     const closeEffect = vi.mocked(useEffect).mock.calls[0]![0]
@@ -55,7 +54,7 @@ describe('RequirementCard workflow chat', () => {
   })
 
   it.each(['available', 'disabled', 'removed'] as const)('restores focus to the remounted launcher, or the card when %s', (state) => {
-    const tree = RequirementCard({ target: { slug: 'project', id: 'req-123' } })
+    const tree = RequirementCard({ target: { id: 'req-123' } })
     const modal = tree.props.children[0]
     vi.mocked(useRef).mock.results[1]!.value.current = 'spec'
     vi.mocked(useRef).mock.results[2]!.value.current = true
@@ -75,7 +74,7 @@ describe('RequirementCard workflow chat', () => {
 
   it.each([true, false])('keeps the card open when the launcher returns %s', async (opened) => {
     openConversation.mockResolvedValueOnce(opened)
-    const handler = findWorkflow(RequirementCard({ target: { slug: 'project', id: 'req-123' } }))
+    const handler = findWorkflow(RequirementCard({ target: { id: 'req-123' } }))
     expect(handler).toBeTypeOf('function')
     handler!('Generate specification', 'spec')
     expect(vi.mocked(useRef).mock.results[1]!.value.current).toBe('spec')
@@ -89,7 +88,7 @@ describe('RequirementCard workflow chat', () => {
 
   it('keeps the card open and reports launch failures', async () => {
     openConversation.mockRejectedValueOnce(new Error('Unavailable'))
-    findWorkflow(RequirementCard({ target: { slug: 'project', id: 'req-123' } }))!('Generate plan')
+    findWorkflow(RequirementCard({ target: { id: 'req-123' } }))!('Generate plan')
     await vi.waitFor(() => expect(flashError).toHaveBeenCalledExactlyOnceWith('common.unknownError'))
     expect(close).not.toHaveBeenCalled()
   })

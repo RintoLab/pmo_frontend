@@ -11,16 +11,14 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     current_actor: owner
   } do
     stub(RintoPMO.ActorsMock, :list_actors, &RintoPMO.Actors.list_actors/0)
-    stub_with(RintoPMO.ProjectsMock, RintoPMO.Projects)
     stub_with(RintoPMO.TasksMock, RintoPMO.Tasks)
     stub_with(RintoPMO.DocumentsMock, RintoPMO.Documents)
-    project = insert(:project)
 
     create = fn attrs ->
       rest |> post("/api/v1/requirements", attrs) |> json_response(201) |> get_in(["data", "id"])
     end
 
-    parent = create.(%{project_slug: project.slug, title: "Workbook parent"})
+    parent = create.(%{title: "Workbook parent"})
     branch = create.(%{parent_id: parent, title: "Workbook branch"})
 
     leaf =
@@ -35,7 +33,8 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       optimistic: 30,
       likely: 60,
       pessimistic: 120,
-      difficulty: 5
+      difficulty: 5,
+      complexity: 3
     })
     |> json_response(200)
 
@@ -83,10 +82,10 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     refute Map.has_key?(denied, "data")
     refute JSON.encode!(denied) =~ target
 
-    rest |> post("/api/v1/documents", %{title: "Unassigned fixture", kind: "plan", project_id: project.id,
+    rest |> post("/api/v1/documents", %{title: "Unassigned fixture", kind: "plan",
       markdown: "A document available for explicit linking.", actor_id: owner.id}) |> json_response(201)
 
-    archived = create.(%{project_slug: project.slug, title: "Archived audit fixture"})
+    archived = create.(%{title: "Archived audit fixture"})
 
     rest
     |> post("/api/v1/requirements/#{archived}/transitions", %{
@@ -97,16 +96,15 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     |> json_response(200)
 
     rest
-    |> delete("/api/v1/projects/#{project.slug}/requirements/#{archived}", %{})
+    |> delete("/api/v1/requirements/#{archived}", %{})
     |> response(204)
 
     for index <- 1..36 do
-      create.(%{project_slug: project.slug, title: "Workbook fixture #{index}"})
+      create.(%{title: "Workbook fixture #{index}"})
     end
 
     report =
       create.(%{
-        project_slug: project.slug,
         title: "报表能力交付",
         description: "按日期范围导出报表，保持字段与源数据一致。"
       })
@@ -145,7 +143,8 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
       optimistic: 40,
       likely: 80,
       pessimistic: 150,
-      difficulty: 5
+      difficulty: 5,
+      complexity: 3
     })
     |> json_response(200)
 
@@ -157,7 +156,7 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
             {"整项用时 · 已估", true, "nested"},
             {"整项用时 · 部分未估", false, "nested"}
           ] do
-        rollup = create.(%{project_slug: project.slug, title: name})
+        rollup = create.(%{title: name})
 
         intermediate =
           if layout == "nested", do: create.(%{parent_id: rollup, title: "中间父项"}), else: rollup
@@ -205,7 +204,8 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
             optimistic: minutes,
             likely: minutes,
             pessimistic: minutes,
-            difficulty: 5
+            difficulty: 5,
+            complexity: 3
           })
           |> json_response(200)
         end

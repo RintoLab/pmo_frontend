@@ -66,7 +66,7 @@ try {
   const archived = await create('V5 归档文档（不进入库）', 'general')
   await bind(archived, archiveOnly)
   await rest('DELETE', `/documents/${archived.id}`, null, 204)
-  const requirement = (await rest('POST', '/requirements', { project_slug: 'personal', title: '文档库验收需求' }, 201)).data
+  const requirement = (await rest('POST', '/requirements', { title: '文档库验收需求' }, 201)).data
   const artifact = await create('V5 需求所属文档（不进入库）', 'spec', { requirement_id: requirement.id })
   await rest('PUT', `/documents/${artifact.id}/labels/${standard.id}`, {}, 404)
   for (const path of [`/documents/${archived.id}/labels`, `/documents/${artifact.id}/labels`]) await rest('GET', path, null, 404)
@@ -295,9 +295,7 @@ try {
     await rest('POST', '/documents', submitted, 401, token)
     await rest('GET', importedPath, null, 401, token)
   }
-  // The API may file it under the default project; the UI never supplied or looked up that project.
-  const defaultProject = (await rest('GET', '/projects')).data.find(row => row.slug === 'personal')
-  assert.equal(imported.project_id, defaultProject.id)
+  assert.equal(Object.hasOwn(imported, 'project_id'), false)
   await crumb.click()
   await text('第 2 / 2 页')
   await expectList(24) // Imported title does not match the existing V5 name search.

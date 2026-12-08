@@ -56,8 +56,6 @@ export interface BoardSourceBlock {
 
 export interface BoardCard {
   id: string
-  /** 跨项目看板用；项目内看板可忽略。 */
-  projectId?: string
   title: string
   status: BoardTaskStatus
   /** 完整正文 */

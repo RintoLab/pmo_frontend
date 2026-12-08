@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight, Clock3, ListTodo } from 'lucide-react'
-import { getRequirement, listRequirements } from '@/api/requirements'
-import { listProjectTasks } from '@/api/tasks'
+import { getRequirementById, listRequirements } from '@/api/requirements'
+import { listTasks } from '@/api/tasks'
 import { TaskCardDetail } from '@/components/board/TaskCardDetail'
 import { formatMinutes, STATUS_LABEL_KEY, statusBadgeVariant } from '@/components/board/format'
 import { Alert } from '@/components/ui/alert'
@@ -12,11 +12,9 @@ import { useAsync } from '@/hooks/useAsync'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { useI18n } from '@/i18n/context'
 import { tasksToDetailCards } from '@/lib/boardFromTasks'
-import type { Project } from '@/types/api'
 import type { Requirement } from '@/types/requirements'
 
-export function RequirementTasks({ project, requirement, disabled }: {
-  project: Project
+export function RequirementTasks({ requirement, disabled }: {
   requirement: Requirement
   disabled: boolean
 }) {
@@ -25,8 +23,8 @@ export function RequirementTasks({ project, requirement, disabled }: {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const query = useAsync(async (signal) => {
     const [tasks, requirements] = await Promise.all([
-      listProjectTasks(project.slug, {}, signal),
-      listRequirements(project.slug, signal, 'all'),
+      listTasks({}, signal),
+      listRequirements(signal, 'all'),
     ])
     // Task history can refer to archived requirements omitted by the collection.
     // Resolve those and their ancestors so this list matches the workload rollup.
@@ -35,14 +33,14 @@ export function RequirementTasks({ project, requirement, disabled }: {
     const missing = new Set(tasks.data.map((task) => task.requirement_id).filter((id) => !byId.has(id)))
     while (missing.size > 0) {
       const batch = [...missing].slice(0, 8)
-      const resolved = await Promise.all(batch.map(async (id) => (await getRequirement(project.slug, id, signal)).data))
+      const resolved = await Promise.all(batch.map(async (id) => (await getRequirementById(id, signal)).data))
       for (const item of resolved) { byId.set(item.id, item); missing.delete(item.id) }
       for (const item of resolved) {
         if (item.parent_id && !byId.has(item.parent_id)) missing.add(item.parent_id)
       }
     }
     return { tasks: tasks.data, requirements: [...byId.values()] }
-  }, [project.slug, requirement.id, cards.revision])
+  }, [requirement.id, cards.revision])
   const taskCards = useMemo(() => tasksToDetailCards(query.data?.tasks ?? []), [query.data?.tasks])
   const requirements = new Map(query.data?.requirements.map((item) => [item.id, item]) ?? [])
   // The detail can still be opened after archival; the collection omits archives.
@@ -103,7 +101,7 @@ export function RequirementTasks({ project, requirement, disabled }: {
       })}
     </ul> : null}
     <TaskCardDetail card={selected} cardsById={taskCards}
-      live={project.status === 'active' && !!selectedRequirement && !selectedRequirement.archived_at}
+      live={!!selectedRequirement && !selectedRequirement.archived_at}
       onClose={() => setSelectedId(null)} onOpenCard={setSelectedId} onMutated={cards.changed} />
   </section>
 }

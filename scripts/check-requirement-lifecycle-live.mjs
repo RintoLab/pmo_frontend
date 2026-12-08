@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
 
-const [port, slug, parent, leaf, sibling] = process.argv.slice(2)
+const [port, parent, leaf, sibling] = process.argv.slice(2)
 assert.match(port, /^\d{1,5}$/)
 const target = `http://127.0.0.1:${port}`
 const token = 'test-actor-token'
@@ -21,7 +21,7 @@ try {
     assert.match(path, /^\/api\/v1\//)
     return fetchHttp(`${target}${path}`, { ...init, redirect: 'error', headers: { ...init?.headers, Authorization: `Bearer ${token}` } })
   }
-  const latest = { optimistic: 30, likely: 60, pessimistic: 120, difficulty: 5, expected: 65 }
+  const latest = { optimistic: 30, likely: 60, pessimistic: 120, difficulty: 5, complexity: 3, expected: 65 }
   const { data: detail } = await api.getRequirementById(leaf)
   assert.equal(detail.title, 'Renamed CSV')
   assert.equal(detail.workload.task_count, 0)
@@ -34,7 +34,7 @@ try {
   const { data: log } = await client.getRequirementStatusLog(leaf)
   assert.equal(log.effective_minutes, 135)
   assert.deepEqual(log.entries.map(e => e.sequence), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
-  const { data: rows } = await api.listRequirementOverview(undefined, undefined, 'all')
+  const { data: rows } = await api.listRequirements(undefined, 'all')
   assert.deepEqual(rows.find(row => row.id === leaf).tracking.estimate, latest)
   const aggregate = rows.find(row => row.id === parent)
   assert.equal(aggregate.status, 'waiting_analysis')
@@ -42,16 +42,16 @@ try {
   assert.equal(aggregate.tracking.completed_leaves, 1)
   assert.equal(aggregate.tracking.missing_estimates, 1)
   assert.deepEqual(aggregate.tracking.estimate, { optimistic: 30, likely: 60, pessimistic: 120, expected: 65 }) // the completed leaf remains in the total
-  const { data: unestimated } = await api.createRequirement(slug, { parent_id: parent, title: 'Missing estimate', description: '' })
+  const { data: unestimated } = await api.createRequirement({ parent_id: parent, title: 'Missing estimate', description: '' })
   assert.equal(unestimated.tracking.estimate, null)
-  const points = { optimistic: 1, likely: 2, pessimistic: 3, difficulty: 3 }
+  const points = { optimistic: 1, likely: 2, pessimistic: 3, difficulty: 3, complexity: 3 }
   assert.deepEqual((await client.setRequirementEstimate(sibling, points)).data, { ...points, expected: 2 })
   const partial = (await client.getRequirementTracking(parent)).data
   assert.equal(partial.missing_estimates, 1)
   assert.deepEqual(partial.estimate, { optimistic: 31, likely: 62, pessimistic: 123, expected: 67 })
   await assert.rejects(client.setRequirementEstimate(parent, points), { status: 422, code: 'requirement_not_leaf' })
   // Round after adding columns: each open estimate alone would round to zero.
-  const small = { optimistic: 0, likely: 0, pessimistic: 2, difficulty: 1 }
+  const small = { optimistic: 0, likely: 0, pessimistic: 2, difficulty: 1, complexity: 3 }
   await client.setRequirementEstimate(sibling, small)
   await client.setRequirementEstimate(unestimated.id, small)
   const full = (await client.getRequirementTracking(parent)).data

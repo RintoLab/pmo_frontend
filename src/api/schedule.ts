@@ -23,7 +23,6 @@ import type {
 } from '@/types/schedule'
 
 export type DateWindow = { from?: string; to?: string }
-export type ProjectDateWindow = DateWindow & { project_id?: string }
 
 function withQuery(path: string, params: Record<string, string | undefined>): string {
   const query = new URLSearchParams()
@@ -47,7 +46,7 @@ export async function getSchedule(
 }
 
 export async function getHistory(
-  window: ProjectDateWindow = {},
+  window: DateWindow = {},
   signal?: AbortSignal,
 ): Promise<HistoryResponse> {
   const raw = await api.get<unknown>(withQuery('/history', window), signal)
@@ -59,13 +58,9 @@ export async function getHistory(
 }
 
 export async function listDependencyEdges(
-  projectId?: string,
   signal?: AbortSignal,
 ): Promise<TaskEdgeListResponse> {
-  const raw = await api.get<unknown>(
-    withQuery('/dependencies', { project_id: projectId }),
-    signal,
-  )
+  const raw = await api.get<unknown>('/dependencies', signal)
   const rec = asRecord(raw)
   if (!rec || !Array.isArray(rec.data)) throw invalidResponse()
   const rows = rec.data.map(parseTaskEdge)
@@ -74,7 +69,7 @@ export async function listDependencyEdges(
 }
 
 export async function getCalibration(
-  window: ProjectDateWindow = {},
+  window: DateWindow = {},
   signal?: AbortSignal,
 ): Promise<CalibrationResponse> {
   const raw = await api.get<unknown>(withQuery('/calibration', window), signal)

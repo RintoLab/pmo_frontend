@@ -6,7 +6,6 @@ import type { Task, TaskStatus } from '@/types/tasks'
 type PlanSpan = { task: Task; start: string; endExclusive: string }
 
 type GanttOptions = {
-  projectId?: string
   today?: string
   viewport?: { startsOn: string; endsOn: string }
 }
@@ -18,10 +17,8 @@ export function scheduleAndHistoryToGantt(
   options: GanttOptions = {},
 ): GanttSchedule {
   const today = options.today ?? todayIso()
-  const historyRows = options.projectId
-    ? history.filter((row) => row.task.project_id === options.projectId)
-    : [...history]
-  const plans = collectPlanSpans(weeks, options.projectId)
+  const historyRows = [...history]
+  const plans = collectPlanSpans(weeks)
   const historyById = new Map(historyRows.map((row) => [row.task.id, row]))
   const tasksById = new Map<string, Task>()
   for (const row of historyRows) tasksById.set(row.task.id, row.task)
@@ -62,7 +59,6 @@ export function scheduleAndHistoryToGantt(
       sigma: 0,
       critical: false,
       unconfirmed: false,
-      projectId: task.project_id,
       slipWeeks: actual?.slip_weeks,
       expectedMinutes: actual?.expected_minutes ?? task.estimate?.expected ?? null,
       actualMinutes: actual?.actual_minutes ?? task.actual_minutes,
@@ -100,14 +96,12 @@ export function scheduleAndHistoryToGantt(
 
 function collectPlanSpans(
   weeks: readonly ScheduleWeek[],
-  projectId?: string,
 ): Map<string, PlanSpan> {
   const spans = new Map<string, PlanSpan>()
   for (const week of weeks) {
     for (const day of week.days) {
       for (const allocation of day.tasks) {
         const task = allocation.task
-        if (projectId && task.project_id !== projectId) continue
         const existing = spans.get(task.id)
         const endExclusive = addDays(day.day, 1)
         spans.set(task.id, {

@@ -18,12 +18,10 @@ export function planningRequirementGroups(requirements: readonly PlanningRequire
     children.set(requirement.parent_id, siblings)
   }
   function visit(requirement: PlanningRequirement): PlanningRequirementGroup | null {
-    if (requirement.archived_at || requirement.project.status !== 'active' ||
-      !isOpenRequirement(requirement.status)) return null
+    if (requirement.archived_at || !isOpenRequirement(requirement.status)) return null
 
     const candidates = children.get(requirement.id) ?? []
-    const nested = candidates.filter(child => child.project_id === requirement.project_id)
-      .map(visit).filter(group => group !== null)
+    const nested = candidates.map(visit).filter(group => group !== null)
     if (requirement.child_count || candidates.length || requirement.tracking.kind !== 'leaf') {
       if (!nested.length) return null
       return {

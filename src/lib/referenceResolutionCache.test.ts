@@ -12,7 +12,6 @@ function resolved(uri: string): ResolvedReference {
     excerpt: null,
     document_id: uri,
     document_title: uri,
-    project_slug: null,
     archived: false,
   }
 }
@@ -33,7 +32,7 @@ describe('ReferenceResolutionCache', () => {
   it('caches requirement metadata alongside existing types without another request', async () => {
     const requirement = {
       ...resolved('rinto://requirement/req-1'), type: 'requirement',
-      title: 'Login', project_slug: 'alpha', excerpt: 'Summary', archived: true,
+      title: 'Login', excerpt: 'Summary', archived: true,
     }
     const document = resolved('rinto://document/doc-1')
     const resolver = vi.fn(async () => ({ data: [requirement, document] }))

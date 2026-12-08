@@ -45,10 +45,7 @@ export function LegacyPublication() {
                 <div className="min-w-0">
                   <strong className="break-words">{r.name}</strong>
                   <p className={`${small} break-all`}>
-                    {r.destination_host} ·{' '}
-                    {r.scope === 'project'
-                      ? t('notifications.legacyScope', { id: r.project_id ?? '—' })
-                      : t('notifications.legacyAll')}
+                    {r.destination_host}
                   </p>
                 </div>
                 <Button

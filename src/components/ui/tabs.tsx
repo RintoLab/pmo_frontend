@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 /**
  * Tabs：同一页面内的内容切片切换。
  * - pill：独立胶囊条（默认）
- * - line：底边下划线，更省纵向空间，适合项目详情等紧凑顶栏
+ * - line：底边下划线，更省纵向空间，适合资源详情等紧凑顶栏
  */
 export function Tabs({
   className,

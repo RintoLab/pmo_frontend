@@ -59,7 +59,7 @@ export function AppShell() {
   const isRequirementDetail = /^\/requirements\/[^/]+\/?$/.test(pathname)
   const factParams = pathname === '/facts' || pathname === '/facts/' ? new URLSearchParams(search) : null
   const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
-    Boolean(factParams?.get('fact') && !factParams.has('project') && !factParams.has('project_id'))
+    Boolean(factParams?.get('fact'))
   const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
   const label = t(isRequirementList || isRequirementDetail ? 'requirements.title' : isSettings ? 'nav.settings' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))

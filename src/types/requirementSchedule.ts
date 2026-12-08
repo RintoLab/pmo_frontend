@@ -1,4 +1,4 @@
-import type { RequirementOverview } from './requirements'
+import type { Requirement } from './requirements'
 
 export interface RequirementScheduleIntent {
   requirement_id: string
@@ -45,8 +45,8 @@ export interface RequirementScheduleResponse {
 }
 
 /** Planning uses requirement tracking, never Task workload, to show estimates and actuals. */
-export type PlanningRequirement = Pick<RequirementOverview,
-  'id' | 'parent_id' | 'project_id' | 'project' | 'child_count' | 'title' | 'priority' | 'status' |
+export type PlanningRequirement = Pick<Requirement,
+  'id' | 'parent_id' | 'child_count' | 'title' | 'priority' | 'status' |
   'tracking' | 'archived_at'> & { planned_start_on: string | null }
 
 export type AllocatedRequirement = PlanningRequirement & { allocations: RequirementAllocation[] }
