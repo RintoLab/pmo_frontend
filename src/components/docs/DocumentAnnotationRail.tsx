@@ -1,16 +1,16 @@
-import { useId, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { ChevronDown, ChevronRight, MessageSquare } from 'lucide-react'
 import { useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 
-export function DocumentAnnotationRail({ open, count, onToggle, children }: {
+export function DocumentAnnotationRail({ id, open, count, onToggle, children }: {
+  id: string
   open: boolean
   count: number
   onToggle: () => void
   children: ReactNode
 }) {
   const t = useT()
-  const id = useId()
   const label = t(open ? 'ann.sidebar.collapse' : 'ann.sidebar.expand', { n: count })
   return (
     <div className={cn(

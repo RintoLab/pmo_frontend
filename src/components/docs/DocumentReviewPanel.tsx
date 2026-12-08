@@ -68,7 +68,7 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
     }
   }
 
-  return <section className="min-h-0 flex-1 overflow-y-auto bg-background" aria-label={t('proposal.review.title')}>
+  return <section className="isolate min-h-0 flex-1 overflow-y-auto bg-background" aria-label={t('proposal.review.title')}>
     <div className="mx-auto max-w-3xl px-4 py-5 sm:p-7">
       <h1 className="mb-2 font-serif text-2xl font-semibold">{t('proposal.review.title')}</h1>
       <p className="mb-4 text-sm text-muted-foreground">{t('docReview.publishHint')}</p>

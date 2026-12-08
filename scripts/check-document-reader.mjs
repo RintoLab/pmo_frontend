@@ -1,6 +1,6 @@
 // Run from the repository root: node scripts/check-document-reader.mjs
 // Renders the actual Documents route with isolated HTTP fixtures; no backend writes.
-// Set DOCUMENT_READER_SCREENSHOTS to save the three rendered comparison states.
+// Set DOCUMENT_READER_SCREENSHOTS to save the rendered comparison states.
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -127,10 +127,14 @@ try {
       }
       return route.fulfill({ status: 404, json: { error: 'unexpected_write' } })
     }
-    if (pathname === '/api/v1/documents') return reply([{ ...doc, requirement_id: null }])
+    if (pathname === '/api/v1/documents/library') return route.fulfill({ json: { data: [{ ...doc, pin: false, requirement_id: null }], total: 1 } })
+    if (pathname === '/api/v1/documents/label-candidates') return reply([])
     if (pathname === base) { detailReads++; return reply(doc) }
     if (pathname === `${base}/revisions`) return reply([revision])
     if (pathname === `${base}/revisions/r1`) return reply(doc.latest_revision)
+    if (pathname === `${base}/content` && searchParams.get('working_copy') === 'true') {
+      return reply({ working_copies: [{ base_revision_id: revision.id, title, blocks, version: 1, pending: [] }] })
+    }
     if (pathname === `${base}/proposals`) return reply([proposal], { current_revision_id: revision.id })
     if (pathname === `${base}/proposals/p1`) return reply(proposal)
     if (pathname === `${base}/annotations`) return reply(notes.filter(note =>
@@ -141,7 +145,7 @@ try {
     if (pathname === '/api/v1/backlinks') return reply({ total: 0, groups: [] })
     return reply([])
   })
-  const screenshot = name => screenshotDir && page.screenshot({ path: join(screenshotDir, `${name}.png`), animations: 'disabled' })
+  const screenshot = name => screenshotDir && page.screenshot({ path: join(screenshotDir, `${name}.png`), animations: 'disabled', scale: 'css' })
   const loadReader = () => page.goto(new URL('/documents/reader', server.resolvedUrls.local[0]).href)
   const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
   const bounds = async locator => {
@@ -158,6 +162,11 @@ try {
   await documentsCrumb.click()
   await page.waitForURL('**/documents?q=Agent&status=draft')
   await loadReader()
+  const nav = page.getByRole('navigation', { name: 'Document navigation' })
+  const read = button('Read', nav)
+  const changes = nav.getByRole('button', { name: /^Changes\b/ })
+  const annotationEntry = nav.getByRole('button', { name: /^Annotations\b/ })
+  const currentPage = nav.locator('[aria-current="page"]')
   const toc = page.getByRole('navigation', { name: 'Contents' })
   const info = page.getByRole('region', { name: 'Document info' })
   const body = page.getByRole('region', { name: 'Document content' })
@@ -169,8 +178,14 @@ try {
   const hideNotes = button('Hide annotations')
   const readSettings = button('Reading', footer)
   const markSelector = 'article mark[data-ann-mark]'
-  await showNotes(2).click()
+  await read.waitFor()
+  assert.equal(await currentPage.textContent(), 'Read')
+  assert.equal(await changes.count(), 0, 'draft readers must not offer proposal review')
+  assert.equal(await annotationEntry.getAttribute('aria-controls'), await showNotes(2).getAttribute('aria-controls'))
+  await annotationEntry.press('Enter')
   await rail.getByText(notes[0].content).waitFor()
+  assert.equal(await annotationEntry.getAttribute('aria-expanded'), 'true')
+  assert.equal(await currentPage.textContent(), 'Read')
   await page.waitForFunction(title => document.querySelector('.workbench-trail-current')?.title === title, title)
   assert.equal(await body.getByRole('heading', { name: title, exact: true }).count(), 1)
   assert.equal(await showInfo.getAttribute('aria-expanded'), 'false')
@@ -207,6 +222,9 @@ try {
   await button('管理契约', toc).click()
   await page.waitForFunction(() => document.querySelector('nav[aria-label="Contents"] [aria-current="location"]')?.textContent.includes('管理契约'))
   assert.ok(await body.evaluate(element => element.scrollTop > 0))
+  assert.equal(await currentPage.textContent(), 'Read')
+  assert.match(await read.evaluate(element => getComputedStyle(element).boxShadow), /inset/)
+  assert.equal(await toc.locator('[aria-current="location"]').evaluate(element => getComputedStyle(element).boxShadow), 'none')
   await button('Overview', toc).click()
   assert.equal(await body.evaluate(element => element.scrollTop), 0)
   assert.ok(await toc.evaluate(element => {
@@ -249,9 +267,20 @@ try {
   await button('Open 0 backlinks', info).click()
   await page.getByRole('dialog', { name: 'Backlinks' }).waitFor()
   await page.keyboard.press('Escape')
-  await button('1 revisions').click()
+  const revisions = button('1 revisions', nav)
+  await revisions.click()
   await page.getByRole('region', { name: 'Revision history' }).waitFor()
-  await button('Read').click()
+  assert.equal(await revisions.getAttribute('aria-current'), 'page')
+  assert.equal(await toc.count(), 0)
+  await read.click()
+  await body.waitFor()
+
+  const edit = button('Edit content', nav)
+  await edit.press('Enter')
+  await page.getByRole('textbox', { name: 'Document title' }).waitFor()
+  assert.equal(await edit.getAttribute('aria-current'), 'page')
+  assert.equal(await toc.count(), 0)
+  await button('Cancel').click()
   await body.waitFor()
   await button('Edit document type', info).click()
   await page.getByRole('menuitemradio', { name: 'Spec' }).click()
@@ -294,12 +323,79 @@ try {
   await page.keyboard.press('Escape')
   await hideNotes.click()
   await screenshot('documents-v8-implemented-mobile')
+
   doc.status = 'formal'
-  await loadReader()
-  await button('Show context panel').click()
-  await button('Review and publish', page).click()
+  doc.archived_at = null
+  const formalList = '/documents?q=Agent&status=formal'
+  await page.goto(new URL(formalList, server.resolvedUrls.local[0]).href)
+  await page.getByRole('link', { name: new RegExp(`^${title}`) }).press('Enter')
+  await page.waitForURL('**/documents/reader')
+  const showContext = button('Show context panel')
+  const hideContext = button('Hide context panel')
+  await showContext.click()
+  await button('管理契约', toc).press('Enter')
+  await hideContext.waitFor({ state: 'hidden' })
+  assert.equal(await hasFocus(showContext), true)
+  assert.ok(await body.evaluate(element => element.scrollTop > 0))
+  await showContext.press('Enter')
+  assert.equal(await toc.locator('[aria-current="location"]').textContent(), '§管理契约')
+  await screenshot('rinto-216-reader-390')
+  await changes.press('Enter')
   await page.waitForURL('**/documents/reader/review')
-  await page.getByRole('navigation', { name: 'Workbench path' }).getByText('Review and publish').waitFor()
+  const review = page.getByRole('region', { name: 'Review and publish' })
+  await review.getByRole('heading', { name: 'Review and publish' }).waitFor()
+  await showContext.waitFor()
+  assert.equal(await toc.count(), 0)
+  assert.equal(await hasFocus(showContext), true)
+  await showContext.press('Enter')
+  assert.equal(await changes.getAttribute('aria-current'), 'page')
+  assert.equal(await annotationEntry.getAttribute('aria-expanded'), 'false')
+  const drawer = page.locator('#workbench-context')
+  const reviewToolbar = await bounds(page.locator('main button').filter({ hasText: 'Publish selected (0)' }))
+  const drawerBox = await bounds(drawer)
+  assert.equal(await drawer.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), {
+    x: drawerBox.x + drawerBox.width - 8,
+    y: reviewToolbar.y + reviewToolbar.height / 2,
+  }), true, 'the sticky publish toolbar must stay behind the open drawer')
+  await screenshot('rinto-216-review-390')
+  await annotationEntry.press('Enter')
+  await rail.waitFor()
+  await review.getByRole('checkbox').check()
+  assert.equal(await button('Publish selected (1)', review).isEnabled(), true)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  await showContext.press('Enter')
+  assert.equal(await annotationEntry.getAttribute('aria-expanded'), 'true')
+  assert.equal(await changes.getAttribute('aria-current'), 'page')
+  await read.press('Enter')
+  await body.waitFor()
+  await documentsCrumb.click()
+  await page.waitForURL(`**${formalList}`)
+
+  await page.setViewportSize({ width: 1440, height: 770 })
+  await page.goto(new URL('/documents/reader?revision=r1', server.resolvedUrls.local[0]).href)
+  await page.getByRole('region', { name: 'Revision history' }).waitFor()
+  assert.equal(await revisions.getAttribute('aria-current'), 'page')
+  assert.equal(await toc.count(), 0)
+  await read.click()
+  await page.waitForURL('**/documents/reader')
+  await body.waitFor()
+  await button('管理契约', toc).click()
+  await page.waitForFunction(() => document.querySelector('nav[aria-label="Contents"] [aria-current="location"]')?.textContent.includes('管理契约'))
+  await annotationEntry.click()
+  await rail.waitFor()
+  await page.mouse.move(720, 30)
+  await screenshot('rinto-216-reader-1440')
+
+  await page.goto(new URL('/documents/reader/review?proposal=p1', server.resolvedUrls.local[0]).href)
+  await review.locator('details[open]').waitFor()
+  assert.equal(await changes.getAttribute('aria-current'), 'page')
+  assert.equal(await toc.count(), 0)
+  await review.getByRole('checkbox').check()
+  await changes.click()
+  assert.match(page.url(), /\/review\?proposal=p1$/)
+  assert.equal(await review.getByRole('checkbox').isChecked(), true)
+  await page.mouse.move(720, 30)
+  await screenshot('rinto-216-review-1440')
   assert.deepEqual(writes, [
     ['POST', `${base}/annotations`], ['POST', `${base}/annotations/a3/confirm`],
     ['PATCH', base], ['POST', `${base}/formalize`], ['POST', `${base}/file_breakdown`],

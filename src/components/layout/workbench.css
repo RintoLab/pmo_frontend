@@ -176,6 +176,10 @@
     .workbench { --wb-context-width: 190px; }
   }
 
+  @media (width > 640px) {
+    .workbench-context:has([data-document-library-filters]) { width: 272px; }
+  }
+
   @media (width <= 640px) {
     .workbench, .workbench-flash-overlay { --wb-status-height: 44px; }
     .workbench-context {

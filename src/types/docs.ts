@@ -68,8 +68,6 @@ export interface DocRevision extends DocRevisionSummary {
 export type DocumentLifecycleStatus = 'draft' | 'formal' | 'applied'
 export const DOCUMENT_KINDS = ['general', 'rfc', 'spec', 'plan', 'task'] as const
 export type DocumentKind = typeof DOCUMENT_KINDS[number]
-/** Only library types are offered as filters; the API accepts every DocumentKind. */
-export const LIBRARY_DOCUMENT_KINDS = ['general', 'rfc'] as const satisfies readonly DocumentKind[]
 export type DocumentMetadataInput = { kind?: DocumentKind; requirement_id?: string | null }
 
 /** 文档列表项 / 详情共用骨架 */
