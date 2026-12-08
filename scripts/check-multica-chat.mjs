@@ -93,7 +93,7 @@ try {
     const error = (code, status) => route.fulfill({ status, json: { error: code, message: code, details: null } })
     if (path === '/chat/agents') return data(agents)
     if (path === '/chat/sessions') {
-      if (method === 'GET') return data([...(created && !removed ? [session] : []), archived, ...sampleSessions])
+      if (method === 'GET') return data([...(created && !removed ? [session] : []), { ...archived, status: 'active' }, ...sampleSessions])
       calls.push({ path, body: route.request().postDataJSON() })
       created = true
       return data(session, 201)

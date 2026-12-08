@@ -1919,6 +1919,9 @@ export default {
   'actors.systemPromptPlaceholder': '你是一名注重架构清晰度的技术写作者……',
 
   // Multica chat
+  'chat.delete': '删除会话',
+  'chat.archiveNotice': '会话将被归档并从列表移除，聊天记录不会被删除。',
+  'chat.archiveRetry': '可重试，或关闭弹窗后刷新列表核对归档结果。',
   'chat.refresh': '刷新会话',
   'chat.refreshHistory': '刷新历史',
   'chat.refreshHint': '实时更新可能延迟。可重新读取已保存的消息。',

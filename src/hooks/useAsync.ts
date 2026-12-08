@@ -63,5 +63,11 @@ export function useAsync<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
-  return { ...state, reload: run }
+  // Apply a confirmed write to the cached read; an older in-flight read must not undo it.
+  function updateData(update: (data: NonNullable<T>) => NonNullable<T>) {
+    abortRef.current?.abort()
+    setState((prev) => prev.data == null ? prev : { status: 'success', data: update(prev.data), error: null })
+  }
+
+  return { ...state, reload: run, updateData }
 }

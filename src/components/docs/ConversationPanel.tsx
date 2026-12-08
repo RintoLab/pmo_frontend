@@ -127,6 +127,7 @@ function mentionAtCaret(
 
 export function ConversationList({
   items,
+  renderRowAction,
   onOpen,
   onNew,
   showFooterNewAction = true,
@@ -134,6 +135,7 @@ export function ConversationList({
   disabled = false,
 }: {
   items: ConversationListItem[]
+  renderRowAction?: (item: ConversationListItem) => ReactNode
   onOpen: (id: string) => void
   onNew: () => void
   showFooterNewAction?: boolean
@@ -270,6 +272,7 @@ export function ConversationList({
                       </span>
                     </span>
                   </button>
+                  {renderRowAction?.(c)}
                 </div>
               ))}
             </section>
