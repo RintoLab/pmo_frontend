@@ -1,8 +1,7 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Layers, Plus } from 'lucide-react'
 import { createWorkset, listWorksets } from '@/api/worksets'
-import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { workbenchListState } from '@/components/layout/workbenchListReturn'
 import { MarkdownSummary } from '@/components/docs/MarkdownContent'
@@ -19,7 +18,6 @@ import { WorksetForm } from './WorksetForm'
 
 export function WorksetListPage() {
   const { t, locale } = useI18n()
-  const workbench = useContext(WorkbenchContext)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const listState = workbenchListState(useLocation())
@@ -30,28 +28,8 @@ export function WorksetListPage() {
   const query = useAsync(async (signal) => (await listWorksets({ status: status === 'all' ? undefined : status, q, archived }, signal)).data, [status, q, archived])
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [focusRequest, setFocusRequest] = useState(0)
-  const search = useRef<HTMLInputElement>(null)
-  const showPanel = workbench?.showPanel
   const createButton = useRef<HTMLButtonElement>(null)
   const resultCount = query.status === 'success' ? t('worksets.results', { n: query.data.length }) : null
-
-  useEffect(() => {
-    function focusSearch(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'k') return
-      if (document.querySelector('[data-slot="dialog-content"][data-state="open"], [role="menu"][data-state="open"]')) return
-      event.preventDefault()
-      showPanel?.()
-      setFocusRequest((request) => request + 1)
-    }
-    window.addEventListener('keydown', focusSearch)
-    return () => window.removeEventListener('keydown', focusSearch)
-  }, [showPanel])
-
-  // After the shell opens the panel (and focuses the drawer on narrow screens).
-  useEffect(() => {
-    if (focusRequest) search.current?.focus()
-  }, [focusRequest])
 
   function filter(key: string, value: string) {
     setParams((current) => {
@@ -74,8 +52,8 @@ export function WorksetListPage() {
   const controlClass = 'min-w-0 min-h-8 max-[640px]:min-h-11'
   const filters = <div className="workset-context grid grid-cols-[4.5em_minmax(0,1fr)] items-center gap-x-2 gap-y-2 p-3 text-xs">
     <label htmlFor="workset-keyword">{t('worksets.keyword')}</label>
-    <Input id="workset-keyword" ref={search} className={controlClass} type="search" placeholder={t('worksets.search')}
-      aria-keyshortcuts="Control+K Meta+K" value={q} onChange={(e) => filter('q', e.target.value)} />
+    <Input id="workset-keyword" className={controlClass} type="search" placeholder={t('worksets.search')}
+      value={q} onChange={(e) => filter('q', e.target.value)} />
     <span aria-hidden>{t('worksets.status')}</span>
     <Select className={controlClass} aria-label={`${t('worksets.status')}: ${statusOptions.find((option) => option.value === status)?.label}`}
       value={status} options={statusOptions} onValueChange={(value) => filter('status', value === 'open' ? '' : value)} />

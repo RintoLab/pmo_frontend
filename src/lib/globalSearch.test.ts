@@ -92,16 +92,31 @@ describe('global search destination', () => {
     }))
   })
 
+  it.each([['requirements', 'requirement'], ['draft-books', 'draft_book']])('resolves a %s URL', async (page, type) => {
+    const path = `/${page}/${id}`
+    const fetcher = respond({ target_path: path })
+    await expect(searchDestination(path, signal)).resolves.toBe(path)
+    expect(requestUrl(fetcher.mock.calls[0]).pathname).toBe(`/api/v1/references/target/${type}/${id}`)
+  })
+
+  it.each([['block', `/documents/${doc}?block=${id}`], ['annotation', `/documents/${doc}?annotation=${id}`], ['proposal', `/documents/${doc}/proposals/${id}`], ['task', `/planning?task=${id}`]])('resolves a %s page URL', async (type, path) => {
+    respond({ data: [{ uri: `rinto://${type}/${id}`, type, state: 'ok', document_id: doc }] })
+    await expect(searchDestination(`https://pmo.kenton.wang${path}`, signal)).resolves.toBe(path)
+  })
+
+  it('rejects a nested resource belonging to a different document', async () => {
+    respond({ data: [{ uri: `rinto://block/${id}`, type: 'block', state: 'ok', document_id: id }] })
+    await expect(searchDestination(`/documents/${doc}?block=${id}`, signal)).resolves.toBeNull()
+  })
+
   it.each([
     `https://foreign.example/r/document/${id}`,
     `https://user:pw@pmo.kenton.wang/documents/${doc}`,
-    `https://pmo.kenton.wang/documents/${doc}?block=${id}`,
+    `https://pmo.kenton.wang/documents/${doc}?block=${id}&extra=1`,
     `https://pmo.kenton.wang/documents/${doc}#contents`,
     `https://pmo.kenton.wang/r/document/${id}?from=chat`,
     `https://pmo.kenton.wang/r/document/${id}/extra`,
-    `https://pmo.kenton.wang/requirements/${id}`,
-    `https://pmo.kenton.wang/draft-books/${id}`,
-    `https://pmo.kenton.wang/documents/${doc}/proposals/${id}`,
+    `/planning?task=bad`,
     `//pmo.kenton.wang/documents/${doc}`,
     `javascript:/documents/${doc}`,
   ])('refuses an address it cannot resolve without sending a request: %s', async (value) => {
