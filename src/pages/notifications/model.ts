@@ -46,15 +46,21 @@ export function ruleOptions(catalog: EventKey[], sources: InboundSource[], origi
   // A no-longer-available selection or a saved type-level Gitea input remains visible and removable.
   return [...options, ...original.filter((e) => !keys.has(eventKey(e)))]
 }
+const eventNameKeys: Record<string, MessageKey> = {
+  'requirement.status_changed': 'notifications.requirementStatusChanged',
+  'document.created': 'notifications.created',
+  'document.published': 'notifications.published',
+  'conversation.stage_completed': 'notifications.conversation',
+  'gitea.workflow_run.started': 'notifications.giteaWorkflowStarted',
+  'gitea.workflow_run.completed': 'notifications.giteaWorkflowCompleted',
+}
+
+export function eventNameKey(type: string) {
+  return Object.hasOwn(eventNameKeys, type) ? eventNameKeys[type] : undefined
+}
+
 export function eventName(e: EventKey, t: (key: MessageKey) => string) {
-  const keys: Record<string, MessageKey> = {
-    'requirement.status_changed': 'notifications.requirementStatusChanged',
-    'document.created': 'notifications.created',
-    'document.published': 'notifications.published',
-    'conversation.stage_completed': 'notifications.conversation',
-    'gitea.workflow_run.started': 'notifications.giteaWorkflowStarted',
-    'gitea.workflow_run.completed': 'notifications.giteaWorkflowCompleted',
-  }
-  return Object.hasOwn(keys, e.type) ? t(keys[e.type]) : e.type
+  const key = eventNameKey(e.type)
+  return key ? t(key) : e.type
 }
 export const blankRule = (): RuleInput => ({ name: '', enabled: true, events: [], targetIds: [] })
