@@ -1,19 +1,7 @@
 /**
- * 文档域 API（顶层资源）。
- *
- *   GET    /documents[?requirement_id=<uuid>|none|all][&kind=...][&status=draft|formal|applied]
- *   POST   /documents
- *   GET    /documents/:id
- *   PATCH  /documents/:id                       → 修改 kind / requirement_id
- *   DELETE /documents/:id                       → 软归档
- *   POST   /documents/:id/pin                  → 置顶
- *   POST   /documents/:id/unpin                → 取消置顶
- *   POST   /documents/:id/formalize             → draft → formal
- *   POST   /documents/:id/file_breakdown        → 201 扁平任务列表
- *   GET    /documents/:id/revisions
- *   GET    /documents/:id/revisions/:revId
- *
- * 批注仍走 annotations.ts；提案/提交走 proposals.ts。
+ * 顶层文档、元信息和修订 API。路由与参数以配套后端的 openapi.yaml 为准。
+ * PATCH /documents/:id 只修改分类和需求关联；正文变更不经此接口。
+ * 批注见 annotations.ts；提案与提交见 proposals.ts。
  */
 import { api } from '@/api/client'
 import {

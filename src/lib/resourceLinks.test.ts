@@ -16,14 +16,14 @@ afterEach(() => {
 describe('internal resource link origins', () => {
   it.each([
     'https://pmo.kenton.wang/documents/example',
-    'https://PMO.KENTON.WANG.:8443/projects/personal',
+    'https://PMO.KENTON.WANG.:8443/requirements/example',
     'http://localhost:5173/documents/example',
     'http://127.0.0.1:5173/documents/example',
     'http://[::1]:5173/documents/example',
     '/documents/example?block=one',
-    '/projects/personal',
+    '/requirements/example',
     'rinto://document/example',
-    'rinto://project/personal',
+    'rinto://requirement/example',
   ])('allows explicitly configured hosts and internal links: %s', async (value) => {
     const { parseInternalResourceLink } = await import('@/lib/resourceLinks')
     expect(parseInternalResourceLink(value)).not.toBeNull()

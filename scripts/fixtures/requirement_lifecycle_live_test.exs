@@ -54,6 +54,12 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
                |> put(path <> "/estimate", %{optimistic: 1, likely: 2, pessimistic: 3})
                |> json_response(422)
 
+      # Complexity is required independently of difficulty.
+      assert %{"error" => "invalid_requirement_estimate"} =
+               rest
+               |> put(path <> "/estimate", %{optimistic: 1, likely: 2, pessimistic: 3, difficulty: 3})
+               |> json_response(422)
+
       renamed = rest |> patch(path, %{title: "Renamed CSV"}) |> json_response(200)
       assert renamed["data"]["tracking"]["estimate"] == after_write["tracking"]["estimate"]
       after_write["tracking"]["estimate"]
