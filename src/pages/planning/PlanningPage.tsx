@@ -21,6 +21,7 @@ import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useFlash } from '@/components/ui/flashContext'
+import { RequirementCardsContext } from '@/hooks/RequirementCardsContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { addDays, formatWeekRange, mondayOf } from '@/lib/date'
@@ -36,6 +37,7 @@ const PLANNING_MENU = [
 const emptyRequirements: readonly PlanningRequirement[] = []
 
 export function PlanningPage() {
+  const revision = useContext(RequirementCardsContext)?.revision
   const { t, locale } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
@@ -63,8 +65,8 @@ export function PlanningPage() {
       ? { from: selectedStart, to: addDays(selectedStart, 27) } : { weeks: 4 }, signal)
     const start = selectedStart ?? mondayOf(board.today)
     return { ...board, start, end: addDays(start, 27), selection: selectedStart }
-  }, [showWeeks, selectedStart])
-  const tree = useAsync(async signal => showWeeks ? (await listPlanningRequirements(sort, signal)).data : [], [showWeeks, sort])
+  }, [showWeeks, selectedStart, revision])
+  const tree = useAsync(async signal => showWeeks ? (await listPlanningRequirements(sort, signal)).data : [], [showWeeks, sort, revision])
   const currentBoard = schedule.data?.selection === selectedStart ? schedule.data : null
   const { start: rangeStart, end: rangeEnd, today } = currentBoard ?? {}
   const calendar = useAsync(async signal => showWeeks && rangeStart && rangeEnd
@@ -132,7 +134,10 @@ export function PlanningPage() {
         flash.success(t('planning.removeResult', { ok: 1, failed: 0 }))
       }
     } catch (error) {
-      const reason = error instanceof ApiError ? error.summary : t('common.unknownError')
+      const ancestryClosed = error instanceof ApiError && error.status === 400 && error.code === 'bad_request' &&
+        error.fieldErrors.id?.includes('must belong to an open hierarchy')
+      const reason = ancestryClosed ? t('requirements.lifecycle.closedAncestor')
+        : error instanceof ApiError ? error.summary : t('common.unknownError')
       flash.error(kind === 'remove'
         ? `${t('planning.removeResult', { ok: 0, failed: 1 })} · ${titleOf(id)}: ${reason}`
         : `${titleOf(id)}: ${reason}`)

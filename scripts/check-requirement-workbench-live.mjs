@@ -43,8 +43,8 @@ try {
     await search.fill('Workbook').catch(async error => { throw new Error(`${page.url()}\n${await page.locator('body').innerText()}\n${errors.join('\n')}`, { cause: error }) })
     await page.waitForURL((url) => url.searchParams.get('q') === 'Workbook')
     await rail.getByRole('button', { name: 'Filter by status', exact: true }).click()
-    await page.getByRole('menuitemradio', { name: 'Waiting for analysis', exact: true }).click()
-    await page.waitForURL((url) => url.searchParams.get('status') === 'waiting_analysis' && url.searchParams.get('q') === 'Workbook').catch(async error => {
+    await page.getByRole('menuitemradio', { name: 'Backlog', exact: true }).click()
+    await page.waitForURL((url) => url.searchParams.get('status') === 'backlog' && url.searchParams.get('q') === 'Workbook').catch(async error => {
       await shot('filter-debug')
       throw new Error(`${page.url()} / ${await search.inputValue()} / ${await rail.getByRole('button', { name: 'Filter by status', exact: true }).textContent()}`, { cause: error })
     })
@@ -64,7 +64,7 @@ try {
     if (name === 'mobile') await filterToggle.click()
     const url = new URL(page.url())
     assert.equal(url.searchParams.get('q'), 'Workbook')
-    assert.equal(url.searchParams.get('status'), 'waiting_analysis')
+    assert.equal(url.searchParams.get('status'), 'backlog')
     const expandParent = page.getByRole('button', { name: 'Expand Workbook parent', exact: true })
     const expandBranch = page.getByRole('button', { name: 'Expand Workbook branch', exact: true })
     await expandParent.press('Enter')
@@ -217,7 +217,7 @@ try {
     await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test-actor-token', resourceLinkAllowedHosts: [] } }))
     const requests = []
     page.on('request', req => { if (new URL(req.url()).pathname.endsWith('/requirements')) requests.push(req.url()) })
-    const initial = new URL('?q=Workbook&priority=3&status=waiting_analysis', base)
+    const initial = new URL('?q=Workbook&priority=3&status=backlog', base)
     await page.goto(initial.href)
     const rail = page.locator('#workbench-context')
     const heading = page.locator('[data-requirement-list-heading]')
@@ -394,7 +394,7 @@ try {
       const [tracking, detail, rows, mcp] = await Promise.all([
         api(`${overviewPath}/tracking`), api(overviewPath), api('/requirements?parent_id=all'), mcpTracking(fixture.parent),
       ])
-      assert.equal(detail.status, 'waiting_analysis')
+      assert.equal(detail.status, 'backlog')
       for (const value of [detail.tracking, rows.find(row => row.id === fixture.parent).tracking, mcp]) assert.deepEqual(value, tracking)
       assert.equal(tracking.kind, 'aggregate')
       assert.equal(tracking.effective_minutes, 60)
@@ -454,7 +454,7 @@ try {
     }
     const before = await readComparison(0)
     for (const view of views) await visit(view, 0)
-    await api(`/requirements/${fixture.a}/transitions`, { command_id: crypto.randomUUID(), expected_sequence: 6, to_status: 'completed' })
+    await api(`/requirements/${fixture.a}/transitions`, { command_id: crypto.randomUUID(), expected_sequence: 3, to_status: 'done' })
     const after = await readComparison(1)
     assert.equal(after.as_of, before.as_of, 'the observation cutoff must not advance')
     for (const view of views) { await visit(view, 1); await view.page.close() }
@@ -479,10 +479,13 @@ try {
   await page.getByRole('textbox', { name: 'Description', exact: true }).fill('Updated through the v14 page and persisted.')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByText('Updated through the v14 page and persisted.', { exact: true }).waitFor()
-  await page.getByRole('article').getByRole('button', { name: 'Change status: Waiting for analysis', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Analyzing', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
-  await page.getByRole('article').getByRole('button', { name: 'Change status: Analyzing', exact: true }).waitFor()
+  await page.getByRole('article').getByRole('button', { name: 'Change status: Backlog', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'In Design', exact: true }).click()
+  const transitionDialog = page.getByRole('dialog', { name: 'Change requirement status' })
+  await transitionDialog.getByRole('button', { name: 'Confirm' }).click()
+  await transitionDialog.getByText(/recorded as #2/).waitFor()
+  await transitionDialog.locator('form').getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('article').getByRole('button', { name: 'Change status: In Design', exact: true }).waitFor()
   await page.getByText('Status log', { exact: true }).click()
   await page.getByText('#2', { exact: true }).waitFor()
   await rail.getByRole('button', { name: 'Manage requirement', exact: true }).click()

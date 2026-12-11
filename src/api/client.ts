@@ -81,15 +81,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   const contentType = response.headers.get('content-type') ?? ''
-  if (!contentType.includes('application/json')) {
-    throw new ApiError({
-      status: response.status,
-      code: 'invalid_response',
-      message: translate(getActiveLocale(), 'error.network.invalidJson'),
-    })
+  try {
+    if (contentType.includes('application/json')) return (await response.json()) as T
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
   }
-
-  return (await response.json()) as T
+  throw new ApiError({
+    status: response.status,
+    code: 'invalid_json',
+    message: translate(getActiveLocale(), 'error.network.invalidJson'),
+  })
 }
 
 export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {

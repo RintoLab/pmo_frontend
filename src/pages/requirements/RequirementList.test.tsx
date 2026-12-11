@@ -11,7 +11,7 @@ vi.mock('@/hooks/RequirementCardsContext', () => ({ useRequirementCards: () => (
 
 const requirement: Requirement = {
   id: 'r1', parent_id: null, child_count: 0,
-  title: 'First requirement', description: 'Detailed description', priority: 2, status: 'executing', stage: null,
+  title: 'First requirement', description: 'Detailed description', priority: 2, status: 'in_progress', stage: null,
   status_sequence: 4,
   tracking: { kind: 'leaf', as_of: '', status_since: null, effective_minutes: 0, estimate: null },
   archived_at: null, inserted_at: '', updated_at: '',
@@ -55,7 +55,7 @@ describe('RequirementList', () => {
     expect(html).toContain('Alpha requirement')
     expect(html).toContain('Detailed description')
     expect(html).toContain('Not estimated')
-    expect(html).toContain('>Executing<')
+    expect(html).toContain('>In Progress<')
     expect(html).toMatch(/<[^>]+\btitle="High"[^>]*>P1</)
     expect(html).toContain('3 sub-requirements')
     expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(1)
@@ -65,7 +65,7 @@ describe('RequirementList', () => {
   it('preserves Markdown, metadata and detail buttons, showing a partial leaf subtotal instead of the task estimate', () => {
     const entries = [{ ...items[0], child_count: 3, priority: 1 as const,
       description: '**Detailed** [description](https://example.com) with `code`',
-      tracking: { kind: 'aggregate' as const, as_of: '', total_leaves: 3, completed_leaves: 2, cancelled_leaves: 0, missing_estimates: 1, estimate: { optimistic: 30, likely: 60, pessimistic: 120, expected: 65 }, effective_minutes: 135 },
+      tracking: { kind: 'aggregate' as const, as_of: '', total_leaves: 3, completed_leaves: 2, failed_leaves: 1, cancelled_leaves: 0, missing_estimates: 1, estimate: { optimistic: 30, likely: 60, pessimistic: 120, expected: 65 }, effective_minutes: 135 },
       workload: { ...requirement.workload, task_count: 2,
         estimate: { ...requirement.workload.estimate, total: { optimistic: 30, likely: 60, pessimistic: 90, expected: 60 }, unestimated_tasks: 1 } },
     }]
@@ -85,7 +85,7 @@ describe('RequirementList', () => {
     expect(html).toContain('Unestimated leaves: 1')
     expect(html).not.toContain('Total PERT:')
     expect(html).toContain('lucide-circle-dot')
-    expect(html).toContain('>Executing<')
+    expect(html).toContain('>In Progress<')
     expect(html).toContain('title="Highest"')
     expect(html).toContain('>P0<')
     expect(html).toContain('3 sub-requirements')
@@ -117,13 +117,13 @@ describe('RequirementList', () => {
   describe.each([
     {
       locale: 'en-US', listTitle: 'Requirements', title: 'Alpha requirement', expand: 'Collapse',
-      statuses: { waiting_analysis: 'Waiting for analysis', analyzing: 'Analyzing', waiting_execution: 'Waiting for execution', executing: 'Executing', waiting_acceptance: 'Waiting for acceptance', accepting: 'Accepting', completed: 'Completed', cancelled: 'Cancelled' },
+      statuses: { backlog: 'Backlog', in_design: 'In Design', todo: 'To Do', in_progress: 'In Progress', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' },
       priorityTitles: ['Highest', 'High', 'Normal', 'Low', 'Lowest'],
       childCount: '3 sub-requirements', noChildren: '0 sub-requirements',
     },
     {
       locale: 'zh-CN', listTitle: '需求', title: '客户需求', expand: '收起',
-      statuses: { waiting_analysis: '等待分析', analyzing: '分析', waiting_execution: '等待执行', executing: '执行', waiting_acceptance: '等待验收', accepting: '验收', completed: '已完成', cancelled: '已取消' },
+      statuses: { backlog: '待规划', in_design: '设计中', todo: '待执行', in_progress: '进行中', done: '已完成', failed: '已失败', cancelled: '已取消' },
       priorityTitles: ['最高', '高', '普通', '低', '最低'],
       childCount: '3 个子需求', noChildren: '0 个子需求',
     },
@@ -170,13 +170,13 @@ describe('RequirementList', () => {
   })
 
   describe.each(['en-US', 'zh-CN'] as const)('%s state separate from document stages', (locale) => {
-    it.each(['spec', 'plan', 'task', null] as const)('shows waiting analysis even when stage is %s in every list presentation', (stage) => {
-      const entries = [{ ...requirement, status: 'waiting_analysis' as const, stage }]
+    it.each(['spec', 'plan', 'task', null] as const)('shows Backlog even when stage is %s in every list presentation', (stage) => {
+      const entries = [{ ...requirement, status: 'backlog' as const, stage }]
       for (const [presentation, options] of [
         ['rows', {}], ['summary', {}], ['summary', { soft: true }], ['summary', { compact: true }],
       ] as const) {
         const html = render(presentation, entries, { locale, ...options })
-        expect(html).toContain(`>${translate(locale, 'requirements.status.waiting_analysis')}<`)
+        expect(html).toContain(`>${translate(locale, 'requirements.status.backlog')}<`)
         expect(html).not.toContain(`>${translate(locale, `requirements.stage.${stage ?? 'none'}`)}<`)
       }
     })
@@ -203,10 +203,10 @@ describe('RequirementListIndicators', () => {
   }
 
   it.each([
-    ['waiting_analysis', 'circle-dashed'],
-    ['accepting', 'clipboard-check'],
-    ['executing', 'circle-dot'],
-    ['completed', 'circle-check'],
+    ['backlog', 'circle-dashed'],
+    ['failed', 'circle-x'],
+    ['in_progress', 'circle-dot'],
+    ['done', 'circle-check'],
     ['cancelled', 'circle-slash'],
   ] as const)('uses the status icon and appearance for %s', (status, icon) => {
     const html = renderIndicators(status, 2)
@@ -216,14 +216,14 @@ describe('RequirementListIndicators', () => {
   })
 
   it.each([1, 2, 3, 4, 5] as const)('only highlights the highest stored priority (%i)', (priority) => {
-    const html = renderIndicators('waiting_analysis', priority)
+    const html = renderIndicators('backlog', priority)
     expect(html.includes('bg-destructive-soft')).toBe(priority === 1)
     expect(html.includes('text-destructive')).toBe(priority === 1)
     expect(html).toContain('hidden size-3 @xl/requirements:block')
   })
 
   it('merges caller positioning and conflicting classes with cn', () => {
-    const html = renderIndicators('executing', 1, 'col-start-4 row-start-2 text-success')
+    const html = renderIndicators('in_progress', 1, 'col-start-4 row-start-2 text-success')
     expect(html.match(/col-start-4 row-start-2 text-success/g)).toHaveLength(2)
     expect(html).not.toContain('text-primary')
     expect(html).not.toContain('text-destructive')

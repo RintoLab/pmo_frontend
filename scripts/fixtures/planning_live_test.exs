@@ -24,8 +24,8 @@ defmodule RintoPMOWeb.PlanningClientTest do
     actual = create.(%{title: "Review actual time"})
     [created] = Lifecycle.entries(actual.id)
     retime(created.id, 0)
-    transition(actual, owner, 1, :analyzing, 0)
-    transition(actual, owner, 2, :waiting_execution, 200)
+    transition(actual, owner, 1, :in_design, 0)
+    transition(actual, owner, 2, :todo, 200)
     estimate(actual, 90, 90, 90)
     estimate(actual, 10, 10, 10)
 
@@ -39,7 +39,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
     closed = create.(%{title: "Closed branch", parent_id: parent.id})
     hidden = create.(%{title: "Hidden leaf", parent_id: closed.id})
     estimate(hidden, 20, 20, 20)
-    Repo.update!(Ecto.Changeset.change(closed, status: :completed))
+    transition(closed, owner, 1, :done, 0)
 
     zero = create.(%{title: "Zero estimate"})
 
@@ -131,7 +131,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
     refute Repo.exists?(Task)
   end
 
-  test "v1.1 closure clears subtree dates; a legal reopen returns to Backlog", %{
+  test "parent closure preserves allocations; leaf reopen does not restore its allocation", %{
     current_actor: owner
   } do
     create = create_fixture(owner)
@@ -142,30 +142,8 @@ defmodule RintoPMOWeb.PlanningClientTest do
     outside = estimated_leaf(create, "Unrelated scheduled leaf", 30)
     day = Calendar.planning_today() |> Calendar.monday_of() |> Date.add(2)
 
-    for {status, sequence} <-
-          Enum.with_index(
-            [:analyzing, :waiting_execution, :executing, :waiting_acceptance, :accepting],
-            1
-          ) do
-      attrs = %{
-        "command_id" => Ecto.UUID.generate(),
-        "expected_sequence" => sequence,
-        "to_status" => to_string(status)
-      }
-
-      attrs =
-        if status == :waiting_acceptance,
-          do:
-            Map.put(attrs, "review_evidence", %{
-              "issue_id" => Ecto.UUID.generate(),
-              "evidence" => "Fixture review"
-            }),
-          else: attrs
-
-      assert {:ok, _} = Lifecycle.transition(reopenable.id, owner, :rest, attrs)
-    end
-
     for r <- [parent, reopenable, outside], do: schedule(r, day)
+    blocked = estimated_leaf(create, "Not yet allocated", 15, %{parent_id: parent.id})
 
     run_browser("check-planning-v11-live", [
       "closure",
@@ -174,7 +152,8 @@ defmodule RintoPMOWeb.PlanningClientTest do
       a.id,
       b.id,
       reopenable.id,
-      outside.id
+      outside.id,
+      blocked.id
     ])
 
     refute Repo.exists?(Task)

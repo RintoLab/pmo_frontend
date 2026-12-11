@@ -15,10 +15,10 @@
   background: color-mix(in srgb, var(--progress-ink) 10%, var(--bg-elevated));
 }
 
-.requirement-progress-label[data-status='analyzing'] { --progress-ink: light-dark(#4338ca, #c7d2fe); }
-.requirement-progress-label[data-status='executing'] { --progress-ink: light-dark(#1d4ed8, #bfdbfe); }
-.requirement-progress-label[data-status='accepting'] { --progress-ink: light-dark(#0f766e, #5eead4); }
-.requirement-progress-label[data-status='completed'] { --progress-ink: light-dark(#046c4e, #a7f3d0); }
+.requirement-progress-label[data-status='in_design'] { --progress-ink: light-dark(#4338ca, #c7d2fe); }
+.requirement-progress-label[data-status='in_progress'] { --progress-ink: light-dark(#1d4ed8, #bfdbfe); }
+.requirement-progress-label[data-status='failed'] { --progress-ink: var(--destructive); }
+.requirement-progress-label[data-status='done'] { --progress-ink: light-dark(#046c4e, #a7f3d0); }
 .requirement-progress-label[data-status='cancelled'] { --progress-ink: light-dark(#475569, #e2e8f0); }
 
 .requirement-progress-label > svg { flex-shrink: 0; }

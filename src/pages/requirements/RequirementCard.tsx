@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Archive, ArrowLeft, CalendarPlus, Check, Clock, Ellipsis, GitBranch, Loader2, Pencil, Sparkles, X } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
-import { archiveRequirement, getRequirementById, updateRequirement } from '@/api/requirements'
+import { archiveRequirement, getRequirementById, listRequirements, updateRequirement } from '@/api/requirements'
 import { useRequirementCards, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
 import { useConversationLauncher, useConversationOpen } from '@/hooks/ConversationLauncherContext'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
@@ -80,6 +80,11 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
     wasEditingTitle.current = editing
   }, [editing])
   const [confirmArchive, setConfirmArchive] = useState(false)
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const showArchiveBlockers = actionsOpen && !!query.data && !query.data.requirement.archived_at &&
+    !isOpenRequirement(query.data.requirement.status) && query.data.requirement.child_count > 0
+  const archiveBlockers = useAsync(async signal => showArchiveBlockers ? (await listRequirements(signal, id)).data : null,
+    [id, showArchiveBlockers, cards.revision])
   const [archiving, setArchiving] = useState(false)
   const [saving, setSaving] = useState(false)
   const busy = saving || prioritizing || archiving || openingChat
@@ -190,8 +195,8 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
 
   const { requirement, parent } = query.data
   const writable = !requirement.archived_at
+  const editable = writable
   const canUseActiveActions = writable && isOpenRequirement(requirement.status)
-  const editable = canUseActiveActions
 
   const titleContent = <span className={page ? 'flex flex-wrap items-center gap-1.5 leading-snug [overflow-wrap:anywhere]' : 'flex flex-wrap items-center gap-x-3 gap-y-2 text-xl leading-snug [overflow-wrap:anywhere] md:text-2xl'}>
         {editing ? <span className="flex min-w-0 flex-1 items-center gap-1">
@@ -218,8 +223,9 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
           </button> : null}
         </span>}
         <RequirementTransitionControl key={requirement.id} requirement={requirement} writable={writable}
-          disabled={busy || editing || editingDescription || query.status !== 'success'} onChanged={refresh} />
-        <RequirementPriorityTag priority={requirement.priority} readOnly={!canUseActiveActions}
+          disabled={busy || editing || editingDescription || query.status !== 'success'} onChanged={refresh}
+          detailStatus={query.status} />
+        <RequirementPriorityTag priority={requirement.priority} readOnly={!editable}
           disabled={busy || editing} saving={prioritizing} onChange={(priority) => void setPriority(priority)} />
         {requirement.archived_at ? <Badge variant="muted">{t('status.archived')}</Badge> : null}
       </span>
@@ -231,7 +237,7 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
           onClick={() => void launchConversation()}>
           {openingChat ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Sparkles aria-hidden className="size-4" />}
         </Button> : null}
-        {writable ? <DropdownMenu>
+        {writable ? <DropdownMenu onOpenChange={setActionsOpen}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" title={t('common.actions')} aria-label={t('common.actions')} disabled={busy || editing}><Ellipsis aria-hidden className="size-4" /></Button>
           </DropdownMenuTrigger>
@@ -240,6 +246,11 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
               <Archive aria-hidden />{t('requirements.archive')}
             </DropdownMenuItem>
             {isOpenRequirement(requirement.status) || requirement.child_count > 0 ? <p className="px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">{t(isOpenRequirement(requirement.status) ? 'requirements.lifecycle.archiveTerminal' : 'requirements.children.archiveBlocked')}</p> : null}
+            {showArchiveBlockers && archiveBlockers.status === 'loading' ? <Spinner /> : null}
+            {showArchiveBlockers && archiveBlockers.error ? <p role="alert">{archiveBlockers.error.summary}</p> : null}
+            {showArchiveBlockers && archiveBlockers.status === 'success' && archiveBlockers.data?.length ? <ul className="list-disc px-6 text-xs">
+              {archiveBlockers.data.filter(child => !child.archived_at).map(child => <li key={child.id}>{child.title}</li>)}
+            </ul> : null}
           </DropdownMenuContent>
         </DropdownMenu> : null}
       </>

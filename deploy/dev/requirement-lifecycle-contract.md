@@ -1,6 +1,6 @@
 ## RINTO-125: consuming requirement tracking
 
-Estimate semantics: v0.18; other lifecycle behavior: v0.12. Backend PR #48 introduced the aggregate semantics; use `openapi.yaml` from the backend revision under test for wire fields (fixtures verified with PR #80, `8e666c4`). Deploy the compatible backend first; the client rejects legacy tracking data rather than substituting Task workload.
+RINTO-266 (Spec v2 / Plan v1) changes the lifecycle and tracking response together. Use a seven-state backend and frontend in the same window; this frontend does not accept the previous status vocabulary or aggregate shape. Use the paired backend's `openapi.yaml` for wire fields. A valid JSON response with an incompatible schema prompts a refresh; transport/JSON failures use the usual error. No production data is used by the checks below.
 
 - `src/types/requirementLifecycle.ts` defines the wire types. Lists and details include `status`, `status_sequence` and `tracking`. `stage` describes documents, not lifecycle. `workload` still describes Tasks.
 - The leaf's `tracking.estimate` is null (unknown, not zero), or the last successfully written `{optimistic, likely, pessimistic, difficulty, complexity, expected}`. Times are full-duration effective minutes (analysis, execution and acceptance, including work already done but excluding waits); difficulty is a Fibonacci value and complexity is an independent integer from 1 to 5. Both are required on write. Display the server's rounded PERT `expected` without subtracting elapsed time. Text edits and closure preserve the last estimate. An estimate-only write does not change `updated_at`.
@@ -18,7 +18,7 @@ Requirements are created and managed without projects (`POST /requirements`, `/r
 
 ### Reproduce the live HTTP/MCP and page check
 
-Use a **disposable** backend test checkout with the five-field estimate and top-level requirements endpoints (e.g. `8e666c4`) with a fresh pgvector test DB and normal `MIX_ENV=test` setup. Install frontend dependencies with `pnpm install --frozen-lockfile`, select Chromium via `CHROME_PATH` if necessary, and use the project's Node version. From the backend root:
+Use the paired **disposable seven-state backend** with a fresh pgvector test DB and normal `MIX_ENV=test` setup. Apply migrations before adding fixture data. Install frontend dependencies with `pnpm install --frozen-lockfile` using Node 24.10.0, select Chromium via `CHROME_PATH` if necessary, then run from the backend root:
 
 ```sh
 export FRONTEND_ROOT=/path/to/pmo_frontend

@@ -1,4 +1,4 @@
-import { ChartNoAxesColumnIncreasing, CircleCheck, CircleDashed, CircleDot, CircleSlash, ClipboardCheck } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, CircleCheck, CircleDashed, CircleDot, CircleSlash, CircleX } from 'lucide-react'
 import { formatPriority } from '@/components/board/format'
 import { useI18n } from '@/i18n/context'
 import { cn } from '@/lib/utils'
@@ -6,8 +6,8 @@ import type { Requirement } from '@/types/requirements'
 import './requirement-progress-label.css'
 
 const statusIcons = {
-  waiting_analysis: CircleDashed, analyzing: CircleDot, waiting_execution: CircleDashed, executing: CircleDot,
-  waiting_acceptance: CircleDashed, accepting: ClipboardCheck, completed: CircleCheck, cancelled: CircleSlash,
+  backlog: CircleDashed, in_design: CircleDot, todo: CircleDashed, in_progress: CircleDot,
+  done: CircleCheck, failed: CircleX, cancelled: CircleSlash,
 }
 
 export function RequirementStatusLabel({ status, className }: { status: Requirement['status']; className?: string }) {

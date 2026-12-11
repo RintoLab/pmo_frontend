@@ -10,10 +10,10 @@ const id = 'req/id'
 const root = '/api/v1/requirements/req%2Fid'
 const leaf = { kind: 'leaf', as_of: at, status_since: at, effective_minutes: 135 } as const
 const estimate = { optimistic: 30, likely: 60, pessimistic: 120, difficulty: 5, complexity: 3, expected: 65 } as const
-const evidence = { issue_id: 'main-issue', evidence: 'Whole item reviewed at verified version' }
+
 const entry: RequirementStatusEntry = { id: 'entry', requirement_id: id, actor_id: 'reviewer', sequence: 5,
-  from_status: 'executing', to_status: 'waiting_acceptance', occurred_at: at, command_id: 'cmd', source: 'multica_review_pass',
-  review_evidence: evidence, leaf_at_transition: true }
+  from_status: 'in_progress', to_status: 'done', occurred_at: at, command_id: 'cmd', source: 'rest',
+  reported_minutes: 0, leaf_at_transition: true }
 
 function serve(body: unknown, status = 200) {
   const fetcher = vi.fn(async () => Response.json(body, { status }))
@@ -23,16 +23,16 @@ function serve(body: unknown, status = 200) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('requirement lifecycle REST contract', () => {
-  it('posts the explicit command once, with its original replay key, sequence and whole-item evidence', async () => {
+  it('posts the explicit command once, with its original replay key, sequence and explicit zero minutes', async () => {
     const fetcher = serve({ data: entry })
-    const input = { command_id: 'cmd', expected_sequence: 4, to_status: entry.to_status, review_evidence: evidence }
+    const input = { command_id: 'cmd', expected_sequence: 4, to_status: entry.to_status, minutes: 0 }
     expect((await transitionRequirement(id, input)).data).toEqual(entry)
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(`${root}/transitions`, expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }))
   })
 
   it('gets the ordered log, preserving the creation event and the server cutoff', async () => {
-    const creation = { ...entry, sequence: 1, from_status: null, to_status: 'waiting_analysis', command_id: null, review_evidence: null, source: 'rest' }
-    const data = { requirement_id: id, status: 'waiting_analysis', status_sequence: 1, as_of: at, effective_minutes: 0, entries: [creation] }
+    const creation = { ...entry, sequence: 1, from_status: null, to_status: 'backlog', command_id: null, reported_minutes: null, source: 'rest' }
+    const data = { requirement_id: id, status: 'backlog', status_sequence: 1, as_of: at, effective_minutes: 0, entries: [creation] }
     const fetcher = serve({ data })
     const signal = new AbortController().signal
     expect((await getRequirementStatusLog(id, signal)).data).toEqual(data)
@@ -60,7 +60,7 @@ describe('requirement lifecycle REST contract', () => {
     await expect(setRequirementEstimate(id, estimate)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
-  const aggregate = { kind: 'aggregate', as_of: at, effective_minutes: 135, total_leaves: 2, completed_leaves: 0,
+  const aggregate = { kind: 'aggregate', as_of: at, effective_minutes: 135, total_leaves: 2, completed_leaves: 0, failed_leaves: 1,
     cancelled_leaves: 0, missing_estimates: 1 }
   it.each([{ ...leaf, estimate }, { ...leaf, estimate: null }, { ...aggregate, missing_estimates: 2, estimate: null },
     { ...aggregate, estimate: { optimistic: 0, likely: 0, pessimistic: 0, expected: 0 } },
@@ -79,12 +79,31 @@ describe('requirement lifecycle REST contract', () => {
     await expect(getRequirementTracking(id)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
-  it.each([[403, 'requirement_actor_forbidden'], [404, 'not_found'], [409, 'requirement_version_conflict'], [422, 'invalid_requirement_transition']] as const)(
+  it.each([[403, 'forbidden'], [404, 'not_found'], [409, 'requirement_version_conflict'], [422, 'invalid_requirement_transition']] as const)(
     'preserves %i/%s without automatic replay or fallback PATCH', async (status, code) => {
       const fetcher = serve({ error: code, message: 'Rejected' }, status)
-      await expect(transitionRequirement(id, { expected_sequence: 4, to_status: 'waiting_acceptance', command_id: 'cmd' })).rejects.toMatchObject({ status, code })
+      await expect(transitionRequirement(id, { expected_sequence: 4, to_status: 'done', command_id: 'cmd' })).rejects.toMatchObject({ status, code })
       expect(fetcher).toHaveBeenCalledTimes(1)
     })
+
+  it.each([
+    { ...entry, from_status: 'executing' },
+    { ...entry, source: 'multica_review_pass' },
+    { ...entry, reported_minutes: undefined },
+    { ...entry, reported_minutes: 2147483648 },
+    { ...entry, review_evidence: null },
+  ])('rejects incompatible status entries', async bad => {
+    serve({ data: bad })
+    await expect(transitionRequirement(id, { command_id: 'cmd', expected_sequence: 4, to_status: 'done' }))
+      .rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('does not confuse non-JSON or broken JSON with a version mismatch', async () => {
+    for (const type of ['text/html', 'application/json']) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>', { headers: { 'Content-Type': type } })))
+      await expect(getRequirementStatusLog(id)).rejects.toMatchObject({ code: 'invalid_json' })
+    }
+  })
 
   it('rejects missing tracking on detail and list, rather than falling back to Task workload', async () => {
     const legacy = { status: 'draft', workload: { task_count: 1 } }

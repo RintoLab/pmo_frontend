@@ -37,7 +37,7 @@ try {
   const { data: rows } = await api.listRequirements(undefined, 'all')
   assert.deepEqual(rows.find(row => row.id === leaf).tracking.estimate, latest)
   const aggregate = rows.find(row => row.id === parent)
-  assert.equal(aggregate.status, 'waiting_analysis')
+  assert.equal(aggregate.status, 'backlog')
   assert.equal(aggregate.tracking.kind, 'aggregate')
   assert.equal(aggregate.tracking.completed_leaves, 1)
   assert.equal(aggregate.tracking.missing_estimates, 1)
@@ -57,11 +57,21 @@ try {
   const full = (await client.getRequirementTracking(parent)).data
   assert.equal(full.missing_estimates, 0)
   assert.deepEqual(full.estimate, { optimistic: 30, likely: 60, pessimistic: 124, expected: 66 })
-  const command = { command_id: crypto.randomUUID(), expected_sequence: 1, to_status: 'analyzing' }
+  const command = { command_id: crypto.randomUUID(), expected_sequence: 1, to_status: 'in_design' }
   const first = (await client.transitionRequirement(unestimated.id, command)).data
   assert.deepEqual((await client.transitionRequirement(unestimated.id, command)).data, first)
   await assert.rejects(client.transitionRequirement(unestimated.id, { ...command, command_id: crypto.randomUUID() }),
     { status: 409, code: 'requirement_version_conflict' })
+  const close = { command_id: crypto.randomUUID(), expected_sequence: 2, to_status: 'todo', minutes: 0 }
+  const closed = (await client.transitionRequirement(unestimated.id, close)).data
+  assert.equal(closed.reported_minutes, 0)
+  const beforeReplay = (await client.getRequirementStatusLog(unestimated.id)).data
+  assert.deepEqual((await client.transitionRequirement(unestimated.id, close)).data, closed)
+  await assert.rejects(client.transitionRequirement(unestimated.id, { ...close, minutes: 25 }), { status: 409, code: 'request_id_conflict' })
+  const afterReplay = (await client.getRequirementStatusLog(unestimated.id)).data
+  assert.equal(afterReplay.status_sequence, beforeReplay.status_sequence)
+  assert.equal(afterReplay.entries.length, beforeReplay.entries.length)
+  assert.equal(afterReplay.effective_minutes, beforeReplay.effective_minutes)
   globalThis.fetch = fetchHttp
 
   await vite.listen()
@@ -84,7 +94,7 @@ try {
   const article = page.getByRole('article')
   await panel.getByRole('button', { name: 'Status log', exact: true }).click()
   await article.getByText('#10', { exact: true }).waitFor()
-  await article.getByText(/Accepting → Executing/).waitFor()
+  await article.getByText(/In Design → In Progress/).waitFor()
   if (process.env.LIFECYCLE_SCREENSHOTS) {
     await mkdir(process.env.LIFECYCLE_SCREENSHOTS, { recursive: true })
     await panel.scrollIntoViewIfNeeded()

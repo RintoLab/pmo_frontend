@@ -94,7 +94,7 @@ export function RequirementWorkbenchTree({ rows, all, filtered, onOpen, actions 
   return <>
     <div className="sticky top-0 z-10 bg-background">
     <header className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-border px-3 sm:px-5">
-      <h1 data-requirement-list-heading tabIndex={-1} className="font-sans text-base font-semibold text-heading">{t('requirements.title')} <span className="text-xs font-normal text-muted-foreground">{t('requirements.workbench.results', { count: rows.length })}</span></h1>
+      <h1 id="requirements-list-heading" data-requirement-list-heading tabIndex={-1} className="font-sans text-base font-semibold text-heading">{t('requirements.title')} <span className="text-xs font-normal text-muted-foreground">{t('requirements.workbench.results', { count: rows.length })}</span></h1>
       <div className="flex items-center gap-2">{showExpansion ? <TreeExpansionControls {...expansion} /> : null}{actions}</div>
     </header>
     {rows.length ? <div aria-hidden className={cn(columns, 'hidden border-b border-border bg-muted/65 py-2 pr-2 pl-9 text-xs text-muted-foreground lg:grid')}>
