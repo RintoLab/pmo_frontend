@@ -38,8 +38,8 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, placem
     link.focus({ preventScroll: true })
     onPlacementVisible?.()
   }, [weeks, placement, onPlacementVisible])
-  return <div className="planning-week-scroll @container w-full min-w-0 overflow-x-scroll overscroll-x-contain pb-2">
-    <div className="flex min-w-max items-start gap-3">
+  return <div className="planning-week-scroll @container flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-x-scroll overscroll-x-contain pb-2">
+    <div className="flex h-full min-h-0 min-w-max items-stretch gap-3">
       {weeks.map(week => {
         const isCurrent = week.week === thisWeek
         // Only the week header's implicit date changes; existing and explicit day allocations stay intact.
@@ -47,8 +47,8 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, placem
         const workdaysLeft = isCurrent ? week.days.filter(day => day.day >= today && day.capacity > 0).length : null
         const full = week.allocated >= week.capacity && week.capacity > 0
         const pct = week.capacity > 0 ? Math.min(100, Math.round(100 * week.allocated / week.capacity)) : 0
-        return <section key={week.week} className="w-[min(330px,100cqw)] shrink-0 overflow-hidden rounded-[3px] border border-border bg-card">
-          <PlanningDropZone className="border-b border-border bg-muted px-3 py-2" disabled={busy}
+        return <section key={week.week} className="flex h-full min-h-0 w-[min(330px,100cqw)] shrink-0 flex-col overflow-hidden rounded-[3px] border border-border bg-card">
+          <PlanningDropZone className="shrink-0 border-b border-border bg-muted px-3 py-2" disabled={busy}
             onAdd={id => onAdd(id, dropDate)} onMove={id => onMove(id, dropDate)}>
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -77,7 +77,7 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, placem
               {t('planning.capacityConflict', { minutes: formatMinutes(week.conflict_minutes) })}
             </p>}
           </PlanningDropZone>
-          <div className="flex flex-col divide-y divide-border/70">
+          <div className="flex min-h-0 flex-1 flex-col divide-y divide-border/70 overflow-y-auto">
             {week.days.map(day => <ScheduleDayCell key={day.day} {...{ day, today, requirements, busy, onAdd, onMove }}
               calendar={calendarByDay.get(day.day)} placedId={placement?.day === day.day ? placement.requirementId : undefined} placedLink={placedLink} />)}
           </div>
@@ -103,7 +103,7 @@ function ScheduleDayCell({ day, today, calendar, requirements, busy, placedId, p
   const isPast = date < today
   const isToday = date === today
   const fullDayLeave = Boolean(calendar?.leave && calendar.base_capacity_minutes > 0 && calendar.capacity_minutes === 0)
-  return <PlanningDropZone date={date} className={cn('min-h-[88px] px-2.5 py-2',
+  return <PlanningDropZone date={date} className={cn('flex min-h-[88px] flex-1 flex-col px-2.5 py-2',
     isToday ? 'bg-primary-soft/45 ring-1 ring-inset ring-primary/35' : day.capacity === 0 && 'bg-muted/25')}
     disabled={busy} onAdd={id => onAdd(id, date)} onMove={id => onMove(id, date)}>
     <div className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.72rem]">

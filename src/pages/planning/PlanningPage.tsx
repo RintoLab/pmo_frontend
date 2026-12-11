@@ -25,6 +25,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { addDays, formatWeekRange, mondayOf } from '@/lib/date'
 import { findFirstPlacement, type PlanningPlacement } from '@/lib/planningPlacement'
+import { cn } from '@/lib/utils'
 import type { PlanningRequirement, RequirementScheduleResult } from '@/types/requirementSchedule'
 
 const PLANNING_MENU = [
@@ -39,7 +40,9 @@ export function PlanningPage() {
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const [params, setParams] = useSearchParams()
-  const tab = PLANNING_MENU.find(item => item.value === params.get('tab'))?.value ?? 'menu'
+  // Work calendar is the default view; the three-item menu stays reachable through the breadcrumb.
+  const requestedTab = params.get('tab')
+  const tab = requestedTab === 'menu' ? 'menu' : PLANNING_MENU.find(item => item.value === requestedTab)?.value ?? 'calendar'
   const showWeeks = tab === 'schedule' || tab === 'menu'
   const [filterParams, setFilterParams] = useState(loadBacklogFilters)
   const { sort } = backlogFilters(filterParams)
@@ -147,8 +150,7 @@ export function PlanningPage() {
     else if (value !== 'schedule') workbench?.dismissMobilePanel()
     setParams(previous => {
       const next = new URLSearchParams(previous)
-      if (value === 'menu') next.delete('tab')
-      else next.set('tab', value)
+      next.set('tab', value)
       next.delete('task')
       return next
     })
@@ -156,7 +158,7 @@ export function PlanningPage() {
 
   return <PlanningActions value={{ busy, movingId, chooseDate: setDateTarget,
     remove: id => void changeSchedule('remove', id), autoPlace: id => void changeSchedule('add', id) }}>
-    <div className="flex min-w-0 flex-col gap-3 pb-8">
+    <div className={cn('flex min-w-0 flex-col gap-3', tab === 'schedule' ? 'h-full min-h-0 pb-2' : 'pb-8')}>
       <WorkbenchLocation ancestors={[{ label: t('nav.planning'), onSelect: () => navigate('menu') }]} current={t(tab === 'menu' ? 'planning.menu' : `planning.tab.${tab}`)} />
       <WorkbenchPanel>{tab === 'schedule' ? <BacklogPanel params={filterParams}
         change={next => { setFilterParams(next); saveBacklogFilters(next) }}
@@ -168,7 +170,7 @@ export function PlanningPage() {
           </button>)}</nav>}</WorkbenchPanel>
       {tab !== 'calendar' && <PageHeader title={t(tab === 'schedule' ? 'planning.tab.schedule' : 'planning.title')} description={t(tab === 'schedule' ? 'planning.scheduleIntro' : 'planning.subtitle')} />}
       {showWeeks && <>
-        <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2.5">
+        <div className={cn('flex flex-wrap items-center gap-2 border-b border-border pb-2.5', tab === 'schedule' && 'shrink-0')}>
           <div role="group" aria-label={t('planning.weekSwitcher')} className="flex items-center gap-0.5">
             <Button size="icon" variant="ghost" title={t('planning.previousWeeks')} aria-label={t('planning.previousWeeks')}
               disabled={!rangeStart || !thisWeek || rangeStart <= thisWeek} onClick={() => {
