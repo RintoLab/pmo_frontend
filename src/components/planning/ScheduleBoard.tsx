@@ -38,8 +38,8 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, placem
     link.focus({ preventScroll: true })
     onPlacementVisible?.()
   }, [weeks, placement, onPlacementVisible])
-  return <div className="planning-week-scroll @container w-full min-w-0 overflow-x-scroll overscroll-x-contain pb-2">
-    <div className="flex min-w-max items-start gap-3">
+  return <div className="planning-week-scroll @container flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-x-scroll overscroll-x-contain pb-2">
+    <div className="flex h-full min-h-0 min-w-max items-stretch gap-3">
       {weeks.map(week => {
         const isCurrent = week.week === thisWeek
         // Only the week header's implicit date changes; existing and explicit day allocations stay intact.
@@ -47,8 +47,8 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, placem
         const workdaysLeft = isCurrent ? week.days.filter(day => day.day >= today && day.capacity > 0).length : null
         const full = week.allocated >= week.capacity && week.capacity > 0
         const pct = week.capacity > 0 ? Math.min(100, Math.round(100 * week.allocated / week.capacity)) : 0
-        return <section key={week.week} className="w-[min(330px,100cqw)] shrink-0 overflow-hidden rounded-[3px] border border-border bg-card">
-          <PlanningDropZone className="border-b border-border bg-muted px-3 py-2" disabled={busy}
+        return <section key={week.week} className="flex h-full min-h-0 w-[min(330px,100cqw)] shrink-0 flex-col overflow-hidden rounded-[3px] border border-border bg-card">
+          <PlanningDropZone className="shrink-0 border-b border-border bg-muted px-3 py-2" disabled={busy}
             onAdd={id => onAdd(id, dropDate)} onMove={id => onMove(id, dropDate)}>
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -77,7 +77,7 @@ export function ScheduleBoard({ weeks, today, requirements, calendarDays, placem
               {t('planning.capacityConflict', { minutes: formatMinutes(week.conflict_minutes) })}
             </p>}
           </PlanningDropZone>
-          <div className="flex flex-col divide-y divide-border/70">
+          <div className="flex min-h-0 flex-1 flex-col divide-y divide-border/70 overflow-y-auto">
             {week.days.map(day => <ScheduleDayCell key={day.day} {...{ day, today, requirements, busy, onAdd, onMove }}
               calendar={calendarByDay.get(day.day)} placedId={placement?.day === day.day ? placement.requirementId : undefined} placedLink={placedLink} />)}
           </div>
@@ -103,40 +103,43 @@ function ScheduleDayCell({ day, today, calendar, requirements, busy, placedId, p
   const isPast = date < today
   const isToday = date === today
   const fullDayLeave = Boolean(calendar?.leave && calendar.base_capacity_minutes > 0 && calendar.capacity_minutes === 0)
-  return <PlanningDropZone date={date} className={cn('min-h-[88px] px-2.5 py-2',
+  // Use the content as the flex minimum; keep the empty-day floor inside it.
+  return <PlanningDropZone date={date} className={cn('min-h-min flex-1',
     isToday ? 'bg-primary-soft/45 ring-1 ring-inset ring-primary/35' : day.capacity === 0 && 'bg-muted/25')}
     disabled={busy} onAdd={id => onAdd(id, date)} onMove={id => onMove(id, date)}>
-    <div className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.72rem]">
-      <time dateTime={date} aria-current={isToday ? 'date' : undefined} className="flex items-center gap-1.5">
-        <span className="font-semibold text-heading">{weekdayLabel(date, locale)}</span>
-        <span className="text-muted-foreground">{formatIsoDay(date, locale)}</span>
-        {isToday && <span className="rounded bg-primary-soft px-1 py-0.5 text-[0.65rem] font-semibold text-primary">
-          {t('planning.businessToday')}
-        </span>}
-      </time>
-      <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-        {calendar?.kind && <span title={calendar.name ?? undefined}
-          className={cn('rounded px-1 py-0.5 text-[0.65rem] font-semibold', calendar.kind === 'workday' ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
-          {t(`planning.calendar.${calendar.kind}`)}
-        </span>}
-        {calendar?.leave && <span className="rounded bg-info-soft px-1 py-0.5 text-[0.65rem] font-semibold text-info" title={calendar.leave.name ?? undefined}>
-          {fullDayLeave ? t('planning.leaveFullDay') : t('planning.leaveMinutesBadge', { minutes: calendar.leave.minutes })}
-        </span>}
-        <span className="font-mono tabular-nums text-muted-foreground">{day.allocated}/{day.capacity}m</span>
-        {day.conflict_minutes > 0 && <span className="rounded bg-warning-soft px-1 py-0.5 text-[0.65rem] font-semibold text-warning">
-          {t('planning.capacityConflict', { minutes: formatMinutes(day.conflict_minutes) })}
-        </span>}
+    <div className="min-h-[88px] px-2.5 py-2">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[0.72rem]">
+        <time dateTime={date} aria-current={isToday ? 'date' : undefined} className="flex items-center gap-1.5">
+          <span className="font-semibold text-heading">{weekdayLabel(date, locale)}</span>
+          <span className="text-muted-foreground">{formatIsoDay(date, locale)}</span>
+          {isToday && <span className="rounded bg-primary-soft px-1 py-0.5 text-[0.65rem] font-semibold text-primary">
+            {t('planning.businessToday')}
+          </span>}
+        </time>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          {calendar?.kind && <span title={calendar.name ?? undefined}
+            className={cn('rounded px-1 py-0.5 text-[0.65rem] font-semibold', calendar.kind === 'workday' ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning')}>
+            {t(`planning.calendar.${calendar.kind}`)}
+          </span>}
+          {calendar?.leave && <span className="rounded bg-info-soft px-1 py-0.5 text-[0.65rem] font-semibold text-info" title={calendar.leave.name ?? undefined}>
+            {fullDayLeave ? t('planning.leaveFullDay') : t('planning.leaveMinutesBadge', { minutes: calendar.leave.minutes })}
+          </span>}
+          <span className="font-mono tabular-nums text-muted-foreground">{day.allocated}/{day.capacity}m</span>
+          {day.conflict_minutes > 0 && <span className="rounded bg-warning-soft px-1 py-0.5 text-[0.65rem] font-semibold text-warning">
+            {t('planning.capacityConflict', { minutes: formatMinutes(day.conflict_minutes) })}
+          </span>}
+        </div>
       </div>
+      {day.allocations.length ? <ul className="flex flex-col gap-1.5">
+        {day.allocations.map(allocation => <li key={allocation.requirement_id}>
+          <ScheduledRequirementCard allocation={allocation} requirement={requirements.get(allocation.requirement_id)}
+            linkRef={allocation.requirement_id === placedId ? placedLink : undefined} />
+        </li>)}
+      </ul> : <p className="py-2 text-center text-[0.7rem] text-muted-foreground">
+        {isPast ? t('planning.dayPast') : fullDayLeave ? (calendar?.leave?.name ?? t('planning.leaveFullDay'))
+          : day.capacity === 0 ? (calendar?.name ?? t('planning.noDayCapacity')) : t('planning.dayEmpty')}
+      </p>}
     </div>
-    {day.allocations.length ? <ul className="flex flex-col gap-1.5">
-      {day.allocations.map(allocation => <li key={allocation.requirement_id}>
-        <ScheduledRequirementCard allocation={allocation} requirement={requirements.get(allocation.requirement_id)}
-          linkRef={allocation.requirement_id === placedId ? placedLink : undefined} />
-      </li>)}
-    </ul> : <p className="py-2 text-center text-[0.7rem] text-muted-foreground">
-      {isPast ? t('planning.dayPast') : fullDayLeave ? (calendar?.leave?.name ?? t('planning.leaveFullDay'))
-        : day.capacity === 0 ? (calendar?.name ?? t('planning.noDayCapacity')) : t('planning.dayEmpty')}
-    </p>}
   </PlanningDropZone>
 }
 
