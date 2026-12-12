@@ -87,7 +87,7 @@ try {
   const title = (id) => id === active ? 'Resolved login' : id === archived ? 'Archived login' : id
   const detail = (id) => ({
     id, title: title(id), description: `Body for ${id}`,
-    parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', documents: [],
+    parent_id: null, child_count: 0, priority: 3, status: 'backlog', documents: [],
     status_sequence: 1,
     tracking: { kind: 'leaf', as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z', effective_minutes: 0, estimate: null },
     archived_at: id === archived ? '2026-10-01T00:00:00Z' : null,
@@ -126,7 +126,7 @@ try {
       assert.equal(request.method(), 'GET', `Unexpected write: ${path}`)
       reads.push(path)
       const [, , id, detailSection] = path.split('/')
-      if (path.startsWith('/requirements/') && detailSection === 'status-log') return route.fulfill({ json: { data: { requirement_id: id, status: 'waiting_analysis', status_sequence: 1, as_of: '2026-10-01T00:00:00Z', effective_minutes: 0, entries: [] } } })
+      if (path.startsWith('/requirements/') && detailSection === 'status-log') return route.fulfill({ json: { data: { requirement_id: id, status: 'backlog', status_sequence: 1, as_of: '2026-10-01T00:00:00Z', effective_minutes: 0, entries: [] } } })
       if (path.startsWith('/requirements/')) {
         if (id === 'gone') return route.fulfill({ status: 404, json: { error: 'not_found', message: 'Requirement not found' } })
         return route.fulfill({ json: { data: detail(id) } })

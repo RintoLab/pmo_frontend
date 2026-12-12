@@ -1,4 +1,5 @@
 import { useContext, useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import { CalendarX2 } from 'lucide-react'
 import { listRequirementLabels, searchRequirements } from '@/api/requirements'
 import { formatPriority } from '@/components/board/format'
@@ -45,7 +46,7 @@ export function BacklogPanel({ params, change, requirements, loading, error, rel
     for (const item of typeof value === 'string' ? [value] : value) if (item) next.append(key, item)
     change(next)
   }
-  const groups = useMemo(() => planningRequirementGroups(requirements), [requirements])
+  const { eligible: groups, blocked } = useMemo(() => planningRequirementGroups(requirements), [requirements])
   const groupIndex = useMemo(() => {
     const byId = new Map<string, PlanningRequirementGroup>()
     function visit(group: PlanningRequirementGroup) { byId.set(group.requirement.id, group); group.children.forEach(visit) }
@@ -59,6 +60,7 @@ export function BacklogPanel({ params, change, requirements, loading, error, rel
     const group = groupIndex.get(id)
     return group ? [group] : []
   }) : groups
+  const visibleBlocked = filtered ? blocked.filter(row => ids?.includes(row.id)) : blocked
   const pendingLeaves = groups.reduce((sum, group) => sum + group.pendingCount, 0)
   const failure = error || (filtered && matches.error?.summary)
   return <aside aria-label="Backlog" className="min-w-0">
@@ -86,6 +88,12 @@ export function BacklogPanel({ params, change, requirements, loading, error, rel
               {t(filtered ? 'planning.noMatches' : 'planning.backlogEmpty')}
             </div>}
         </PlanningDropZone>
+        {visibleBlocked.length > 0 ? <section className="border-t p-2">
+          <h3>{t('requirements.lifecycle.closedAncestor')}</h3>
+          <ul>{visibleBlocked.map(row => <li key={row.id} data-blocked-requirement-id={row.id}>
+            <Link to={`/requirements/${encodeURIComponent(row.id)}`}>{row.title}</Link>
+          </li>)}</ul>
+        </section> : null}
       </>}
   </aside>
 }

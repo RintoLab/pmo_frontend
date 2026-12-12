@@ -12,8 +12,8 @@ describe('requirement resource queries', () => {
   it('requests matches across all levels; ordinary conditions remain independent of the label group', async () => {
     const fetcher = reply({ data: [] })
     for (const match of ['any', 'all'] as const) {
-      await searchRequirements({ name: ' literal% ', priority: 2, status: 'executing', labelIds: ['a', 'b'], match }, 'priority')
-      expect(fetcher).toHaveBeenLastCalledWith(`/api/v1/requirements?parent_id=all&sort=priority&name=literal%25&priority=2&status=executing&label_ids=a%2Cb&label_match=${match}`, expect.objectContaining({ method: 'GET' }))
+      await searchRequirements({ name: ' literal% ', priority: 2, status: 'in_progress', labelIds: ['a', 'b'], match }, 'priority')
+      expect(fetcher).toHaveBeenLastCalledWith(`/api/v1/requirements?parent_id=all&sort=priority&name=literal%25&priority=2&status=in_progress&label_ids=a%2Cb&label_match=${match}`, expect.objectContaining({ method: 'GET' }))
     }
     await searchRequirements({ name: '', labelIds: [], match: 'all' }, 'updated')
     expect(fetcher).toHaveBeenLastCalledWith('/api/v1/requirements?parent_id=all&sort=updated', expect.anything())

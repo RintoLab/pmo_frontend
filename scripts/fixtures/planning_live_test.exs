@@ -24,8 +24,8 @@ defmodule RintoPMOWeb.PlanningClientTest do
     actual = create.(%{title: "Review actual time"})
     [created] = Lifecycle.entries(actual.id)
     retime(created.id, 0)
-    transition(actual, owner, 1, :analyzing, 0)
-    transition(actual, owner, 2, :waiting_execution, 200)
+    transition(actual, owner, 1, :in_design, 0)
+    transition(actual, owner, 2, :todo, 200)
     estimate(actual, 90, 90, 90)
     estimate(actual, 10, 10, 10)
 
@@ -39,7 +39,7 @@ defmodule RintoPMOWeb.PlanningClientTest do
     closed = create.(%{title: "Closed branch", parent_id: parent.id})
     hidden = create.(%{title: "Hidden leaf", parent_id: closed.id})
     estimate(hidden, 20, 20, 20)
-    Repo.update!(Ecto.Changeset.change(closed, status: :completed))
+    transition(closed, owner, 1, :done, 0)
 
     zero = create.(%{title: "Zero estimate"})
 
@@ -131,53 +131,34 @@ defmodule RintoPMOWeb.PlanningClientTest do
     refute Repo.exists?(Task)
   end
 
-  test "v1.1 closure clears subtree dates; a legal reopen returns to Backlog", %{
-    current_actor: owner
-  } do
-    create = create_fixture(owner)
-    parent = create.(%{title: "Closing branch"})
-    a = estimated_leaf(create, "Closing leaf A", 15, %{parent_id: parent.id})
-    b = estimated_leaf(create, "Closing leaf B", 20, %{parent_id: parent.id})
-    reopenable = estimated_leaf(create, "Reopenable leaf", 10)
-    outside = estimated_leaf(create, "Unrelated scheduled leaf", 30)
-    day = Calendar.planning_today() |> Calendar.monday_of() |> Date.add(2)
+  for terminal <- ~w(done cancelled) do
+    test "#{terminal} preserves child capacity; leaf reopen does not restore it", %{
+      current_actor: owner
+    } do
+      create = create_fixture(owner)
+      parent = create.(%{title: "Closing branch"})
+      child = estimated_leaf(create, "Wednesday leaf", 90, %{parent_id: parent.id})
+      reopenable = estimated_leaf(create, "Reopenable leaf", 10)
+      outside = estimated_leaf(create, "Unrelated scheduled leaf", 30)
+      day = Calendar.planning_today() |> Calendar.monday_of() |> Date.add(2)
 
-    for {status, sequence} <-
-          Enum.with_index(
-            [:analyzing, :waiting_execution, :executing, :waiting_acceptance, :accepting],
-            1
-          ) do
-      attrs = %{
-        "command_id" => Ecto.UUID.generate(),
-        "expected_sequence" => sequence,
-        "to_status" => to_string(status)
-      }
+      schedule(parent, day)
+      for r <- [reopenable, outside], do: schedule(r, Date.add(day, 1))
+      blocked = estimated_leaf(create, "Not yet allocated", 15, %{parent_id: parent.id})
 
-      attrs =
-        if status == :waiting_acceptance,
-          do:
-            Map.put(attrs, "review_evidence", %{
-              "issue_id" => Ecto.UUID.generate(),
-              "evidence" => "Fixture review"
-            }),
-          else: attrs
+      run_browser("check-planning-v11-live", [
+        "closure",
+        Date.to_iso8601(day),
+        unquote(terminal),
+        parent.id,
+        child.id,
+        reopenable.id,
+        outside.id,
+        blocked.id
+      ])
 
-      assert {:ok, _} = Lifecycle.transition(reopenable.id, owner, :rest, attrs)
+      refute Repo.exists?(Task)
     end
-
-    for r <- [parent, reopenable, outside], do: schedule(r, day)
-
-    run_browser("check-planning-v11-live", [
-      "closure",
-      Date.to_iso8601(day),
-      parent.id,
-      a.id,
-      b.id,
-      reopenable.id,
-      outside.id
-    ])
-
-    refute Repo.exists?(Task)
   end
 
   test "v1.2.2 browsers share the business date; explicit dates and stable allocations do not move",

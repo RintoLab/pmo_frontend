@@ -17,11 +17,13 @@ export function planningRequirementGroups(requirements: readonly PlanningRequire
     siblings.push(requirement)
     children.set(requirement.parent_id, siblings)
   }
-  function visit(requirement: PlanningRequirement): PlanningRequirementGroup | null {
-    if (requirement.archived_at || !isOpenRequirement(requirement.status)) return null
-
+  const blocked: PlanningRequirement[] = []
+  function visit(requirement: PlanningRequirement, closedAbove: boolean): PlanningRequirementGroup | null {
+    if (requirement.archived_at) return null
+    const open = isOpenRequirement(requirement.status)
     const candidates = children.get(requirement.id) ?? []
-    const nested = candidates.map(visit).filter(group => group !== null)
+    const nested = candidates.map(child => visit(child, closedAbove || !open)).filter(group => group !== null)
+    if (!open) return null
     if (requirement.child_count || candidates.length || requirement.tracking.kind !== 'leaf') {
       if (!nested.length) return null
       return {
@@ -32,6 +34,7 @@ export function planningRequirementGroups(requirements: readonly PlanningRequire
       }
     }
     if (requirement.planned_start_on !== null) return null
+    if (closedAbove) { blocked.push(requirement); return null }
     return {
       requirement, children: [], pendingCount: 1,
       estimatedMinutes: requirement.tracking.estimate?.expected ?? 0,
@@ -39,5 +42,6 @@ export function planningRequirementGroups(requirements: readonly PlanningRequire
     }
   }
   // A missing ancestor is not an independent root, even if search would match the child.
-  return (children.get(null) ?? []).map(visit).filter(group => group !== null)
+  const eligible = (children.get(null) ?? []).map(root => visit(root, false)).filter(group => group !== null)
+  return { eligible, blocked }
 }

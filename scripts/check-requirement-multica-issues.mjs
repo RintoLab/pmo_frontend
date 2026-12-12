@@ -55,7 +55,7 @@ const detail = {
   description: '需求说明与已有文档、子需求、任务继续独立展示。', parent_id: null, child_count: 0,
   status_sequence: 1,
   tracking: { kind: 'leaf', effective_minutes: 0, estimate: null, as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z' },
-  priority: 3, status: 'waiting_analysis', stage: null, documents: [], archived_at: null,
+  priority: 3, status: 'backlog', stage: null, documents: [], archived_at: null,
   inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
     estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },

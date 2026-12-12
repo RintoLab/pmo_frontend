@@ -1,6 +1,6 @@
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
-import { requirementStatuses, requirementDifficulties, requirementComplexities, type RequirementSavedEstimate, type RequirementLeafEstimate, type RequirementStatusEntry, type RequirementStatusLog,
+import { requirementStatuses, requirementDifficulties, requirementComplexities, maxReportedMinutes, type RequirementSavedEstimate, type RequirementLeafEstimate, type RequirementStatusEntry, type RequirementStatusLog,
   type RequirementTracking, type RequirementAggregateEstimate } from '@/types/requirementLifecycle'
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -14,7 +14,7 @@ const status = (v: unknown) => requirementStatuses.some(s => s === v)
 const every = (v: unknown, check: (item: unknown) => boolean) => Array.isArray(v) && v.every(check)
 
 export function invalidLifecycleResponse(): never {
-  throw new ApiError({ status: 200, code: 'invalid_response', message: translate(getActiveLocale(), 'error.network.invalidJson') })
+  throw new ApiError({ status: 200, code: 'invalid_response', message: translate(getActiveLocale(), 'requirements.lifecycle.refreshVersion') })
 }
 
 export async function readData<T>(response: Promise<unknown>, check: (v: unknown) => v is T) {
@@ -27,8 +27,8 @@ export function isStatusEntry(v: unknown): v is RequirementStatusEntry {
   return record(v) && text(v.id) && text(v.requirement_id) && nullableText(v.actor_id) && version(v.sequence) &&
     (v.from_status === null || status(v.from_status)) && status(v.to_status) &&
     text(v.occurred_at) && nullableText(v.command_id) && typeof v.leaf_at_transition === 'boolean' &&
-    ['rest', 'mcp', 'internal', 'multica_review_pass'].some(s => s === v.source) &&
-    (v.review_evidence === null || (record(v.review_evidence) && text(v.review_evidence.issue_id) && text(v.review_evidence.evidence)))
+    ['rest', 'mcp', 'internal'].some(s => s === v.source) && !('review_evidence' in v) &&
+    (v.reported_minutes === null || (count(v.reported_minutes) && v.reported_minutes <= maxReportedMinutes))
 }
 
 export function isStatusLog(v: unknown): v is RequirementStatusLog {
@@ -52,7 +52,7 @@ export function isSavedEstimate(v: unknown): v is RequirementSavedEstimate {
 export function isTracking(v: unknown): v is RequirementTracking {
   if (!record(v) || !text(v.as_of) || !nonnegative(v.effective_minutes)) return false
   if (v.kind === 'leaf') return nullableText(v.status_since) && (v.estimate === null || isLeafEstimate(v.estimate))
-  return v.kind === 'aggregate' && count(v.total_leaves) && count(v.completed_leaves) && count(v.cancelled_leaves) &&
+  return v.kind === 'aggregate' && count(v.total_leaves) && count(v.completed_leaves) && !('failed_leaves' in v) && count(v.cancelled_leaves) &&
     count(v.missing_estimates) && (v.estimate === null || (isTimeEstimate(v.estimate) && !('difficulty' in v.estimate)))
 }
 

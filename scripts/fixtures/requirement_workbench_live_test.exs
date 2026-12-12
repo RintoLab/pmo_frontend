@@ -130,7 +130,7 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     start = DateTime.add(DateTime.utc_now(), -180, :minute)
 
     # Script only the fixture clock. The real tracking read computes the 107 effective minutes.
-    for {sequence, status, minute} <- [{1, "analyzing", 0}, {2, "waiting_execution", 107}] do
+    for {sequence, status, minute} <- [{1, "in_design", 0}, {2, "todo", 107}] do
       known
       |> transition.(sequence, status)
       |> then(&Repo.get!(StatusEntry, &1))
@@ -163,11 +163,10 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
 
         a = create.(%{parent_id: intermediate, title: "A · 已用 60 分"})
         b = create.(%{parent_id: rollup, title: "B · 预估 40 分"})
-        # Both cases have the same future cutoff. The accepting interval is initially zero;
-        # the real completion command uses the same monotonic timestamp without advancing it.
+        # Both cases have the same future cutoff; completion preserves the 60 elapsed minutes.
         for {status, sequence} <-
               Enum.with_index(
-                ~w(analyzing waiting_execution executing waiting_acceptance accepting),
+                ~w(in_design in_progress),
                 1
               ) do
           command = %{
@@ -175,15 +174,6 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
             expected_sequence: sequence,
             to_status: status
           }
-
-          command =
-            if status == "waiting_acceptance",
-              do:
-                Map.put(command, :review_evidence, %{
-                  issue_id: Ecto.UUID.generate(),
-                  evidence: "Fixture whole-item review"
-                }),
-              else: command
 
           entry_id =
             rest
@@ -251,8 +241,9 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     assert %{
              "data" => %{
                "description" => "Updated through the v14 page and persisted.",
-               "status" => "analyzing",
-               "status_sequence" => 2
+               "status" => "todo",
+               "status_sequence" => 3,
+               "tracking" => %{"effective_minutes" => 25.0}
              }
            } = rest |> get("/api/v1/requirements/#{leaf}") |> json_response(200)
   end

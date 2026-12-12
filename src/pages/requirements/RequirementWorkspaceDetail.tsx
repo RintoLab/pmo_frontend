@@ -13,7 +13,7 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ResourceLabels } from '@/components/labels/ResourceLabels'
-import { isOpenRequirement, type RequirementStatusLog } from '@/types/requirementLifecycle'
+import { isOpenRequirement, isTimedRequirement, type RequirementStatusLog } from '@/types/requirementLifecycle'
 import type { RequirementDetail } from '@/types/requirements'
 import { documentTitle } from '@/types/docs'
 import type { OpenRequirement } from './requirementWorkspaceLocation'
@@ -79,7 +79,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
     </button>
   }
   const childRows = children.status === 'success' ? children.data : null
-  const childProgress = childRows?.length ? `${childRows.filter(child => child.status === 'completed').length} / ${childRows.length}` : undefined
+  const childProgress = childRows?.length ? `${childRows.filter(child => child.status === 'done').length} / ${childRows.length}` : undefined
   const ancestor = parent.data
   return <>
     <WorkbenchLocation current={label} rootLabel={t('requirements.title')} onWorkspaceSelect={onBack} ancestors={[
@@ -165,6 +165,7 @@ function RequirementBudgetSummary({ requirement, onUnestimated }: { requirement:
       <span className="sr-only">{t(missing > 0 && expected != null ? 'requirements.workbench.partialTime' : 'requirements.workbench.time')}</span>
       <RequirementTimeValue requirement={requirement} singleLine />
     </div>
+    {tracking.kind === 'leaf' && isTimedRequirement(requirement.status) ? <p>{t('requirements.lifecycle.includesProvisional')}</p> : null}
     {missing > 0 ? <div className="flex items-center justify-end gap-1">
       {expected != null ? <span className="text-muted-foreground">{t('requirements.workbench.knownSubtotal')}</span> : null}
       <Button size="sm" className="min-h-8 max-[640px]:min-h-11 gap-1 px-1 text-warning hover:text-warning" variant="ghost"
@@ -202,7 +203,7 @@ function UnestimatedLeaves({ requirement, onOpen }: { requirement: RequirementDe
         reachable.add(row.id)
         pending.push(row.id)
       }
-      // v0.18 keeps completed leaves in both the provider's missing count and this drill-down.
+      // Open and Done leaves share the budget and missing-estimate population.
       const leaves = all.filter((row) => row.id !== requirement.id && reachable.has(row.id) && row.tracking.kind === 'leaf' && row.status !== 'cancelled' && row.tracking.estimate === null)
       return leaves.length ? <ul className="divide-y divide-border">{leaves.map((row) => <li key={row.id} className="flex items-center justify-between gap-2 py-1">
         <div className="flex min-w-0 flex-wrap items-center">

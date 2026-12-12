@@ -2,7 +2,9 @@ import { isOpenRequirement } from '@/types/requirementLifecycle'
 import { useState } from 'react'
 import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { ClipboardList, GitBranch, Plus } from 'lucide-react'
-import { createRequirement } from '@/api/requirements'
+import { requirementAncestry } from '@/lib/requirementAncestry'
+import { useAsync } from '@/hooks/useAsync'
+import { createRequirement, listRequirements } from '@/api/requirements'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
@@ -26,7 +28,13 @@ export function RequirementsTabContent({ parent, onOpen, query }: TabProps & { q
   const cards = useRequirementCards()
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
-  const canCreate = !parent || (!parent.archived_at && isOpenRequirement(parent.status))
+  const needsAncestors = !!parent?.parent_id && !parent.archived_at && isOpenRequirement(parent.status)
+  const ancestry = useAsync(async signal => needsAncestors
+    ? new Map((await listRequirements(signal, 'all')).data.map(row => [row.id, row])) : null,
+    [parent?.id, needsAncestors, cards.revision])
+  const canCreate = !parent || (needsAncestors
+    ? ancestry.status === 'success' && !!ancestry.data && requirementAncestry(parent, ancestry.data) === 'open'
+    : !parent.archived_at && !parent.parent_id && isOpenRequirement(parent.status))
   const newLabel = t(parent ? 'requirements.children.new' : 'requirements.new')
   const createButton = canCreate ? <Button size={parent ? 'sm' : 'md'} variant={parent ? 'ghost' : 'primary'} className={parent ? undefined : 'text-sm font-medium'} onClick={() => setCreating(true)}><Plus aria-hidden className={parent ? 'size-3.5' : 'size-4'} />{newLabel}</Button> : undefined
 
@@ -39,6 +47,8 @@ export function RequirementsTabContent({ parent, onOpen, query }: TabProps & { q
         </div>
         {createButton}
       </div>
+      {parent && !canCreate && !parent.archived_at ? <p className="text-sm">{t('requirements.lifecycle.childrenNeedOpen')}</p> : null}
+      {ancestry.error ? <Alert variant="error">{ancestry.error.summary}<Button onClick={() => void ancestry.reload()}>{t('common.retry')}</Button></Alert> : null}
       {query.error ? <Alert variant="error" title={t('common.loadFailed')}>
         {query.error.summary}
         <div className="mt-2"><Button size="sm" onClick={() => void query.reload()}>{t('common.retry')}</Button></div>
@@ -52,7 +62,7 @@ export function RequirementsTabContent({ parent, onOpen, query }: TabProps & { q
         </div>
       </div> : null}
       {query.data && query.data.length > 0 ? <RequirementList items={query.data} compact={Boolean(parent)} soft={!parent} onOpen={onOpen} /> : null}
-      <Modal open={creating} title={newLabel} onClose={() => !busy && setCreating(false)}>
+      <Modal open={creating && canCreate} title={newLabel} onClose={() => !busy && setCreating(false)}>
         {parent ? <p className="mb-4 flex items-center gap-2 text-[0.82rem] text-muted-foreground"><GitBranch aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{parent.title}</span></p> : null}
         {creating ? <RequirementForm
           creating
@@ -60,6 +70,7 @@ export function RequirementsTabContent({ parent, onOpen, query }: TabProps & { q
           onBusyChange={setBusy}
           onCancel={() => setCreating(false)}
           onSubmit={async (input) => {
+            if (!canCreate) return
             const { data } = await createRequirement({ ...input, ...(parent ? { parent_id: parent.id } : {}) })
             setCreating(false)
             cards.changed()

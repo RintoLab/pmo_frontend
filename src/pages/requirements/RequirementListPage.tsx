@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
 import { TASK_PRIORITIES } from '@/types/tasks'
 import { formatPriority } from '@/components/board/format'
@@ -24,7 +24,7 @@ import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { RequirementWorkbenchTree } from './RequirementWorkbenchTree'
 import type { OpenRequirement } from './requirementWorkspaceLocation'
 
-import { requirementStatuses as statuses } from '@/types/requirementLifecycle'
+import { isLegacyRequirementStatus, requirementStatuses as statuses } from '@/types/requirementLifecycle'
 
 function FilterRow({ label, children }: { label: string; children: ReactNode }) {
   return <div className="grid grid-cols-[3.3rem_minmax(0,1fr)] items-center gap-2 text-xs [&_[data-slot=select]>span]:whitespace-normal"><span>{label}</span>{children}</div>
@@ -42,7 +42,24 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
   useLayoutEffect(() => {
     if (workbench?.active) latestWorkbenchSearch.current = workbench.search
   }, [workbench?.active, workbench?.search])
-  const status = statuses.find((value) => value === searchParams.get('status')) ?? ''
+  const requestedStatus = searchParams.get('status')
+  const status = statuses.find(value => value === requestedStatus) ?? ''
+  const location = useLocation()
+  const navigate = useNavigate()
+  const active = !workbench || workbench.active
+  // The list stays mounted behind a detail route. Never normalize the detail URL.
+  useEffect(() => {
+    if (!active || !requestedStatus || !isLegacyRequirementStatus(requestedStatus)) return
+    const params = new URLSearchParams(location.search)
+    if (params.get('status') !== requestedStatus) return
+    params.delete('status')
+    void navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, {
+      replace: true, state: { ...location.state, removedRequirementStatus: requestedStatus },
+    })
+  }, [active, location, navigate, requestedStatus])
+  const removedStatus = location.state?.removedRequirementStatus
+  const legacyNotice = active && !requestedStatus && isLegacyRequirementStatus(removedStatus)
+    ? <Alert>{t('requirements.lifecycle.legacyFilter', { status: removedStatus })}</Alert> : null
   const priority = useAll ? TASK_PRIORITIES.find((p) => String(p) === searchParams.get('priority')) : undefined
   const titleQuery = searchParams.get('q') ?? ''
   const [sort, setSort] = useState(loadRequirementSort)
@@ -143,6 +160,7 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
         if (next) { setSort(next); saveRequirementSort(next) }
       }} options={requirementSortOptions.map((value) => ({ value, label: t(`requirements.list.sort.${value}`) }))} /></FilterRow>
     </div></WorkbenchPanel> : null}
+    {workbench.active ? legacyNotice : null}
     <RequirementWorkbenchTree rows={visible} all={treeRows} filtered={filtered} onOpen={workbench.openRequirement}
       actions={<Button variant="primary" size="sm" onClick={openCreate}><Plus aria-hidden className="size-3.5" />{t('requirements.new')}</Button>} />
     {workbench.active ? createModal : null}
@@ -164,6 +182,7 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
     </div> : <PageHeader title={t('requirements.title')} description={t('requirements.list.description')} actions={
       <Button variant="primary" onClick={openCreate}><Plus aria-hidden className="size-4" />{t('requirements.new')}</Button>
     } />}
+    {legacyNotice}
     <div role="group" aria-label={t('requirements.list.filters')} className="flex flex-wrap items-center gap-2">
       <Select aria-label={t('requirements.list.status')} className="min-w-0 flex-1 rounded-full border-border/75 bg-card/60 px-3 py-2 text-xs text-muted-foreground sm:w-auto sm:max-w-48 sm:flex-none" value={status} onValueChange={(value) => updateFilters(value)} options={[
         { value: '', label: t('requirements.list.allStatuses') },

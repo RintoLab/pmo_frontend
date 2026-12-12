@@ -69,15 +69,15 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
     start = DateTime.add(DateTime.utc_now(), 1, :day)
 
     steps = [
-      {0, "analyzing"},
-      {15, "waiting_execution"},
-      {15, "executing"},
-      {75, "waiting_acceptance"},
-      {1500, "accepting"},
-      {1520, "executing"},
-      {1550, "waiting_acceptance"},
-      {1550, "accepting"},
-      {1560, "completed"}
+      {0, "in_design"},
+      {15, "todo"},
+      {15, "in_progress"},
+      {75, "todo"},
+      {1500, "in_design"},
+      {1520, "in_progress"},
+      {1550, "todo"},
+      {1550, "in_design"},
+      {1560, "done"}
     ]
 
     before_completion =
@@ -89,27 +89,18 @@ defmodule RintoPMOWeb.RequirementLifecycleClientTest do
           to_status: status
         }
 
-        attrs =
-          if status == "waiting_acceptance",
-            do:
-              Map.put(attrs, :review_evidence, %{
-                issue_id: Ecto.UUID.generate(),
-                evidence: "Whole CSV requirement reviewed at fixture revision 1"
-              }),
-            else: attrs
-
         entry = rest |> post(path <> "/transitions", attrs) |> json_response(200)
 
         Repo.get!(StatusEntry, entry["data"]["id"])
         |> Ecto.Changeset.change(occurred_at: DateTime.add(start, minute, :minute))
         |> Repo.update!()
 
-        if status == "waiting_execution", do: write_estimates.(), else: saved_estimate
+        if sequence == 2, do: write_estimates.(), else: saved_estimate
       end)
 
     assert %{"expected" => 65} = before_completion
     completed = read_detail.()
-    assert completed["status"] == "completed"
+    assert completed["status"] == "done"
     assert completed["tracking"]["estimate"] == before_completion
     assert completed["tracking"]["effective_minutes"] == 135
 
