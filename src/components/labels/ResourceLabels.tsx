@@ -44,7 +44,7 @@ function Editor(props: Props) {
     })}
   </div>
 
-  return <section aria-label={t('labels.title')} className="my-2 space-y-2 break-words text-sm">
+  return <section aria-label={t('labels.title')} className="my-2 space-y-2 text-sm [overflow-wrap:anywhere]">
     <h3 className="font-semibold">{t('labels.title')}</h3>
     {denied ? <p role="alert">{t('labels.denied')}</p> : <>
       {bindings.error ? <p role="alert">{bindings.error.summary} <Button onClick={bindings.reload}>{t('common.retry')}</Button></p>
@@ -56,7 +56,7 @@ function Editor(props: Props) {
         : bindings.data && !bindings.error && <p className="text-muted-foreground">{t(props.kind === 'documents' ? 'labels.history' : 'labels.closed')}</p>}
       {!open && writable && feedback}
     </>}
-    <Modal open={open} title={t('labels.target', { title: props.title })} onClose={() => setOpen(false)}
+    <Modal open={open} className="[overflow-wrap:anywhere]" title={t('labels.target', { title: props.title })} onClose={() => setOpen(false)}
       onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }}
       footer={<Button onClick={() => setOpen(false)}>{t('common.close')}</Button>}>
       {denied ? <p role="alert">{t('labels.denied')}</p>

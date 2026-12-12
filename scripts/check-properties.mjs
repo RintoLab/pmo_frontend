@@ -346,6 +346,36 @@ try {
   await button('Retry').click()
   await button('Remove Unavailable label').waitFor()
   assert.equal(new URL(page.url()).searchParams.get('label_ids'), filters.join(','))
+  // Legal unbroken names and values must fit the actual scroll containers,
+  // including feedback after the dialog closes and portalled filter options.
+  property.name = 'w'.repeat(128)
+  property.options[0].value = 'j'.repeat(256)
+  const fits = async locator => assert.ok(await locator.evaluate(el => el.scrollWidth <= el.clientWidth))
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.goto(origin + '/requirements/' + reqId)
+    if (width === 390) await button('Show context panel').click()
+    await button('Manage requirement').click()
+    await button('Edit labels').press('Enter')
+    fail = 500
+    await box(property.options[0].value).press('Space')
+    await button('Retry', modal).waitFor()
+    await fits(modal.locator('[data-slot=dialog-body]'))
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.activeElement?.textContent === 'Edit labels')
+    await fits(page.getByRole('region', { name: 'Labels', exact: true }))
+
+    await page.goto(origin + '/documents')
+    if (width === 390) await button('Show context panel').click()
+    await button('Add label').click()
+    await button('Select key').click()
+    const item = page.getByRole('menuitemradio', { name: property.name })
+    await fits(item)
+    assert.ok(await item.evaluate(el => el.offsetWidth <= innerWidth))
+    await item.click()
+    await button('Select value').click()
+    await fits(page.locator('[data-slot=popover-content] ul'))
+  }
   await page.evaluate(() => localStorage.setItem('pmo-locale', 'zh-CN'))
   await page.goto(origin + '/settings/profile')
   await page.getByRole('link', { name: '属性管理', exact: true }).click()

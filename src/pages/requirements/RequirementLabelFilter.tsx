@@ -41,12 +41,12 @@ export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }:
     })}</ul>
     {!ids.length ? <p className="text-xs text-muted-foreground">{t('requirements.labels.unrestricted')}</p> : null}
     {adding ? <div className="space-y-1">
-      <Select aria-label={t('requirements.labels.key')} value={key} placeholder={t('requirements.labels.key')} options={keys.map(v => ({ value: v, label: <span className="uppercase">{v}</span> }))} onValueChange={v => { setKey(v); setValueSearch('') }} />
+      <Select aria-label={t('requirements.labels.key')} value={key} placeholder={t('requirements.labels.key')} options={keys.map(v => ({ value: v, label: <span className="max-w-[var(--radix-dropdown-menu-trigger-width)] uppercase [overflow-wrap:anywhere]">{v}</span> }))} onValueChange={v => { setKey(v); setValueSearch('') }} />
       <Popover open={open && !!key} onOpenChange={next => { setOpen(next); setValueSearch('') }}><PopoverTrigger asChild>
         <Button disabled={!key} size="sm" className="w-full">{t('requirements.labels.value')}</Button>
       </PopoverTrigger><PopoverContent className="w-52 space-y-1 p-2">
         <Input type="search" aria-label={t('requirements.labels.search')} placeholder={t('requirements.labels.search')} value={valueSearch} onChange={e => setValueSearch(e.target.value)} />
-        <ul className="max-h-52 overflow-auto">{values.map(row => <li key={row.id}><button type="button" className="w-full rounded px-2 py-1 text-left uppercase hover:bg-muted" onClick={() => { onIds([...ids, row.id]); closeDraft(); addButton.current?.focus() }}>{row.value}</button></li>)}</ul>
+        <ul className="max-h-52 overflow-auto">{values.map(row => <li key={row.id}><button type="button" className="w-full rounded px-2 py-1 text-left uppercase [overflow-wrap:anywhere] hover:bg-muted" onClick={() => { onIds([...ids, row.id]); closeDraft(); addButton.current?.focus() }}>{row.value}</button></li>)}</ul>
         {!values.length ? <p>{t('requirements.labels.noValues')}</p> : null}
       </PopoverContent></Popover>
       <Button size="sm" variant="ghost" onClick={() => { closeDraft(); addButton.current?.focus() }}>{t('common.cancel')}</Button>
