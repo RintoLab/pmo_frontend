@@ -559,6 +559,89 @@ try {
     await page.keyboard.press('Escape')
   }
   includeOther = false
+  // A directory refresh must update sibling errors, not just the ID that
+  // triggered it. Feedback outside the visible choices is also actionable.
+  for (const mode of ['filtered', 'closed', 'late']) {
+    property.name = 'platform'
+    property.options = [{ ...a, value: 'zebra', position: 0 }, { ...b, value: 'alpha', position: 1 }]
+    bindings.documents = new Set([a.id, b.id])
+    await documentPage()
+    await edit()
+    const start = writes.length
+    const deletes = () => writes.slice(start).map(([method, path]) => {
+      assert.equal(method, 'DELETE')
+      return path.split('/').at(-1)
+    })
+    const delayed = Promise.withResolvers()
+    if (mode === 'late') hold = delayed
+    fail = 500
+    const firstDelete = page.waitForRequest(r => r.method() === 'DELETE')
+    await box('alpha').click()
+    await firstDelete
+    hold = null
+    if (mode !== 'late') await notSaved('alpha')
+
+    property.options = [{ ...b, value: 'zebra', position: 0 }, { ...a, value: 'alpha', position: 1 }]
+    fail = 'delete-kept'
+    const refreshed = page.waitForResponse(r => r.url().endsWith('/api/v1/labels'))
+    await box('zebra').click()
+    await refreshed
+    await notSaved('alpha')
+    if (mode === 'late') {
+      assert.ok(await box('zebra').isDisabled())
+      await text('platform: zebra · Saving…', modal)
+      delayed.resolve()
+    }
+    await notSaved('zebra')
+    assert.ok(await box('alpha').isChecked() && await box('zebra').isChecked())
+    await search.fill('alpha')
+    await notSaved('alpha')
+    assert.equal(await modal.getByRole('checkbox').count(), 1)
+    const hidden = 'platform: zebra · Not saved'
+    await text(hidden, modal)
+    assert.equal(await modal.getByText('platform: alpha · Not saved', { exact: true }).count(), 0)
+    if (mode === 'filtered') await capture('both-filtered')
+    let root = modal
+    if (mode !== 'filtered') {
+      await page.keyboard.press('Escape')
+      root = page.getByRole('region', { name: 'Labels', exact: true })
+      await text('platform: zebra, alpha', root)
+      await text(hidden, root)
+      await text('platform: alpha · Not saved', root)
+      const feedback = root.locator('[aria-live=polite]')
+      assert.deepEqual(await feedback.locator('span.uppercase').allTextContents(), ['platform: zebra', 'platform: alpha'])
+      if (mode === 'closed' && process.env.RINTO268_SCREENSHOTS) await feedback.screenshot({
+        path: join(process.env.RINTO268_SCREENSHOTS, 'both-closed.png'), animations: 'disabled',
+      })
+    }
+    assert.deepEqual(deletes(), [b.id, a.id])
+    const retryB = root.getByText(hidden, { exact: true }).locator('..')
+    await button('Retry', retryB).click()
+    await text('platform: zebra · Saved', root)
+    assert.equal(await root.getByText('platform: alpha · Saved', { exact: true }).count(), 0)
+    assert.deepEqual(deletes(), [b.id, a.id, b.id])
+    assert.deepEqual([...bindings.documents], [a.id])
+    if (mode === 'filtered') {
+      await notSaved('alpha')
+      assert.ok(await box('alpha').isChecked())
+      await page.keyboard.press('Escape')
+    }
+  }
+  // Even when A is unchanged, its read-back can reveal that B moved.
+  property.options = [{ ...a, value: 'zebra', position: 0 }, { ...b, value: 'alpha', position: 1 }]
+  bindings.documents = new Set([a.id, b.id])
+  await documentPage()
+  await edit()
+  fail = 500
+  await box('alpha').click()
+  await notSaved('alpha')
+  property.options[1].value = 'mobile'
+  fail = 'delete-kept'
+  await box('zebra').click()
+  await notSaved('mobile')
+  await page.keyboard.press('Escape')
+  await text('platform: zebra, mobile')
+  await text('platform: mobile · Not saved')
   // A failed first item must remain actionable without scrolling past 63 others.
   property.name = 'channel'
   property.options = Array.from({ length: 64 }, (_, position) => ({
@@ -617,7 +700,7 @@ try {
   await (await leave).dismiss()
   await modal.getByLabel('属性名').waitFor()
   assert.deepEqual(errors, [])
-  console.log('PASS: renamed unbind recovery, unexpected DELETE status, section switching, concurrent catalogue edits, sentinel key, 64-item keyboard retry, raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
+  console.log('PASS: sibling and in-flight retry metadata, renamed unbind recovery, unexpected DELETE status, section switching, concurrent catalogue edits, sentinel key, 64-item keyboard retry, raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
 } catch (error) {
   console.error(errors, reads.slice(-12), (await page?.locator('body').innerText())?.slice(0, 1100))
   throw error

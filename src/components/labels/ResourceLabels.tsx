@@ -71,7 +71,7 @@ function LabelChoice({ row, selected, change, actions }: {
     </label>
     {error && <div className="flex flex-wrap items-center gap-1 text-xs">
       <span id={description} role="alert" className="text-destructive">{t(`labels.${error.phase}`)}</span>
-      <Recovery change={error} actions={actions} beforeRetry={() => input.current?.focus()} />
+      <Recovery change={{ ...error, label: row }} actions={actions} beforeRetry={() => input.current?.focus()} />
     </div>}
   </div>
 }
@@ -88,14 +88,15 @@ function Editor(props: Props) {
   const selected = new Map(bindings.data?.map(row => [row.id, row]))
   // Keep feedback for closed dialogs, filtered-out rows and missing IDs.
   const visible = new Set(matches.map(row => row.id))
+  const feedbackRows = Object.values(changes).map(({ label }) => selected.get(label.id) ?? label)
   const feedback = <div aria-live="polite" className="space-y-1 text-xs">
-    {Object.values(changes).map(change => {
-      if (open && actionable(change) && visible.has(change.label.id) && !catalogue.error) return null
+    {orderedLabels(feedbackRows, locale).map(label => {
+      const change = changes[label.id]
+      if (open && actionable(change) && visible.has(label.id) && !catalogue.error) return null
       const { phase } = change
-      const label = selected.get(change.label.id) ?? change.label
       return <div key={label.id} className="flex flex-wrap items-center gap-1">
         <span><span className="uppercase">{label.name}: {label.value}</span> · {t(`labels.${phase}`)}</span>
-        <Recovery change={change} actions={state} />
+        <Recovery change={{ ...change, label }} actions={state} />
       </div>
     })}
   </div>

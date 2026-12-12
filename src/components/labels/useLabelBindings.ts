@@ -27,6 +27,14 @@ function sameDefinition(a: Label, b: Label | undefined) {
     a.value === b.value && a.position === b.position
 }
 
+// A read-back may expose a renamed sibling even when the requested ID hasn't
+// changed. Compare all bound definitions, not the set of selected IDs.
+function groupMatches(propertyId: string, rows: Label[], directory: Label[] | null) {
+  if (!directory) return false
+  const group = new Map(directory.filter(row => row.property_id === propertyId).map(row => [row.id, row]))
+  return rows.every(row => row.property_id !== propertyId || sameDefinition(row, group.get(row.id)))
+}
+
 function forbidden(err: unknown) {
   return err instanceof ApiError && (err.status === 401 || err.status === 403)
 }
@@ -69,13 +77,31 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
     showEditor(next)
   }
 
-  function mark(change: Change, phase: Phase) {
-    setChanges(prev => ({ ...prev, [change.label.id]: { ...change, phase } }))
+  function mark(change: Change, phase: Phase, definition?: Label) {
+    const id = change.label.id
+    setChanges(prev => {
+      // A sibling may have refreshed our definition while this request was
+      // pending. A late error or empty DELETE response carries no newer label.
+      const label = definition ?? prev[id]?.label ?? change.label
+      return { ...prev, [id]: { ...change, label, phase } }
+    })
+  }
+
+  function applyDirectory(directory: Label[]) {
+    const byId = new Map(directory.map(row => [row.id, row]))
+    catalogue.replaceData(directory)
+    // The directory is authoritative for metadata, never for membership.
+    // Preserve each ID's current selection, pending operation and retry intent.
+    bindings.updateData(prev => prev.map(row => byId.get(row.id) ?? row))
+    setChanges(prev => Object.fromEntries(Object.entries(prev).map(([id, change]) => {
+      const label = byId.get(id)
+      return [id, label ? { ...change, label } : change]
+    })))
   }
 
   function confirm(change: Change, current: Label | null) {
     bindings.updateData(rows => [...rows.filter(row => row.id !== change.label.id), ...(current ? [current] : [])])
-    mark({ ...change, label: current ?? change.label }, 'saved')
+    mark(change, 'saved', current ?? undefined)
     // Invalidate reads even if this editor unmounted during the request.
     labelsChanged()
   }
@@ -96,7 +122,7 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
         if (resource.value !== 'editable') return setPermission(resource.value)
         if (directory.status === 'rejected') throw directory.reason
         choices = directory.value
-        catalogue.replaceData(directory.value)
+        applyDirectory(directory.value)
       }
       const rows = await boundLabels(target, signal)
       const current = rows.find(row => row.id === change.label.id)
@@ -112,16 +138,15 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
         // A failed DELETE may still be bound under a different name or position.
         // Refresh the whole directory before retry: another ID may now have the
         // original spelling. A failed refresh stays check-only across reopens.
-        if (current && (change.refreshDirectory || !sameDefinition(current, choice ?? change.label))) {
+        if (current && (change.refreshDirectory || !groupMatches(current.property_id, rows, choices ?? catalogue.data))) {
           change = { ...change, label: current, refreshDirectory: true }
-          mark(change, 'checking')
+          mark(change, 'checking', current)
           const directory = await labelCatalogue(signal)
-          const refreshed = directory.find(row => row.id === change.label.id)
-          if (!sameDefinition(current, refreshed)) invalidCatalogueResponse()
-          catalogue.replaceData(directory)
+          if (!groupMatches(current.property_id, rows, directory)) invalidCatalogueResponse()
+          applyDirectory(directory)
           mark({ ...change, refreshDirectory: false }, 'failed')
         } else {
-          mark({ ...change, label: choice ?? current ?? change.label }, 'failed')
+          mark(change, 'failed', choice ?? current)
         }
       }
     } catch (err) {
@@ -136,7 +161,7 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
       previous?.phase === 'saving' || previous?.phase === 'checking' ||
       previous?.phase === 'unknown' || previous?.phase === 'unavailable') return
     const change: Change = { label, selected, phase: 'saving' }
-    mark(change, 'saving')
+    mark(change, 'saving', label)
     try {
       const current = await setBound(target, label, selected, AbortSignal.timeout(15000))
       confirm(change, current)
