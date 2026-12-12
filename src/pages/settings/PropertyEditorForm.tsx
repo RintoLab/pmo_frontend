@@ -1,13 +1,23 @@
+import { ArrowDown, ArrowUp, Plus } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { useBeforeUnload, useBlocker } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
 import { changedOptions, isProperty, saveProperty, type PropertyKey } from '@/api/properties'
+import { Alert } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DialogDescription } from '@/components/ui/dialog'
+import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 
 type Row = { key: string; id?: string; value: string }
+
+// The fixed footer can submit while the feedback is outside the scrolling body.
+function revealFeedback(node: HTMLElement | null) {
+  node?.scrollIntoView({ block: 'start' })
+}
 
 function draftRows(base: PropertyKey | null): Row[] {
   return base?.options.map(({ id, value }) => ({ key: id, id, value })) ?? []
@@ -72,37 +82,63 @@ export function PropertyEditorForm({ base, finish, restore }: {
   }
 
   return <Modal open wide title={t(original ? 'properties.edit' : 'properties.create')}
+    className={conflict ? 'sm:max-w-[760px]' : undefined}
+    headerExtra={<DialogDescription>{t('properties.warning')}</DialogDescription>}
     onClose={() => { if (mayLeave()) finish() }}
     onCloseAutoFocus={event => { event.preventDefault(); restore() }}
     footer={<>
-      <Button disabled={busy} onClick={() => { if (mayLeave()) finish() }}>{t('common.cancel')}</Button>
-      <Button form="property-form" type="submit" loading={busy} disabled={!valid || !!conflict || denied}>{t('common.save')}</Button>
+      <Button variant="secondary" disabled={busy} onClick={() => { if (mayLeave()) finish() }}>{t('common.cancel')}</Button>
+      <Button variant="primary" form="property-form" type="submit" loading={busy} disabled={!valid || !!conflict || denied}>{t('common.save')}</Button>
     </>}>
-    <p className="mb-3 text-sm text-muted-foreground">{t('properties.warning')}</p>
-    <div className={conflict ? 'grid gap-4 sm:grid-cols-2' : ''}>
-      <form id="property-form" onSubmit={submit}>
-        <fieldset disabled={busy || denied} className="min-w-0 space-y-3">
-          <label className="block">{t('properties.name')}
+    <div className={conflict ? 'grid items-start gap-4 sm:grid-cols-2' : ''}>
+      <form id="property-form" onSubmit={submit} className="min-w-0 space-y-3.5">
+        {error && (
+          <div ref={revealFeedback}>
+            <Alert variant="error" className="normal-case [overflow-wrap:anywhere]">{error}</Alert>
+          </div>
+        )}
+        <fieldset disabled={busy || denied} className="min-w-0 space-y-3.5">
+          <Field label={t('properties.name')}>
             <Input ref={nameInput} required value={name} onChange={e => setName(e.target.value)} />
-          </label>
-          <p>{t('properties.type')}</p>
-          <h3>{t('properties.options')}</h3>
-          {options.map((row, i) => <div key={row.key} className="flex flex-wrap items-center gap-1">
-            <Input className="min-w-24 flex-1" aria-label={t('properties.row', { n: i + 1 })} required value={row.value}
-              onChange={e => setOptions(options.map(item => item === row ? { ...row, value: e.target.value } : item))} />
-            <Button size="sm" disabled={!i} onClick={() => move(i, i - 1)}>{t('properties.up')}</Button>
-            <Button size="sm" disabled={i === options.length - 1} onClick={() => move(i, i + 1)}>{t('properties.down')}</Button>
-            {!row.id && <Button size="sm" onClick={() => setOptions(options.filter(item => item !== row))}>{t('properties.removeDraft')}</Button>}
-          </div>)}
-          <Button onClick={() => setOptions([...options, { key: 'draft-' + nextRow.current++, value: '' }])}>{t('properties.add')}</Button>
+          </Field>
+          <Badge variant="muted">{t('properties.type')}</Badge>
+          <div className="space-y-2 border-t border-border pt-3">
+            <h3 className="flex items-center gap-2 font-sans text-sm font-semibold">
+              {t('properties.options')} <Badge variant="muted">{options.length}</Badge>
+            </h3>
+            {options.map((row, i) => (
+              <div key={row.key} className={conflict ? 'space-y-1' : 'space-y-1 sm:flex sm:items-center sm:gap-2 sm:space-y-0'}>
+                <Input className="min-w-0 flex-1" aria-label={t('properties.row', { n: i + 1 })} required value={row.value}
+                  onChange={e => setOptions(options.map(item => item === row ? { ...row, value: e.target.value } : item))} />
+                <div className="flex flex-wrap items-center gap-1">
+                  <Button variant="ghost" size="sm" disabled={!i} onClick={() => move(i, i - 1)}>
+                    <ArrowUp aria-hidden="true" />{t('properties.up')}
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={i === options.length - 1} onClick={() => move(i, i + 1)}>
+                    <ArrowDown aria-hidden="true" />{t('properties.down')}
+                  </Button>
+                  {!row.id && (
+                    <Button variant="ghost" size="sm" className="text-destructive"
+                      onClick={() => setOptions(options.filter(item => item !== row))}>
+                      {t('properties.removeDraft')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+            <Button size="sm" onClick={() => setOptions([...options, { key: 'draft-' + nextRow.current++, value: '' }])}>
+              <Plus aria-hidden="true" />{t('properties.add')}
+            </Button>
+          </div>
         </fieldset>
-        {error && <p role="alert" className="text-destructive">{error}</p>}
       </form>
-      {conflict && <aside className="min-w-0 space-y-2 rounded border border-border p-2 [overflow-wrap:anywhere]">
-        <p role="alert">{t('properties.conflict')}</p>
-        <strong className="uppercase">{conflict.name}</strong>
-        <ol>{conflict.options.map(row => <li key={row.id} className="uppercase">{row.value}</li>)}</ol>
-        <Button onClick={() => {
+      {conflict && <aside ref={revealFeedback} className="min-w-0 space-y-3 rounded-md border border-border bg-muted p-3 [overflow-wrap:anywhere]">
+        <Alert variant="warning" className="normal-case">{t('properties.conflict')}</Alert>
+        <strong className="block text-sm uppercase">{conflict.name}</strong>
+        <ol className="list-decimal space-y-1 pl-5 text-[13px]">
+          {conflict.options.map(row => <li key={row.id} className="uppercase">{row.value}</li>)}
+        </ol>
+        <Button size="sm" onClick={() => {
           if (!window.confirm(t('properties.discard'))) return
           setOriginal(conflict)
           setName(conflict.name)
