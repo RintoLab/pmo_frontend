@@ -80,6 +80,11 @@ try {
       if (hold) await hold.promise
       if (typeof error === 'number') return send({ error: error === 422 ? 'validation_error' : 'not_found', details: { status: ['closed'] } }, error)
       if (error === 'lost') return route.abort()
+      if (error === 'delete-kept' || error === 'delete-committed') {
+        assert.equal(method, 'DELETE')
+        if (error === 'delete-committed') set.delete(label)
+        return route.fulfill({ status: 200, contentType: 'text/html', body: '<html>Proxy</html>' })
+      }
       if (method === 'PUT') set.add(label)
       else if (method === 'DELETE') set.delete(label)
       else throw Error(method)
@@ -217,6 +222,27 @@ try {
     await text('No labels')
     await edit()
   }
+  // Only 204 directly confirms DELETE. A 200 HTML proxy page requires a read.
+  await box('web').click()
+  await text('channel: web · Saved')
+  await box('web').and(page.locator('[aria-disabled=false]')).waitFor()
+  const beforeDelete = writes.length
+  fail = 'delete-kept'
+  await box('web').click()
+  await notSaved('web')
+  assert.ok(await box('web').isChecked())
+  fail = 'delete-kept'; failRead = true
+  await button('Retry', choice('web')).click()
+  await button('Check again', choice('web')).waitFor()
+  assert.ok(await box('web').isDisabled())
+  await button('Check again', choice('web')).click()
+  await notSaved('web')
+  assert.equal(writes.length, beforeDelete + 2)
+  fail = 'delete-committed'
+  await button('Retry', choice('web')).click()
+  await text('channel: web · Saved')
+  assert.equal(await box('web').isChecked(), false)
+  assert.equal(writes.length, beforeDelete + 3)
   fail = 'committed'
   await box('alpha').click()
   await text('channel: alpha · Saved')
@@ -288,9 +314,42 @@ try {
     assert.equal(await button('Edit labels').count(), 0)
   }
   req.archived_at = null
+  req.status = 'in_progress'
+  await page.goto(`${origin}/requirements/${reqId}`)
+  await button('Manage requirement').click()
+  await edit()
+  async function switchSections() {
+    await page.keyboard.press('Escape')
+    await button('Status log').click()
+    await button('Edit labels').waitFor({ state: 'hidden' })
+    await button('Manage requirement').click()
+    await edit()
+    await box('alpha').and(page.locator('[aria-disabled=false]')).waitFor()
+  }
+  // Returning to Manage cannot discard a pending write, a late failure or an unknown result.
+  const sectionWrites = writes.length
+  hold = Promise.withResolvers()
+  fail = 500
+  const started = page.waitForRequest(r => r.method() === 'PUT')
+  await box('zebra').click()
+  await started
+  await switchSections()
+  assert.ok(await box('zebra').isDisabled())
+  await box('zebra').press('Space')
+  assert.equal(writes.length, sectionWrites + 1)
+  hold.resolve(); hold = null
+  await notSaved('zebra')
+  assert.equal(await box('zebra').isChecked(), false)
+  fail = 'lost'; failRead = true
+  await button('Retry', choice('zebra')).click()
+  await button('Check again').waitFor()
+  await switchSections()
+  assert.ok(await box('zebra').isDisabled())
+  await button('Check again').click()
+  await notSaved('zebra')
+  assert.equal(writes.length, sectionWrites + 2)
   // Leave a write on the document in flight, then switch resources *without*
   // reloading the JS context. A late success must not appear on the requirement.
-  req.status = 'in_progress'
   await documentPage()
   await edit()
   hold = Promise.withResolvers()
@@ -407,6 +466,34 @@ try {
     await button('Select value').click()
     await fits(page.locator('[data-slot=popover-content] ul'))
   }
+  // The same ID moved and changed value while the dialog was open.
+  // Its old spelling now belongs to an unbound sibling, not the checked ID.
+  property.name = 'platform'
+  property.options[0].value = 'zebra'
+  bindings.requirements.clear()
+  await page.goto(origin + '/requirements/' + reqId)
+  await button('Manage requirement').click()
+  await edit()
+  await box('zebra').and(page.locator('[aria-disabled=false]')).waitFor()
+  const [a, b] = property.options
+  property.name = 'channel'
+  property.options = [{ ...b, position: 0, value: 'zebra' }, { ...a, position: 1, value: 'desktop' }]
+  await box('zebra').click()
+  await text('channel: desktop · Saved')
+  await box('desktop').and(page.locator('[aria-disabled=false]')).waitFor()
+  assert.equal(await modal.locator('legend').textContent(), 'channel')
+  assert.deepEqual(await modal.locator('label span').allTextContents(), ['zebra', 'desktop'])
+  assert.ok(await box('desktop').isChecked())
+  assert.equal(await box('zebra').isChecked(), false)
+  assert.deepEqual([...bindings.requirements], [a.id])
+  property.options = [{ ...a, position: 0, value: 'zebra' }, { ...b, position: 1, value: 'desktop' }]
+  await box('zebra').click()
+  await box('zebra').and(page.locator(':checked')).waitFor()
+  await text('channel: zebra · Saved')
+  await text('channel: desktop · Saved')
+  assert.ok(await box('desktop').isChecked())
+  assert.deepEqual([...bindings.requirements], [a.id, b.id])
+  await page.keyboard.press('Escape')
   // A failed first item must remain actionable without scrolling past 63 others.
   property.name = 'channel'
   property.options = Array.from({ length: 64 }, (_, position) => ({
@@ -465,7 +552,7 @@ try {
   await (await leave).dismiss()
   await modal.getByLabel('属性名').waitFor()
   assert.deepEqual(errors, [])
-  console.log('PASS: sentinel key, 64-item keyboard retry, raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
+  console.log('PASS: unexpected DELETE status, section switching, concurrent catalogue edits, sentinel key, 64-item keyboard retry, raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
 } catch (error) {
   console.error(errors, reads.slice(-12), (await page?.locator('body').innerText())?.slice(0, 1100))
   throw error

@@ -41,10 +41,14 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
   }
   const bindings = useAsync(signal => permission === 'denied' ? Promise.resolve(null) : read(boundLabels(target, signal)),
     [revision, permission])
-  const catalogue = useAsync(signal => open ? read(labelCatalogue(signal)) : Promise.resolve(null), [open])
+  // A successful write may reveal a concurrent rename, value swap or reorder.
+  // The single returned label cannot describe its siblings. Refresh the same
+  // catalogue as the picker, including currently unbound options.
+  const catalogue = useAsync(signal => open ? read(labelCatalogue(signal)) : Promise.resolve(null), [open, revision])
   const denied = permission === 'denied'
   const writable = !denied && editable && permission === 'editable' && !!bindings.data && !bindings.error
-  const pendingCheck = bindings.status === 'loading' || Object.values(changes).some(c => c.verifyResource && (c.phase === 'checking' || c.phase === 'unknown'))
+  const pendingCheck = bindings.status === 'loading' || (open && catalogue.status === 'loading') ||
+    Object.values(changes).some(c => c.verifyResource && (c.phase === 'checking' || c.phase === 'unknown'))
 
   function setOpen(next: boolean) {
     if (next) {

@@ -83,13 +83,14 @@ function Editor(props: Props) {
   const trigger = useRef<HTMLButtonElement>(null)
   const term = search.trim().toLocaleLowerCase(locale)
   const matches = (catalogue.data ?? []).filter(row => (row.name + ' ' + row.value).toLocaleLowerCase(locale).includes(term))
-  const selected = new Set(bindings.data?.map(row => row.id))
+  const selected = new Map(bindings.data?.map(row => [row.id, row]))
   // Keep feedback for closed dialogs, filtered-out rows and missing IDs.
   const visible = new Set(matches.map(row => row.id))
   const feedback = <div aria-live="polite" className="space-y-1 text-xs">
     {Object.values(changes).map(change => {
       if (open && actionable(change) && visible.has(change.label.id) && !catalogue.error) return null
-      const { label, phase } = change
+      const { phase } = change
+      const label = selected.get(change.label.id) ?? change.label
       return <div key={label.id} className="flex flex-wrap items-center gap-1">
         <span><span className="uppercase">{label.name}: {label.value}</span> · {t(`labels.${phase}`)}</span>
         <Recovery change={change} actions={state} />

@@ -27,6 +27,13 @@ it('decodes the bare catalogue, data-wrapped bindings and 204 unbind independent
   ])
 })
 
+it.each([200, 202, 205])('does not confirm a DELETE with status %i', async status => {
+  const response = new Response(status === 200 ? '<html/>' : null, { status })
+  vi.stubGlobal('fetch', vi.fn(async () => response))
+  await expect(setBound(target, label, false, signal)).rejects.toMatchObject({ status, code: 'invalid_response' })
+  expect(response.bodyUsed).toBe(false)
+})
+
 it('rejects partial, crossed and malformed payloads rather than rendering empty controls', async () => {
   expect(isLabels([{ ...label, position: -1 }])).toBe(false)
   expect(isLabels([{ ...label, property_id: undefined }])).toBe(false)

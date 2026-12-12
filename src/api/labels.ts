@@ -1,5 +1,5 @@
-import { api } from './client'
-import { ApiError } from './errors'
+import { api, apiResponse } from './client'
+import { ApiError, parseApiError } from './errors'
 import { getActiveLocale, translate } from '@/i18n'
 
 export type Option = { id: string; property_id: string; value: string; position: number }
@@ -24,8 +24,8 @@ export function isLabels(value: unknown): value is Label[] {
   return Array.isArray(value) && value.every(isLabel) && new Set(value.map(row => row.id)).size === value.length
 }
 
-export function invalidCatalogueResponse(): never {
-  throw new ApiError({ status: 200, code: 'invalid_response', message: translate(getActiveLocale(), 'labels.invalid') })
+export function invalidCatalogueResponse(status = 200): never {
+  throw new ApiError({ status, code: 'invalid_response', message: translate(getActiveLocale(), 'labels.invalid') })
 }
 
 export async function labelCatalogue(signal?: AbortSignal) {
@@ -47,7 +47,11 @@ export async function boundLabels(target: LabelTarget, signal?: AbortSignal) {
 export async function setBound(target: LabelTarget, label: Label, selected: boolean, signal: AbortSignal) {
   const url = `${path(target)}/${encodeURIComponent(label.id)}`
   if (!selected) {
-    await api.delete(url, signal)
+    const response = await apiResponse(url, { method: 'DELETE', signal, redirect: 'error' })
+    if (!response.ok) throw await parseApiError(response)
+    // A proxy can return a 200 HTML page instead of the expected empty 204.
+    // The write outcome is then unknown: verify bindings rather than retrying.
+    if (response.status !== 204) invalidCatalogueResponse(response.status)
     return null
   }
   const result = await api.put<{ data: unknown }>(url, undefined, signal)
