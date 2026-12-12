@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core'
 const root = resolve('dist')
 const time = '2026-11-29T06:40:00.000Z'
 const source = { channel: 'mcp', topic_id: 'actual-topic' }
-const label = { id: '11111111-1111-4111-8111-111111111111', name: 'topic', value: 'verification' }
+const label = { property_id: '00000000-0000-7000-8000-000000000010', position: 0, id: '11111111-1111-4111-8111-111111111111', name: 'topic', value: 'verification' }
 const habit = { id: 'h1', body: 'Preserve verification evidence', content_seq: 7, reference: 'SCENE-42',
   registered_at: time, registered_via: source, archived_at: time, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null, skills: [] }
 const skill = { id: 's1', name: 'Evidence review', artifact_ref: 'sha256:fixture-id', body: 'Review the exact evidence', content_seq: 7,
@@ -44,7 +44,7 @@ const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, r
     habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
     habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
 Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
-const secondLabel = { id: '22222222-2222-4222-8222-222222222222', name: 'area', value: 'review' }
+const secondLabel = { property_id: '00000000-0000-7000-8000-000000000011', position: 0, id: '22222222-2222-4222-8222-222222222222', name: 'area', value: 'review' }
 const unknownLabelId = '33333333-3333-4333-8333-333333333333'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const bothHabit = { ...habit, id: 'both', body: 'Rule with both labels' }
@@ -232,7 +232,8 @@ try {
   const resultChips = tab => main(tab).getByRole('button', { name: /^Clear label filter/ })
   const appearance = chip => chip.evaluate(el => {
     const { backgroundColor, color } = getComputedStyle(el)
-    return { caption: el.querySelector('span').textContent, backgroundColor, color }
+    const caption = el.querySelector('span')
+    return { caption: caption.textContent, transform: getComputedStyle(caption).textTransform, backgroundColor, color }
   })
   const removeLabel = (tab, caption) => labelFilter(tab).getByRole('button', { name: `Remove ${caption}`, exact: true }).press('Enter')
   const saved = async (tab, text = 'This version was confirmed.') => checkText(tab.getByRole('contentinfo'), text)
@@ -312,6 +313,7 @@ try {
     await addLabel(page, label)
     const captions = ['area: review', 'topic: verification']
     const open = await Promise.all(captions.map(caption => appearance(panelChip(page, caption))))
+    assert.ok(open.every(row => row.transform === 'uppercase'))
     assert.notEqual(open[0].backgroundColor, open[1].backgroundColor)
     assert.equal(await resultChips(page).count(), 0)
     await capture(page, `${title.toLowerCase()}-chips-open`)
@@ -369,6 +371,9 @@ try {
   await checkText(main(page), 'No confirmed content yet.')
   await panel(page).getByText('Record materials', { exact: true }).click()
   await checkText(panel(page), 'SCENE-42')
+  const recordLabel = page.getByText('topic = verification', { exact: true })
+  assert.equal(await recordLabel.evaluate(el => getComputedStyle(el).textTransform), 'uppercase')
+  assert.equal(await page.getByRole('button', { name: 'Edit labels' }).count(), 0)
   assert.equal(await confirm(page, 'habit').count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Request exploration' }).count(), 0)
   assert.equal(posts.length, 0)

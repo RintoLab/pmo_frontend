@@ -69,5 +69,12 @@ export function useAsync<T>(
     setState((prev) => prev.data == null ? prev : { status: 'success', data: update(prev.data), error: null })
   }
 
-  return { ...state, reload: run, updateData }
+  // A complete read can also seed an empty cache (e.g. a dialog reopened
+  // during reconciliation). Never let an older in-flight load overwrite it.
+  function replaceData(data: NonNullable<T>) {
+    abortRef.current?.abort()
+    setState({ status: 'success', data, error: null })
+  }
+
+  return { ...state, reload: run, updateData, replaceData }
 }

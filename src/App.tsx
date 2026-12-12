@@ -15,6 +15,7 @@ import { RequirementReferencePage } from '@/pages/requirements/RequirementRefere
 import { RequirementsRedirect } from '@/pages/requirements/RequirementPage'
 import { McpTokensPage } from '@/pages/settings/mcp-tokens/McpTokensPage'
 import { NotificationsPage } from '@/pages/notifications/NotificationsPage'
+import { PropertiesPage } from '@/pages/settings/PropertiesPage'
 import { ProfilePage } from '@/pages/settings/ProfilePage'
 import { PromptShortcutsPage } from '@/pages/settings/PromptShortcutsPage'
 import { SettingsLayout } from '@/pages/settings/SettingsLayout'
@@ -66,6 +67,7 @@ export default function App() {
         <Route path="settings" element={<SettingsLayout />}>
           <Route index element={<Navigate to="/settings/profile" replace />} />
           <Route path="profile" element={<ProfilePage />} />
+          <Route path="properties" element={<PropertiesPage />} />
           <Route path="actors" element={<Navigate to="/settings/profile" replace />} />
           <Route path="prompt-shortcuts" element={<PromptShortcutsPage />} />
           <Route path="mcp-tokens" element={<McpTokensPage />} />

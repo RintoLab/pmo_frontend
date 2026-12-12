@@ -460,6 +460,15 @@ try {
     assert.deepEqual(fixtureRows[0].capability_keys, expectedIssue.capability_keys)
     await dialog.getByRole('button', { name: '关闭', exact: true }).click()
 
+    fixtureCatalog = { ...directory, tools: ['property-list', 'property-write'].map(name => ({
+      name, kind: 'tool', key: 'tool:' + name, description: '', aliases: [],
+    })) }
+    await page.reload()
+    await issue.click()
+    await checkbox('选择 property 组全部 2 项工具').click()
+    assert.ok(await checkbox('property-list').isChecked() && await checkbox('property-write').isChecked())
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+
     for (const [status, message] of [
       [404, '未找到 MCP Token 管理接口。请检查前后端版本是否匹配。'],
       [401, '需要有效的 PMO 网页凭据。业务 MCP Token 不能用于管理。'],

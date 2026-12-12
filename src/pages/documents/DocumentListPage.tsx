@@ -17,6 +17,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
+import { useLabelRevision } from '@/hooks/useLabelRevision'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
@@ -33,7 +34,8 @@ export function DocumentListPage() {
   const listState = workbenchListState(useLocation())
   const query = useMemo(() => documentLibrarySearch(params), [params])
   const [pinBusy, setPinBusy] = useState(() => new Set<string>())
-  const docs = useAsync(async signal => ({ query, ...await listDocumentLibrary(query, signal) }), [query])
+  const revision = useLabelRevision()
+  const docs = useAsync(async signal => ({ query, ...await listDocumentLibrary(query, signal) }), [query, revision])
   // During a pin refresh only, keep the last page for this exact query until the server replaces it.
   const refreshing = docs.status === 'loading' && pinBusy.size > 0
   const result = (docs.status === 'success' || refreshing) && docs.data?.query === query ? docs.data : null
@@ -85,7 +87,7 @@ export function DocumentListPage() {
   return <div className="flex flex-col gap-5">
     <PageHeader title={t('docs.title')} description={t('docs.desc')} actions={
       <Button onClick={() => setImportOpen(true)}><Plus className="size-4" />{t('docs.import')}</Button>} />
-    <WorkbenchPanel><DocumentLibraryFilters query={query} change={change} candidateVersion={candidateVersion} /></WorkbenchPanel>
+    <WorkbenchPanel><DocumentLibraryFilters query={query} change={change} candidateVersion={candidateVersion + revision} /></WorkbenchPanel>
     {docs.error ? <Alert variant="error" title={t('common.loadFailed')}>{docs.error.summary}
       <Button size="sm" onClick={() => void docs.reload()}>{t('common.retry')}</Button></Alert>
       : !result || !pages || page > pages ? <Spinner /> : <section className="space-y-3" aria-labelledby="document-list-heading" aria-busy={refreshing || undefined}>

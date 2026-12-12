@@ -36,7 +36,6 @@ const markdown = ['这份手册记录协作成员如何准备和核对交接。'
 const create = async (title, kind, opts = {}) => (await rest('POST', '/documents', {
   title, kind, ...opts,
 }, 201)).data
-const label = value => rest('POST', '/labels', { name: '用途', value })
 const bind = async (doc, entry) => {
   const { data } = await rest('PUT', `/documents/${doc.id}/labels/${entry.id}`, {})
   assert.equal(data.id, entry.id)
@@ -50,7 +49,9 @@ try {
     await rest('GET', path, null, 401, 'invalid-local-token')
   }
   assert.deepEqual(await rest('GET', libraryPath), { data: [], total: 0 }, 'Must start with a fresh library')
-  const [collab, standard, archiveOnly, unused] = await Promise.all(['协作', '规范', '仅归档', '未绑定'].map(label))
+  const { data: { options: [collab, standard, archiveOnly, unused] } } = await rest('POST', '/properties', {
+    name: '用途', options: ['协作', '规范', '仅归档', '未绑定'].map(value => ({ value })),
+  }, 201)
   const records = []
   for (let i = 1; i <= 25; i++) {
     const title = `V5 ${String(i).padStart(2, '0')} · ${titles[(i - 1) % titles.length]}`

@@ -77,6 +77,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/ui/empty-state'
+import { ResourceLabels } from '@/components/labels/ResourceLabels'
 import { useAsync } from '@/hooks/useAsync'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
@@ -1449,6 +1450,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
               <DocumentClassification document={doc} readOnly={isDemo} onUpdated={docQuery.reload} />
               {archived && <Badge variant="muted">{t('docs.reader.archived')}</Badge>}
             </div>
+            {!isDemo && doc.requirement_id === null && doc.archived_at === null &&
+              <ResourceLabels kind="documents" id={doc.id} title={title} editable={activePage === 'read'} />}
             <div className="py-1">
               {!isDemo && <BacklinksDialog documentId={docId} />}
               {unconfirmedCount > 0 && (

@@ -32,12 +32,12 @@ describe('knowledge API', () => {
   })
 
   it('requests the management skill list with the selected label ID', async () => {
-    const labels = [{ id: 'label-id', name: 'area', value: 'release' }]
+    const labels = [{ id: '00000000-0000-7000-8000-000000000001', property_id: '00000000-0000-7000-8000-000000000010', position: 0, name: 'area', value: 'release' }]
     const view = { tab: 'skill', records: [], labels }
     const mock = stubFetch(view)
     const { signal } = new AbortController()
-    await expect(listKnowledge('skill', { labelId: 'label-id' }, signal)).resolves.toEqual(view)
-    expect(mock).toHaveBeenCalledExactlyOnceWith('/api/v1/knowledge-library?tab=skill&label_id=label-id',
+    await expect(listKnowledge('skill', { labelId: labels[0].id }, signal)).resolves.toEqual(view)
+    expect(mock).toHaveBeenCalledExactlyOnceWith('/api/v1/knowledge-library?tab=skill&label_id=00000000-0000-7000-8000-000000000001',
       expect.objectContaining({ method: 'GET', signal }))
   })
 

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Activity, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Settings2, TriangleAlert } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
@@ -12,7 +12,8 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { isTimedRequirement, type RequirementStatusLog } from '@/types/requirementLifecycle'
+import { ResourceLabels } from '@/components/labels/ResourceLabels'
+import { isOpenRequirement, isTimedRequirement, type RequirementStatusLog } from '@/types/requirementLifecycle'
 import type { RequirementDetail } from '@/types/requirements'
 import { documentTitle } from '@/types/docs'
 import type { OpenRequirement } from './requirementWorkspaceLocation'
@@ -138,7 +139,14 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
         {section === 'children' ? <RequirementsTabContent parent={requirement} onOpen={onOpen} query={children} /> : null}
         {section === 'gaps' ? <UnestimatedLeaves requirement={requirement} onOpen={onOpen} /> : null}
         {section === 'history' ? <RequirementLog requirement={requirement} /> : null}
-        {section === 'manage' ? <>{title}<div className="flex flex-wrap gap-1">{actions}</div>{description}{workflow}{documents}{related}</> : null}
+        {section === 'manage' ? title : null}
+        {/* Retain per-label pending/unknown writes across sections without running
+            the editor's read effects in the embedded document or status log. */}
+        <Activity mode={section === 'manage' ? 'visible' : 'hidden'}>
+          <ResourceLabels kind="requirements" id={requirement.id} title={requirement.title}
+            editable={requirement.archived_at === null && isOpenRequirement(requirement.status)} />
+        </Activity>
+        {section === 'manage' ? <><div className="flex flex-wrap gap-1">{actions}</div>{description}{workflow}{documents}{related}</> : null}
       </div>
     </article>
     {confirmation}

@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import App from '@/App'
 import { loadRuntimeConfig } from '@/config'
 import { FlashProvider } from '@/components/ui/flash'
@@ -45,17 +45,17 @@ async function start(container: HTMLElement) {
     return
   }
 
+  // Data router enables useBlocker for unsaved forms, including browser Back.
+  const router = createBrowserRouter([{ path: '*', element: <App /> }])
   createRoot(container).render(
     <StrictMode>
-      <BrowserRouter>
-        <I18nProvider>
-          <ThemeProvider>
-            <FlashProvider>
-              <App />
-            </FlashProvider>
-          </ThemeProvider>
-        </I18nProvider>
-      </BrowserRouter>
+      <I18nProvider>
+        <ThemeProvider>
+          <FlashProvider>
+            <RouterProvider router={router} />
+          </FlashProvider>
+        </ThemeProvider>
+      </I18nProvider>
     </StrictMode>,
   )
 }

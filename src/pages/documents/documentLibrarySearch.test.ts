@@ -18,10 +18,11 @@ describe('document library search', () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({status:'draft', pin:'false', name:'A% B', kind:'task', label_ids:labels.join(','), label_match:'all', sort:'title_desc', limit:'20', offset:'40'})
   })
   it('loads candidates independently of page and filters', async () => {
-    const fetch = vi.fn(async () => json({ data: [{ id: labels[0], name: 'area', value: 'API' }] }))
+    const data = [{ id: labels[0], property_id: '00000000-0000-7000-8000-000000000010', position: 0, name: 'area', value: 'API' }]
+    const fetch = vi.fn(async () => json({ data }))
     vi.stubGlobal('fetch', fetch)
     const signal = new AbortController().signal
-    await expect(documentLabelCandidates(signal)).resolves.toEqual({ data: [{ id: labels[0], name: 'area', value: 'API' }] })
+    await expect(documentLabelCandidates(signal)).resolves.toEqual({ data })
     expect(fetch).toHaveBeenCalledWith('/api/v1/documents/label-candidates', expect.objectContaining({ method: 'GET', signal }))
   })
   it.each(['general', 'rfc', 'spec', 'plan', 'task'])('supports standalone %s documents', kind => {

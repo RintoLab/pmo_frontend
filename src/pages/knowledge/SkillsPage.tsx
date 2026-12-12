@@ -32,7 +32,8 @@ function SkillList() {
     ...await listKnowledge('skill', { labelIds, labelMatch }, signal),
     labelQueryKey,
   }), [labelQueryKey])
-  const labels = query.data?.labels ?? []
+  // Invalid legacy filter parameters must remain removable on a 422.
+  const labels = query.data?.labels ?? (query.error?.status === 422 ? [] : null)
   const records = useMemo(() => query.status === 'success' && query.data.labelQueryKey === labelQueryKey
     ? matchSkillName(query.data.records, name) : undefined, [query.status, query.data, labelQueryKey, name])
 
