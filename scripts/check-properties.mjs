@@ -1,24 +1,25 @@
 // After pnpm build. Real browser and routes, disposable HTTP fixtures only.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const id = randomUUID(), docId = randomUUID(), reqId = randomUUID(), date = '2026-12-01T00:00:00Z'
-let property = { id, name: 'Platform', value_type: 'multi_select', lock_version: 1,
-  options: ['Zebra', 'Alpha'].map((value, position) => ({ id: randomUUID(), property_id: id, value, position })) }
+let property = { id, name: 'platform', value_type: 'multi_select', lock_version: 1,
+  options: ['zebra', 'alpha'].map((value, position) => ({ id: randomUUID(), property_id: id, value, position })) }
 const catalogue = () => property.options.map(option => ({ ...option, name: property.name }))
 const revision = { id: randomUUID(), title: 'Independent', document_id: docId, parent_id: null, inserted_at: date, blocks: [] }
 const doc = { id: docId, requirement_id: null, kind: 'general', status: 'draft', archived_at: null, latest_revision: revision }
-const req = { id: reqId, title: 'Launch', description: '', documents: [], child_count: 0, parent_id: null, status: 'executing',
+const req = { id: reqId, title: 'Launch', description: '', documents: [], child_count: 0, parent_id: null, status: 'in_progress',
   status_sequence: 1, priority: 2, stage: null, archived_at: null, inserted_at: date, updated_at: date,
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1, estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
   tracking: { kind: 'leaf', as_of: date, status_since: date, effective_minutes: 0, estimate: null } }
 const bindings = { documents: new Set(), requirements: new Set() }
 const errors = [], writes = [], reads = []
-let fail, failRead, hold, browser, page
+let fail, failRead, failCandidates, hold, browser, page
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
   page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
@@ -35,19 +36,27 @@ try {
     if (method === 'GET') reads.push(path)
     else writes.push([method, path, request.postDataJSON()])
     if (path === '/properties' && method === 'GET') return reply([property])
-    if (path === '/properties' && method === 'POST') return send({ data: { ...property, id: randomUUID(), ...request.postDataJSON() } }, 201)
+    if (path === '/properties' && method === 'POST') {
+      return send({ data: { ...property, id: randomUUID(), name: 'empty', options: [] } }, 201)
+    }
     if (path === `/properties/${id}` && method === 'GET') return reply(property)
     if (path === `/properties/${id}` && method === 'PATCH') {
       const patch = request.postDataJSON()
       if (patch.expected_lock_version !== property.lock_version) {
         return send({ error: 'property_version_conflict', details: { current: property } }, 409)
       }
-      property = { ...property, name: patch.name ?? property.name, lock_version: property.lock_version + 1,
-        options: patch.options?.map((item, position) => ({ id: randomUUID(), property_id: id, position, ...item })) ?? property.options }
+      // Canned canonical response, not a client-side simulation of PG lower().
+      property = { ...property, lock_version: property.lock_version + 1,
+        options: patch.options?.map((item, position) => ({
+          id: item.id ?? randomUUID(), property_id: id, position, value: ['zebra', 'alpha', 'web'][position],
+        })) ?? property.options }
       return reply(property)
     }
     if (path === '/labels') return send(catalogue())
-    if (path.endsWith('/label-candidates')) return reply(catalogue())
+    if (path.endsWith('/label-candidates')) {
+      if (failCandidates) return send({ message: 'Candidate failure' }, 503)
+      return reply(catalogue())
+    }
     if (path === '/knowledge-library') return send({
       tab: new URL(request.url()).searchParams.get('tab'), records: [], labels: catalogue(),
     })
@@ -74,6 +83,8 @@ try {
       if (method === 'PUT') set.add(label)
       else if (method === 'DELETE') set.delete(label)
       else throw Error(method)
+      if (error === 'invalid_json') return route.fulfill({ contentType: 'application/json', body: '{' })
+      if (error === 'invalid_response') return reply({})
       if (error === 'committed') return route.abort()
       return method === 'DELETE' ? route.fulfill({ status: 204 }) : reply(catalogue().find(row => row.id === label))
     }
@@ -84,27 +95,47 @@ try {
   const box = name => modal.getByRole('checkbox', { name, exact: true })
   const edit = () => button('Edit labels').click()
   const text = (value, root = page) => root.getByText(value, { exact: true }).waitFor()
+  async function uppercase(locator, raw) {
+    await locator.waitFor()
+    assert.equal(await locator.textContent(), raw)
+    assert.equal(await locator.evaluate(node => getComputedStyle(node).textTransform), 'uppercase')
+  }
+  const capture = async state => {
+    if (!process.env.RINTO268_SCREENSHOTS) return
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport)
+      assert.ok(await modal.evaluate(el => el.scrollWidth <= el.clientWidth))
+      await page.screenshot({ path: join(process.env.RINTO268_SCREENSHOTS, state + '-' + viewport.width + '.png'), animations: 'disabled' })
+    }
+  }
   const documentPage = async (suffix = '') => {
     await page.goto(`${origin}/documents/${docId}${suffix}`)
     await button('Expand document info').click()
   }
   await page.goto(`${origin}/settings/properties`)
   await button('New property').click()
-  await modal.getByLabel('Property name').fill('Empty')
+  await modal.getByLabel('Property name').fill(' Empty ')
   await button('Add option').click()
   await button('Remove draft').click()
   await button('Save').click()
-  await text('Saved “Empty”')
-  assert.deepEqual(writes.at(-1), ['POST', '/properties', { name: 'Empty', options: [] }])
-  const trigger = button('Edit', page.locator('article').filter({ hasText: 'Platform' }))
+  await text('Saved: empty')
+  await uppercase(page.locator('p[role=status] span'), 'empty')
+  assert.deepEqual(writes.at(-1), ['POST', '/properties', { name: ' Empty ', options: [] }])
+  const card = page.locator('article').filter({ hasText: 'platform' })
+  await uppercase(card.locator('h2'), 'platform')
+  await uppercase(card.locator('li').first(), 'zebra')
+  const trigger = button('Edit', card)
   await trigger.click()
   await modal.getByLabel('Property name').fill('My draft')
   assert.equal(await button('Remove draft').count(), 0)
   assert.equal(await modal.getByRole('button', { name: /delete|archive/i }).count(), 0)
-  property = { ...property, name: 'Channel', lock_version: 2 }
+  property = { ...property, name: 'channel', lock_version: 2 }
   await button('Save').click()
-  await text('Channel', modal)
+  await uppercase(modal.locator('aside strong'), 'channel')
+  await uppercase(modal.locator('aside li').first(), 'zebra')
+  assert.equal(await modal.getByRole('alert').evaluate(el => getComputedStyle(el).textTransform), 'none')
   assert.equal(await modal.getByLabel('Property name').inputValue(), 'My draft')
+  await capture('conflict')
   page.once('dialog', dialog => dialog.dismiss())
   await page.keyboard.press('Escape')
   await modal.waitFor()
@@ -117,61 +148,112 @@ try {
   await button('Move up').last().click()
   await button('Move down').first().click()
   await button('Add option').click()
-  await modal.getByLabel('Option 3').fill('Third')
+  await modal.getByLabel('Option 3').fill(' WeB ')
+  await modal.getByLabel('Property name').fill('Channel')
+  const oldOptions = property.options.map(({ id, value }) => ({ id, value }))
   await button('Save').click()
-  await text('Saved “Channel”')
-  assert.deepEqual(writes.at(-1)[2], { expected_lock_version: 2, options: [
-    ...property.options.slice(0, 2).map(({ id, value }) => ({ id, value })), { value: 'Third' },
-  ] })
+  await text('Saved: channel')
+  assert.deepEqual(writes.at(-1)[2], { expected_lock_version: 2, name: 'Channel',
+    options: [...oldOptions, { value: ' WeB ' }] })
+  const updated = page.locator('article').filter({ hasText: 'channel' })
+  await uppercase(updated.locator('li').last(), 'web')
+  for (const name of [' channel ', 'CHANNEL']) {
+    await button('Edit', updated).click()
+    assert.equal(await modal.getByLabel('Option 3').inputValue(), 'web')
+    assert.equal(await modal.getByLabel('Property name').inputValue(), 'channel')
+    const expected_lock_version = property.lock_version
+    await modal.getByLabel('Property name').fill(name)
+    await button('Save').click()
+    await text('Saved: channel')
+    assert.deepEqual(writes.at(-1)[2], { expected_lock_version, name })
+  }
   await documentPage()
   await edit()
-  await box('Zebra').waitFor()
-  assert.match(await modal.innerText(), /Zebra[\s\S]*Alpha/)
+  await box('zebra').waitFor()
+  assert.match(await modal.innerText(), /ZEBRA[\s\S]*ALPHA/)
+  await uppercase(modal.locator('legend'), 'channel')
+  await uppercase(modal.locator('label span').first(), 'zebra')
+  const beforeSearch = writes.length
+  const search = modal.getByRole('searchbox')
+  await search.fill('WeB')
+  await box('web').waitFor()
+  assert.equal(await modal.getByRole('checkbox').count(), 1)
+  assert.equal(writes.length, beforeSearch)
+  await search.clear()
   assert(!reads.includes('/documents/label-candidates'))
-  await box('Zebra').click()
-  await text('Channel: Zebra · Saved')
-  await box('Alpha').click()
-  await text('Channel: Alpha · Saved')
+  await box('zebra').click()
+  await text('channel: zebra · Saved')
+  await box('alpha').click()
+  await text('channel: alpha · Saved')
   fail = 500
-  await box('Zebra').click()
-  await text('Channel: Zebra · Not saved')
-  assert(await box('Zebra').isChecked() && await box('Alpha').isChecked())
+  await search.fill('CHanNel')
+  await box('zebra').click()
+  await text('channel: zebra · Not saved')
+  assert.equal(await search.inputValue(), 'CHanNel')
+  assert(await box('zebra').isChecked() && await box('alpha').isChecked())
+  await uppercase(modal.getByText('channel: zebra', { exact: true }), 'channel: zebra')
+  await capture('partial-save')
   await button('Retry', modal).click()
-  await text('Channel: Zebra · Saved')
-  await box('Alpha').click()
+  await text('channel: zebra · Saved')
+  await box('alpha').click()
   await button('Close', modal).last().click()
   await text('No labels')
   assert.equal(bindings.documents.size, 0)
   await edit()
+  for (const error of ['invalid_json', 'invalid_response']) {
+    const previous = writes.length
+    fail = error
+    await box('web').click()
+    await text('channel: web · Saved')
+    assert.equal(writes.length, previous + 1)
+    assert.ok(await box('web').isChecked())
+    await box('web').click()
+    await page.keyboard.press('Escape')
+    await text('No labels')
+    await edit()
+  }
   fail = 'committed'
-  await box('Alpha').click()
-  await text('Channel: Alpha · Saved')
+  await box('alpha').click()
+  await text('channel: alpha · Saved')
   fail = 'lost'
-  await box('Alpha').click()
-  await text('Channel: Alpha · Not saved')
+  await box('alpha').click()
+  await text('channel: alpha · Not saved')
   fail = 'lost'; failRead = true
   await button('Retry', modal).click()
   await button('Check again').waitFor()
   const count = writes.length
   await button('Check again').click()
-  await text('Channel: Alpha · Not saved')
+  await text('channel: alpha · Not saved')
   assert.equal(writes.length, count)
   hold = Promise.withResolvers()
-  await box('Zebra').click()
+  await box('zebra').click()
   await page.keyboard.press('Escape')
-  await text('Channel: Zebra · Saving…')
+  await text('channel: zebra · Saving…')
   hold.resolve(); hold = null
-  await text('Channel: Zebra · Saved')
+  await text('channel: zebra · Saved')
   await edit()
-  await box('Third').waitFor()
-  property.options.pop()
+  await box('web').waitFor()
+  const previous = writes.length
+  const original = property.options[2]
+  original.value = 'renamed'
   fail = 404
-  await box('Third').click()
-  await text('Channel: Third · This label is unavailable. Choose another.')
+  await box('web').click()
+  await text('channel: renamed · Not saved')
+  assert.equal(await box('renamed').isChecked(), false)
+  // Simulate out-of-band replacement with the same spelling but a different ID.
+  property.options[2] = { ...original, id: randomUUID() }
+  fail = 404
+  const renamed = modal.getByText('channel: renamed · Not saved', { exact: true })
+  await button('Retry', renamed.locator('..')).click()
+  await text('channel: renamed · This label is unavailable. Choose another.')
+  assert.equal(await box('renamed').isChecked(), false)
+  assert.equal(writes.length, previous + 2)
+  assert.ok(writes.slice(previous).every(([, path]) => path.endsWith('/' + original.id)))
+  property.options.pop()
   doc.requirement_id = reqId
   fail = 404
   const before = reads.length
-  await box('Alpha').click()
+  await box('alpha').click()
   await modal.getByText(/Resource unavailable/).waitFor()
   assert(reads.slice(before).includes('/labels') && reads.slice(before).includes(`/documents/${docId}`))
   assert(!reads.slice(before).includes(`/documents/${docId}/labels`))
@@ -187,20 +269,29 @@ try {
   await page.goto(`${origin}/requirements/${reqId}`)
   await button('Manage requirement').click()
   await edit()
-  await box('Alpha').click()
-  await text('Channel: Alpha · Saved')
-  req.status = 'completed'; fail = 422
-  await box('Zebra').click()
+  await box('alpha').click()
+  await text('channel: alpha · Saved')
+  req.status = 'done'; fail = 422
+  await box('zebra').click()
   await text('Labels are read-only for closed or archived requirements.', modal)
   assert.equal(bindings.requirements.size, 1)
+  for (const [status, archived_at] of [['done', null], ['cancelled', null], ['done', date]]) {
+    Object.assign(req, { status, archived_at })
+    await page.goto(`${origin}/requirements/${reqId}`)
+    await button('Manage requirement').click()
+    await text('Labels are read-only for closed or archived requirements.')
+    await uppercase(page.getByText('channel: alpha', { exact: true }), 'channel: alpha')
+    assert.equal(await button('Edit labels').count(), 0)
+  }
+  req.archived_at = null
   // Leave a write on the document in flight, then switch resources *without*
   // reloading the JS context. A late success must not appear on the requirement.
-  req.status = 'executing'
+  req.status = 'in_progress'
   await documentPage()
   await edit()
   hold = Promise.withResolvers()
   const pending = page.waitForRequest(r => r.method() === 'DELETE')
-  await box('Alpha').click()
+  await box('alpha').click()
   await pending
   await page.keyboard.press('Escape')
   await page.evaluate(id => {
@@ -208,15 +299,15 @@ try {
     window.dispatchEvent(new PopStateEvent('popstate'))
   }, reqId)
   await button('Manage requirement').click()
-  await text('Channel: Alpha')
+  await text('channel: alpha')
   const refreshed = page.waitForResponse(r => r.url().endsWith(`/requirements/${reqId}/labels`))
   hold.resolve(); hold = null
   await refreshed
-  await text('Channel: Alpha')
-  assert.equal(await page.getByText(/Alpha · Saved/).count(), 0)
+  await text('channel: alpha')
+  assert.equal(await page.getByText(/alpha · Saved/).count(), 0)
   await edit()
   fail = 403
-  await box('Zebra').click()
+  await box('zebra').click()
   await modal.getByText(/Resource unavailable/).waitFor()
   await page.keyboard.press('Escape')
   assert.equal(await button('Edit labels').count(), 0)
@@ -227,23 +318,46 @@ try {
     await page.goto(origin + path + (path === '/planning' ? '?tab=schedule' : '?' + params))
     const region = page.getByRole('region', { name: 'Label filter' })
     await button('Remove Unavailable label', region).waitFor()
-    assert.match(await region.innerText(), /Zebra[\s\S]*Alpha[\s\S]*Unavailable label/)
+    assert.match(await region.innerText(), /ZEBRA[\s\S]*ALPHA[\s\S]*Unavailable label/)
+    await uppercase(region.locator('li span').first(), 'channel: zebra')
+    assert.equal(await region.getByText('Unavailable label').evaluate(el => getComputedStyle(el).textTransform), 'none')
     assert.equal(await button('ALL', region).getAttribute('aria-pressed'), 'true')
     await button('Remove Unavailable label', region).click()
     await button('Remove Unavailable label', region).waitFor({ state: 'detached' })
     if (path !== '/planning') assert.equal(new URL(page.url()).searchParams.get('label_match'), 'all')
+    for (const value of ['zebra', 'alpha']) await button('Remove channel: ' + value, region).click()
+    await button('Add label', region).click()
+    const select = button('Select key', region)
+    await select.click()
+    const menu = page.getByRole('menuitemradio', { name: 'channel' })
+    await uppercase(menu.getByText('channel', { exact: true }), 'channel')
+    await menu.click()
+    await uppercase(select.getByText('channel', { exact: true }), 'channel')
+    await button('Select value', region).click()
+    const options = page.locator('[data-slot=popover-content] li button')
+    await uppercase(options.first(), 'zebra')
+    await uppercase(options.last(), 'alpha')
+    await page.keyboard.press('Escape')
   }
+  failCandidates = true
+  await page.goto(origin + '/documents?' + params)
+  await page.getByText('Candidate failure').waitFor()
+  failCandidates = false
+  await button('Retry').click()
+  await button('Remove Unavailable label').waitFor()
+  assert.equal(new URL(page.url()).searchParams.get('label_ids'), filters.join(','))
   await page.evaluate(() => localStorage.setItem('pmo-locale', 'zh-CN'))
   await page.goto(origin + '/settings/profile')
   await page.getByRole('link', { name: '属性管理', exact: true }).click()
   await button('新建属性').click()
+  await modal.getByText(/统一转换为小写保存/).waitFor()
   await modal.getByLabel('属性名').fill('草稿')
   const leave = page.waitForEvent('dialog')
   await page.evaluate(() => history.back())
   await (await leave).dismiss()
   await modal.getByLabel('属性名').waitFor()
   assert.deepEqual(errors, [])
-  console.log('PASS: property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
+  console.log('PASS: raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
 } catch (error) {
   console.error(errors, reads.slice(-12), (await page?.locator('body').innerText())?.slice(0, 1100))
   throw error

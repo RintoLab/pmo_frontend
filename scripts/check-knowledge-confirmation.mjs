@@ -232,7 +232,8 @@ try {
   const resultChips = tab => main(tab).getByRole('button', { name: /^Clear label filter/ })
   const appearance = chip => chip.evaluate(el => {
     const { backgroundColor, color } = getComputedStyle(el)
-    return { caption: el.querySelector('span').textContent, backgroundColor, color }
+    const caption = el.querySelector('span')
+    return { caption: caption.textContent, transform: getComputedStyle(caption).textTransform, backgroundColor, color }
   })
   const removeLabel = (tab, caption) => labelFilter(tab).getByRole('button', { name: `Remove ${caption}`, exact: true }).press('Enter')
   const saved = async (tab, text = 'This version was confirmed.') => checkText(tab.getByRole('contentinfo'), text)
@@ -312,6 +313,7 @@ try {
     await addLabel(page, label)
     const captions = ['area: review', 'topic: verification']
     const open = await Promise.all(captions.map(caption => appearance(panelChip(page, caption))))
+    assert.ok(open.every(row => row.transform === 'uppercase'))
     assert.notEqual(open[0].backgroundColor, open[1].backgroundColor)
     assert.equal(await resultChips(page).count(), 0)
     await capture(page, `${title.toLowerCase()}-chips-open`)
@@ -369,6 +371,9 @@ try {
   await checkText(main(page), 'No confirmed content yet.')
   await panel(page).getByText('Record materials', { exact: true }).click()
   await checkText(panel(page), 'SCENE-42')
+  const recordLabel = page.getByText('topic = verification', { exact: true })
+  assert.equal(await recordLabel.evaluate(el => getComputedStyle(el).textTransform), 'uppercase')
+  assert.equal(await page.getByRole('button', { name: 'Edit labels' }).count(), 0)
   assert.equal(await confirm(page, 'habit').count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Request exploration' }).count(), 0)
   assert.equal(posts.length, 0)

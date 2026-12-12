@@ -360,8 +360,9 @@ try {
   await panel(mobile).waitFor({ state: 'hidden' })
   await assertResults(mobile, ['release'])
   await exact(main(mobile), '技能名称：检查').waitFor()
-  await exact(main(mobile), '领域: 发布').waitFor()
-  await exact(main(mobile), '类型: 文档').waitFor()
+  for (const label of ['领域: 发布', '类型: 文档']) {
+    assert.equal(await exact(main(mobile), label).evaluate(el => getComputedStyle(el).textTransform), 'uppercase')
+  }
   await exact(main(mobile), 'ALL（全部）').waitFor()
   assert(await main(mobile).evaluate(el => el.scrollWidth === el.clientWidth))
   await captureFilters(mobile, 'mobile-collapsed')

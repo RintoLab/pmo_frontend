@@ -8,7 +8,7 @@ import { createServer } from 'vite'
 
 const server = await createServer({ configFile: false, cacheDir: 'node_modules/.vite-document-library',
   plugins: [react(), tailwindcss()], resolve: { alias: { '@': resolve('src') } }, server: { host: '127.0.0.1', port: 0 } })
-const labels = [1, 2].map(n => ({ id: `0193a000-0000-7000-8000-00000000000${n}`, property_id: '00000000-0000-7000-8000-000000000010', position: n - 1, name: 'area', value: n === 1 ? 'API' : 'Web' }))
+const labels = [1, 2].map(n => ({ id: `0193a000-0000-7000-8000-00000000000${n}`, property_id: '00000000-0000-7000-8000-000000000010', position: n - 1, name: 'area', value: n === 1 ? 'api' : 'web' }))
 const doc = { id: 'late', kind: 'spec', status: 'draft', pin: false, requirement_id: null,
   latest_revision: { id: 'r1', title: 'Server page two', inserted_at: null, change_summary: null } }
 let browser
@@ -95,11 +95,17 @@ try {
   await text('Page 1 of 2'); assert.equal(reads.at(-1).sort, 'revision_asc')
   assert.equal(reads.at(-1).label_ids, first.label_ids)
   const labelRequest = ids => page.waitForResponse(r => new URL(r.url()).searchParams.get('label_ids') === ids)
-  await Promise.all([labelRequest(labels[0].id), scope.getByRole('button', { name: /^Remove .*Web/ }).click()])
+  await Promise.all([labelRequest(labels[0].id), scope.getByRole('button', { name: /^Remove .*web/ }).click()])
   assert.equal(reads.at(-1).label_ids, labels[0].id)
   await button('Add label', scope).click(); await button('Select key', scope).click()
-  await page.getByRole('menuitemradio', { name: 'area' }).click(); await button('Select value', scope).click()
-  await Promise.all([labelRequest(first.label_ids), button('Web').click()]); await text('21 documents')
+  const key = page.getByRole('menuitemradio', { name: 'area' })
+  const uppercase = node => getComputedStyle(node).textTransform === 'uppercase'
+  assert(await key.getByText('area', { exact: true }).evaluate(uppercase))
+  await key.click()
+  assert(await button('Select key', scope).getByText('area', { exact: true }).evaluate(uppercase))
+  await button('Select value', scope).click()
+  assert(await button('web').evaluate(uppercase))
+  await Promise.all([labelRequest(first.label_ids), button('web').click()]); await text('21 documents')
   assert.equal(reads.at(-1).label_ids, first.label_ids)
   assert.equal(candidateReads, initialCandidateReads)
 
