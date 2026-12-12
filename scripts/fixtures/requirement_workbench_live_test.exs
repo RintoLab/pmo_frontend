@@ -241,8 +241,9 @@ defmodule RintoPMOWeb.RequirementWorkbenchClientTest do
     assert %{
              "data" => %{
                "description" => "Updated through the v14 page and persisted.",
-               "status" => "in_design",
-               "status_sequence" => 2
+               "status" => "todo",
+               "status_sequence" => 3,
+               "tracking" => %{"effective_minutes" => 25.0}
              }
            } = rest |> get("/api/v1/requirements/#{leaf}") |> json_response(200)
   end
