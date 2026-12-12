@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { Label, LabelTarget } from '@/api/labels'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { useI18n } from '@/i18n/context'
 import { orderedLabels } from '@/lib/labelFilterPresentation'
-import { useLabelBindings } from './useLabelBindings'
+import { useLabelBindings, type Change } from './useLabelBindings'
 
 function groups(rows: Label[], locale: string) {
   const result = new Map<string, Label[]>()
@@ -23,23 +23,76 @@ export function ResourceLabels(props: Props) {
   return <Editor key={props.kind + ':' + props.id} {...props} />
 }
 
+type Actions = Pick<ReturnType<typeof useLabelBindings>, 'save' | 'check' | 'pendingCheck'>
+
+function actionable(change: Change) {
+  return change.phase === 'failed' || change.phase === 'unknown'
+}
+
+function Recovery({ change, actions, beforeRetry }: {
+  change: Change; actions: Actions; beforeRetry?: () => void
+}) {
+  const { t } = useI18n()
+  if (!actionable(change)) return null
+  const recheck = change.phase === 'unknown'
+  return <Button size="sm" disabled={!recheck && actions.pendingCheck} onClick={() => {
+    beforeRetry?.()
+    if (recheck) void actions.check(change)
+    else void actions.save(change.label, change.selected)
+  }}>{t(recheck ? 'labels.recheck' : 'common.retry')}</Button>
+}
+
+function LabelChoice({ row, selected, change, actions }: {
+  row: Label; selected: boolean; change?: Change; actions: Actions
+}) {
+  const { t } = useI18n()
+  const input = useRef<HTMLInputElement>(null)
+  const container = useRef<HTMLDivElement>(null)
+  const description = useId()
+  const saving = change?.phase === 'saving'
+  const blocked = actions.pendingCheck || saving || change?.phase === 'checking' ||
+    change?.phase === 'unknown' || change?.phase === 'unavailable'
+  const error = change && actionable(change) ? change : null
+
+  useLayoutEffect(() => {
+    // A late failure must not pull the user away from another choice or search.
+    if (error && document.activeElement === input.current) container.current?.scrollIntoView({ block: 'nearest' })
+  }, [error])
+
+  return <div ref={container} className="min-w-0">
+    <label className="flex items-center gap-1">
+      {/* Native disabled drops keyboard focus during the request. Keep the input
+          focusable; the change handler and save guard both reject repeats. */}
+      <input ref={input} type="checkbox" checked={saving ? change.selected : selected}
+        aria-disabled={blocked} aria-describedby={error ? description : undefined}
+        onChange={event => { if (!blocked) void actions.save(row, event.target.checked) }} />
+      <span className="uppercase">{row.value}</span>
+    </label>
+    {error && <div className="flex flex-wrap items-center gap-1 text-xs">
+      <span id={description} role="alert" className="text-destructive">{t(`labels.${error.phase}`)}</span>
+      <Recovery change={error} actions={actions} beforeRetry={() => input.current?.focus()} />
+    </div>}
+  </div>
+}
+
 function Editor(props: Props) {
   const { t, locale } = useI18n()
-  const { bindings, catalogue, changes, save, check, open, setOpen, denied, writable, pendingCheck } =
-    useLabelBindings(props, props.editable)
+  const state = useLabelBindings(props, props.editable)
+  const { bindings, catalogue, changes, open, setOpen, denied, writable } = state
   const [search, setSearch] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const term = search.trim().toLocaleLowerCase(locale)
   const matches = (catalogue.data ?? []).filter(row => (row.name + ' ' + row.value).toLocaleLowerCase(locale).includes(term))
   const selected = new Set(bindings.data?.map(row => row.id))
+  // Keep feedback for closed dialogs, filtered-out rows and missing IDs.
+  const visible = new Set(matches.map(row => row.id))
   const feedback = <div aria-live="polite" className="space-y-1 text-xs">
     {Object.values(changes).map(change => {
+      if (open && actionable(change) && visible.has(change.label.id) && !catalogue.error) return null
       const { label, phase } = change
       return <div key={label.id} className="flex flex-wrap items-center gap-1">
         <span><span className="uppercase">{label.name}: {label.value}</span> · {t(`labels.${phase}`)}</span>
-        {phase === 'failed' && <Button size="sm" disabled={pendingCheck || !writable}
-          onClick={() => void save(label, change.selected)}>{t('common.retry')}</Button>}
-        {phase === 'unknown' && writable && <Button size="sm" onClick={() => void check(change)}>{t('labels.recheck')}</Button>}
+        <Recovery change={change} actions={state} />
       </div>
     })}
   </div>
@@ -72,16 +125,8 @@ function Editor(props: Props) {
             : !matches.length ? <p>{t('requirements.labels.noValues')}</p>
             : groups(matches, locale).map(rows => <fieldset key={rows[0].property_id} className="flex flex-wrap gap-3">
               <legend className="font-semibold uppercase">{rows[0].name}</legend>
-              {rows.map(row => {
-                const change = changes[row.id]
-                const saving = change?.phase === 'saving'
-                return <label key={row.id} className="flex items-center gap-1">
-                  <input type="checkbox" checked={saving ? change.selected : selected.has(row.id)}
-                    disabled={pendingCheck || saving || change?.phase === 'checking' || change?.phase === 'unknown' || change?.phase === 'unavailable'}
-                    onChange={event => void save(row, event.target.checked)} />
-                  <span className="uppercase">{row.value}</span>
-                </label>
-              })}
+              {rows.map(row => <LabelChoice key={row.id} row={row} selected={selected.has(row.id)}
+                change={changes[row.id]} actions={state} />)}
             </fieldset>)}
           {feedback}
         </div>}

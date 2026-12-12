@@ -93,6 +93,8 @@ try {
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const modal = page.getByRole('dialog')
   const box = name => modal.getByRole('checkbox', { name, exact: true })
+  const choice = name => box(name).locator('../..')
+  const notSaved = name => choice(name).getByRole('alert').filter({ hasText: 'Not saved' }).waitFor()
   const edit = () => button('Edit labels').click()
   const text = (value, root = page) => root.getByText(value, { exact: true }).waitFor()
   async function uppercase(locator, raw) {
@@ -188,11 +190,14 @@ try {
   fail = 500
   await search.fill('CHanNel')
   await box('zebra').click()
-  await text('channel: zebra · Not saved')
+  await notSaved('zebra')
   assert.equal(await search.inputValue(), 'CHanNel')
   assert(await box('zebra').isChecked() && await box('alpha').isChecked())
-  await uppercase(modal.getByText('channel: zebra', { exact: true }), 'channel: zebra')
   await capture('partial-save')
+  await search.fill('alpha')
+  await uppercase(modal.getByText('channel: zebra', { exact: true }), 'channel: zebra')
+  await search.clear()
+  await notSaved('zebra')
   await button('Retry', modal).click()
   await text('channel: zebra · Saved')
   await box('alpha').click()
@@ -217,13 +222,13 @@ try {
   await text('channel: alpha · Saved')
   fail = 'lost'
   await box('alpha').click()
-  await text('channel: alpha · Not saved')
+  await notSaved('alpha')
   fail = 'lost'; failRead = true
   await button('Retry', modal).click()
   await button('Check again').waitFor()
   const count = writes.length
   await button('Check again').click()
-  await text('channel: alpha · Not saved')
+  await notSaved('alpha')
   assert.equal(writes.length, count)
   hold = Promise.withResolvers()
   await box('zebra').click()
@@ -238,13 +243,12 @@ try {
   original.value = 'renamed'
   fail = 404
   await box('web').click()
-  await text('channel: renamed · Not saved')
+  await notSaved('renamed')
   assert.equal(await box('renamed').isChecked(), false)
   // Simulate out-of-band replacement with the same spelling but a different ID.
   property.options[2] = { ...original, id: randomUUID() }
   fail = 404
-  const renamed = modal.getByText('channel: renamed · Not saved', { exact: true })
-  await button('Retry', renamed.locator('..')).click()
+  await button('Retry', choice('renamed')).click()
   await text('channel: renamed · This label is unavailable. Choose another.')
   assert.equal(await box('renamed').isChecked(), false)
   assert.equal(writes.length, previous + 2)
@@ -314,7 +318,8 @@ try {
   const filters = [property.options[1].id, randomUUID(), property.options[0].id]
   const params = new URLSearchParams({ label_match: 'all', label_ids: filters.join(',') })
   await page.evaluate(ids => sessionStorage.setItem('rinto.planning.backlog.v1', 'match=all&label=' + ids.join('&label=')), filters)
-  for (const path of ['/', '/documents', '/facts', '/habits', '/skills', '/planning']) {
+  const paths = ['/', '/documents', '/facts', '/habits', '/skills', '/planning']
+  for (const path of paths) {
     await page.goto(origin + path + (path === '/planning' ? '?tab=schedule' : '?' + params))
     const region = page.getByRole('region', { name: 'Label filter' })
     await button('Remove Unavailable label', region).waitFor()
@@ -346,6 +351,29 @@ try {
   await button('Retry').click()
   await button('Remove Unavailable label').waitFor()
   assert.equal(new URL(page.url()).searchParams.get('label_ids'), filters.join(','))
+  // An arbitrary property name can match the Select's internal empty token.
+  property.name = '__select_empty__'
+  for (const path of paths) {
+    await page.goto(origin + path + (path === '/planning' ? '?tab=schedule' : ''))
+    const region = page.getByRole('region', { name: 'Label filter' })
+    await button('Add label', region).click()
+    const select = button('Select key', region)
+    await select.click()
+    const item = page.getByRole('menuitemradio', { name: property.name, exact: true })
+    assert.equal(await item.getAttribute('aria-checked'), 'false', path)
+    await item.click()
+    await uppercase(select.getByText(property.name, { exact: true }), property.name)
+    await button('Select value', region).click()
+    await button('zebra').click()
+    await button('Remove __select_empty__: zebra', region).waitFor()
+    if (path === '/documents' && process.env.RINTO268_SCREENSHOTS) await region.screenshot({
+      path: join(process.env.RINTO268_SCREENSHOTS, 'selected-key.png'), animations: 'disabled',
+    })
+    const selectedId = property.options[0].id
+    await page.waitForFunction(({ path, selectedId }) => path === '/planning'
+      ? new URLSearchParams(sessionStorage.getItem('rinto.planning.backlog.v1')).get('label') === selectedId
+      : new URL(location.href).searchParams.get('label_ids') === selectedId, { path, selectedId })
+  }
   // Legal unbroken names and values must fit the actual scroll containers,
   // including feedback after the dialog closes and portalled filter options.
   property.name = 'w'.repeat(128)
@@ -363,7 +391,10 @@ try {
     await fits(modal.locator('[data-slot=dialog-body]'))
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => document.activeElement?.textContent === 'Edit labels')
-    await fits(page.getByRole('region', { name: 'Labels', exact: true }))
+    const labels = page.getByRole('region', { name: 'Labels', exact: true })
+    await fits(labels)
+    await text(property.name + ': ' + property.options[0].value + ' · Not saved', labels)
+    await button('Retry', labels).waitFor()
 
     await page.goto(origin + '/documents')
     if (width === 390) await button('Show context panel').click()
@@ -376,6 +407,53 @@ try {
     await button('Select value').click()
     await fits(page.locator('[data-slot=popover-content] ul'))
   }
+  // A failed first item must remain actionable without scrolling past 63 others.
+  property.name = 'channel'
+  property.options = Array.from({ length: 64 }, (_, position) => ({
+    id: randomUUID(), property_id: id, position, value: 'item-' + position,
+  }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(origin + '/requirements/' + reqId)
+  await button('Show context panel').click()
+  await button('Manage requirement').click()
+  await button('Edit labels').press('Enter')
+  const first = box('item-0')
+  await first.and(page.locator('[aria-disabled=false]')).waitFor()
+  assert.equal(await modal.getByRole('checkbox').count(), 64)
+  const attempted = writes.length
+  hold = Promise.withResolvers()
+  fail = 500
+  const put = page.waitForRequest(r => r.method() === 'PUT')
+  await first.press('Space')
+  await put
+  assert.ok(await first.isDisabled())
+  await page.keyboard.press('Space')
+  assert.ok(await first.isChecked())
+  hold.resolve(); hold = null
+  const retry = button('Retry', modal)
+  await retry.waitFor()
+  assert.equal(writes.length, attempted + 1)
+  assert.equal(await first.isChecked(), false)
+  const body = await modal.locator('[data-slot=dialog-body]').boundingBox()
+  for (const control of [first, retry, choice('item-0').getByRole('alert')]) {
+    const rect = await control.boundingBox()
+    assert.ok(rect.y >= body.y && rect.y + rect.height <= body.y + body.height)
+  }
+  assert.ok(await first.evaluate(el => el === document.activeElement))
+  if (process.env.RINTO268_SCREENSHOTS) await page.screenshot({
+    path: join(process.env.RINTO268_SCREENSHOTS, 'first-failure-390.png'), animations: 'disabled',
+  })
+  await page.keyboard.press('Tab')
+  assert.ok(await retry.evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Enter')
+  await text('channel: item-0 · Saved')
+  assert.ok(await first.isChecked())
+  assert.ok(await first.evaluate(el => el === document.activeElement))
+  assert.deepEqual(writes.slice(attempted).map(([method, path]) => [method, path]),
+    Array(2).fill(['PUT', `/requirements/${reqId}/labels/${property.options[0].id}`]))
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Edit labels')
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.evaluate(() => localStorage.setItem('pmo-locale', 'zh-CN'))
   await page.goto(origin + '/settings/profile')
   await page.getByRole('link', { name: '属性管理', exact: true }).click()
@@ -387,7 +465,7 @@ try {
   await (await leave).dismiss()
   await modal.getByLabel('属性名').waitFor()
   assert.deepEqual(errors, [])
-  console.log('PASS: raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
+  console.log('PASS: sentinel key, 64-item keyboard retry, raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
 } catch (error) {
   console.error(errors, reads.slice(-12), (await page?.locator('body').innerText())?.slice(0, 1100))
   throw error

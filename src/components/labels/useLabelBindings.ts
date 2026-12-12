@@ -8,7 +8,7 @@ import { labelsChanged, useLabelRevision } from '@/hooks/useLabelRevision'
 import { isOpenRequirement } from '@/types/requirementLifecycle'
 
 type Phase = 'saving' | 'saved' | 'failed' | 'checking' | 'unknown' | 'unavailable'
-type Change = { label: Label; selected: boolean; phase: Phase; verifyResource?: boolean }
+export type Change = { label: Label; selected: boolean; phase: Phase; verifyResource?: boolean }
 type Access = 'editable' | 'readonly' | 'denied'
 
 async function access(target: LabelTarget, signal: AbortSignal): Promise<Access> {
