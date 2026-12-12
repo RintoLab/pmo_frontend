@@ -72,7 +72,7 @@ export function LibraryResults({ filters, labels, title, children }: {
                 filters.setLabelIds(filters.labelIds.filter(other => other !== id))
               }}>
               <Tag aria-hidden className="size-3.5" />
-              <span className="min-w-0 truncate">{caption}</span>
+              <span className={cn('min-w-0 truncate', name && 'uppercase')}>{caption}</span>
               <X aria-hidden className="size-3.5" />
             </Button>
           })}

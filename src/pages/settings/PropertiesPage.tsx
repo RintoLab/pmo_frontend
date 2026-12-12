@@ -35,18 +35,18 @@ export function PropertiesPage() {
       <h1 className="text-xl font-semibold">{t('properties.title')}</h1>
       <Button disabled={list.status !== 'success'} onClick={e => open('new', e.currentTarget)}>{t('properties.create')}</Button>
     </header>
-    {saved && <p role="status">{t('properties.saved', { name: saved })}</p>}
+    {saved && <p role="status">{t('properties.saved')} <span className="uppercase [overflow-wrap:anywhere]">{saved}</span></p>}
     {list.status === 'loading' && <p role="status">{t('common.loading')}</p>}
     {list.error && <Alert variant="error">{list.error.summary} <Button onClick={list.reload}>{t('common.retry')}</Button></Alert>}
     {list.data?.length === 0 && <p>{t('properties.empty')}</p>}
     {list.data?.map(row => <article key={row.id} className="rounded border border-border p-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="break-all font-semibold">{row.name}</h2>
+        <h2 className="font-semibold uppercase [overflow-wrap:anywhere]">{row.name}</h2>
         <Button onClick={e => open(row.id, e.currentTarget)}>{t('common.edit')}</Button>
       </div>
       <p className="text-sm text-muted-foreground">{t('properties.type')}</p>
       <ol className="flex flex-wrap gap-2">{row.options.map(option =>
-        <li key={option.id} className="break-all rounded bg-muted px-2">{option.value}</li>)}</ol>
+        <li key={option.id} className="rounded bg-muted px-2 uppercase [overflow-wrap:anywhere]">{option.value}</li>)}</ol>
     </article>)}
     {editing && <Editor key={editing} id={editing} finish={finish} restore={() => trigger.current?.focus()} />}
   </section>

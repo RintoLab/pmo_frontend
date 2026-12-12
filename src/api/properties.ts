@@ -39,8 +39,10 @@ export function changedOptions(base: PropertyKey, draft: PropertyDraft) {
 }
 
 export async function saveProperty(base: PropertyKey | null, draft: PropertyDraft) {
-  const name = draft.name.trim()
-  const options = draft.options.map(({ id, value }) => id ? { id, value: value.trim() } : { value: value.trim() })
+  // Trimming and case mapping are server rules. The original bytes matter even
+  // when a change will normalize to the same name in the database.
+  const { name } = draft
+  const options = draft.options.map(({ id, value }) => id ? { id, value } : { value })
   if (!base) return single(await api.post('/properties', { name, options }))
   return single(await api.patch(`/properties/${base.id}`, {
     expected_lock_version: base.lock_version,

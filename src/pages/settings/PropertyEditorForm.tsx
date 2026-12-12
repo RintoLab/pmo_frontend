@@ -27,8 +27,7 @@ export function PropertyEditorForm({ base, finish, restore }: {
   const nameInput = useRef<HTMLInputElement>(null)
   const nextRow = useRef(0)
   const dirty = original ? name !== original.name || changedOptions(original, { name, options }) : !!name || options.length > 0
-  const valid = !!name.trim() && options.every(row => row.value.trim()) &&
-    (!original || name.trim() !== original.name || changedOptions(original, { name, options }))
+  const valid = dirty && name.length > 0 && options.every(row => row.value.length > 0)
   const mayLeave = () => !busy && (!dirty || window.confirm(t('properties.discard')))
   useBlocker(() => !mayLeave())
   useBeforeUnload(event => {
@@ -99,10 +98,10 @@ export function PropertyEditorForm({ base, finish, restore }: {
         </fieldset>
         {error && <p role="alert" className="text-destructive">{error}</p>}
       </form>
-      {conflict && <aside className="space-y-2 break-all rounded border border-border p-2">
+      {conflict && <aside className="min-w-0 space-y-2 rounded border border-border p-2 [overflow-wrap:anywhere]">
         <p role="alert">{t('properties.conflict')}</p>
-        <strong>{conflict.name}</strong>
-        <ol>{conflict.options.map(row => <li key={row.id}>{row.value}</li>)}</ol>
+        <strong className="uppercase">{conflict.name}</strong>
+        <ol>{conflict.options.map(row => <li key={row.id} className="uppercase">{row.value}</li>)}</ol>
         <Button onClick={() => {
           if (!window.confirm(t('properties.discard'))) return
           setOriginal(conflict)

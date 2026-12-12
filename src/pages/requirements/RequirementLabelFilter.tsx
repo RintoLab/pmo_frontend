@@ -36,17 +36,17 @@ export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }:
     <ul className="space-y-1">{selected.map(row => {
       const { caption, colorClass } = labelFilterPresentation(row.name, row.value || t('requirements.labels.unavailable'))
       return <li key={row.id} className={cn('flex max-w-full items-center justify-between gap-1 rounded-full px-2 text-xs', colorClass)}>
-        <span className="min-w-0 break-words">{caption}</span><button type="button" aria-label={t('requirements.labels.remove', { label: caption })} className="p-1" onClick={() => onIds(ids.filter(id => id !== row.id))}><X aria-hidden className="size-3" /></button>
+        <span className={cn('min-w-0 break-words', row.name && 'uppercase')}>{caption}</span><button type="button" aria-label={t('requirements.labels.remove', { label: caption })} className="p-1" onClick={() => onIds(ids.filter(id => id !== row.id))}><X aria-hidden className="size-3" /></button>
       </li>
     })}</ul>
     {!ids.length ? <p className="text-xs text-muted-foreground">{t('requirements.labels.unrestricted')}</p> : null}
     {adding ? <div className="space-y-1">
-      <Select aria-label={t('requirements.labels.key')} value={key} placeholder={t('requirements.labels.key')} options={keys.map(v => ({ value: v, label: v }))} onValueChange={v => { setKey(v); setValueSearch('') }} />
+      <Select aria-label={t('requirements.labels.key')} value={key} placeholder={t('requirements.labels.key')} options={keys.map(v => ({ value: v, label: <span className="uppercase">{v}</span> }))} onValueChange={v => { setKey(v); setValueSearch('') }} />
       <Popover open={open && !!key} onOpenChange={next => { setOpen(next); setValueSearch('') }}><PopoverTrigger asChild>
         <Button disabled={!key} size="sm" className="w-full">{t('requirements.labels.value')}</Button>
       </PopoverTrigger><PopoverContent className="w-52 space-y-1 p-2">
         <Input type="search" aria-label={t('requirements.labels.search')} placeholder={t('requirements.labels.search')} value={valueSearch} onChange={e => setValueSearch(e.target.value)} />
-        <ul className="max-h-52 overflow-auto">{values.map(row => <li key={row.id}><button type="button" className="w-full rounded px-2 py-1 text-left hover:bg-muted" onClick={() => { onIds([...ids, row.id]); closeDraft(); addButton.current?.focus() }}>{row.value}</button></li>)}</ul>
+        <ul className="max-h-52 overflow-auto">{values.map(row => <li key={row.id}><button type="button" className="w-full rounded px-2 py-1 text-left uppercase hover:bg-muted" onClick={() => { onIds([...ids, row.id]); closeDraft(); addButton.current?.focus() }}>{row.value}</button></li>)}</ul>
         {!values.length ? <p>{t('requirements.labels.noValues')}</p> : null}
       </PopoverContent></Popover>
       <Button size="sm" variant="ghost" onClick={() => { closeDraft(); addButton.current?.focus() }}>{t('common.cancel')}</Button>

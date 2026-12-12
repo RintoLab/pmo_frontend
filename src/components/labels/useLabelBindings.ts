@@ -116,7 +116,8 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
       if (forbidden(err)) return setPermission('denied')
       if (err instanceof ApiError && (err.status === 404 || (err.status === 422 && target.kind === 'requirements'))) {
         await check({ ...change, verifyResource: true })
-      } else if (!(err instanceof ApiError) || !err.status || err.status === 408 || err.code === 'invalid_response' || err.status === 504) {
+      } else if (!(err instanceof ApiError) || !err.status || err.status === 408 || err.status === 504 ||
+        err.code === 'invalid_response' || err.code === 'invalid_json') {
         await check(change)
       } else {
         mark(change, 'failed')

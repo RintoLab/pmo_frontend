@@ -152,7 +152,7 @@ export function RecordLabels({ labels }: { labels: LibraryLabel[] }) {
       {labels.length ? (
         <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
           {labels.map(label => (
-            <li key={label.id} className="min-w-0"><Badge variant="muted" className="whitespace-normal">{label.name} = {label.value}</Badge></li>
+            <li key={label.id} className="min-w-0"><Badge variant="muted" className="whitespace-normal uppercase">{label.name} = {label.value}</Badge></li>
           ))}
         </ul>
       ) : <p className="m-0 text-sm text-muted-foreground">{t('knowledge.labels.empty')}</p>}

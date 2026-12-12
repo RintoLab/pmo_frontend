@@ -36,7 +36,7 @@ function Editor(props: Props) {
     {Object.values(changes).map(change => {
       const { label, phase } = change
       return <div key={label.id} className="flex flex-wrap items-center gap-1">
-        <span>{label.name}: {label.value} · {t(`labels.${phase}`)}</span>
+        <span><span className="uppercase">{label.name}: {label.value}</span> · {t(`labels.${phase}`)}</span>
         {phase === 'failed' && <Button size="sm" disabled={pendingCheck || !writable}
           onClick={() => void save(label, change.selected)}>{t('common.retry')}</Button>}
         {phase === 'unknown' && writable && <Button size="sm" onClick={() => void check(change)}>{t('labels.recheck')}</Button>}
@@ -50,7 +50,7 @@ function Editor(props: Props) {
       {bindings.error ? <p role="alert">{bindings.error.summary} <Button onClick={bindings.reload}>{t('common.retry')}</Button></p>
         : !bindings.data ? <p role="status">{t('common.loading')}</p>
         : bindings.data.length ? groups(bindings.data, locale).map(rows =>
-          <p key={rows[0].property_id}>{rows[0].name}: {rows.map(row => row.value).join(', ')}</p>)
+          <p key={rows[0].property_id} className="uppercase">{rows[0].name}: {rows.map(row => row.value).join(', ')}</p>)
         : <p>{t('labels.empty')}</p>}
       {writable ? <Button ref={trigger} size="sm" onClick={() => { setSearch(''); setOpen(true) }}>{t('labels.edit')}</Button>
         : bindings.data && !bindings.error && <p className="text-muted-foreground">{t(props.kind === 'documents' ? 'labels.history' : 'labels.closed')}</p>}
@@ -71,7 +71,7 @@ function Editor(props: Props) {
             : !catalogue.data.length ? <p>{t('labels.noOptions')}</p>
             : !matches.length ? <p>{t('requirements.labels.noValues')}</p>
             : groups(matches, locale).map(rows => <fieldset key={rows[0].property_id} className="flex flex-wrap gap-3">
-              <legend className="font-semibold">{rows[0].name}</legend>
+              <legend className="font-semibold uppercase">{rows[0].name}</legend>
               {rows.map(row => {
                 const change = changes[row.id]
                 const saving = change?.phase === 'saving'
@@ -79,7 +79,7 @@ function Editor(props: Props) {
                   <input type="checkbox" checked={saving ? change.selected : selected.has(row.id)}
                     disabled={pendingCheck || saving || change?.phase === 'checking' || change?.phase === 'unknown' || change?.phase === 'unavailable'}
                     onChange={event => void save(row, event.target.checked)} />
-                  {row.value}
+                  <span className="uppercase">{row.value}</span>
                 </label>
               })}
             </fieldset>)}

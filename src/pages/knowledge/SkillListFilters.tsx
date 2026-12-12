@@ -54,7 +54,7 @@ export function SkillFilterSummary({ name, labelIds, labelMatch, labels }: {
     {labels && selectedLabels(labels, labelIds, locale).map(label => {
       const { id } = label
       return <span key={id} className="min-w-0 rounded-full border border-border bg-muted px-2 py-1 [overflow-wrap:anywhere]">
-        {label.name ? `${label.name}: ${label.value}` : t('requirements.labels.unavailable')}
+        {label.name ? <span className="uppercase">{label.name}: {label.value}</span> : t('requirements.labels.unavailable')}
       </span>
     })}
   </div>
