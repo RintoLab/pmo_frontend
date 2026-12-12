@@ -8,7 +8,7 @@ import { labelsChanged, useLabelRevision } from '@/hooks/useLabelRevision'
 import { isOpenRequirement } from '@/types/requirementLifecycle'
 
 type Phase = 'saving' | 'saved' | 'failed' | 'checking' | 'unknown' | 'unavailable'
-export type Change = { label: Label; selected: boolean; phase: Phase; verifyResource?: boolean }
+export type Change = { label: Label; selected: boolean; phase: Phase; verifyResource?: boolean; refreshDirectory?: boolean }
 type Access = 'editable' | 'readonly' | 'denied'
 
 async function access(target: LabelTarget, signal: AbortSignal): Promise<Access> {
@@ -20,6 +20,11 @@ async function access(target: LabelTarget, signal: AbortSignal): Promise<Access>
   const { data } = await getRequirementById(target.id, signal)
   if (data?.id !== target.id) invalidCatalogueResponse()
   return data.archived_at === null && isOpenRequirement(data.status) ? 'editable' : 'readonly'
+}
+
+function sameDefinition(a: Label, b: Label | undefined) {
+  return a.id === b?.id && a.property_id === b.property_id && a.name === b.name &&
+    a.value === b.value && a.position === b.position
 }
 
 function forbidden(err: unknown) {
@@ -47,6 +52,11 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
   const catalogue = useAsync(signal => open ? read(labelCatalogue(signal)) : Promise.resolve(null), [open, revision])
   const denied = permission === 'denied'
   const writable = !denied && editable && permission === 'editable' && !!bindings.data && !bindings.error
+  // Don't present stale siblings as choices while a changed definition is
+  // unverified, even after closing and reopening the editor.
+  const staleGroups = new Set(Object.values(changes)
+    .filter(c => c.refreshDirectory && (c.phase === 'checking' || c.phase === 'unknown'))
+    .map(c => c.label.property_id))
   const pendingCheck = bindings.status === 'loading' || (open && catalogue.status === 'loading') ||
     Object.values(changes).some(c => c.verifyResource && (c.phase === 'checking' || c.phase === 'unknown'))
 
@@ -86,7 +96,7 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
         if (resource.value !== 'editable') return setPermission(resource.value)
         if (directory.status === 'rejected') throw directory.reason
         choices = directory.value
-        catalogue.updateData(() => directory.value)
+        catalogue.replaceData(directory.value)
       }
       const rows = await boundLabels(target, signal)
       const current = rows.find(row => row.id === change.label.id)
@@ -99,7 +109,20 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
       } else {
         // Only reconcile this ID: another checkbox may have committed after this read.
         bindings.updateData(prev => [...prev.filter(row => row.id !== change.label.id), ...(current ? [current] : [])])
-        mark({ ...change, label: choice ?? current ?? change.label }, 'failed')
+        // A failed DELETE may still be bound under a different name or position.
+        // Refresh the whole directory before retry: another ID may now have the
+        // original spelling. A failed refresh stays check-only across reopens.
+        if (current && (change.refreshDirectory || !sameDefinition(current, choice ?? change.label))) {
+          change = { ...change, label: current, refreshDirectory: true }
+          mark(change, 'checking')
+          const directory = await labelCatalogue(signal)
+          const refreshed = directory.find(row => row.id === change.label.id)
+          if (!sameDefinition(current, refreshed)) invalidCatalogueResponse()
+          catalogue.replaceData(directory)
+          mark({ ...change, refreshDirectory: false }, 'failed')
+        } else {
+          mark({ ...change, label: choice ?? current ?? change.label }, 'failed')
+        }
       }
     } catch (err) {
       if (forbidden(err) || (err instanceof ApiError && err.status === 404)) setPermission('denied')
@@ -109,7 +132,8 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
 
   async function save(label: Label, selected: boolean) {
     const previous = changes[label.id]
-    if (!writable || pendingCheck || previous?.phase === 'saving' || previous?.phase === 'checking' ||
+    if (!writable || pendingCheck || staleGroups.has(label.property_id) ||
+      previous?.phase === 'saving' || previous?.phase === 'checking' ||
       previous?.phase === 'unknown' || previous?.phase === 'unavailable') return
     const change: Change = { label, selected, phase: 'saving' }
     mark(change, 'saving')
@@ -129,5 +153,5 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
     }
   }
 
-  return { open, setOpen, bindings, catalogue, changes, save, check, writable, denied, pendingCheck }
+  return { open, setOpen, bindings, catalogue, changes, save, check, writable, denied, pendingCheck, staleGroups }
 }

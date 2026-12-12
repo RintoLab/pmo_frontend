@@ -23,7 +23,7 @@ export function ResourceLabels(props: Props) {
   return <Editor key={props.kind + ':' + props.id} {...props} />
 }
 
-type Actions = Pick<ReturnType<typeof useLabelBindings>, 'save' | 'check' | 'pendingCheck'>
+type Actions = Pick<ReturnType<typeof useLabelBindings>, 'save' | 'check' | 'pendingCheck' | 'staleGroups'>
 
 function actionable(change: Change) {
   return change.phase === 'failed' || change.phase === 'unknown'
@@ -35,7 +35,8 @@ function Recovery({ change, actions, beforeRetry }: {
   const { t } = useI18n()
   if (!actionable(change)) return null
   const recheck = change.phase === 'unknown'
-  return <Button size="sm" disabled={!recheck && actions.pendingCheck} onClick={() => {
+  const blocked = actions.pendingCheck || actions.staleGroups.has(change.label.property_id)
+  return <Button size="sm" disabled={!recheck && blocked} onClick={() => {
     beforeRetry?.()
     if (recheck) void actions.check(change)
     else void actions.save(change.label, change.selected)
@@ -78,11 +79,12 @@ function LabelChoice({ row, selected, change, actions }: {
 function Editor(props: Props) {
   const { t, locale } = useI18n()
   const state = useLabelBindings(props, props.editable)
-  const { bindings, catalogue, changes, open, setOpen, denied, writable } = state
+  const { bindings, catalogue, changes, open, setOpen, denied, writable, staleGroups } = state
   const [search, setSearch] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const term = search.trim().toLocaleLowerCase(locale)
-  const matches = (catalogue.data ?? []).filter(row => (row.name + ' ' + row.value).toLocaleLowerCase(locale).includes(term))
+  const matches = (catalogue.data ?? []).filter(row => !staleGroups.has(row.property_id) &&
+    (row.name + ' ' + row.value).toLocaleLowerCase(locale).includes(term))
   const selected = new Map(bindings.data?.map(row => [row.id, row]))
   // Keep feedback for closed dialogs, filtered-out rows and missing IDs.
   const visible = new Set(matches.map(row => row.id))
@@ -122,6 +124,7 @@ function Editor(props: Props) {
             onChange={event => setSearch(event.target.value)} />
           {catalogue.error ? <p role="alert">{catalogue.error.summary} <Button onClick={catalogue.reload}>{t('common.retry')}</Button></p>
             : !catalogue.data ? <p role="status">{t('common.loading')}</p>
+            : !matches.length && staleGroups.size ? null
             : !catalogue.data.length ? <p>{t('labels.noOptions')}</p>
             : !matches.length ? <p>{t('requirements.labels.noValues')}</p>
             : groups(matches, locale).map(rows => <fieldset key={rows[0].property_id} className="flex flex-wrap gap-3">

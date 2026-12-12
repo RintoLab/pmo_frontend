@@ -19,7 +19,8 @@ const req = { id: reqId, title: 'Launch', description: '', documents: [], child_
   tracking: { kind: 'leaf', as_of: date, status_since: date, effective_minutes: 0, estimate: null } }
 const bindings = { documents: new Set(), requirements: new Set() }
 const errors = [], writes = [], reads = []
-let fail, failRead, failCandidates, hold, browser, page
+const unrelated = { id: randomUUID(), property_id: randomUUID(), name: 'other', value: 'mobile', position: 0 }
+let fail, failRead, failCandidates, hold, directoryGate, includeOther, browser, page
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
   page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
@@ -52,7 +53,14 @@ try {
         })) ?? property.options }
       return reply(property)
     }
-    if (path === '/labels') return send(catalogue())
+    if (path === '/labels') {
+      if (directoryGate) {
+        const gate = directoryGate
+        directoryGate = null
+        if (await gate.promise === 'error') return send({}, 503)
+      }
+      return send(includeOther ? [...catalogue(), unrelated] : catalogue())
+    }
     if (path.endsWith('/label-candidates')) {
       if (failCandidates) return send({ message: 'Candidate failure' }, 503)
       return reply(catalogue())
@@ -494,6 +502,63 @@ try {
   assert.ok(await box('desktop').isChecked())
   assert.deepEqual([...bindings.requirements], [a.id, b.id])
   await page.keyboard.press('Escape')
+  // A failed DELETE can reveal a rename on read-back. Never offer to
+  // delete "zebra" while that spelling now belongs to another ID.
+  for (const failure of ['delete-kept', 'lost']) {
+    property.name = 'platform'
+    property.options = [{ ...a, value: 'zebra', position: 0 }, { ...b, value: 'alpha', position: 1 }]
+    includeOther = failure === 'lost'
+    bindings.documents = new Set([a.id])
+    await documentPage()
+    await edit()
+    await box('zebra').and(page.locator('[aria-disabled=false]')).waitFor()
+    assert.ok(await box('zebra').isChecked())
+    const start = writes.length
+    property.name = 'channel'
+    property.options = [{ ...b, value: 'zebra', position: 0 }, { ...a, value: 'desktop', position: 1 }]
+    const gate = Promise.withResolvers()
+    directoryGate = gate
+    const refreshing = page.waitForRequest(r => r.url().endsWith('/api/v1/labels'))
+    fail = failure
+    await box('zebra').click()
+    await refreshing
+    await box('zebra').waitFor({ state: 'detached' })
+    assert.equal(await button('Retry', modal).count(), 0)
+    assert.equal(writes.length, start + 1)
+    if (failure === 'lost') {
+      gate.resolve('error')
+      await button('Check again', modal).waitFor()
+      assert.equal(await button('Retry', modal).count(), 0)
+      assert.ok(await box('mobile').isEnabled())
+      assert.equal(await box('zebra').count(), 0)
+      await page.keyboard.press('Escape')
+      await button('Check again').waitFor()
+      assert.equal(await button('Retry').count(), 0)
+      await edit()
+      await button('Check again', modal).click()
+    } else gate.resolve()
+    await notSaved('desktop')
+    const group = modal.getByRole('group', { name: 'channel', exact: true })
+    await uppercase(group.locator('legend'), 'channel')
+    assert.deepEqual(await group.locator('label span').allTextContents(), ['zebra', 'desktop'])
+    assert.ok(await box('desktop').isChecked())
+    assert.equal(await box('zebra').isChecked(), false)
+    assert.equal(await button('Retry', choice('zebra')).count(), 0)
+    await search.fill('desktop')
+    await notSaved('desktop')
+    assert.equal(await modal.getByRole('checkbox').count(), 1)
+    assert.equal(writes.length, start + 1)
+    if (failure === 'delete-kept') await capture('recheck-search')
+    await search.clear()
+    if (failure === 'delete-kept') await capture('recheck-options')
+    await button('Retry', choice('desktop')).click()
+    await text('channel: desktop · Saved')
+    assert.deepEqual(writes.slice(start).map(([method, path]) => [method, path]),
+      Array(2).fill(['DELETE', `/documents/${docId}/labels/${a.id}`]))
+    assert.equal(bindings.documents.size, 0)
+    await page.keyboard.press('Escape')
+  }
+  includeOther = false
   // A failed first item must remain actionable without scrolling past 63 others.
   property.name = 'channel'
   property.options = Array.from({ length: 64 }, (_, position) => ({
@@ -552,7 +617,7 @@ try {
   await (await leave).dismiss()
   await modal.getByLabel('属性名').waitFor()
   assert.deepEqual(errors, [])
-  console.log('PASS: unexpected DELETE status, section switching, concurrent catalogue edits, sentinel key, 64-item keyboard retry, raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
+  console.log('PASS: renamed unbind recovery, unexpected DELETE status, section switching, concurrent catalogue edits, sentinel key, 64-item keyboard retry, raw payloads, CSS-only uppercase, property conflict, focus, ordered IDs, binding recovery, close, 404, document scope, requirement 422, navigation isolation, 403, filters, dirty back')
 } catch (error) {
   console.error(errors, reads.slice(-12), (await page?.locator('body').innerText())?.slice(0, 1100))
   throw error
