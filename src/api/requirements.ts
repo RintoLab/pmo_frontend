@@ -1,4 +1,5 @@
 import { hasLifecycleFields, invalidLifecycleResponse, readData } from './requirementLifecycleResponse'
+import { isLabels, type Label } from './labels'
 import { api } from '@/api/client'
 import type { DataResponse, ListResponse } from '@/types/api'
 import { DOCUMENT_KINDS, type DocumentKind } from '@/types/docs'
@@ -21,7 +22,7 @@ function requirementPath(id: string) {
   return `/requirements/${encodeURIComponent(id)}`
 }
 
-export type RequirementLabel = { id: string; name: string; value: string }
+export type RequirementLabel = Label
 export type RequirementReference = { id: string; title: string; kind: DocumentKind }
 export type RequirementSearch = {
   name: string; priority?: Requirement['priority']; status?: Requirement['status'];
@@ -42,8 +43,7 @@ export function searchRequirements(filters: RequirementSearch, sort: Requirement
 }
 
 export function listRequirementLabels(signal?: AbortSignal) {
-  return readData(api.get<unknown>('/requirements/label-candidates?parent_id=all', signal),
-    (rows): rows is RequirementLabel[] => Array.isArray(rows) && rows.every(row => row && typeof row.id === 'string' && typeof row.name === 'string' && typeof row.value === 'string'))
+  return readData(api.get<unknown>('/requirements/label-candidates?parent_id=all', signal), isLabels)
 }
 
 export function listRequirementReferences(id: string, signal?: AbortSignal) {

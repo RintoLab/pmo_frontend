@@ -16,6 +16,7 @@ import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { loadRequirementSort, saveRequirementSort, requirementSortOptions } from '@/lib/requirementSort'
+import { useLabelRevision } from '@/hooks/useLabelRevision'
 import { RequirementLabelFilter } from './RequirementLabelFilter'
 import { RequirementForm } from './RequirementForm'
 import { RequirementList } from './RequirementList'
@@ -52,11 +53,12 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
   const mode = searchParams.get('label_match') === 'all' ? 'all' : 'any'
   const filtered = !!(status || priority || titleQuery.trim() || labelIds.length)
   const searchKey = JSON.stringify([sort, titleQuery.trim(), status, priority, labelIds, mode])
+  const revision = useLabelRevision()
   const matches = useAsync(async signal => useAll && filtered
     ? { key: searchKey, rows: (await searchRequirements({ name: titleQuery, priority, status: status || undefined, labelIds, match: mode }, sort, signal)).data }
-    : null, [useAll, filtered, searchKey, cards.revision])
+    : null, [useAll, filtered, searchKey, cards.revision, revision])
   const labels = useAsync(async signal => useAll ? (await listRequirementLabels(signal)).data : null,
-    [useAll, cards.revision])
+    [useAll, cards.revision, revision])
   const items = useMemo(() => {
     const search = titleQuery.trim().toLocaleLowerCase()
     return (query.data ?? []).filter((requirement) => {
@@ -133,8 +135,8 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
       ]} /></FilterRow>
       {labels.status === 'loading' ? <Spinner /> : null}
       {labels.error ? <Alert variant="error">{labels.error.summary}<Button onClick={() => void labels.reload()}>{t('common.retry')}</Button></Alert> : null}
-      <RequirementLabelFilter candidates={labels.status === 'success' ? labels.data ?? [] : []} ids={labelIds} mode={mode}
-        onIds={ids => changeWorkbenchFilters({ label_ids: ids.join(',') })} onMode={value => changeWorkbenchFilters({ label_match: value })} />
+      {labels.status === 'success' && <RequirementLabelFilter candidates={labels.data ?? []} ids={labelIds} mode={mode}
+        onIds={ids => changeWorkbenchFilters({ label_ids: ids.join(',') })} onMode={value => changeWorkbenchFilters({ label_match: value })} />}
       <hr className="border-border" />
       <FilterRow label={t('requirements.filters.sort')}><Select aria-label={t('requirements.list.sort')} value={sort} onValueChange={(value) => {
         const next = requirementSortOptions.find((option) => option === value)

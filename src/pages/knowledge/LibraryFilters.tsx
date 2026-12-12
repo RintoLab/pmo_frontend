@@ -4,8 +4,8 @@ import type { LibraryLabel } from '@/api/knowledge'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { Button } from '@/components/ui/button'
 import { Field, Select } from '@/components/ui/field'
-import { useT } from '@/i18n/context'
-import { labelFilterPresentation } from '@/lib/labelFilterPresentation'
+import { useI18n, useT } from '@/i18n/context'
+import { labelFilterPresentation, selectedLabels } from '@/lib/labelFilterPresentation'
 import { cn } from '@/lib/utils'
 import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
 import { LibraryPanel } from './LibraryPanel'
@@ -14,7 +14,7 @@ import type { useLibraryFilters } from './useLibraryFilters'
 
 export function LibraryFilterPanel({ filters, labels }: {
   filters: ReturnType<typeof useLibraryFilters>
-  labels: LibraryLabel[]
+  labels: LibraryLabel[] | null
 }) {
   const t = useT()
   const all = { value: 'all', label: t('knowledge.all') }
@@ -37,13 +37,13 @@ export function LibraryFilterPanel({ filters, labels }: {
               all, { value: 'false', label: t('knowledge.active') }, { value: 'true', label: t('knowledge.archived') },
             ]} />
         </Field>
-        <RequirementLabelFilter
+        {labels && <RequirementLabelFilter
           candidates={labels}
           ids={filters.labelIds}
           mode={filters.labelMatch}
           onIds={filters.setLabelIds}
           onMode={filters.setLabelMatch}
-        />
+        />}
       </div>
     </LibraryPanel>
   )
@@ -51,23 +51,20 @@ export function LibraryFilterPanel({ filters, labels }: {
 
 export function LibraryResults({ filters, labels, title, children }: {
   filters: ReturnType<typeof useLibraryFilters>
-  labels: LibraryLabel[]
+  labels: LibraryLabel[] | null
   title: string
   children: ReactNode
 }) {
-  const t = useT()
+  const { t, locale } = useI18n()
   const results = useRef<HTMLElement>(null)
   const workbench = useContext(WorkbenchContext)
   return (
     <div className="space-y-3">
-      {filters.labelIds.length > 0 && (
+      {labels && filters.labelIds.length > 0 && (
         <div className={cn('flex flex-wrap gap-1.5', workbench?.mobilePanelOpen && 'hidden',
           workbench?.desktopPanelOpen ? 'min-[641px]:hidden' : 'min-[641px]:flex')}>
-          {filters.labelIds.map(id => {
-            const selected = labels.find(label => label.id === id)
-            const { caption, colorClass } = labelFilterPresentation(
-              selected?.name ?? '', selected?.value ?? t('requirements.labels.unavailable'),
-            )
+          {selectedLabels(labels, filters.labelIds, locale).map(({ id, name, value }) => {
+            const { caption, colorClass } = labelFilterPresentation(name, value || t('requirements.labels.unavailable'))
             return <Button key={id} size="sm" variant="ghost" className={cn('max-w-full rounded-full', colorClass)}
               aria-label={t('knowledge.labels.clearFilter', { label: caption })}
               onClick={() => {

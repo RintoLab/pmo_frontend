@@ -51,7 +51,8 @@ function FactsLibrary() {
   const [params] = useSearchParams()
   const filters = useLibraryFilters()
   const query = useAsync(signal => listKnowledge('fact', filters.query, signal), [filters.query])
-  const labels = query.data?.labels ?? []
+  // Invalid legacy filter parameters must remain removable on a 422.
+  const labels = query.data?.labels ?? (query.error?.status === 422 ? [] : null)
 
   return (
     <>

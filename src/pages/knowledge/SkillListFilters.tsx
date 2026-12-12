@@ -4,7 +4,8 @@ import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { Button } from '@/components/ui/button'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { useT } from '@/i18n/context'
+import { selectedLabels } from '@/lib/labelFilterPresentation'
+import { useI18n, useT } from '@/i18n/context'
 import { cn } from '@/lib/utils'
 import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
 import { LibraryPanel } from './LibraryPanel'
@@ -12,7 +13,7 @@ import type { useSkillListFilters } from './skillListQuery'
 
 export function SkillFilterPanel({ filters, labels }: {
   filters: ReturnType<typeof useSkillListFilters>
-  labels: LibraryLabel[]
+  labels: LibraryLabel[] | null
 }) {
   const t = useT()
   const nameInput = useRef<HTMLInputElement>(null)
@@ -23,8 +24,8 @@ export function SkillFilterPanel({ filters, labels }: {
         <Input ref={nameInput} type="search" className="min-h-9" value={filters.name}
           onChange={event => filters.setName(event.target.value)} />
       </Field>
-      <RequirementLabelFilter candidates={labels} ids={filters.labelIds} mode={filters.labelMatch}
-        onIds={ids => filters.setLabels(ids, filters.labelMatch)} onMode={mode => filters.setLabels(filters.labelIds, mode)} />
+      {labels && <RequirementLabelFilter candidates={labels} ids={filters.labelIds} mode={filters.labelMatch}
+        onIds={ids => filters.setLabels(ids, filters.labelMatch)} onMode={mode => filters.setLabels(filters.labelIds, mode)} />}
       <Button variant="ghost" size="sm" className="w-fit px-0 text-primary" disabled={!filters.name && !filters.labelIds.length}
         onClick={() => {
           nameInput.current?.focus({ preventScroll: true })
@@ -38,9 +39,9 @@ export function SkillFilterSummary({ name, labelIds, labelMatch, labels }: {
   name: string
   labelIds: string[]
   labelMatch: LabelMatch
-  labels: LibraryLabel[]
+  labels: LibraryLabel[] | null
 }) {
-  const t = useT()
+  const { t, locale } = useI18n()
   const workbench = useContext(WorkbenchContext)
   if ((!name && !labelIds.length) || workbench?.mobilePanelOpen) return null
   return <div className={cn('flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted-foreground',
@@ -50,10 +51,10 @@ export function SkillFilterSummary({ name, labelIds, labelMatch, labels }: {
       {t('knowledge.skill.activeName', { name })}
     </span>}
     {labelIds.length > 1 && <span>{t(`knowledge.skill.activeLabelMatch.${labelMatch}`)}</span>}
-    {labelIds.map(id => {
-      const label = labels.find(label => label.id === id)
+    {labels && selectedLabels(labels, labelIds, locale).map(label => {
+      const { id } = label
       return <span key={id} className="min-w-0 rounded-full border border-border bg-muted px-2 py-1 [overflow-wrap:anywhere]">
-        {label ? `${label.name}: ${label.value}` : t('requirements.labels.unavailable')}
+        {label.name ? `${label.name}: ${label.value}` : t('requirements.labels.unavailable')}
       </span>
     })}
   </div>

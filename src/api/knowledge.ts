@@ -1,3 +1,4 @@
+import { isLabels, type Label } from './labels'
 import { api, apiRequest } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
@@ -104,7 +105,7 @@ export type LibraryFilters = { confirmed?: boolean; archived?: boolean } & (
   | { labelId?: string; labelIds?: never; labelMatch?: never }
   | { labelId?: never; labelIds: string[]; labelMatch?: LabelMatch }
 )
-export type LibraryLabel = { id: string; name: string; value: string }
+export type LibraryLabel = Label
 export type KnowledgeChange = {
   action: string
   version: { content_seq?: number; revision_id?: string }
@@ -112,11 +113,6 @@ export type KnowledgeChange = {
   operator_id: string | null
   channel: string
   channel_subject: string | null
-}
-
-function isLabels(labels: unknown): labels is LibraryLabel[] {
-  return Array.isArray(labels) && labels.every(label =>
-    typeof label?.id === 'string' && typeof label.name === 'string' && typeof label.value === 'string')
 }
 
 export async function listKnowledge<T extends LibraryTab>(tab: T, filters: LibraryFilters, signal?: AbortSignal) {

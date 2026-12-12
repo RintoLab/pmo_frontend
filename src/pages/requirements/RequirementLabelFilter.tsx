@@ -6,7 +6,7 @@ import { Select } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useI18n } from '@/i18n/context'
-import { labelFilterPresentation } from '@/lib/labelFilterPresentation'
+import { labelFilterPresentation, orderedLabels, selectedLabels } from '@/lib/labelFilterPresentation'
 import { cn } from '@/lib/utils'
 
 export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }: {
@@ -18,8 +18,8 @@ export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }:
   const [key, setKey] = useState('')
   const [valueSearch, setValueSearch] = useState('')
   const [open, setOpen] = useState(false)
-  const ordered = [...candidates].sort((a, b) => a.name.localeCompare(b.name, locale) || a.value.localeCompare(b.value, locale) || a.id.localeCompare(b.id))
-  const selected = ordered.filter(row => ids.includes(row.id))
+  const ordered = orderedLabels(candidates, locale)
+  const selected = selectedLabels(candidates, ids, locale)
   const available = ordered.filter(row => !ids.includes(row.id))
   const keys = [...new Set(available.map(row => row.name))]
   const values = available.filter(row => row.name === key && row.value.toLocaleLowerCase(locale).includes(valueSearch.trim().toLocaleLowerCase(locale)))
@@ -33,8 +33,8 @@ export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }:
       {ids.length > 1 && (['any', 'all'] as const).map(value => <button type="button" key={value} aria-pressed={mode === value} onClick={() => onMode(value)} className="rounded border border-border px-1 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground">{value.toUpperCase()}</button>)}
       <Button ref={addButton} variant="ghost" size="sm" aria-label={t('requirements.labels.add')} aria-expanded={adding} disabled={ids.length >= 50 || !keys.length} onClick={() => adding ? closeDraft() : setAdding(true)}><Plus aria-hidden className="size-3.5" /></Button>
     </div>
-    <ul className="space-y-1">{[...selected, ...ids.filter(id => !candidates.some(row => row.id === id)).map(id => ({ id, name: '', value: t('requirements.labels.unavailable') }))].map(row => {
-      const { caption, colorClass } = labelFilterPresentation(row.name, row.value)
+    <ul className="space-y-1">{selected.map(row => {
+      const { caption, colorClass } = labelFilterPresentation(row.name, row.value || t('requirements.labels.unavailable'))
       return <li key={row.id} className={cn('flex max-w-full items-center justify-between gap-1 rounded-full px-2 text-xs', colorClass)}>
         <span className="min-w-0 break-words">{caption}</span><button type="button" aria-label={t('requirements.labels.remove', { label: caption })} className="p-1" onClick={() => onIds(ids.filter(id => id !== row.id))}><X aria-hidden className="size-3" /></button>
       </li>

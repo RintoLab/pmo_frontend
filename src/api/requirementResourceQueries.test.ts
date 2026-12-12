@@ -19,7 +19,7 @@ describe('requirement resource queries', () => {
     expect(fetcher).toHaveBeenLastCalledWith('/api/v1/requirements?parent_id=all&sort=updated', expect.anything())
   })
   it('reads candidates from the all-level parent scope, not the writable catalogue', async () => {
-    const rows = [{ id: 'a', name: 'area', value: 'UI' }]
+    const rows = [{ id: '00000000-0000-7000-8000-000000000001', property_id: '00000000-0000-7000-8000-000000000010', position: 0, name: 'area', value: 'UI' }]
     const fetcher = reply({ data: rows })
     expect((await listRequirementLabels()).data).toEqual(rows)
     expect(fetcher).toHaveBeenCalledExactlyOnceWith('/api/v1/requirements/label-candidates?parent_id=all', expect.objectContaining({ method: 'GET' }))

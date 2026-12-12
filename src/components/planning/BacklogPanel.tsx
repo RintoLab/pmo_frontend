@@ -11,6 +11,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { planningRequirementGroups, type PlanningRequirementGroup } from '@/lib/planningRequirements'
 import { requirementSortOptions } from '@/lib/requirementSort'
+import { useLabelRevision } from '@/hooks/useLabelRevision'
 import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
 import type { PlanningRequirement } from '@/types/requirementSchedule'
 import { TASK_PRIORITIES } from '@/types/tasks'
@@ -33,10 +34,11 @@ export function BacklogPanel({ params, change, requirements, loading, error, rel
   const actions = useContext(PlanningActions)
   const { filters, filtered, sort } = backlogFilters(params)
   const searchKey = params.toString()
+  const revision = useLabelRevision()
   const matches = useAsync(async signal => filtered ? {
     key: searchKey, ids: (await searchRequirements(filters, sort, signal)).data.map(row => row.id),
-  } : null, [searchKey, requirements])
-  const labels = useAsync(async signal => (await listRequirementLabels(signal)).data, [])
+  } : null, [searchKey, requirements, revision])
+  const labels = useAsync(async signal => (await listRequirementLabels(signal)).data, [revision])
   function update(key: string, value: string | readonly string[]) {
     const next = new URLSearchParams(params)
     next.delete(key)
@@ -67,7 +69,8 @@ export function BacklogPanel({ params, change, requirements, loading, error, rel
         <Select aria-label={t('task.priority')} value={String(filters.priority ?? '')} onValueChange={v => update('priority', v)} options={[{ value: '', label: t('requirements.list.allPriorities') }, ...TASK_PRIORITIES.map(p => ({ value: String(p), label: formatPriority(p) }))]} />
       </label>
       {labels.error && <Alert variant="error">{labels.error.summary}<Button onClick={() => void labels.reload()}>{t('common.retry')}</Button></Alert>}
-      <RequirementLabelFilter candidates={labels.data ?? []} ids={[...filters.labelIds]} mode={filters.match} onMode={v => update('match', v)} onIds={v => update('label', v)} />
+      {labels.status === 'loading' && <span role="status">{t('common.loading')}</span>}
+      {labels.status === 'success' && <RequirementLabelFilter candidates={labels.data ?? []} ids={[...filters.labelIds]} mode={filters.match} onMode={v => update('match', v)} onIds={v => update('label', v)} />}
       <label className={fieldRow}><span>{t('requirements.filters.sort')}</span>
         <Select aria-label={t('requirements.list.sort')} value={sort} onValueChange={v => update('sort', v)} options={requirementSortOptions.map(s => ({ value: s, label: t(`requirements.list.sort.${s}`) }))} />
       </label>

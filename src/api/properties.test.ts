@@ -1,0 +1,70 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { boundLabels, isLabels, labelCatalogue, setBound } from './labels'
+import { getProperty, isProperty, listProperties, saveProperty } from './properties'
+import { selectedLabels } from '@/lib/labelFilterPresentation'
+
+const id = '018ed000-0000-7000-8000-000000000001'
+const web = { id: '018ed000-0000-7000-8000-000000000002', property_id: id, value: 'Web', position: 0 }
+const key = { id, name: 'Platform', value_type: 'multi_select' as const, lock_version: 1, options: [web] }
+const label = { ...web, name: key.name }
+const target = { kind: 'documents' as const, id }
+const signal = new AbortController().signal
+afterEach(() => vi.unstubAllGlobals())
+
+it('decodes the bare catalogue, data-wrapped bindings and 204 unbind independently', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json([label]))
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ data: label }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  vi.stubGlobal('fetch', fetch)
+  expect(await labelCatalogue()).toEqual([label])
+  expect(await boundLabels(target)).toEqual([])
+  expect(await setBound(target, label, true, signal)).toEqual(label)
+  expect(await setBound(target, label, false, signal)).toBeNull()
+  const path = '/api/v1/documents/' + id + '/labels'
+  expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+    ['/api/v1/labels', 'GET'], [path, 'GET'], [path + '/' + web.id, 'PUT'], [path + '/' + web.id, 'DELETE'],
+  ])
+})
+
+it('rejects partial, crossed and malformed payloads rather than rendering empty controls', async () => {
+  expect(isLabels([{ ...label, position: -1 }])).toBe(false)
+  expect(isLabels([{ ...label, property_id: undefined }])).toBe(false)
+  expect(isLabels([label, label])).toBe(false)
+  expect(isProperty({ ...key, options: [{ ...web, property_id: web.id }] })).toBe(false)
+  expect(isProperty({ ...key, lock_version: 0 })).toBe(false)
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: [label] })))
+  await expect(labelCatalogue()).rejects.toMatchObject({ code: 'invalid_response' })
+  await expect(listProperties(signal)).rejects.toMatchObject({ code: 'invalid_response' })
+  await expect(getProperty(id, signal)).rejects.toMatchObject({ code: 'invalid_response' })
+})
+
+it('sends empty creation, sparse rename and full ordered options without server-only fields', async () => {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ data: key }))
+  vi.stubGlobal('fetch', fetch)
+  await saveProperty(null, { name: 'Platform', options: [] })
+  await saveProperty(key, { name: 'Channel', options: [web] })
+  await saveProperty(key, { name: key.name, options: [{ value: 'iOS' }, { ...web, value: 'Online' }] })
+  expect(fetch.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(String(init.body))])).toEqual([
+    ['/api/v1/properties', 'POST', { name: 'Platform', options: [] }],
+    ['/api/v1/properties/' + id, 'PATCH', { name: 'Channel', expected_lock_version: 1 }],
+    ['/api/v1/properties/' + id, 'PATCH', { expected_lock_version: 1, options: [{ value: 'iOS' }, { id: web.id, value: 'Online' }] }],
+  ])
+})
+
+it('reads REST conflict details, not the write-only MCP projection', async () => {
+  const current = { ...key, name: 'Channel', lock_version: 2 }
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    error: 'property_version_conflict', message: 'Property version changed.', details: { current },
+  }, { status: 409 })))
+  await expect(saveProperty(key, { name: 'New', options: [web] })).rejects.toMatchObject({
+    code: 'property_version_conflict', details: { current },
+  })
+})
+
+it('preserves unavailable UUIDs and orders known chips by position, not URL or alphabet', () => {
+  const rows = [{ ...label, value: 'Alpha', position: 1 }, { ...label, id: 'z', value: 'Zebra' }]
+  const ids = ['missing', web.id, 'z']
+  expect(selectedLabels(rows, ids, 'en-US').map(r => r.id)).toEqual(['z', web.id, 'missing'])
+  expect(ids).toEqual(['missing', web.id, 'z'])
+})

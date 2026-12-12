@@ -46,8 +46,8 @@ const records = { habit: [regression, archive, gap, rollback], fact: [], skill: 
   makeSkill('delivery', '文档交付检查', 'docs/delivery-checklist', true, [source(regression, 4, 5, false)]),
   makeSkill('retro', '迭代回顾', 'planning/iteration-retrospective'),
 ] }
-const releaseLabel = { id: 'b7131242-4ec9-4fd6-a29c-f4b5441299eb', name: '领域', value: '发布' }
-const docsLabel = { id: '5d2f4e41-d67f-4ccf-adcf-71a0cea15f88', name: '类型', value: '文档' }
+const releaseLabel = { property_id: '00000000-0000-7000-8000-000000000010', position: 0, id: 'b7131242-4ec9-4fd6-a29c-f4b5441299eb', name: '领域', value: '发布' }
+const docsLabel = { property_id: '00000000-0000-7000-8000-000000000011', position: 0, id: '5d2f4e41-d67f-4ccf-adcf-71a0cea15f88', name: '类型', value: '文档' }
 const labelCatalog = [releaseLabel, docsLabel]
 const bindings = {
   habit: { regression: [releaseLabel] },

@@ -1,7 +1,7 @@
 import { api } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
-import type { RequirementLabel } from '@/api/requirements'
+import { isLabels, type Label } from './labels'
 import type { Document, DocumentKind } from '@/types/docs'
 
 export const librarySorts = ['revision_desc', 'revision_asc', 'title_asc', 'title_desc'] as const
@@ -35,8 +35,7 @@ export async function listDocumentLibrary(query: DocumentLibraryQuery, signal?: 
 }
 
 export async function documentLabelCandidates(signal?: AbortSignal) {
-  const labels = await api.get<{ data: RequirementLabel[] }>('/documents/label-candidates', signal)
-  if (!Array.isArray(labels?.data) || !labels.data.every(label => typeof label?.id === 'string' &&
-    typeof label.name === 'string' && typeof label.value === 'string')) throw invalidResponse()
+  const labels = await api.get<{ data: Label[] }>('/documents/label-candidates', signal)
+  if (!isLabels(labels?.data)) throw invalidResponse()
   return labels
 }
