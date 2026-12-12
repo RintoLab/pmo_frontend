@@ -18,13 +18,13 @@ export function RequirementStatusBadge({ status, disabled, options = [], onChang
   const { t } = useI18n()
   const variant = status === 'done' ? 'success' : 'muted'
   const label = t(`requirements.status.${status}`)
-  if (!onChange || !options.length) return <Badge variant={variant} data-status={status} className="requirement-progress-label">{label}</Badge>
+  if (!onChange || !options.length) return <Badge variant={variant} data-status={status} className="requirement-progress-label"><span>{label}</span></Badge>
   return <DropdownMenu modal={false}>
     <DropdownMenuTrigger asChild>
       <button ref={triggerRef} type="button" disabled={disabled} data-status={status}
         aria-label={t('requirements.lifecycle.changeFrom', { status: label })}
         className={cn(badgeVariants({ variant }), 'requirement-progress-label gap-1 cursor-pointer outline-none hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50')}>
-        {label}<ChevronDown aria-hidden className="size-3" />
+        <span>{label}</span><ChevronDown aria-hidden className="size-3" />
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start">

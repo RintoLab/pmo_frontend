@@ -136,6 +136,15 @@ try {
     return { page, writes, openCard, choose, dialog, close, rows, allowRead() { failRead = false } }
   }
 
+  async function checkBadge(badge, status) {
+    await badge.waitFor()
+    assert.equal(await badge.innerText(), labels[status])
+    const decoration = node => getComputedStyle(node).textDecorationLine
+    assert.equal(await badge.evaluate(decoration), 'none')
+    assert.equal(await badge.locator(':scope > span').evaluate(decoration), status === 'cancelled' ? 'line-through' : 'none')
+    for (const icon of await badge.locator('svg').all()) assert.equal(await icon.evaluate(decoration), 'none')
+  }
+
   const input = /Minutes for this segment/
   for (const [initial, from] of Object.entries(labels)) {
     const ctx = await setup({ initial, search: initial === 'cancelled' ? '?status=cancelled' : '' })
@@ -145,13 +154,26 @@ try {
       await ctx.page.keyboard.press('Escape')
       assert.equal(new URL(ctx.page.url()).searchParams.get('status'), 'cancelled')
     }
+    await checkBadge(ctx.page.locator(`.requirement-progress-label[data-status="${initial}"]`), initial)
     await ctx.openCard()
+    await checkBadge(ctx.page.getByRole('button', { name: `Change status: ${from}` }), initial)
     const box = await ctx.choose(from, initial === 'todo' ? 'Done' : 'To Do')
     await box.waitFor()
     assert.equal(await box.getByLabel(input).count(), ['in_design', 'in_progress'].includes(initial) ? 1 : 0)
     await ctx.page.keyboard.press('Escape')
     await box.waitFor({ state: 'hidden' })
     assert.deepEqual(ctx.writes, [])
+    if (initial === 'cancelled') {
+      const trigger = ctx.page.getByRole('button', { name: 'Change status: Cancelled' })
+      await trigger.and(ctx.page.locator(':focus')).waitFor()
+      await ctx.page.keyboard.press('Enter')
+      await ctx.page.getByRole('menuitem', { name: 'To Do', exact: true }).press('Enter')
+      await box.getByRole('button', { name: 'Confirm' }).press('Enter')
+      await box.getByText(/Transition to To Do recorded/).waitFor()
+      await box.locator('form').getByRole('button', { name: 'Close' }).press('Enter')
+      await checkBadge(ctx.page.getByRole('button', { name: 'Change status: To Do' }), 'todo')
+      assert.equal(ctx.writes.length, 1)
+    }
     await ctx.close()
   }
   const legacy = await setup({ search: '?status=failed&q=Export&priority=3&label_ids=a,b&label_match=all&sort=created#list' })
@@ -240,10 +262,11 @@ try {
   const archived = await setup({ archived: true, initial: 'cancelled' })
   await archived.openCard()
   await archived.page.getByText('Archived', { exact: true }).waitFor()
+  await checkBadge(archived.page.getByRole('dialog').locator('[data-slot="badge"][data-status="cancelled"]'), 'cancelled')
   assert.equal(await archived.page.getByRole('button', { name: 'Change status: Cancelled' }).count(), 0)
   assert.equal(await archived.page.getByRole('button', { name: 'Edit description' }).count(), 0)
   await archived.close()
-  console.log('PASS: six-state menus, Esc, filter cleanup, incompatible response, elapsed/25/0, lost-response replay, same-status conflict, failed reread, ID conflict, validation, permission loss, archived read-only')
+  console.log('PASS: six-state menus, badge decoration, keyboard reopening, Esc, filter cleanup, incompatible response, elapsed/25/0, lost-response replay, same-status conflict, failed reread, ID conflict, validation, permission loss, archived read-only')
 } finally {
   await browser?.close()
   await server.close()

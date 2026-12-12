@@ -15,7 +15,7 @@ export function RequirementStatusLabel({ status, className }: { status: Requirem
   const StatusIcon = statusIcons[status]
 
   return <span data-status={status} className={cn('requirement-progress-label', className)}>
-    <StatusIcon aria-hidden size={13} />{t(`requirements.status.${status}`)}
+    <StatusIcon aria-hidden size={13} /><span>{t(`requirements.status.${status}`)}</span>
   </span>
 }
 
