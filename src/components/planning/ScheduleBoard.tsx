@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n/context'
 import { formatIsoDay, formatWeekRange, mondayOf, weekdayLabel } from '@/lib/date'
 import { cn } from '@/lib/utils'
+import { requirementAncestry } from '@/lib/requirementAncestry'
+import { RequirementStatusLabel } from '@/pages/requirements/RequirementListIndicators'
 import type { PlanningPlacement } from '@/lib/planningPlacement'
 import type { PlanningRequirement, RequirementAllocation, RequirementScheduleDay, RequirementScheduleWeek } from '@/types/requirementSchedule'
 import type { CalendarDay } from '@/types/schedule'
@@ -132,7 +134,7 @@ function ScheduleDayCell({ day, today, calendar, requirements, busy, placedId, p
       </div>
       {day.allocations.length ? <ul className="flex flex-col gap-1.5">
         {day.allocations.map(allocation => <li key={allocation.requirement_id}>
-          <ScheduledRequirementCard allocation={allocation} requirement={requirements.get(allocation.requirement_id)}
+          <ScheduledRequirementCard allocation={allocation} requirement={requirements.get(allocation.requirement_id)} requirements={requirements}
             linkRef={allocation.requirement_id === placedId ? placedLink : undefined} />
         </li>)}
       </ul> : <p className="py-2 text-center text-[0.7rem] text-muted-foreground">
@@ -143,16 +145,18 @@ function ScheduleDayCell({ day, today, calendar, requirements, busy, placedId, p
   </PlanningDropZone>
 }
 
-function ScheduledRequirementCard({ allocation, requirement, linkRef }: {
+function ScheduledRequirementCard({ allocation, requirement, requirements, linkRef }: {
   allocation: RequirementAllocation
   requirement?: PlanningRequirement
+  requirements: ReadonlyMap<string, PlanningRequirement>
   linkRef?: Ref<HTMLAnchorElement>
 }) {
   const { t } = useI18n()
   const actions = useContext(PlanningActions)
   const id = allocation.requirement_id
   const title = requirement?.title ?? t('planning.requirementDetailsMissing')
-  const disabled = !requirement || !actions || actions.busy
+  const ancestry = requirement && requirementAncestry(requirement, requirements)
+  const disabled = ancestry !== 'open' || !actions || actions.busy
   const moving = actions?.movingId === id
   const label = t('planning.rescheduleTarget', { title })
   return <article data-scheduled-requirement-id={id} draggable={!disabled} aria-busy={moving}
@@ -163,7 +167,8 @@ function ScheduledRequirementCard({ allocation, requirement, linkRef }: {
       <div className="min-w-0 flex-1">
         <Link ref={linkRef} to={`/requirements/${encodeURIComponent(id)}`} draggable={false} className="block text-[0.78rem] leading-snug font-medium break-words [overflow-wrap:anywhere] text-heading hover:underline">{title}</Link>
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.65rem] text-muted-foreground">
-          {requirement && <PriorityBadge priority={requirement.priority} className="px-1 py-0 text-[0.65rem]" />}
+          {requirement && <><PriorityBadge priority={requirement.priority} className="px-1 py-0 text-[0.65rem]" />
+            <RequirementStatusLabel status={requirement.status} /></>}
           <span className="ml-auto font-mono tabular-nums text-primary">{t('planning.allocatedMinutes', { minutes: formatMinutes(allocation.minutes) })}</span>
         </div>
       </div>
@@ -175,6 +180,7 @@ function ScheduledRequirementCard({ allocation, requirement, linkRef }: {
         <RemoveFromScheduleButton title={title} disabled={disabled} onConfirm={() => actions.remove(id)} />
       </div>}
     </div>
+    {ancestry === 'closed' ? <p>{t('requirements.lifecycle.closedAncestor')}</p> : null}
     {requirement && <div className="ml-5 mt-1 text-[0.65rem]"><PlanningRequirementFacts tracking={requirement.tracking} /></div>}
   </article>
 }

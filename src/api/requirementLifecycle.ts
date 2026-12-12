@@ -5,8 +5,8 @@ import { isSavedEstimate, isStatusEntry, isStatusLog, isTracking, readData } fro
 const base = (id: string) => `/requirements/${encodeURIComponent(id)}`
 
 /** Use the caller's command ID and observed sequence, including on replay. */
-export function transitionRequirement(id: string, input: RequirementTransitionInput) {
-  return readData(api.post<unknown>(`${base(id)}/transitions`, input), isStatusEntry)
+export function transitionRequirement(id: string, input: RequirementTransitionInput, signal?: AbortSignal) {
+  return readData(api.post<unknown>(`${base(id)}/transitions`, input, signal), isStatusEntry)
 }
 
 export function getRequirementStatusLog(id: string, signal?: AbortSignal) {

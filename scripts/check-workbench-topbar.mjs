@@ -14,7 +14,7 @@ const failure = 'unavailable'
 const validation = 'Choose another display name.'
 const requirement = {
   id: 'example', title: 'Fixture requirement', description: 'Original requirement description.',
-  parent_id: null, child_count: 0, priority: 3, status: 'waiting_analysis', status_sequence: 1,
+  parent_id: null, child_count: 0, priority: 3, status: 'backlog', status_sequence: 1,
   tracking: { kind: 'leaf', effective_minutes: 0, estimate: null, as_of: '2026-10-01T00:00:00Z', status_since: '2026-10-01T00:00:00Z' }, documents: [], archived_at: null,
   inserted_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
   workload: { task_count: 0, remaining_task_count: 0, unplanned_requirement_count: 1,
@@ -381,7 +381,7 @@ try {
   await shot('rinto-199-mobile-created-document-focus')
 
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`${origin}/?q=Fixture&status=waiting_analysis`)
+  await page.goto(`${origin}/?q=Fixture&status=backlog`)
   const requirementRow = main.getByRole('link', { name: requirement.title, exact: true })
   await requirementRow.press('Enter')
   await page.waitForURL('**/requirements/example')
@@ -396,7 +396,7 @@ try {
   await menu.waitFor({ state: 'hidden' })
   await main.getByRole('heading', { name: 'Manage requirement', exact: true }).and(page.locator(':focus')).waitFor()
   await trail.getByRole('button', { name: 'Requirements', exact: true }).click()
-  await page.waitForURL('**/?q=Fixture&status=waiting_analysis')
+  await page.waitForURL('**/?q=Fixture&status=backlog')
   await requirementRow.and(page.locator(':focus')).waitFor()
   await page.setViewportSize({ width: 1280, height: 900 })
   assert.equal(await menu.getByRole('searchbox').inputValue(), 'Fixture')
@@ -433,13 +433,12 @@ try {
   await page.getByRole('menuitemradio', { name: 'P1 · High', exact: true }).click()
   await expectRequirementFlash()
   await modalClear.click()
-  await card.getByRole('button', { name: 'Change status: Waiting for analysis', exact: true }).press('Enter')
-  await page.getByRole('menuitem', { name: 'Analyzing', exact: true }).click()
+  await card.getByRole('button', { name: 'Change status: Backlog', exact: true }).press('Enter')
+  await page.getByRole('menuitem', { name: 'In Design', exact: true }).click()
   const statusDialog = page.getByRole('dialog', { name: 'Change requirement status', exact: true })
   await statusDialog.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expectRequirementFlash(statusDialog)
-  await statusDialog.getByRole('button', { name: 'Clear', exact: true }).click()
-  await statusDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await statusDialog.getByRole('alert').waitFor()
+  await statusDialog.locator('form').getByRole('button', { name: 'Close', exact: true }).click()
   await statusDialog.waitFor({ state: 'hidden' })
   await card.getByRole('button', { name: 'Actions', exact: true }).click()
   assert.equal(await page.getByRole('menuitem', { name: 'Archive requirement', exact: true }).isDisabled(), true)
@@ -457,7 +456,7 @@ try {
   assert.deepEqual(requirementWrites, [
     { method: 'PATCH', body: { title: 'Draft title' } },
     { method: 'PATCH', body: { priority: 2 } },
-    { method: 'POST', body: { command_id: commandId, expected_sequence: 1, to_status: 'analyzing' } },
+    { method: 'POST', body: { command_id: commandId, expected_sequence: 1, to_status: 'in_design' } },
     { method: 'DELETE', body: null },
   ])
   assert.deepEqual(errors, [])

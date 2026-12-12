@@ -18,7 +18,7 @@ vi.mock('@/hooks/ConversationLauncherContext', () => ({ useConversationLauncher:
 vi.mock('@/i18n/context', () => ({ useI18n: () => ({ t: (key: string) => key, locale: 'zh-CN' }) }))
 vi.mock('@/hooks/useAsync', () => ({
   useAsync: () => ({ data: {
-    requirement: { id: 'req-123', title: 'Example', status: 'waiting_analysis', tracking: { kind: 'leaf' } },
+    requirement: { id: 'req-123', title: 'Example', status: 'backlog', tracking: { kind: 'leaf' } },
   } }),
 }))
 

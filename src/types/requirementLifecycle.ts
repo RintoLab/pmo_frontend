@@ -1,24 +1,28 @@
-/** REST contract: pmo_backend/openapi.yaml, RINTO-125. Workload is a separate Task metric. */
+/** REST contract: pmo_backend/openapi.yaml, RINTO-266. Workload is a separate Task metric. */
 export const requirementStatuses = [
-  'waiting_analysis', 'analyzing', 'waiting_execution', 'executing',
-  'waiting_acceptance', 'accepting', 'completed', 'cancelled',
+  'backlog', 'in_design', 'todo', 'in_progress', 'done', 'cancelled',
 ] as const
 export type RequirementStatus = typeof requirementStatuses[number]
 
 export function isOpenRequirement(status: RequirementStatus) {
-  return status !== 'completed' && status !== 'cancelled'
+  return status === 'backlog' || status === 'in_design' || status === 'todo' || status === 'in_progress'
 }
 
-export interface RequirementReviewEvidence {
-  issue_id: string
-  evidence: string
+export function isTimedRequirement(status: RequirementStatus | null) {
+  return status === 'in_design' || status === 'in_progress'
+}
+
+export const maxReportedMinutes = 2147483647
+
+export function isLegacyRequirementStatus(status: string | null) {
+  return ['waiting_analysis', 'analyzing', 'waiting_execution', 'executing', 'waiting_acceptance', 'accepting', 'completed', 'failed'].some(value => value === status)
 }
 
 export interface RequirementTransitionInput {
   command_id: string
   expected_sequence: number
   to_status: RequirementStatus
-  review_evidence?: RequirementReviewEvidence
+  minutes?: number
 }
 
 export interface RequirementStatusEntry {
@@ -30,8 +34,8 @@ export interface RequirementStatusEntry {
   to_status: RequirementStatus
   occurred_at: string
   command_id: string | null
-  source: 'rest' | 'mcp' | 'internal' | 'multica_review_pass'
-  review_evidence: RequirementReviewEvidence | null
+  source: 'rest' | 'mcp' | 'internal'
+  reported_minutes: number | null
   leaf_at_transition: boolean
 }
 

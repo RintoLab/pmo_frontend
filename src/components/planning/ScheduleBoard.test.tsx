@@ -10,17 +10,17 @@ import type { PlanningRequirement, RequirementScheduleWeek } from '@/types/requi
 const noop = () => undefined
 const requirement: PlanningRequirement = {
   id: 'leaf', parent_id: null, child_count: 0, priority: 2, title: 'Deliver leaf',
-  status: 'executing', archived_at: null, planned_start_on: '2026-12-11',
+  status: 'in_progress', archived_at: null, planned_start_on: '2026-12-11',
   tracking: { kind: 'leaf', as_of: '', status_since: null, effective_minutes: 200,
     estimate: { optimistic: 10, likely: 10, pessimistic: 10, expected: 10, difficulty: 1 } },
 }
 
-function renderBoard(weeks: RequirementScheduleWeek[], today = '2026-12-09') {
+function renderBoard(weeks: RequirementScheduleWeek[], today = '2026-12-09', rows = [requirement]) {
   return renderToStaticMarkup(
     <MemoryRouter>
       <I18nContext.Provider value={{ locale: 'zh-CN', setLocale: noop, t: (key, params) => translate('zh-CN', key, params) }}>
         <PlanningActions value={{ busy: false, movingId: null, autoPlace: noop, remove: noop, chooseDate: noop }}>
-          <ScheduleBoard weeks={weeks} today={today} requirements={new Map([['leaf', requirement]])} calendarDays={[]} onAdd={noop} onMove={noop} />
+          <ScheduleBoard weeks={weeks} today={today} requirements={new Map(rows.map(row => [row.id, row]))} calendarDays={[]} onAdd={noop} onMove={noop} />
         </PlanningActions>
       </I18nContext.Provider>
     </MemoryRouter>,
@@ -50,6 +50,18 @@ describe('ScheduleBoard requirement allocations', () => {
     expect(renderBoard(weeks, '2026-12-13')).toContain('本周剩余工作日：0 天')
   })
 
+
+  it.each(['done', 'cancelled'] as const)('keeps Wednesday capacity and disables moves under a %s ancestor', status => {
+    const day = { day: '2026-12-09', conflict_minutes: 0, capacity: 480, allocated: 90, calendar_known: true,
+      allocations: [{ day: '2026-12-09', minutes: 90, requirement_id: 'leaf' }] }
+    const weeks = [{ week: '2026-12-07', conflict_minutes: 0, capacity: 480, allocated: 90, calendar_known: true, days: [day] }]
+    const html = renderBoard(weeks, day.day, [{ ...requirement, parent_id: 'parent' }, { ...requirement, id: 'parent', status }])
+    expect(html).toContain('90/480m')
+    expect(html).toContain('分配 90m')
+    expect(html).toContain('上级已结束，需重开后排期。')
+    expect(html).toMatch(/data-scheduled-requirement-id="leaf" draggable="false"/)
+    expect(html).toContain('href="/requirements/leaf"')
+  })
 
   it('keeps day allocations separate from actual, estimate, and overrun; all cards reference the same leaf', () => {
     const weeks: RequirementScheduleWeek[] = [

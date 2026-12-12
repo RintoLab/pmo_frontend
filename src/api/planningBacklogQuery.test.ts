@@ -7,8 +7,8 @@ it('queries the global all-level collection with ordinary conditions independent
   const fetch = vi.fn(async () => Response.json({ data: [] }))
   vi.stubGlobal('fetch', fetch)
   for (const match of ['any', 'all'] as const) {
-    await searchRequirements({ name: ' literal% ', priority: 3, status: 'waiting_analysis', labelIds: ['a', 'b'], match }, 'updated')
-    expect(fetch).toHaveBeenLastCalledWith(`/api/v1/requirements?parent_id=all&sort=updated&name=literal%25&priority=3&status=waiting_analysis&label_ids=a%2Cb&label_match=${match}`, expect.objectContaining({ method: 'GET' }))
+    await searchRequirements({ name: ' literal% ', priority: 3, status: 'backlog', labelIds: ['a', 'b'], match }, 'updated')
+    expect(fetch).toHaveBeenLastCalledWith(`/api/v1/requirements?parent_id=all&sort=updated&name=literal%25&priority=3&status=backlog&label_ids=a%2Cb&label_match=${match}`, expect.objectContaining({ method: 'GET' }))
   }
   await listRequirementLabels()
   expect(fetch).toHaveBeenLastCalledWith('/api/v1/requirements/label-candidates?parent_id=all', expect.objectContaining({ method: 'GET' }))

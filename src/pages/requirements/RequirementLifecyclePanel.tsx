@@ -3,6 +3,7 @@ import { getRequirementStatusLog } from '@/api/requirementLifecycle'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import type { Requirement } from '@/types/requirements'
+import { isTimedRequirement } from '@/types/requirementLifecycle'
 import { useLifecycleMinutes } from './requirementLifecycle'
 import { historyPanelClass, historySummaryClass, LifecycleQuery, StatusHistory, TimelineDate } from './RequirementLifecycleHistory'
 import { RequirementTrackingSummary } from './RequirementTrackingSummary'
@@ -32,6 +33,7 @@ export function RequirementLifecyclePanel({ requirement }: { requirement: Requir
         <p className="text-xs font-medium text-muted-foreground">{t(aggregate ? 'requirements.lifecycle.aggregateEffective' : 'requirements.lifecycle.effective')}</p>
         <p className="text-xl font-semibold tracking-tight text-heading tabular-nums">{minutes(tracking.effective_minutes)}</p>
         <p className="text-xs text-muted-foreground">{t('requirements.lifecycle.effectiveHint')}</p>
+        {isTimedRequirement(requirement.status) && !aggregate ? <p className="text-xs">{t('requirements.lifecycle.includesProvisional')}</p> : null}
       </div>
       <div className="space-y-2 rounded-lg bg-muted/55 p-3">
         <p className="text-xs font-medium text-muted-foreground">{t(aggregate ? 'requirements.lifecycle.aggregateTitle' : 'requirements.lifecycle.leafTitle')}</p>
@@ -51,7 +53,7 @@ export function RequirementLifecyclePanel({ requirement }: { requirement: Requir
     {since ? <p className="text-xs text-muted-foreground">{t('requirements.lifecycle.since')} <TimelineDate at={since} /></p> : null}
     <details className={historyPanelClass} onToggle={(event) => setShowStatusLog(event.currentTarget.open)}>
       <summary className={historySummaryClass}>{t('requirements.lifecycle.statusHistory')}</summary>
-      <div className="mt-2"><LifecycleQuery query={log}>{(data) => <StatusHistory log={data} />}</LifecycleQuery></div>
+      <div className="mt-2"><LifecycleQuery query={log}>{(data) => data.status_sequence === sequence ? <StatusHistory log={data} /> : <p>{t('requirements.lifecycle.previewUnavailable')}</p>}</LifecycleQuery></div>
     </details>
   </section>
 }

@@ -15,7 +15,9 @@ export function RequirementCardsProvider({ children }: { children: ReactNode }) 
   const close = useCallback(() => { closing.current = true; setStack([]) }, [])
   const restoreFocus = useCallback((event: Event) => {
     event.preventDefault()
-    if (closing.current && trigger.current?.isConnected) trigger.current.focus()
+    if (!closing.current) return
+    if (trigger.current?.isConnected) trigger.current.focus()
+    else document.getElementById('requirements-list-heading')?.focus()
   }, [])
   const back = useCallback(() => setStack((previous) => previous.slice(0, -1)), [])
   const open = useCallback((target: RequirementCardTarget) => {
