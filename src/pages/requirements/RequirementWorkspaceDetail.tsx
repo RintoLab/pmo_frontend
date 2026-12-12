@@ -12,7 +12,8 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { RequirementStatusLog } from '@/types/requirementLifecycle'
+import { ResourceLabels } from '@/components/labels/ResourceLabels'
+import { isOpenRequirement, type RequirementStatusLog } from '@/types/requirementLifecycle'
 import type { RequirementDetail } from '@/types/requirements'
 import { documentTitle } from '@/types/docs'
 import type { OpenRequirement } from './requirementWorkspaceLocation'
@@ -138,7 +139,10 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
         {section === 'children' ? <RequirementsTabContent parent={requirement} onOpen={onOpen} query={children} /> : null}
         {section === 'gaps' ? <UnestimatedLeaves requirement={requirement} onOpen={onOpen} /> : null}
         {section === 'history' ? <RequirementLog requirement={requirement} /> : null}
-        {section === 'manage' ? <>{title}<div className="flex flex-wrap gap-1">{actions}</div>{description}{workflow}{documents}{related}</> : null}
+        {section === 'manage' ? <>{title}
+          <ResourceLabels kind="requirements" id={requirement.id} title={requirement.title}
+            editable={requirement.archived_at === null && isOpenRequirement(requirement.status)} />
+          <div className="flex flex-wrap gap-1">{actions}</div>{description}{workflow}{documents}{related}</> : null}
       </div>
     </article>
     {confirmation}

@@ -1,0 +1,128 @@
+import { useState } from 'react'
+import { getDocument } from '@/api/documents'
+import { ApiError } from '@/api/errors'
+import { boundLabels, invalidCatalogueResponse, labelCatalogue, setBound, type Label, type LabelTarget } from '@/api/labels'
+import { getRequirementById } from '@/api/requirements'
+import { useAsync } from '@/hooks/useAsync'
+import { labelsChanged, useLabelRevision } from '@/hooks/useLabelRevision'
+import { isOpenRequirement } from '@/types/requirementLifecycle'
+
+type Phase = 'saving' | 'saved' | 'failed' | 'checking' | 'unknown' | 'unavailable'
+type Change = { label: Label; selected: boolean; phase: Phase; verifyResource?: boolean }
+type Access = 'editable' | 'readonly' | 'denied'
+
+async function access(target: LabelTarget, signal: AbortSignal): Promise<Access> {
+  if (target.kind === 'documents') {
+    const { data } = await getDocument(target.id, signal)
+    if (data?.id !== target.id) invalidCatalogueResponse()
+    return data.requirement_id === null && data.archived_at === null ? 'editable' : 'denied'
+  }
+  const { data } = await getRequirementById(target.id, signal)
+  if (data?.id !== target.id) invalidCatalogueResponse()
+  return data.archived_at === null && isOpenRequirement(data.status) ? 'editable' : 'readonly'
+}
+
+function forbidden(err: unknown) {
+  return err instanceof ApiError && (err.status === 401 || err.status === 403)
+}
+
+// The parent is keyed by resource, not dialog visibility. Do not abort a write on close.
+export function useLabelBindings(target: LabelTarget, editable: boolean) {
+  const [open, showEditor] = useState(false)
+  const [permission, setPermission] = useState<Access>('editable')
+  const [changes, setChanges] = useState<Record<string, Change>>({})
+  const revision = useLabelRevision()
+  // A failed authorization cannot be cleared by simply closing and reopening the modal.
+  function read(request: Promise<Label[]>) {
+    return request.catch(err => {
+      if (forbidden(err)) setPermission('denied')
+      throw err
+    })
+  }
+  const bindings = useAsync(signal => permission === 'denied' ? Promise.resolve(null) : read(boundLabels(target, signal)),
+    [revision, permission])
+  const catalogue = useAsync(signal => open ? read(labelCatalogue(signal)) : Promise.resolve(null), [open])
+  const denied = permission === 'denied'
+  const writable = !denied && editable && permission === 'editable' && !!bindings.data && !bindings.error
+  const pendingCheck = bindings.status === 'loading' || Object.values(changes).some(c => c.verifyResource && (c.phase === 'checking' || c.phase === 'unknown'))
+
+  function setOpen(next: boolean) {
+    if (next) {
+      // Other clients (including MCP) may have updated the bindings since mount.
+      void bindings.reload()
+      setChanges(prev => Object.fromEntries(Object.entries(prev).filter(([, c]) => c.phase !== 'saved')))
+    }
+    showEditor(next)
+  }
+
+  function mark(change: Change, phase: Phase) {
+    setChanges(prev => ({ ...prev, [change.label.id]: { ...change, phase } }))
+  }
+
+  function confirm(change: Change, current: Label | null) {
+    bindings.updateData(rows => [...rows.filter(row => row.id !== change.label.id), ...(current ? [current] : [])])
+    mark({ ...change, label: current ?? change.label }, 'saved')
+    // Invalidate reads even if this editor unmounted during the request.
+    labelsChanged()
+  }
+
+  async function check(change: Change) {
+    mark(change, 'checking')
+    const signal = AbortSignal.timeout(15000)
+    try {
+      let choices: Label[] | undefined
+      if (change.verifyResource) {
+        // A missing resource takes precedence over a missing label. Never read
+        // document bindings after it was archived or attached to a requirement.
+        const [resource, directory] = await Promise.allSettled([access(target, signal), labelCatalogue(signal)])
+        if (resource.status === 'rejected') {
+          if (resource.reason instanceof ApiError && resource.reason.status === 404) return setPermission('denied')
+          throw resource.reason
+        }
+        if (resource.value !== 'editable') return setPermission(resource.value)
+        if (directory.status === 'rejected') throw directory.reason
+        choices = directory.value
+        catalogue.updateData(() => directory.value)
+      }
+      const rows = await boundLabels(target, signal)
+      const current = rows.find(row => row.id === change.label.id)
+      const choice = choices?.find(row => row.id === change.label.id)
+      if (choices && !choice) {
+        bindings.updateData(prev => prev.filter(row => row.id !== change.label.id))
+        mark(change, 'unavailable')
+      } else if (!!current === change.selected) {
+        confirm(change, current ?? null)
+      } else {
+        // Only reconcile this ID: another checkbox may have committed after this read.
+        bindings.updateData(prev => [...prev.filter(row => row.id !== change.label.id), ...(current ? [current] : [])])
+        mark({ ...change, label: choice ?? current ?? change.label }, 'failed')
+      }
+    } catch (err) {
+      if (forbidden(err) || (err instanceof ApiError && err.status === 404)) setPermission('denied')
+      else mark(change, 'unknown')
+    }
+  }
+
+  async function save(label: Label, selected: boolean) {
+    const previous = changes[label.id]
+    if (!writable || pendingCheck || previous?.phase === 'saving' || previous?.phase === 'checking' ||
+      previous?.phase === 'unknown' || previous?.phase === 'unavailable') return
+    const change: Change = { label, selected, phase: 'saving' }
+    mark(change, 'saving')
+    try {
+      const current = await setBound(target, label, selected, AbortSignal.timeout(15000))
+      confirm(change, current)
+    } catch (err) {
+      if (forbidden(err)) return setPermission('denied')
+      if (err instanceof ApiError && (err.status === 404 || (err.status === 422 && target.kind === 'requirements'))) {
+        await check({ ...change, verifyResource: true })
+      } else if (!(err instanceof ApiError) || !err.status || err.status === 408 || err.code === 'invalid_response' || err.status === 504) {
+        await check(change)
+      } else {
+        mark(change, 'failed')
+      }
+    }
+  }
+
+  return { open, setOpen, bindings, catalogue, changes, save, check, writable, denied, pendingCheck }
+}
