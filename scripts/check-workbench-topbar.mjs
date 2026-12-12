@@ -143,10 +143,12 @@ try {
   }
 
   const rail = page.locator('.workbench-activity')
-  const checkRail = async (labels) => {
-    await rail.getByRole('link', { name: labels[0], exact: true }).waitFor()
-    const links = rail.getByRole('link')
-    assert.equal(await links.count(), labels.length)
+  const checkRail = async (navName, labels) => {
+    const nav = rail.getByRole('navigation', { name: navName, exact: true })
+    await nav.getByRole('link', { name: labels[0], exact: true }).waitFor()
+    assert.equal(await rail.getByRole('link').count(), labels.length)
+    const links = nav.getByRole('link')
+    assert.equal(await links.count(), labels.length, 'All activity links must be in the main navigation')
     for (const [index, label] of labels.entries()) {
       assert.equal(await links.nth(index).getAttribute('title'), label)
       const caption = links.nth(index).getByText(label, { exact: true })
@@ -155,13 +157,21 @@ try {
       const item = await bounds(links.nth(index))
       assert.ok(box.x >= item.x && box.x + box.width <= item.x + item.width, label)
     }
+    const notifications = links.nth(-2)
+    const settings = links.last()
+    assert.equal(await notifications.getAttribute('href'), '/notifications')
+    assert.equal(await settings.getAttribute('href'), '/settings')
+    const [topicsBox, notificationsBox, settingsBox] = await Promise.all([links.nth(-3), notifications, settings].map(bounds))
+    const gap = settingsBox.y - (notificationsBox.y + notificationsBox.height)
+    const previousGap = notificationsBox.y - (topicsBox.y + topicsBox.height)
+    assert.ok(Math.abs(gap) <= 1 && Math.abs(gap - previousGap) <= 1, 'Settings must sit directly below Notifications')
     assert.equal(await footer.locator('a[href="/settings"]').count(), 0)
   }
-  await checkRail(['Requirements', 'Draft Books', 'Documents', 'Knowledge library', 'Planning', 'Topics', 'Notifications', 'Settings'])
+  await checkRail('Main navigation', ['Requirements', 'Draft Books', 'Documents', 'Knowledge library', 'Planning', 'Topics', 'Notifications', 'Settings'])
   await page.setViewportSize({ width: 390, height: 844 })
   await footer.getByRole('button', { name: /^Switch language/ }).click()
   await page.getByRole('menuitemradio', { name: '简体中文', exact: true }).click()
-  await checkRail(['需求', '草稿本', '文档', '知识库', '排期', '话题', '通知', '设置'])
+  await checkRail('主导航', ['需求', '草稿本', '文档', '知识库', '排期', '话题', '通知', '设置'])
   await shot('rinto-121-390-navigation')
   await footer.getByRole('button', { name: /^切换语言/ }).click()
   await page.getByRole('menuitemradio', { name: 'English', exact: true }).click()
@@ -195,7 +205,9 @@ try {
   await clearWithKeyboard('Enter')
   assert.deepEqual(writes, [{ enabled: true }, { enabled: false }, { enabled: false }])
 
-  await page.locator('.workbench-activity').getByRole('link', { name: 'Settings', exact: true }).press('Enter')
+  await rail.getByRole('link', { name: 'Notifications', exact: true }).press('Tab')
+  assert.ok(await rail.getByRole('link', { name: 'Settings', exact: true }).evaluate(el => el.matches(':focus-visible')))
+  await page.keyboard.press('Enter')
   await page.waitForURL('**/settings/profile')
   await current.getByText('Profile', { exact: true }).waitFor()
   await main.getByRole('textbox', { name: 'Display name', exact: true }).fill('Fixture')

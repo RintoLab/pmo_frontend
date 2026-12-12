@@ -23,6 +23,7 @@ const destinations = [
   { to: '/planning', label: 'nav.planning', icon: PanelsTopLeft },
   { to: '/conversations', label: 'nav.sessions', icon: MessagesSquare },
   { to: '/notifications', label: 'nav.notifications', icon: Bell },
+  { to: '/settings', label: 'nav.settings', icon: Settings },
 ] as const
 
 function isDocumentWorkspacePath(pathname: string): boolean {
@@ -52,7 +53,6 @@ export function AppShell() {
   const librarySibling = /^\/(skills|facts)(\/|$)/i.test(pathname)
   const draftBook = pathname.startsWith('/draft-books/')
   const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
-  const isSettings = pathname.startsWith('/settings')
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
   const isPlanning = pathname === '/planning'
   const isRequirementList = pathname === '/'
@@ -61,7 +61,7 @@ export function AppShell() {
   const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
     Boolean(factParams?.get('fact'))
   const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
-  const label = t(isRequirementList || isRequirementDetail ? 'requirements.title' : isSettings ? 'nav.settings' : destination?.label
+  const label = t(isRequirementList || isRequirementDetail ? 'requirements.title' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const narrow = useSyncExternalStore(subscribeToDrawerMedia, isDrawerViewport, () => false)
   const [hasPanel, setHasPanel] = useState(false)
@@ -149,12 +149,6 @@ export function AppShell() {
                         </NavLink>
                       ))}
                     </nav>
-                    <div className="mt-auto py-1">
-                      <NavLink to="/settings" title={t('nav.settings')} className="workbench-activity-item">
-                        <Settings aria-hidden />
-                        <span>{t('nav.settings')}</span>
-                      </NavLink>
-                    </div>
                   </aside>
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                     <header ref={topbar} className="workbench-topbar flex shrink-0 items-center gap-0.5 bg-muted pr-2 pl-0.5 shadow-[inset_0_-1px_0_var(--border)]">
