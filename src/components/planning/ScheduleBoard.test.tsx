@@ -51,12 +51,13 @@ describe('ScheduleBoard requirement allocations', () => {
   })
 
 
-  it('keeps capacity and the scheduled child visible but disables moves when an ancestor ended', () => {
-    const day = { day: '2026-12-11', conflict_minutes: 0, capacity: 480, allocated: 10, calendar_known: true,
-      allocations: [{ day: '2026-12-11', minutes: 10, requirement_id: 'leaf' }] }
-    const weeks = [{ week: '2026-12-07', conflict_minutes: 0, capacity: 480, allocated: 10, calendar_known: true, days: [day] }]
-    const html = renderBoard(weeks, '2026-12-09', [{ ...requirement, parent_id: 'parent' }, { ...requirement, id: 'parent', status: 'failed' }])
-    expect(html).toContain('10/480m')
+  it.each(['done', 'cancelled'] as const)('keeps Wednesday capacity and disables moves under a %s ancestor', status => {
+    const day = { day: '2026-12-09', conflict_minutes: 0, capacity: 480, allocated: 90, calendar_known: true,
+      allocations: [{ day: '2026-12-09', minutes: 90, requirement_id: 'leaf' }] }
+    const weeks = [{ week: '2026-12-07', conflict_minutes: 0, capacity: 480, allocated: 90, calendar_known: true, days: [day] }]
+    const html = renderBoard(weeks, day.day, [{ ...requirement, parent_id: 'parent' }, { ...requirement, id: 'parent', status }])
+    expect(html).toContain('90/480m')
+    expect(html).toContain('分配 90m')
     expect(html).toContain('上级已结束，需重开后排期。')
     expect(html).toMatch(/data-scheduled-requirement-id="leaf" draggable="false"/)
     expect(html).toContain('href="/requirements/leaf"')

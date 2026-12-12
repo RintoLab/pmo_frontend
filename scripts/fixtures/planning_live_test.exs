@@ -131,32 +131,34 @@ defmodule RintoPMOWeb.PlanningClientTest do
     refute Repo.exists?(Task)
   end
 
-  test "parent closure preserves allocations; leaf reopen does not restore its allocation", %{
-    current_actor: owner
-  } do
-    create = create_fixture(owner)
-    parent = create.(%{title: "Closing branch"})
-    a = estimated_leaf(create, "Closing leaf A", 15, %{parent_id: parent.id})
-    b = estimated_leaf(create, "Closing leaf B", 20, %{parent_id: parent.id})
-    reopenable = estimated_leaf(create, "Reopenable leaf", 10)
-    outside = estimated_leaf(create, "Unrelated scheduled leaf", 30)
-    day = Calendar.planning_today() |> Calendar.monday_of() |> Date.add(2)
+  for terminal <- ~w(done cancelled) do
+    test "#{terminal} preserves child capacity; leaf reopen does not restore it", %{
+      current_actor: owner
+    } do
+      create = create_fixture(owner)
+      parent = create.(%{title: "Closing branch"})
+      child = estimated_leaf(create, "Wednesday leaf", 90, %{parent_id: parent.id})
+      reopenable = estimated_leaf(create, "Reopenable leaf", 10)
+      outside = estimated_leaf(create, "Unrelated scheduled leaf", 30)
+      day = Calendar.planning_today() |> Calendar.monday_of() |> Date.add(2)
 
-    for r <- [parent, reopenable, outside], do: schedule(r, day)
-    blocked = estimated_leaf(create, "Not yet allocated", 15, %{parent_id: parent.id})
+      schedule(parent, day)
+      for r <- [reopenable, outside], do: schedule(r, Date.add(day, 1))
+      blocked = estimated_leaf(create, "Not yet allocated", 15, %{parent_id: parent.id})
 
-    run_browser("check-planning-v11-live", [
-      "closure",
-      Date.to_iso8601(day),
-      parent.id,
-      a.id,
-      b.id,
-      reopenable.id,
-      outside.id,
-      blocked.id
-    ])
+      run_browser("check-planning-v11-live", [
+        "closure",
+        Date.to_iso8601(day),
+        unquote(terminal),
+        parent.id,
+        child.id,
+        reopenable.id,
+        outside.id,
+        blocked.id
+      ])
 
-    refute Repo.exists?(Task)
+      refute Repo.exists?(Task)
+    end
   end
 
   test "v1.2.2 browsers share the business date; explicit dates and stable allocations do not move",

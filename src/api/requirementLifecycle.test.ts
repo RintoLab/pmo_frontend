@@ -60,7 +60,7 @@ describe('requirement lifecycle REST contract', () => {
     await expect(setRequirementEstimate(id, estimate)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
-  const aggregate = { kind: 'aggregate', as_of: at, effective_minutes: 135, total_leaves: 2, completed_leaves: 0, failed_leaves: 1,
+  const aggregate = { kind: 'aggregate', as_of: at, effective_minutes: 135, total_leaves: 2, completed_leaves: 0,
     cancelled_leaves: 0, missing_estimates: 1 }
   it.each([{ ...leaf, estimate }, { ...leaf, estimate: null }, { ...aggregate, missing_estimates: 2, estimate: null },
     { ...aggregate, estimate: { optimistic: 0, likely: 0, pessimistic: 0, expected: 0 } },
@@ -69,6 +69,21 @@ describe('requirement lifecycle REST contract', () => {
     const fetcher = serve({ data })
     expect((await getRequirementTracking(id)).data).toEqual(data)
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(`${root}/tracking`, expect.objectContaining({ method: 'GET' }))
+  })
+
+  it('rejects obsolete aggregates even when the removed counter is zero', async () => {
+    const tracking = { ...aggregate, estimate: null, failed_leaves: 0 }
+    serve({ data: tracking })
+    await expect(getRequirementTracking(id)).rejects.toMatchObject({ code: 'invalid_response' })
+    serve({ data: [{ status: 'cancelled', status_sequence: 2, tracking }] })
+    await expect(listRequirements()).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it('rejects a removed status on both detail and log without translating it to cancelled', async () => {
+    serve({ data: { status: 'failed', status_sequence: 2, tracking: { ...leaf, estimate: null } } })
+    await expect(getRequirementById(id)).rejects.toMatchObject({ code: 'invalid_response' })
+    serve({ data: { requirement_id: id, status: 'failed', status_sequence: 2, as_of: at, effective_minutes: 0, entries: [] } })
+    await expect(getRequirementStatusLog(id)).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
   it.each([{ ...leaf }, { ...leaf, estimate: { ...estimate, difficulty: 4 } },
@@ -88,6 +103,8 @@ describe('requirement lifecycle REST contract', () => {
 
   it.each([
     { ...entry, from_status: 'executing' },
+    { ...entry, from_status: 'failed' },
+    { ...entry, to_status: 'failed' },
     { ...entry, source: 'multica_review_pass' },
     { ...entry, reported_minutes: undefined },
     { ...entry, reported_minutes: 2147483648 },

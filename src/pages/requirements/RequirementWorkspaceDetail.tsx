@@ -161,8 +161,7 @@ function RequirementBudgetSummary({ requirement, onUnestimated }: { requirement:
       <span className="sr-only">{t(missing > 0 && expected != null ? 'requirements.workbench.partialTime' : 'requirements.workbench.time')}</span>
       <RequirementTimeValue requirement={requirement} singleLine />
     </div>
-    {tracking.kind === 'aggregate' ? <p>{t('requirements.lifecycle.failedLeaves', { count: tracking.failed_leaves })}</p>
-      : isTimedRequirement(requirement.status) ? <p>{t('requirements.lifecycle.includesProvisional')}</p> : null}
+    {tracking.kind === 'leaf' && isTimedRequirement(requirement.status) ? <p>{t('requirements.lifecycle.includesProvisional')}</p> : null}
     {missing > 0 ? <div className="flex items-center justify-end gap-1">
       {expected != null ? <span className="text-muted-foreground">{t('requirements.workbench.knownSubtotal')}</span> : null}
       <Button size="sm" className="min-h-8 max-[640px]:min-h-11 gap-1 px-1 text-warning hover:text-warning" variant="ghost"
@@ -200,7 +199,7 @@ function UnestimatedLeaves({ requirement, onOpen }: { requirement: RequirementDe
         reachable.add(row.id)
         pending.push(row.id)
       }
-      // Done and Failed remain in the budget and missing-estimate drill-down.
+      // Open and Done leaves share the budget and missing-estimate population.
       const leaves = all.filter((row) => row.id !== requirement.id && reachable.has(row.id) && row.tracking.kind === 'leaf' && row.status !== 'cancelled' && row.tracking.estimate === null)
       return leaves.length ? <ul className="divide-y divide-border">{leaves.map((row) => <li key={row.id} className="flex items-center justify-between gap-2 py-1">
         <div className="flex min-w-0 flex-wrap items-center">

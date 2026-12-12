@@ -46,7 +46,8 @@ try {
   await server.listen()
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
   const base = new URL('lifecycle-check', server.resolvedUrls.local[0])
-  async function setup({ mode, width = 1100, search = '', archived = false } = {}) {
+  const labels = { backlog: 'Backlog', in_design: 'In Design', todo: 'To Do', in_progress: 'In Progress', done: 'Done', cancelled: 'Cancelled' }
+  async function setup({ mode, width = 1100, search = '', archived = false, initial = 'in_design' } = {}) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: 'UTC', reducedMotion: 'reduce' })
     page.setDefaultTimeout(8000)
     await page.routeWebSocket('**/socket/**', () => {})
@@ -66,7 +67,7 @@ try {
       return row
     }
     append('backlog', start)
-    append(archived ? 'failed' : 'in_design', start)
+    if (initial !== 'backlog') append(initial, start)
     const data = () => ({ id: 'leaf', parent_id: null, child_count: 0, title: 'Export audit records', description, priority: 3,
       status: rows.at(-1).to_status, status_sequence: rows.length, stage: null, archived_at: archived ? end : null,
       inserted_at: start, updated_at: end, documents: [], workload,
@@ -102,7 +103,10 @@ try {
         if (mode === 'refresh') failRead = true
         return reply(row)
       }
-      if (path === '/requirements') return reply([data()])
+      if (path === '/requirements') {
+        assert.notEqual(new URL(request.url()).searchParams.get('status'), 'failed')
+        return reply([mode === 'oldResponse' ? { ...data(), status: 'failed' } : data()])
+      }
       if (['/prompt_shortcuts', '/tasks', '/actors', '/task-dependencies'].includes(path) || path.startsWith('/requirements/leaf/')) {
         if (path !== '/requirements/leaf/status-log') return reply([])
       }
@@ -118,7 +122,13 @@ try {
     const dialog = page.getByRole('dialog', { name: 'Change requirement status' })
     const choose = async (from, to) => {
       await page.getByRole('button', { name: `Change status: ${from}`, exact: true }).press('Enter')
-      assert.equal(await page.getByRole('menuitem').count(), 6)
+      const menu = page.getByRole('menu')
+      await menu.waitFor()
+      assert.deepEqual((await menu.getByRole('menuitem').allTextContents()).sort(),
+        Object.values(labels).filter(label => label !== from).sort())
+      for (const heading of ['Not started', 'Active', 'Ended']) {
+        await menu.getByText(heading, { exact: true }).waitFor()
+      }
       await page.getByRole('menuitem', { name: to, exact: true }).click()
       return dialog
     }
@@ -127,6 +137,33 @@ try {
   }
 
   const input = /Minutes for this segment/
+  for (const [initial, from] of Object.entries(labels)) {
+    const ctx = await setup({ initial, search: initial === 'cancelled' ? '?status=cancelled' : '' })
+    if (initial === 'cancelled') {
+      await ctx.page.getByRole('button', { name: 'Filter by status' }).click()
+      assert.deepEqual(await ctx.page.getByRole('menuitemradio').allTextContents(), ['All statuses', ...Object.values(labels)])
+      await ctx.page.keyboard.press('Escape')
+      assert.equal(new URL(ctx.page.url()).searchParams.get('status'), 'cancelled')
+    }
+    await ctx.openCard()
+    const box = await ctx.choose(from, initial === 'todo' ? 'Done' : 'To Do')
+    await box.waitFor()
+    assert.equal(await box.getByLabel(input).count(), ['in_design', 'in_progress'].includes(initial) ? 1 : 0)
+    await ctx.page.keyboard.press('Escape')
+    await box.waitFor({ state: 'hidden' })
+    assert.deepEqual(ctx.writes, [])
+    await ctx.close()
+  }
+  const legacy = await setup({ search: '?status=failed&q=Export&priority=3&label_ids=a,b&label_match=all&sort=created#list' })
+  await legacy.page.getByText(/old filter.*failed.*no longer valid/).waitFor()
+  const cleaned = new URL(legacy.page.url())
+  assert.deepEqual(Object.fromEntries(cleaned.searchParams), { q: 'Export', priority: '3', label_ids: 'a,b', label_match: 'all', sort: 'created' })
+  assert.equal(cleaned.hash, '#list')
+  await legacy.close()
+  const incompatible = await setup({ mode: 'oldResponse' })
+  await incompatible.page.getByText('The version has changed. Refresh this page.').waitFor()
+  assert.equal(await incompatible.page.locator('[data-status]').count(), 0)
+  await incompatible.close()
   for (const [value, expected] of [['', 60], ['25', 25], ['0', 0]]) {
     const ctx = await setup({ width: value === '0' ? 390 : 1100, mode: value === '25' ? 'lost' : undefined,
       search: value === '' ? '?status=waiting_acceptance&q=Export' : '' })
@@ -172,13 +209,13 @@ try {
 
   const refresh = await setup({ mode: 'refresh' })
   await refresh.openCard()
-  const recorded = await refresh.choose('In Design', 'Failed')
+  const recorded = await refresh.choose('In Design', 'Cancelled')
   await recorded.getByText(/Only this item’s schedule|Only this item's schedule/).waitFor()
   await recorded.getByRole('button', { name: 'Confirm' }).click()
   await recorded.getByText(/was recorded as #3; reread/).waitFor()
   refresh.allowRead()
   await recorded.getByRole('button', { name: 'View latest log' }).click()
-  await recorded.getByText(/Transition to Failed recorded as #3/).waitFor()
+  await recorded.getByText(/Transition to Cancelled recorded as #3/).waitFor()
   assert.equal(refresh.writes.length, 1)
   await refresh.close()
 
@@ -200,13 +237,13 @@ try {
     assert.equal(ctx.writes.length, 1)
     await ctx.close()
   }
-  const archived = await setup({ archived: true })
+  const archived = await setup({ archived: true, initial: 'cancelled' })
   await archived.openCard()
   await archived.page.getByText('Archived', { exact: true }).waitFor()
-  assert.equal(await archived.page.getByRole('button', { name: 'Change status: Failed' }).count(), 0)
+  assert.equal(await archived.page.getByRole('button', { name: 'Change status: Cancelled' }).count(), 0)
   assert.equal(await archived.page.getByRole('button', { name: 'Edit description' }).count(), 0)
   await archived.close()
-  console.log('PASS: seven-state menu, legacy filter, elapsed/25/0, lost-response replay, same-status conflict, failed reread, ID conflict, validation, permission loss, archived read-only')
+  console.log('PASS: six-state menus, Esc, filter cleanup, incompatible response, elapsed/25/0, lost-response replay, same-status conflict, failed reread, ID conflict, validation, permission loss, archived read-only')
 } finally {
   await browser?.close()
   await server.close()

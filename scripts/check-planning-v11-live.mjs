@@ -96,28 +96,34 @@ async function checkWeek([group, a, b, missing, narrow, mondayLeaf, tuesdayLeaf,
   console.log('PASS: Wednesday header and mobile date write Wednesday, full Wednesday counts, holiday and full leave do not, partial leave and an available make-up day count. Past cards stay and only leaves occupy the board.')
 }
 
-async function checkClosure([parent, a, b, reopenable, outside, blocked]) {
+async function checkClosure([terminal, parent, child, reopenable, outside, blocked]) {
   const page = await openPage()
   const board = boardFor(page)
-  for (const id of [a, b, reopenable, outside]) await scheduled(board, id).waitFor()
+  for (const id of [child, reopenable, outside]) await scheduled(board, id).waitFor()
   const transition = (id, sequence, status) => api(`requirements/${id}/transitions`, 'POST', {
     command_id: randomUUID(), expected_sequence: sequence, to_status: status,
   })
-  const childIds = [a, b]
-  const childRows = async () => (await boardRows()).filter(row => childIds.includes(row.requirement_id))
-  const before = await childRows()
-  const initialLog = await api(`requirements/${a}/status-log`)
-  await transition(parent, 1, 'cancelled')
-  await transition(reopenable, 1, 'failed')
-  assert.deepEqual(await childRows(), before)
-  const currentLog = await api(`requirements/${a}/status-log`)
+  const readWednesday = async () => (await api(`requirement-schedule?${range}`))
+    .flatMap(week => week.days).find(day => day.day === wednesday)
+  const childRows = async () => (await boardRows()).filter(row => row.requirement_id === child)
+  const before = await readWednesday()
+  assert.deepEqual(before.allocations, [{ requirement_id: child, day: wednesday, minutes: 90 }])
+  assert.equal(before.allocated, 90)
+  assert.equal(before.conflict_minutes, 0)
+  const initialLog = await api(`requirements/${child}/status-log`)
+  await transition(parent, 1, terminal)
+  await transition(reopenable, 1, terminal)
+  assert.deepEqual(await readWednesday(), before)
+  const currentLog = await api(`requirements/${child}/status-log`)
   assert.deepEqual(currentLog.entries, initialLog.entries)
   assert.equal(currentLog.status_sequence, initialLog.status_sequence)
-  for (const id of childIds) assert.equal((await detail(id)).planned_start_on, wednesday)
-  assert.equal((await detail(outside)).planned_start_on, wednesday)
+  assert.equal(currentLog.status, initialLog.status)
+  assert.equal((await detail(child)).planned_start_on, wednesday)
+  assert.equal((await detail(outside)).planned_start_on, at(1))
+  assert.equal((await detail(reopenable)).planned_start_on, null)
   await expectNoAllocations([reopenable, blocked])
   for (const method of ['PATCH', 'DELETE']) {
-    const response = await fetch(`${target}/api/v1/requirements/${a}/schedule`, { headers, method,
+    const response = await fetch(`${target}/api/v1/requirements/${child}/schedule`, { headers, method,
       body: method === 'PATCH' ? JSON.stringify({ planned_start_on: at(1) }) : undefined })
     assert.equal(response.status, 400)
     const { error, details } = await response.json()
@@ -125,20 +131,38 @@ async function checkClosure([parent, a, b, reopenable, outside, blocked]) {
     assert.deepEqual(details.id, ['must belong to an open hierarchy'])
   }
   await page.reload()
-  await scheduled(board, a).getByText(/An ancestor has ended/).waitFor()
-  await page.locator(`[data-blocked-requirement-id="${blocked}"]`).waitFor()
+  const card = scheduled(dayFor(page, wednesday), child)
+  await card.getByText(/An ancestor has ended/).waitFor()
+  await card.getByText('90m allocated', { exact: true }).waitFor()
+  assert.equal(await card.getAttribute('draggable'), 'false')
+  const held = page.locator(`[data-blocked-requirement-id="${blocked}"]`)
+  await held.waitFor()
+  assert.equal(await held.locator('[draggable="true"]').count(), 0)
   assert.equal(await pending(page, blocked).count(), 0)
+
+  // Re-estimation is independent of a user-initiated move under a closed ancestor.
+  const estimate = minutes => ({ optimistic: minutes, likely: minutes, pessimistic: minutes, difficulty: 1, complexity: 1 })
+  await api(`requirements/${child}/estimate`, 'PUT', estimate(100))
+  assert.equal((await detail(child)).planned_start_on, wednesday)
+  assert.equal((await readWednesday()).allocated, 100)
+  const rejected = await fetch(`${target}/api/v1/requirements/${child}/estimate`, {
+    method: 'PUT', headers, body: JSON.stringify(estimate(130000)),
+  })
+  assert.equal(rejected.status, 422)
+  assert.equal((await rejected.json()).error, 'schedule_no_capacity')
+  assert.equal((await readWednesday()).allocated, 100)
+  assert.equal((await detail(child)).tracking.estimate.expected, 100)
   await transition(reopenable, 2, 'todo')
   await transition(parent, 2, 'todo')
-  await api(`requirements/${a}/schedule`, 'PATCH', { planned_start_on: at(1) })
-  await transition(parent, 3, 'done')
-  assert.equal((await childRows()).filter(row => row.requirement_id === a).reduce((sum, row) => sum + row.minutes, 0), 15)
+  await api(`requirements/${child}/schedule`, 'PATCH', { planned_start_on: at(1) })
+  await transition(parent, 3, terminal)
+  assert.deepEqual(await childRows(), [{ requirement_id: child, day: at(1), minutes: 100 }])
   await page.reload()
   await scheduled(board, outside).waitFor()
   await pending(page, reopenable).waitFor()
   assert.equal((await detail(reopenable)).planned_start_on, null)
   await expectNoAllocations([reopenable, blocked])
-  console.log('PASS: ended parent preserves child capacity and log, blocks move/remove and lists an unscheduled leaf separately; reopening permits reschedule without duplication; failed leaf releases only its own schedule.')
+  console.log(`PASS: ${terminal} parent preserves Wednesday 90m and log, blocks move/remove and unscheduled sibling; re-estimate is atomic; reschedule without duplication; reopened leaf stays unscheduled.`)
 }
 
 try {

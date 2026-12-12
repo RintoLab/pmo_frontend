@@ -65,7 +65,7 @@ describe('RequirementList', () => {
   it('preserves Markdown, metadata and detail buttons, showing a partial leaf subtotal instead of the task estimate', () => {
     const entries = [{ ...items[0], child_count: 3, priority: 1 as const,
       description: '**Detailed** [description](https://example.com) with `code`',
-      tracking: { kind: 'aggregate' as const, as_of: '', total_leaves: 3, completed_leaves: 2, failed_leaves: 1, cancelled_leaves: 0, missing_estimates: 1, estimate: { optimistic: 30, likely: 60, pessimistic: 120, expected: 65 }, effective_minutes: 135 },
+      tracking: { kind: 'aggregate' as const, as_of: '', total_leaves: 3, completed_leaves: 2, cancelled_leaves: 0, missing_estimates: 1, estimate: { optimistic: 30, likely: 60, pessimistic: 120, expected: 65 }, effective_minutes: 135 },
       workload: { ...requirement.workload, task_count: 2,
         estimate: { ...requirement.workload.estimate, total: { optimistic: 30, likely: 60, pessimistic: 90, expected: 60 }, unestimated_tasks: 1 } },
     }]
@@ -117,13 +117,13 @@ describe('RequirementList', () => {
   describe.each([
     {
       locale: 'en-US', listTitle: 'Requirements', title: 'Alpha requirement', expand: 'Collapse',
-      statuses: { backlog: 'Backlog', in_design: 'In Design', todo: 'To Do', in_progress: 'In Progress', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' },
+      statuses: { backlog: 'Backlog', in_design: 'In Design', todo: 'To Do', in_progress: 'In Progress', done: 'Done', cancelled: 'Cancelled' },
       priorityTitles: ['Highest', 'High', 'Normal', 'Low', 'Lowest'],
       childCount: '3 sub-requirements', noChildren: '0 sub-requirements',
     },
     {
       locale: 'zh-CN', listTitle: '需求', title: '客户需求', expand: '收起',
-      statuses: { backlog: '待规划', in_design: '设计中', todo: '待执行', in_progress: '进行中', done: '已完成', failed: '已失败', cancelled: '已取消' },
+      statuses: { backlog: '待规划', in_design: '设计中', todo: '待执行', in_progress: '进行中', done: '已完成', cancelled: '已取消' },
       priorityTitles: ['最高', '高', '普通', '低', '最低'],
       childCount: '3 个子需求', noChildren: '0 个子需求',
     },
@@ -204,7 +204,8 @@ describe('RequirementListIndicators', () => {
 
   it.each([
     ['backlog', 'circle-dashed'],
-    ['failed', 'circle-x'],
+    ['todo', 'circle-dashed'],
+    ['in_design', 'circle-dot'],
     ['in_progress', 'circle-dot'],
     ['done', 'circle-check'],
     ['cancelled', 'circle-slash'],

@@ -9,7 +9,7 @@ const design: RequirementStatusEntry = { ...initial, id: '2', sequence: 2, from_
 const closing: RequirementStatusEntry = { ...initial, id: '3', sequence: 3, from_status: 'in_design', to_status: 'in_progress', occurred_at: '2026-12-11T10:00:00Z' }
 const log: RequirementStatusLog = { requirement_id: 'r', status: 'in_progress', status_sequence: 3, as_of: '2026-12-11T10:10:00Z', effective_minutes: 35, entries: [] }
 
-describe('seven-state display timeline', () => {
+describe('six-state display timeline', () => {
   it.each([null, 0, 25])('keeps elapsed and explicit %s separate on the closing row', reported_minutes => {
     const timeline = requirementTimeline({ ...log, entries: [{ ...closing, reported_minutes }, initial, design] })
     expect(timeline?.rows[2]).toMatchObject({ elapsed: 60, entry: { reported_minutes } })

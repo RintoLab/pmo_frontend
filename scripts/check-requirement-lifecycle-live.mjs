@@ -68,10 +68,28 @@ try {
   const beforeReplay = (await client.getRequirementStatusLog(unestimated.id)).data
   assert.deepEqual((await client.transitionRequirement(unestimated.id, close)).data, closed)
   await assert.rejects(client.transitionRequirement(unestimated.id, { ...close, minutes: 25 }), { status: 409, code: 'request_id_conflict' })
+  await assert.rejects(client.transitionRequirement(unestimated.id, { ...close, to_status: 'failed' }),
+    { status: 422, code: 'validation_error' })
+  await assert.rejects(api.searchRequirements({ status: 'failed', name: '', labelIds: [], match: 'any' }, 'created'),
+    { status: 400, code: 'bad_request' })
   const afterReplay = (await client.getRequirementStatusLog(unestimated.id)).data
   assert.equal(afterReplay.status_sequence, beforeReplay.status_sequence)
   assert.equal(afterReplay.entries.length, beforeReplay.entries.length)
   assert.equal(afterReplay.effective_minutes, beforeReplay.effective_minutes)
+  const group = (await api.createRequirement({ title: 'Six-state totals', description: '' })).data
+  for (const [status, minutes, budget, archived] of [
+    ['todo', 10, 30], ['done', 25, null], ['cancelled', 5, 50], ['done', 7, 20, true],
+  ]) {
+    const { id } = (await api.createRequirement({ parent_id: group.id, title: `${status} ${minutes}m`, description: '' })).data
+    if (budget !== null) await client.setRequirementEstimate(id, { ...points, optimistic: budget, likely: budget, pessimistic: budget })
+    await client.transitionRequirement(id, { command_id: crypto.randomUUID(), expected_sequence: 1, to_status: 'in_progress' })
+    await client.transitionRequirement(id, { command_id: crypto.randomUUID(), expected_sequence: 2, to_status: status, minutes })
+    if (archived) await api.archiveRequirement(id)
+  }
+  const totals = (await client.getRequirementTracking(group.id)).data
+  assert.deepEqual(totals, { kind: 'aggregate', as_of: totals.as_of, total_leaves: 3, completed_leaves: 1,
+    cancelled_leaves: 1, effective_minutes: 40, missing_estimates: 1,
+    estimate: { optimistic: 30, likely: 30, pessimistic: 30, expected: 30 } })
   globalThis.fetch = fetchHttp
 
   await vite.listen()
@@ -100,6 +118,12 @@ try {
     await panel.scrollIntoViewIfNeeded()
     await page.screenshot({ path: join(process.env.LIFECYCLE_SCREENSHOTS, 'rinto-125-v017-live-leaf.png') })
   }
+  await page.goto(new URL(`requirements/${group.id}`, vite.resolvedUrls.local[0]).href)
+  await panel.getByText(/40 \/ 30/).waitFor()
+  await panel.getByRole('button', { name: 'Unestimated leaves: 1' }).click()
+  await article.getByRole('button', { name: 'done 25m', exact: true }).waitFor()
+  assert.equal(await article.getByRole('button', { name: /^(todo 10m|cancelled 5m|done 7m)$/ }).count(), 0)
+  console.log('PASS: 3/1/1 leaves, actual 40, budget 30, only Done missing; removed filter 400, invalid replay 422.')
   assert.deepEqual(pageErrors, [])
   assert.deepEqual(obsolete, [])
   console.log('PASS: two MCP HTTP writers → REST list/detail/tracking → real page: 30/60/120, difficulty 5, expected 65; effective time 135, ten log entries. Partial parent, replay and 409 verified.')

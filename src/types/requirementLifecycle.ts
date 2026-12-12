@@ -1,6 +1,6 @@
 /** REST contract: pmo_backend/openapi.yaml, RINTO-266. Workload is a separate Task metric. */
 export const requirementStatuses = [
-  'backlog', 'in_design', 'todo', 'in_progress', 'done', 'failed', 'cancelled',
+  'backlog', 'in_design', 'todo', 'in_progress', 'done', 'cancelled',
 ] as const
 export type RequirementStatus = typeof requirementStatuses[number]
 
@@ -15,7 +15,7 @@ export function isTimedRequirement(status: RequirementStatus | null) {
 export const maxReportedMinutes = 2147483647
 
 export function isLegacyRequirementStatus(status: string | null) {
-  return ['waiting_analysis', 'analyzing', 'waiting_execution', 'executing', 'waiting_acceptance', 'accepting', 'completed'].some(value => value === status)
+  return ['waiting_analysis', 'analyzing', 'waiting_execution', 'executing', 'waiting_acceptance', 'accepting', 'completed', 'failed'].some(value => value === status)
 }
 
 export interface RequirementTransitionInput {
@@ -78,7 +78,6 @@ export interface RequirementAggregateTracking {
   as_of: string
   total_leaves: number
   completed_leaves: number
-  failed_leaves: number
   cancelled_leaves: number
   missing_estimates: number
   /** Known full-duration estimates across the rollup's leaves, including completed ones; null if all are unestimated. */

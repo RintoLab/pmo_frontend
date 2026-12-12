@@ -16,7 +16,7 @@ export function RequirementStatusBadge({ status, disabled, options = [], onChang
   triggerRef?: Ref<HTMLButtonElement>
 }) {
   const { t } = useI18n()
-  const variant = status === 'done' ? 'success' : status === 'failed' ? 'danger' : 'muted'
+  const variant = status === 'done' ? 'success' : 'muted'
   const label = t(`requirements.status.${status}`)
   if (!onChange || !options.length) return <Badge variant={variant} data-status={status} className="requirement-progress-label">{label}</Badge>
   return <DropdownMenu modal={false}>

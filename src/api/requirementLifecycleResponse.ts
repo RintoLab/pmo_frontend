@@ -52,7 +52,7 @@ export function isSavedEstimate(v: unknown): v is RequirementSavedEstimate {
 export function isTracking(v: unknown): v is RequirementTracking {
   if (!record(v) || !text(v.as_of) || !nonnegative(v.effective_minutes)) return false
   if (v.kind === 'leaf') return nullableText(v.status_since) && (v.estimate === null || isLeafEstimate(v.estimate))
-  return v.kind === 'aggregate' && count(v.total_leaves) && count(v.completed_leaves) && count(v.failed_leaves) && count(v.cancelled_leaves) &&
+  return v.kind === 'aggregate' && count(v.total_leaves) && count(v.completed_leaves) && !('failed_leaves' in v) && count(v.cancelled_leaves) &&
     count(v.missing_estimates) && (v.estimate === null || (isTimeEstimate(v.estimate) && !('difficulty' in v.estimate)))
 }
 

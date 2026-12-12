@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
 import { TASK_PRIORITIES } from '@/types/tasks'
 import { formatPriority } from '@/components/board/format'
@@ -43,8 +43,22 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
   }, [workbench?.active, workbench?.search])
   const requestedStatus = searchParams.get('status')
   const status = statuses.find(value => value === requestedStatus) ?? ''
-  const legacyNotice = requestedStatus && isLegacyRequirementStatus(requestedStatus)
-    ? <Alert>{t('requirements.lifecycle.legacyFilter', { status: requestedStatus })}</Alert> : null
+  const location = useLocation()
+  const navigate = useNavigate()
+  const active = !workbench || workbench.active
+  // The list stays mounted behind a detail route. Never normalize the detail URL.
+  useEffect(() => {
+    if (!active || !requestedStatus || !isLegacyRequirementStatus(requestedStatus)) return
+    const params = new URLSearchParams(location.search)
+    if (params.get('status') !== requestedStatus) return
+    params.delete('status')
+    void navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, {
+      replace: true, state: { ...location.state, removedRequirementStatus: requestedStatus },
+    })
+  }, [active, location, navigate, requestedStatus])
+  const removedStatus = location.state?.removedRequirementStatus
+  const legacyNotice = active && !requestedStatus && isLegacyRequirementStatus(removedStatus)
+    ? <Alert>{t('requirements.lifecycle.legacyFilter', { status: removedStatus })}</Alert> : null
   const priority = useAll ? TASK_PRIORITIES.find((p) => String(p) === searchParams.get('priority')) : undefined
   const titleQuery = searchParams.get('q') ?? ''
   const [sort, setSort] = useState(loadRequirementSort)

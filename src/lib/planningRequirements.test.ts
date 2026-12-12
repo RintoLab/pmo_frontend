@@ -34,8 +34,8 @@ describe('planning requirement preview', () => {
     ]).eligible).toEqual([])
   })
 
-  it('keeps an open unallocated leaf under a closed ancestor visible but out of the candidates', () => {
-    const rows = [leaf('root', null, null, { status: 'failed', child_count: 1 }),
+  it.each(['done', 'cancelled'] as const)('shows an unscheduled leaf under a %s ancestor outside candidates', status => {
+    const rows = [leaf('root', null, null, { status, child_count: 1 }),
       leaf('open-parent', 'root', null, { child_count: 2 }), leaf('pending', 'open-parent'),
       leaf('allocated', 'open-parent', 30, { planned_start_on: '2026-12-11' })]
     expect(planningRequirementGroups(rows).eligible).toEqual([])

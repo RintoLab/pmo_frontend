@@ -35,6 +35,14 @@ try {
     const link = (id) => page.locator(`[data-requirement-link="${id}"]`)
     const scroll = page.locator('[data-requirement-list-scroll]')
     const filterToggle = page.getByRole('button', { name: /^(Show|Hide) context panel$/ })
+    if (name === 'desktop') {
+      await page.goto(base + '?status=failed&q=Workbook&priority=3')
+      await page.getByText(/old filter.*failed.*no longer valid/).waitFor()
+      assert.equal(new URL(page.url()).search, '?q=Workbook&priority=3')
+      await page.goto(base + 'requirements/' + leaf + '?status=failed')
+      await page.getByRole('article').getByRole('heading', { name: 'Alpha plan', level: 1 }).waitFor()
+      assert.equal(new URL(page.url()).search, '?status=failed')
+    }
     await page.goto(base)
     if (name === 'mobile') {
       assert.equal(await filterToggle.getAttribute('aria-expanded'), 'false')
