@@ -219,48 +219,80 @@ try {
   }
   if (!backend) {
     // Delay only profiles: a duplicate name must remain selectable by ID before images load.
-    const duplicate = { ...profiles[1], id: 'twin', avatar_url: portrait('twin') }
+    const agent = { ...directory.actors[1], name: '测试成员' }
+    const duplicate = { ...agent, id: 'twin' }
     const archived = { ...profiles[1], id: 'archived', avatar_url: portrait('archived') }
-    fixtureCatalog = { ...directory, actors: [...directory.actors, duplicate] }
-    fixtureProfiles = [archived, duplicate, profiles[1], { ...profiles[0], avatar_url: null }]
-    fixtureRows = fixtureProfiles.map(({ id, name }) => ({
+    fixtureCatalog = { ...directory, actors: [directory.actors[0], agent, duplicate] }
+    fixtureRows = [archived, ...fixtureCatalog.actors].map(({ id, name }) => ({
       actor: { id, name }, id: 'token-' + id, status: id === 'archived' ? 'actor_unavailable' : 'active',
       capability_keys: [], issued_at: '2026-12-03T10:00:00Z', revoked_at: null,
     }))
     brokenImage = true
-    const delayed = Promise.withResolvers()
-    profileDelay = delayed.promise
     const refresh = page.getByRole('button', { name: '刷新清单与目录' })
     const reloadProfiles = async () => {
       const request = page.waitForRequest('**/api/v1/actors')
       await refresh.click()
       await request
     }
-    await reloadProfiles()
     const twin = row('token-twin')
-    await avatar(twin).locator('.lucide-bot').waitFor()
-    const requests = profileRequests
-    const before = await avatar(twin).boundingBox()
-    await issue.click()
-    const choice = dialog.getByRole('radio', { name: /联调 Agent \(twin\)/ })
-    await choice.focus()
-    await choice.press('Space')
-    assert.equal(await dialog.getByRole('radio').count(), 3)
-    assert.equal(await dialog.locator('input[value=archived]').count(), 0)
-    await avatar(choice.locator('..')).locator('.lucide-bot').waitFor()
-    await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
-    const choiceBefore = await avatar(choice.locator('..')).boundingBox()
-    delayed.resolve()
-    profileDelay = undefined
-    await expectPortrait(choice.locator('..'), 'twin')
-    await expectPortrait(dialog.locator('input[value=fixture-agent]').locator('..'), 'fixture-agent')
-    assert.deepEqual(await avatar(choice.locator('..')).boundingBox(), choiceBefore)
-    assert.ok(await choice.isChecked() && await choice.evaluate(el => document.activeElement === el))
-    assert.equal(profileRequests, requests, 'The dialog must reuse the page directory')
-    await page.keyboard.press('Escape')
-    await dialog.waitFor({ state: 'hidden' })
-    await expectPortrait(twin, 'twin')
-    assert.deepEqual(await avatar(twin).boundingBox(), before)
+    const choice = dialog.locator('input[value=twin]')
+    const previous = dialog.locator('input[value=fixture-agent]')
+    const longDescription = '负责项目需求与验收标准核对、变更记录整理，以及页面交互和多种屏宽下的回归测试。'
+    for (const [width, description] of [[320, '简介'], [320, longDescription], [390, longDescription], [1440, longDescription]]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 1000 : 800 })
+      fixtureProfiles = [archived, { ...duplicate, description, avatar_url: portrait('twin') }, { ...profiles[1], description },
+        { ...profiles[0], avatar_url: null, description: null }]
+      const delayed = Promise.withResolvers()
+      profileDelay = delayed.promise
+      await page.reload()
+      await avatar(twin).locator('.lucide-bot').waitFor()
+      const requests = profileRequests
+      const before = await avatar(twin).boundingBox()
+      await issue.click()
+      await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('ArrowDown')
+      assert.equal(await dialog.getByRole('radio').count(), 3)
+      assert.equal(await dialog.locator('input[value=archived]').count(), 0)
+      assert.ok(await choice.isChecked() && await choice.evaluate(el => document.activeElement === el))
+      const label = choice.locator('..')
+      await avatar(label).locator('.lucide-bot').waitFor()
+      const radioBefore = await choice.boundingBox()
+      const choiceBefore = await avatar(label).boundingBox()
+      if (description === longDescription) await screenshot(`delayed-${width}-before`)
+      delayed.resolve()
+      profileDelay = undefined
+      await expectPortrait(label, 'twin')
+      await expectPortrait(previous.locator('..'), 'fixture-agent')
+      if (description === longDescription) await screenshot(`delayed-${width}-after`)
+      assert.deepEqual(await choice.boundingBox(), radioBefore, `radio moved at ${width}px`)
+      assert.deepEqual(await avatar(label).boundingBox(), choiceBefore, `avatar moved at ${width}px`)
+      assert.ok(await choice.evaluate(el => {
+        const bounds = el.closest('[role=group]').parentElement.getBoundingClientRect()
+        const box = el.getBoundingClientRect()
+        return el.checked && document.activeElement === el && box.top >= bounds.top && box.bottom <= bounds.bottom
+      }))
+      for (const [option, id] of [[choice, 'twin'], [previous, 'fixture-agent']]) {
+        const item = option.locator('..')
+        for (const text of [`测试成员 (${id})`, description]) {
+          const field = item.getByText(text, { exact: true })
+          await field.scrollIntoViewIfNeeded()
+          assert.ok(await field.evaluate(el => {
+            const bounds = el.closest('[role=group]').parentElement.getBoundingClientRect()
+            const box = el.getBoundingClientRect()
+            return el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth &&
+              box.top >= bounds.top && box.bottom <= bounds.bottom
+          }), `Full actor text must be reachable at ${width}px`)
+        }
+        if (id === 'twin' && width === 320 && description === longDescription) await screenshot('delayed-320-scrolled')
+      }
+      assert.equal(profileRequests, requests, 'The dialog must reuse the page directory')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      assert.ok(await issue.evaluate(el => document.activeElement === el))
+      await expectPortrait(twin, 'twin')
+      assert.deepEqual(await avatar(twin).boundingBox(), before)
+    }
     await expectPortrait(row('token-fixture-agent'), 'fixture-agent')
     await avatar(row('token-fixture-human')).locator('.lucide-user').waitFor()
     const unavailable = row('token-archived')

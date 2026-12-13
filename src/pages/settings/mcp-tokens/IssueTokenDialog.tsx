@@ -1,5 +1,5 @@
 import { Copy } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Component, createRef, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { mcpTokens, type McpTokenCatalog } from '@/api/mcpTokens'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
@@ -13,7 +13,39 @@ import { useCapabilitySelection } from './useCapabilitySelection'
 import type { tokenActors } from './tokenActors'
 import { tokenError } from './tokenError'
 
-export function IssueTokenDialog({ catalog, actorInfo, close, restoreFocus, refreshList }: {
+type OptionsProps = { loadingProfiles: boolean; children: ReactNode }
+
+// Measure before React inserts the bios. A layout effect alone would already
+// see the expanded rows and lose the keyboard user's position.
+class ActorOptions extends Component<OptionsProps> {
+  private list = createRef<HTMLDivElement>()
+
+  getSnapshotBeforeUpdate(previous: OptionsProps) {
+    const list = this.list.current
+    if (!list || !previous.loadingProfiles || this.props.loadingProfiles) return null
+    const radio = list.querySelector<HTMLInputElement>('input:focus, input:checked')
+    return { height: list.offsetHeight, radio, top: radio ? radio.offsetTop - list.scrollTop : 0 }
+  }
+
+  componentDidUpdate(_previous: OptionsProps, _state: unknown, snapshot: ReturnType<ActorOptions['getSnapshotBeforeUpdate']>) {
+    const list = this.list.current
+    if (!list || !snapshot) return
+    // Preserve the viewport, not a row height: long bios stay in the same scrollable list.
+    list.style.height = `${snapshot.height}px`
+    if (snapshot.radio) list.scrollTop = snapshot.radio.offsetTop - snapshot.top
+  }
+
+  render() {
+    return (
+      <div ref={this.list} className="relative max-h-52 overflow-y-auto rounded-md border border-input [overflow-anchor:none]">
+        {this.props.children}
+      </div>
+    )
+  }
+}
+
+export function IssueTokenDialog({ catalog, actorInfo, loadingProfiles, close, restoreFocus, refreshList }: {
+  loadingProfiles: boolean
   catalog: McpTokenCatalog
   actorInfo: ReturnType<typeof tokenActors>
   close: () => void
@@ -120,29 +152,31 @@ export function IssueTokenDialog({ catalog, actorInfo, close, restoreFocus, refr
             {error && <Alert variant="error">{t(error)}</Alert>}
             <fieldset className="min-w-0">
               <legend className="mb-1.5 font-semibold">{t('mcpTokens.actor')}</legend>
-              <div className="max-h-52 overflow-y-auto rounded-md border border-input">
+              <ActorOptions loadingProfiles={loadingProfiles}>
                 {actorGroups.map(({ kind, entries }) => entries.length > 0 && (
                   <div key={kind} role="group" aria-label={t(kind === 'human' ? 'mcpTokens.humanGroup' : 'mcpTokens.agentGroup')}>
                     {entries.map((entry) => {
                       const name = (nameCounts.get(entry.name) ?? 0) > 1 ? `${entry.name} (${entry.id})` : entry.name
                       const { avatar, description } = actorInfo(entry.id)
                       return (
-                        <label key={entry.id} className="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+                        <label key={entry.id} className="flex cursor-pointer items-start gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
                           <input type="radio" name="actor" required value={entry.id} checked={actor === entry.id}
-                            className="size-4 shrink-0 accent-primary"
+                            className="mt-1.5 size-4 shrink-0 accent-primary"
                             ref={entry === (actorGroups[0].entries[0] ?? actorGroups[1].entries[0]) ? firstField : undefined}
                             onChange={() => setActor(entry.id)} />
                           {avatar}
-                          <span className="flex min-h-9 min-w-0 flex-col justify-center break-words">
+                          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                             <span className="block font-medium leading-5">{kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}</span>
-                            {description && <span className="block text-xs text-muted-foreground"><InlineMarkdown text={description} renderLinks={false} /></span>}
+                            <span className="block min-h-4 text-xs text-muted-foreground">
+                              {description && <InlineMarkdown text={description} renderLinks={false} />}
+                            </span>
                           </span>
                         </label>
                       )
                     })}
                   </div>
                 ))}
-              </div>
+              </ActorOptions>
             </fieldset>
             <CapabilityPicker catalog={catalog} selected={selected} onSetChecked={onSetChecked} />
           </fieldset>

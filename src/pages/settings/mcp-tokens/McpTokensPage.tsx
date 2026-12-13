@@ -104,7 +104,8 @@ export function McpTokensPage() {
           ) : <EmptyState title={t('mcpTokens.emptyList')} description={t('mcpTokens.emptyListHelp')} />}
         </section>
       )}
-      {issuing && catalog.data && <IssueTokenDialog catalog={catalog.data} actorInfo={actorInfo} close={closeIssue}
+      {issuing && catalog.data && <IssueTokenDialog catalog={catalog.data} actorInfo={actorInfo}
+        loadingProfiles={profiles.status === 'loading'} close={closeIssue}
         restoreFocus={restoreFocus} refreshList={list.reload} />}
       {editing && catalog.data && <EditTokenDialog credential={editing} avatar={actorInfo(editing.actor.id).avatar} catalog={catalog.data}
         close={() => setEditing(null)} restoreFocus={restoreFocus} refreshList={list.reload}
