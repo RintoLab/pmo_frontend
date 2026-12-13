@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import samples from './agent-events.json' with { type: 'json' }
+import { checkRuleSaveError } from './rule-save.mjs'
 const [phase, backend, receiver] = process.argv.slice(2)
 for (const origin of [backend, receiver]) assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 const server = await preview({
@@ -103,6 +104,12 @@ try {
       assert(await checkbox('Agent 通知').isChecked() && await checkbox('启用规则').isChecked())
       assert(await checkbox(/Sandbox Bot/).isChecked())
       await shot('agent-rule')
+      await checkRuleSaveError({ page, dialog, shot, status: 422, code: 'invalid_fields' })
+      assert(await checkbox('Agent 通知').isChecked() && await checkbox(/Sandbox Bot/).isChecked())
+      const retried = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/rules/' + rule.id))
+      await btn('保存规则', dialog).click()
+      assert.equal((await retried).status(), 200)
+      await dialog.waitFor({ state: 'hidden' })
     } else {
       await lookup('succeeded', { ...samples.link, event_id: 'sandbox-succeeded' }, '成功')
       await page.setViewportSize({ width: 390, height: 844 })

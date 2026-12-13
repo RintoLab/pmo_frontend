@@ -1,5 +1,6 @@
 // Called by check-notification-settings.mjs with that suite's isolated HTTP fixtures.
 import assert from 'node:assert/strict'
+import { checkRuleSaveError } from './notification-integration/rule-save.mjs'
 
 export async function checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot }) {
   const save = button('保存规则', dialog)
@@ -46,6 +47,10 @@ export async function checkAgentNotifications({ page, dialog, button, scope, nam
   assert(await scope('Multica').isChecked() && await agent.isChecked() && await target.isChecked())
   assert(!(await scope('启用规则').isChecked()))
   await shot('desktop-agent-rule')
+  const updateUrl = `**/api/v1/notifications/rules/${saved.id}`
+  await page.route(updateUrl, route => route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } }))
+  await checkRuleSaveError({ page, dialog, shot, status: 503, code: 'unavailable' })
+  await page.unroute(updateUrl)
   await scope('阶段性对话完成').check()
   await scope('启用规则').check()
   await save.click()
