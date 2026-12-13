@@ -222,8 +222,8 @@ try {
     const agent = { ...directory.actors[1], name: '测试成员' }
     const duplicate = { ...agent, id: 'twin' }
     const archived = { ...profiles[1], id: 'archived', avatar_url: portrait('archived') }
-    fixtureCatalog = { ...directory, actors: [directory.actors[0], agent, duplicate] }
-    fixtureRows = [archived, ...fixtureCatalog.actors].map(({ id, name }) => ({
+    const twinsCatalog = { ...directory, actors: [directory.actors[0], agent, duplicate] }
+    fixtureRows = [archived, ...twinsCatalog.actors].map(({ id, name }) => ({
       actor: { id, name }, id: 'token-' + id, status: id === 'archived' ? 'actor_unavailable' : 'active',
       capability_keys: [], issued_at: '2026-12-03T10:00:00Z', revoked_at: null,
     }))
@@ -238,6 +238,57 @@ try {
     const choice = dialog.locator('input[value=twin]')
     const previous = dialog.locator('input[value=fixture-agent]')
     const longDescription = '负责项目需求与验收标准核对、变更记录整理，以及页面交互和多种屏宽下的回归测试。'
+    // The first radio retains focus while browsing with a pointer. Click the original
+    // screen coordinates, not the locator (which would follow a displaced option).
+    const agents = Array.from({ length: 12 }, (_, i) => ({
+      id: `agent-${i + 1}`, kind: 'agent', name: `测试成员 ${i + 1}`,
+    }))
+    for (const [width, height, targetId] of [[320, 800, 'agent-8'], [390, 844, 'agent-8'], [1440, 1000, 'agent-8'], [320, 800, 'twin']]) {
+      await page.setViewportSize({ width, height })
+      fixtureCatalog = targetId === 'twin' ? twinsCatalog : { ...directory, actors: [directory.actors[0], ...agents] }
+      fixtureProfiles = fixtureCatalog.actors.map(actor => ({
+        ...actor, avatar_url: portrait(actor.id), description: actor.kind === 'agent' ? longDescription : null,
+      }))
+      const delayed = Promise.withResolvers()
+      profileDelay = delayed.promise
+      await page.reload()
+      await issue.click()
+      await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      const target = dialog.locator(`input[value="${targetId}"]`)
+      const label = target.locator('..')
+      const self = dialog.getByRole('radio').first()
+      const checked = dialog.locator('input[type=radio]:checked')
+      if (targetId !== 'twin') {
+        await target.evaluate(el => { el.closest('[role=group]').parentElement.scrollTop = 338 })
+      }
+      const before = await target.boundingBox()
+      const portraitBefore = await avatar(label).boundingBox()
+      const x = before.x + before.width / 2
+      const y = before.y + before.height / 2
+      await page.mouse.move(x, y)
+      assert.ok(await target.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [x, y]))
+      assert.equal(await checked.count(), 0)
+      assert.ok(await self.evaluate(el => document.activeElement === el))
+      const shot = `browse-${width}-${targetId}`
+      await screenshot(shot + '-before')
+      delayed.resolve()
+      profileDelay = undefined
+      await expectPortrait(label, targetId)
+      await screenshot(shot + '-after')
+      assert.equal(await checked.count(), 0)
+      assert.ok(await self.evaluate(el => document.activeElement === el))
+      const after = await target.boundingBox()
+      const portraitAfter = await avatar(label).boundingBox()
+      await page.mouse.click(x, y)
+      assert.equal(await checked.inputValue(), targetId, `Original click picked a different actor at ${width}px`)
+      assert.deepEqual(after, before)
+      assert.deepEqual(portraitAfter, portraitBefore)
+      await screenshot(shot + '-clicked')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
+
+    fixtureCatalog = twinsCatalog
     for (const [width, description] of [[320, '简介'], [320, longDescription], [390, longDescription], [1440, longDescription]]) {
       await page.setViewportSize({ width, height: width === 1440 ? 1000 : 800 })
       fixtureProfiles = [archived, { ...duplicate, description, avatar_url: portrait('twin') }, { ...profiles[1], description },
@@ -250,6 +301,8 @@ try {
       const before = await avatar(twin).boundingBox()
       await issue.click()
       await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      // Keyboard navigation takes precedence over a pointer parked on another row.
+      await previous.hover()
       await page.keyboard.press('ArrowDown')
       await page.keyboard.press('ArrowDown')
       assert.equal(await dialog.getByRole('radio').count(), 3)

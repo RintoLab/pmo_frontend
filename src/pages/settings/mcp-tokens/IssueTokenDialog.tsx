@@ -16,14 +16,23 @@ import { tokenError } from './tokenError'
 type OptionsProps = { loadingProfiles: boolean; children: ReactNode }
 
 // Measure before React inserts the bios. A layout effect alone would already
-// see the expanded rows and lose the keyboard user's position.
+// see the expanded rows and lose the user's position.
 class ActorOptions extends Component<OptionsProps> {
   private list = createRef<HTMLDivElement>()
+  private navigatingByKey = false
 
   getSnapshotBeforeUpdate(previous: OptionsProps) {
     const list = this.list.current
     if (!list || !previous.loadingProfiles || this.props.loadingProfiles) return null
-    const radio = list.querySelector<HTMLInputElement>('input:focus, input:checked')
+    // Auto-focus stays on the first radio even when the user scrolls away.
+    // Anchor the whole hovered label unless the keyboard moved the selection last.
+    const hovered = list.querySelector<HTMLInputElement>('label:hover input')
+    const active = list.querySelector<HTMLInputElement>('input:focus, input:checked')
+    const visible = (input: HTMLInputElement) => input.offsetTop >= list.scrollTop &&
+      input.offsetTop + input.offsetHeight <= list.scrollTop + list.clientHeight
+    const current = active && visible(active) ? active : null
+    const radio = (this.navigatingByKey ? current ?? hovered : hovered ?? current) ??
+      Array.from(list.querySelectorAll('input')).find(visible)
     return { height: list.offsetHeight, radio, top: radio ? radio.offsetTop - list.scrollTop : 0 }
   }
 
@@ -37,7 +46,11 @@ class ActorOptions extends Component<OptionsProps> {
 
   render() {
     return (
-      <div ref={this.list} className="relative max-h-52 overflow-y-auto rounded-md border border-input [overflow-anchor:none]">
+      <div ref={this.list} className="relative max-h-52 overflow-y-auto rounded-md border border-input [overflow-anchor:none]"
+        onKeyDown={() => { this.navigatingByKey = true }}
+        onPointerMove={() => { this.navigatingByKey = false }}
+        onPointerDown={() => { this.navigatingByKey = false }}
+        onWheel={() => { this.navigatingByKey = false }}>
         {this.props.children}
       </div>
     )
