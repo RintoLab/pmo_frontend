@@ -2,10 +2,7 @@ import { Copy } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { mcpTokens, type McpTokenCatalog } from '@/api/mcpTokens'
-import { listActors } from '@/api/actors'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
-import { ActorAvatar } from '@/components/ActorAvatar'
-import { useAsync } from '@/hooks/useAsync'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DialogDescription } from '@/components/ui/dialog'
@@ -13,10 +10,12 @@ import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { CapabilityPicker } from './CapabilityPicker'
 import { useCapabilitySelection } from './useCapabilitySelection'
+import type { tokenActors } from './tokenActors'
 import { tokenError } from './tokenError'
 
-export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: {
+export function IssueTokenDialog({ catalog, actorInfo, close, restoreFocus, refreshList }: {
   catalog: McpTokenCatalog
+  actorInfo: ReturnType<typeof tokenActors>
   close: () => void
   restoreFocus: (event: Event) => void
   refreshList: () => void
@@ -33,9 +32,6 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
   const [copyResult, setCopyResult] = useState<'copied' | 'manual' | null>(null)
   const request = useRef<AbortController | null>(null)
   const firstField = useRef<HTMLInputElement>(null)
-  // The profile directory supplies presentation only; the catalog owns eligibility.
-  const profiles = useAsync(async (signal) => (await listActors(signal)).data, [])
-  const byId = new Map(profiles.data?.map((profile) => [profile.id, profile]))
   const secretInput = useRef<HTMLTextAreaElement>(null)
   const revealHeading = useRef<HTMLHeadingElement>(null)
   const nameCounts = new Map<string, number>()
@@ -129,17 +125,17 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
                   <div key={kind} role="group" aria-label={t(kind === 'human' ? 'mcpTokens.humanGroup' : 'mcpTokens.agentGroup')}>
                     {entries.map((entry) => {
                       const name = (nameCounts.get(entry.name) ?? 0) > 1 ? `${entry.name} (${entry.id})` : entry.name
-                      const profile = byId.get(entry.id)
+                      const { avatar, description } = actorInfo(entry.id)
                       return (
                         <label key={entry.id} className="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
                           <input type="radio" name="actor" required value={entry.id} checked={actor === entry.id}
                             className="size-4 shrink-0 accent-primary"
                             ref={entry === (actorGroups[0].entries[0] ?? actorGroups[1].entries[0]) ? firstField : undefined}
                             onChange={() => setActor(entry.id)} />
-                          <ActorAvatar kind={kind} url={profile?.avatar_url} className="size-7" />
-                          <span className="min-w-0 break-words">
-                            <span className="block font-medium">{kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}</span>
-                            {profile?.description && <span className="block text-xs text-muted-foreground"><InlineMarkdown text={profile.description} renderLinks={false} /></span>}
+                          {avatar}
+                          <span className="flex min-h-9 min-w-0 flex-col justify-center break-words">
+                            <span className="block font-medium leading-5">{kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}</span>
+                            {description && <span className="block text-xs text-muted-foreground"><InlineMarkdown text={description} renderLinks={false} /></span>}
                           </span>
                         </label>
                       )

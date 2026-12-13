@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { mcpTokens, type McpCredential, type McpTokenCatalog } from '@/api/mcpTokens'
+import { mcpTokens, type McpTokenCatalog } from '@/api/mcpTokens'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DialogDescription } from '@/components/ui/dialog'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { CapabilityPicker } from './CapabilityPicker'
-import { CapabilityKeys, TokenDetails } from './TokenDetails'
+import { CapabilityKeys, TokenDetails, type TokenDetailsProps } from './TokenDetails'
 import { tokenError } from './tokenError'
 import { useCapabilitySelection } from './useCapabilitySelection'
 
-export function EditTokenDialog({ credential, catalog, close, restoreFocus, refreshList, onSaved }: {
-  credential: McpCredential
+export function EditTokenDialog({ credential, avatar, catalog, close, restoreFocus, refreshList, onSaved }: TokenDetailsProps & {
   catalog: McpTokenCatalog
   close: () => void
   restoreFocus: (event: Event) => void
@@ -64,7 +63,7 @@ export function EditTokenDialog({ credential, catalog, close, restoreFocus, refr
     >
       <div className="space-y-4">
         <div>
-          <TokenDetails credential={credential} />
+          <TokenDetails credential={credential} avatar={avatar} />
           <p className="mt-1 text-xs text-muted-foreground">
             {t('mcpTokens.actorId')} <code className="[overflow-wrap:anywhere]">{credential.actor.id}</code>
           </p>

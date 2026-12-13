@@ -69,6 +69,13 @@ async function verifyGrants(token, allowed, denied, tools) {
 let writes = 0, deletes = 0, fixtureRows = [], failIssue = true, failRevoke = true, managementError
 const patches = []
 let failEdit = true
+const portrait = id => `/fixture-avatar/${id}.svg`
+const profiles = directory.actors.map(actor => ({
+  ...actor, description: actor.name + ' 简介', avatar_url: portrait(actor.id),
+}))
+let fixtureProfiles = profiles
+let profileRequests = 0
+let profileDelay, failProfiles = false, brokenImage = false
 let fixtureCatalog = bulkDirectory
 let expectedIssue
 let browser
@@ -98,11 +105,18 @@ try {
     if (url.pathname === '/config.json') {
       return route.fulfill({ json: { apiToken: webBearer, resourceLinkAllowedHosts: [] }, headers: { 'Cache-Control': 'no-store' } })
     }
+    if (!backend && url.pathname.startsWith('/fixture-avatar/')) {
+      if (brokenImage && url.pathname === portrait('archived')) return route.fulfill({ status: 404 })
+      const color = url.pathname === portrait('fixture-agent') ? 'teal' : 'indigo'
+      return route.fulfill({ contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="${color}"/></svg>` })
+    }
     if (!url.pathname.startsWith('/api/')) return route.continue()
     if (!backend && url.pathname === '/api/v1/actors') {
-      return route.fulfill({ json: { data: [...directory.actors, { id: 'ineligible', name: 'Excluded' }].map(actor => ({
-        ...actor, description: actor.name + ' 简介', avatar_url: '/fixture-avatar.svg',
-      })) } })
+      profileRequests++
+      await profileDelay
+      if (failProfiles) return route.fulfill({ status: 503, json: { error: 'unavailable' } })
+      return route.fulfill({ json: { data: fixtureProfiles } })
     }
     if (!url.pathname.startsWith(path)) return backend ? route.continue() : route.fulfill({ json: { data: [] } })
     assert.ok(req.headers().authorization === `Bearer ${webBearer}`, 'Expected the existing web Bearer')
@@ -158,6 +172,18 @@ try {
   const issue = page.getByRole('button', { name: '签发 Token', exact: true })
   const dialog = page.getByRole('dialog')
   const search = dialog.getByRole('searchbox')
+  const row = id => page.getByRole('listitem').filter({ has: page.getByText(id, { exact: true }) })
+  const avatar = parent => parent.locator('span.rounded-full[aria-hidden=true]')
+  const expectPortrait = async (parent, id) => {
+    const slot = avatar(parent)
+    await slot.waitFor()
+    assert.deepEqual(await slot.evaluate(el => [el.offsetWidth, el.offsetHeight]), [28, 28])
+    if (backend) return // External images are intentionally blocked in the sandbox.
+    const img = slot.locator('img')
+    await img.evaluate(el => el.decode())
+    assert.ok(await img.evaluate(el => el.naturalWidth > 0 && el.alt === '' && el.referrerPolicy === 'no-referrer'))
+    assert.equal(await img.getAttribute('src'), portrait(id))
+  }
   const openForm = async (kind, withGrant = true) => {
     await issue.click()
     const choices = dialog.getByRole('group', { name: '归属 Actor', exact: true })
@@ -171,6 +197,7 @@ try {
       assert.equal(await choices.getByRole('radio').count(), 2)
     }
     const actorId = await option.inputValue()
+    await expectPortrait(option.locator('..'), actorId)
     await option.check()
     assert.equal(await dialog.locator('input[type=checkbox]:checked').count(), 0)
     const name = kind === 'human' ? 'actor_list' : 'workset_list'
@@ -191,6 +218,76 @@ try {
     return actorId
   }
   if (!backend) {
+    // Delay only profiles: a duplicate name must remain selectable by ID before images load.
+    const duplicate = { ...profiles[1], id: 'twin', avatar_url: portrait('twin') }
+    const archived = { ...profiles[1], id: 'archived', avatar_url: portrait('archived') }
+    fixtureCatalog = { ...directory, actors: [...directory.actors, duplicate] }
+    fixtureProfiles = [archived, duplicate, profiles[1], { ...profiles[0], avatar_url: null }]
+    fixtureRows = fixtureProfiles.map(({ id, name }) => ({
+      actor: { id, name }, id: 'token-' + id, status: id === 'archived' ? 'actor_unavailable' : 'active',
+      capability_keys: [], issued_at: '2026-12-03T10:00:00Z', revoked_at: null,
+    }))
+    brokenImage = true
+    const delayed = Promise.withResolvers()
+    profileDelay = delayed.promise
+    const refresh = page.getByRole('button', { name: '刷新清单与目录' })
+    const reloadProfiles = async () => {
+      const request = page.waitForRequest('**/api/v1/actors')
+      await refresh.click()
+      await request
+    }
+    await reloadProfiles()
+    const twin = row('token-twin')
+    await avatar(twin).locator('.lucide-bot').waitFor()
+    const requests = profileRequests
+    const before = await avatar(twin).boundingBox()
+    await issue.click()
+    const choice = dialog.getByRole('radio', { name: /联调 Agent \(twin\)/ })
+    await choice.focus()
+    await choice.press('Space')
+    assert.equal(await dialog.getByRole('radio').count(), 3)
+    assert.equal(await dialog.locator('input[value=archived]').count(), 0)
+    await avatar(choice.locator('..')).locator('.lucide-bot').waitFor()
+    await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+    const choiceBefore = await avatar(choice.locator('..')).boundingBox()
+    delayed.resolve()
+    profileDelay = undefined
+    await expectPortrait(choice.locator('..'), 'twin')
+    await expectPortrait(dialog.locator('input[value=fixture-agent]').locator('..'), 'fixture-agent')
+    assert.deepEqual(await avatar(choice.locator('..')).boundingBox(), choiceBefore)
+    assert.ok(await choice.isChecked() && await choice.evaluate(el => document.activeElement === el))
+    assert.equal(profileRequests, requests, 'The dialog must reuse the page directory')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await expectPortrait(twin, 'twin')
+    assert.deepEqual(await avatar(twin).boundingBox(), before)
+    await expectPortrait(row('token-fixture-agent'), 'fixture-agent')
+    await avatar(row('token-fixture-human')).locator('.lucide-user').waitFor()
+    const unavailable = row('token-archived')
+    await avatar(unavailable).locator('.lucide-bot').waitFor()
+    brokenImage = false
+    await reloadProfiles()
+    await expectPortrait(unavailable, 'archived') // same URL after an image error
+
+    failProfiles = true
+    await reloadProfiles()
+    await avatar(unavailable).locator('.lucide-circle-dashed').waitFor()
+    await avatar(twin).locator('.lucide-bot').waitFor()
+    assert.ok(await twin.getByRole('button', { name: /编辑/ }).isEnabled())
+    assert.ok(await unavailable.getByRole('button', { name: /撤销/ }).isEnabled())
+    await issue.click()
+    await choice.check()
+    assert.ok(await dialog.getByRole('button', { name: '签发 Token' }).isEnabled())
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    failProfiles = false
+    await reloadProfiles()
+    await expectPortrait(twin, 'twin')
+    fixtureProfiles = profiles
+    fixtureCatalog = bulkDirectory
+    fixtureRows = []
+    await page.reload()
+    await page.getByText('尚无凭据', { exact: true }).waitFor()
     await openForm('agent')
     const button = (name) => dialog.getByRole('button', { name, exact: true })
     const checked = () => dialog.locator('input[type=checkbox]:checked').count()
@@ -251,6 +348,7 @@ try {
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   await expectAbsent()
   await page.getByText(agentCredential.id, { exact: true }).waitFor()
+  await expectPortrait(row(agentCredential.id), agentId)
   await page.getByText('已授予 1 项能力', { exact: true }).click()
   await page.getByText('tool:workset_list', { exact: true }).waitFor()
 
@@ -260,7 +358,7 @@ try {
     fixtureRows.push(sibling, { ...sibling, id: 'unavailable-id', status: 'actor_unavailable' })
     fixtureRows[0].capability_keys = [...agentCredential.capability_keys, 'tool:retired']
     await page.reload()
-    const target = page.getByRole('listitem').filter({ has: page.getByText(agentCredential.id, { exact: true }) })
+    const target = row(agentCredential.id)
     const edit = target.getByRole('button', { name: `编辑 ${agentCredential.actor.name} 的 Token 权限（${agentCredential.id}）` })
     const save = dialog.getByRole('button', { name: '保存', exact: true })
     const actorTool = dialog.getByRole('checkbox', { name: 'actor_list', exact: true })
@@ -270,6 +368,8 @@ try {
     await edit.click()
     await dialog.getByText(agentCredential.id, { exact: true }).waitFor()
     await dialog.getByText(agentCredential.actor.name, { exact: true }).waitFor()
+    await expectPortrait(dialog, agentId)
+    await screenshot('edit-desktop')
     await dialog.getByText('tool:retired', { exact: true }).waitFor()
     await dialog.getByText(agentCredential.actor.id, { exact: true }).waitFor()
     await expectAbsent()
@@ -349,6 +449,7 @@ try {
   await dialog.getByText(humanCredential.actor.name, { exact: true }).waitFor()
   await dialog.getByText('tool:actor_list', { exact: true }).waitFor()
   assert.ok(await dialog.getByRole('button', { name: '取消' }).evaluate((node) => node === document.activeElement), 'Revocation should focus cancel')
+  await expectPortrait(dialog, humanId)
   await screenshot('04-revoke-mobile')
   await dialog.getByRole('button', { name: '取消' }).click()
   assert.equal(deletes, 0)
@@ -365,6 +466,7 @@ try {
   assert.equal(await revoke.count(), 0)
   assert.equal(await page.getByRole('button', { name: `编辑 ${humanCredential.actor.name} 的 Token 权限（${humanCredential.id}）` }).count(), 0)
   await page.getByRole('button', { name: `撤销 ${agentCredential.actor.name} 的 Token（${agentCredential.id}）` }).waitFor()
+  await expectPortrait(row(humanCredential.id), humanId)
   await screenshot('05-list-mobile')
   if (!backend) {
     await openForm('human', false)

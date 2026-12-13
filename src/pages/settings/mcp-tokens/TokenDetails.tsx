@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { useI18n, useT } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
@@ -22,13 +23,21 @@ export function CapabilityKeys({ keys }: { keys: readonly string[] }) {
   ) : <span className="text-muted-foreground">{t('mcpTokens.noGrants')}</span>
 }
 
-export function TokenDetails({ credential }: { credential: McpCredential }) {
+export interface TokenDetailsProps {
+  credential: McpCredential
+  avatar: ReactElement
+}
+
+export function TokenDetails({ credential, avatar }: TokenDetailsProps) {
   const { t, locale } = useI18n()
   const status = statusView[credential.status]
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 font-sans text-sm font-semibold [overflow-wrap:anywhere]">{credential.actor.name}</h3>
+        <div className="flex min-w-0 items-center gap-2">
+          {avatar}
+          <h3 className="min-w-0 font-sans text-sm font-semibold [overflow-wrap:anywhere]">{credential.actor.name}</h3>
+        </div>
         <Badge variant={status.variant}>{t(status.label)}</Badge>
       </div>
       <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
