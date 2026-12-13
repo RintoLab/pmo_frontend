@@ -20,6 +20,11 @@ type OptionsProps = { loadingProfiles: boolean; children: ReactNode }
 class ActorOptions extends Component<OptionsProps> {
   private list = createRef<HTMLDivElement>()
   private navigatingByKey = false
+  private pressed: { pointerId: number; radio: HTMLInputElement } | null = null
+
+  private release = ({ pointerId }: { pointerId: number }) => {
+    if (this.pressed?.pointerId === pointerId) this.pressed = null
+  }
 
   getSnapshotBeforeUpdate(previous: OptionsProps) {
     const list = this.list.current
@@ -31,7 +36,9 @@ class ActorOptions extends Component<OptionsProps> {
     const visible = (input: HTMLInputElement) => input.offsetTop >= list.scrollTop &&
       input.offsetTop + input.offsetHeight <= list.scrollTop + list.clientHeight
     const current = active && visible(active) ? active : null
-    const radio = (this.navigatingByKey ? current ?? hovered : hovered ?? current) ??
+    // A touch has no hover, and the browser can hit-test the eventual click
+    // again on release. Keep the pressed label under the finger until then.
+    const radio = this.pressed?.radio ?? (this.navigatingByKey ? current ?? hovered : hovered ?? current) ??
       Array.from(list.querySelectorAll('input')).find(visible)
     return { height: list.offsetHeight, radio, top: radio ? radio.offsetTop - list.scrollTop : 0 }
   }
@@ -49,7 +56,15 @@ class ActorOptions extends Component<OptionsProps> {
       <div ref={this.list} className="relative max-h-52 overflow-y-auto rounded-md border border-input [overflow-anchor:none]"
         onKeyDown={() => { this.navigatingByKey = true }}
         onPointerMove={() => { this.navigatingByKey = false }}
-        onPointerDown={() => { this.navigatingByKey = false }}
+        onPointerDown={event => {
+          this.navigatingByKey = false
+          if (!event.isPrimary || event.pointerType === 'mouse' || !(event.target instanceof Element)) return
+          const radio = event.target.closest('label')?.querySelector('input')
+          if (radio) this.pressed = { pointerId: event.pointerId, radio }
+        }}
+        onPointerUp={this.release}
+        onPointerCancel={this.release}
+        onLostPointerCapture={this.release}
         onWheel={() => { this.navigatingByKey = false }}>
         {this.props.children}
       </div>

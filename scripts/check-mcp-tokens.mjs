@@ -97,7 +97,7 @@ try {
   const screenshot = async (name, mask = []) => {
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `${name}.png`), animations: 'disabled', mask, maskColor: '#475569' })
   }
-  await page.route('**/*', async (route) => {
+  const routeRequest = async (route) => {
     const req = route.request()
     const url = new URL(req.url())
     if (url.origin !== origin) return route.abort()
@@ -164,7 +164,8 @@ try {
       ? { ...item, status: 'revoked', revoked_at: '2026-12-03T10:01:00Z' }
       : item)
     return route.fulfill({ status: 204 })
-  })
+  }
+  await page.route('**/*', routeRequest)
 
   await page.goto(`${origin}/settings/profile`)
   await page.getByRole('link', { name: 'MCP Token', exact: true }).click()
@@ -287,6 +288,57 @@ try {
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
     }
+
+    // A tap has no hover. A synthetic click is hit-tested again at touchEnd, even
+    // when both pointer events were delivered to the originally pressed radio.
+    const mobile = await browser.newContext({ locale: 'zh-CN', isMobile: true, hasTouch: true })
+    const touchPage = await mobile.newPage()
+    touchPage.setDefaultTimeout(8000)
+    touchPage.on('pageerror', err => pageErrors.push(err.message))
+    await touchPage.route('**/*', routeRequest)
+    const cdp = await mobile.newCDPSession(touchPage)
+    const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const touchDialog = touchPage.getByRole('dialog')
+    const touchShot = async name => {
+      if (screenshotDir) await touchPage.screenshot({ path: join(screenshotDir, name + '.png'), animations: 'disabled' })
+    }
+    for (const [width, height, targetId] of [[320, 800, 'twin'], [320, 800, 'agent-8'], [390, 844, 'agent-8']]) {
+      await touchPage.setViewportSize({ width, height })
+      fixtureCatalog = targetId === 'twin' ? twinsCatalog : { ...directory, actors: [directory.actors[0], ...agents] }
+      fixtureProfiles = fixtureCatalog.actors.map(actor => ({
+        ...actor, avatar_url: portrait(actor.id), description: actor.kind === 'agent' ? longDescription : null,
+      }))
+      const delayed = Promise.withResolvers()
+      profileDelay = delayed.promise
+      await touchPage.goto(`${origin}/settings/mcp-tokens`)
+      await touchPage.getByRole('button', { name: '签发 Token', exact: true }).tap()
+      await touchDialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      const target = touchDialog.locator(`input[value="${targetId}"]`)
+      const label = target.locator('..')
+      if (targetId !== 'twin') await target.evaluate(el => { el.closest('[role=group]').parentElement.scrollTop = 338 })
+      const bounds = await target.boundingBox()
+      const portraitBefore = await avatar(label).boundingBox()
+      const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+      const shot = `touch-${width}-${targetId}`
+      const checked = touchDialog.locator('input[type=radio]:checked')
+      await touch('touchStart', [point])
+      await touchShot(shot + '-before')
+      delayed.resolve()
+      profileDelay = undefined
+      await expectPortrait(label, targetId)
+      await touchShot(shot + '-after')
+      assert.equal(await checked.count(), 0)
+      const after = await target.boundingBox()
+      const portraitAfter = await avatar(label).boundingBox()
+      await touch('touchEnd')
+      await checked.waitFor()
+      await touchShot(shot + '-released')
+      assert.deepEqual(await checked.evaluateAll(inputs => inputs.map(input => input.value)), [targetId])
+      assert.deepEqual(after, bounds)
+      assert.deepEqual(portraitAfter, portraitBefore)
+    }
+    await mobile.close()
+    assert.equal(writes, 0)
 
     fixtureCatalog = twinsCatalog
     for (const [width, description] of [[320, '简介'], [320, longDescription], [390, longDescription], [1440, longDescription]]) {
