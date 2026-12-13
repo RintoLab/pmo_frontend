@@ -39,12 +39,15 @@ defmodule NotificationBrowserTest do
     })
   end
 
-  defp browser(phase, endpoint, receiver) do
+  defp browser(phase, endpoint, receiver, receipts \\ %{}) do
     {out, status} =
       System.cmd("node", [Path.join(__DIR__, "browser.mjs"), phase, endpoint, receiver],
         cd: Path.expand("../..", __DIR__),
         stderr_to_stdout: true,
-        env: [{"SANDBOX_ACTOR_TOKEN", RintoPMO.Actors.configured_token()}]
+        env: [
+          {"SANDBOX_ACTOR_TOKEN", RintoPMO.Actors.configured_token()},
+          {"SANDBOX_RECEIPTS", Jason.encode!(receipts)}
+        ]
       )
 
     assert status == 0, out
@@ -56,6 +59,87 @@ defmodule NotificationBrowserTest do
     |> IO.write()
 
     out
+  end
+
+  @tag :agent_notification
+  test "Agent notifications: accepted event survives no rule, success and rejection" do
+    config = Application.get_env(:rinto_pmo, Notify, [])
+    Application.put_env(:rinto_pmo, Notify, req_options: [plug: {Req.Test, __MODULE__}])
+    on_exit(fn -> Application.put_env(:rinto_pmo, Notify, config) end)
+
+    parent = self()
+    reject = start_supervised!({Agent, fn -> false end})
+    Req.Test.set_req_test_to_shared()
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      case conn.request_path do
+        "/open-apis/auth/v3/tenant_access_token/internal" ->
+          Req.Test.json(conn, %{code: 0, tenant_access_token: "fixture", expire: 3600})
+
+        "/open-apis/im/v1/messages" ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+          %{
+            "receive_id" => "Sandbox Bot",
+            "uuid" => uuid,
+            "msg_type" => "interactive",
+            "content" => content
+          } = Jason.decode!(body)
+
+          send(parent, {:agent_card, uuid, Jason.decode!(content)})
+
+          if Agent.get(reject, & &1) do
+            conn |> Plug.Conn.put_status(400) |> Req.Test.json(%{code: 230_025})
+          else
+            Req.Test.json(conn, %{code: 0, data: %{message_id: "sandbox-agent"}})
+          end
+      end
+    end)
+
+    bot("Sandbox Bot")
+    endpoint = listen(RintoPMOWeb.Endpoint, :agent_endpoint)
+    auth = [authorization: "Bearer #{RintoPMO.Actors.configured_token()}"]
+    samples = Path.join(__DIR__, "agent-events.json") |> File.read!() |> Jason.decode!()
+
+    submit = fn event ->
+      assert %{status: 202, body: %{"receipt_id" => id, "duplicate" => false}} =
+               Req.post!(endpoint <> "/webhook", json: event)
+
+      row = Repo.get!(RintoPMO.EventBus.Receipt, id)
+      assert row.source == "external/multica"
+      assert row.payload == event["payload"]
+      Oban.drain_queue(queue: :default, with_recursion: true)
+      url = endpoint <> "/api/v1/notifications/receipts/" <> id
+      assert %{status: 401} = Req.get!(url)
+      assert %{status: 200, body: report} = response = Req.get!(url, headers: auth)
+      assert Req.Response.get_header(response, "cache-control") == ["no-store"]
+      assert report["accepted_event"] == event
+      report
+    end
+
+    unmatched = submit.(samples["minimal"])
+    assert unmatched["processing"]["state"] == "no_match"
+    assert unmatched["deliveries"] == []
+    refute_received {:agent_card, _, _}
+    browser("agent-configure", endpoint, endpoint, %{no_match: unmatched["receipt_id"]})
+
+    receipts =
+      for state <- ["succeeded", "failed"], into: %{} do
+        fail? = state == "failed"
+        Agent.update(reject, fn _ -> fail? end)
+        event = if fail?, do: samples["minimal"], else: samples["link"]
+        event = Map.put(event, "event_id", "sandbox-" <> state)
+        report = submit.(event)
+        assert report["processing"]["state"] == "matched"
+        assert [%{"delivery_id" => uuid, "state" => ^state} = delivery] = report["deliveries"]
+        refute Map.has_key?(delivery, "attempt_log")
+        assert_receive {:agent_card, ^uuid, card}
+        assert card == event["payload"]["card"]
+        refute_received {:agent_card, _, _}
+        {state, report["receipt_id"]}
+      end
+
+    browser("agent-results", endpoint, endpoint, receipts)
   end
 
   test "named Gitea sources keep their copied URLs and route isolated samples by instance" do
@@ -275,14 +359,15 @@ defmodule NotificationBrowserTest do
       payload: %{context: %{type: "issue", id: "fixture"}, agent_id: "test"}
     }
 
-    assert %{status: 202} = Req.post!(endpoint <> "/webhook", json: event)
+    assert %{status: 202, body: %{"receipt_id" => conversation}} =
+             Req.post!(endpoint <> "/webhook", json: event)
     Oban.drain_queue(queue: :default, with_recursion: true)
     assert_receive {:event, [key]}
     assert_receive {:card, "Bot A", a}
     assert_receive {:card, "Bot A", b}
     refute a == b
     bot("Bot B")
-    browser("retry", endpoint, receiver)
+    browser("retry", endpoint, receiver, %{conversation: conversation})
     Oban.drain_queue(queue: :default, with_recursion: true)
     assert_receive {:event, [^key]}
     refute_received {:card, _, _}

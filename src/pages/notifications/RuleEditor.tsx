@@ -8,7 +8,7 @@ import { useResource } from './useResource'
 import { ReadState } from './shared'
 import { notifications } from '@/api/notifications'
 import { feishuNotify, notifyErrorCode } from '@/api/feishuNotify'
-import { eventKey, eventName, eventScope, eventScopeKey, inboundSourceName, giteaSource, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
+import { eventKey, eventName, eventScope, eventScopeKey, inboundSourceName, giteaSource, needsSplitRule, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
 import { modalClass, small, Status } from './shared'
 
 function Choices({
@@ -60,6 +60,7 @@ export function RuleEditor({
   events,
   sources,
   targets,
+  refreshTargets,
   save,
   close,
   opener,
@@ -70,6 +71,7 @@ export function RuleEditor({
   events: EventKey[]
   sources: InboundSource[]
   targets: Target[]
+  refreshTargets: () => void
   save: (input: RuleInput) => Promise<void>
   close: () => void
   opener: HTMLElement | null
@@ -102,12 +104,16 @@ export function RuleEditor({
     }))
   const available = [...targets, ...candidates]
   const selected = draft.events.map(eventKey)
+  const outputs = available.filter((x) => draft.targetIds.includes(x.id))
+  const unavailable = draft.targetIds.some((id) => !outputs.some((x) => x.id === id && x.ready))
+  const split = needsSplitRule(draft.events, outputs)
+  const noBot = !bots.loading && !bots.error && !available.some((x) => x.kind === 'bot' && x.ready)
   const guard = (next: () => void) => {
     if (!busy && (draft === original || window.confirm(t('notifications.discard')))) next()
   }
   async function submit() {
     validate(true)
-    if (busy || !draft.name.trim() || !inputsReady || !draft.targetIds.length) return
+    if (busy || !draft.name.trim() || !inputsReady || !draft.targetIds.length || split || unavailable) return
     setBusy(true)
     setError('')
     try {
@@ -120,7 +126,15 @@ export function RuleEditor({
       await save({ ...draft, name: draft.name.trim(), targetIds })
       close()
     } catch (e) {
-      setError(e instanceof LegacyPublicationError ? t(e.messageKey) : notifyErrorCode(e))
+      const code = notifyErrorCode(e)
+      const staleBinding = code === 'stale_binding' || code === 'bot_not_ready'
+      if (staleBinding || code === 'invalid_fields') {
+        bots.reload()
+        refreshTargets()
+      }
+      if (e instanceof LegacyPublicationError) setError(t(e.messageKey))
+      else if (staleBinding) setError(t('notifications.reselectTarget'))
+      else setError(t('notifications.saveFailed', { code }))
       setBusy(false)
     }
   }
@@ -136,7 +150,7 @@ export function RuleEditor({
     ...available,
     ...draft.targetIds
       .filter((id) => !available.some((x) => x.id === id))
-      .map((id) => ({ id, name: id, kind: 'webhook' as const, ready: false })),
+      .map((id) => ({ id, name: id, kind: id.startsWith('binding:') ? 'bot' : 'webhook', ready: false })),
   ]
   return (
     <Modal
@@ -163,6 +177,7 @@ export function RuleEditor({
     >
       <form
         id="notification-rule"
+        onChange={() => setError('')}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -259,7 +274,9 @@ export function RuleEditor({
               title={t('notifications.chooseTargets')}
               count={draft.targetIds.length}
               hint={t('notifications.targetsHint')}
-              error={checked && inputsReady && !draft.targetIds.length ? t('notifications.requiredTargets') : undefined}
+              error={split ? t('notifications.splitRule')
+                : unavailable ? t('notifications.reselectTarget')
+                : checked && inputsReady && !draft.targetIds.length ? t('notifications.requiredTargets') : undefined}
             >
               <ReadState state={bots} />
               {(['bot', 'webhook'] as const).map((kind) => (
@@ -290,6 +307,7 @@ export function RuleEditor({
                     ))}
                 </div>
               ))}
+              {noBot && <p className={small}>{t('notifications.noReadyBot')}</p>}
               <Button variant="ghost" size="sm" onClick={() => guard(manage)}>
                 {t('notifications.manage')}
               </Button>
@@ -302,7 +320,7 @@ export function RuleEditor({
               {draft.targetIds.map((id) => choices.find((x) => x.id === id)?.name ?? id).join(' · ') || '—'}
             </p>
           </div>
-          {error && (
+          {error && !unavailable && (
             <p role="alert" className="text-destructive">
               {error}
             </p>

@@ -1,9 +1,13 @@
-import { api, apiResponse } from './client'
+import { api, apiRequest, apiResponse } from './client'
 import { ApiError, parseApiError } from './errors'
 import type {
+  AgentNotification,
   Attempt,
   EventKey,
   InboundSource,
+  ReceiptDelivery,
+  ReceiptReport,
+  ReceiptStatus,
   Rule,
   RuleInput,
   Target,
@@ -84,6 +88,34 @@ function receivingUrl(value: string | null): string | null {
   } catch {
     return null
   }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function validStatus(value: unknown): value is ReceiptStatus {
+  return isObject(value) && typeof value.state === 'string' &&
+    (value.reason === null || typeof value.reason === 'string') &&
+    (value.next_attempt_at === null || typeof value.next_attempt_at === 'string')
+}
+
+function validDelivery(row: unknown): row is ReceiptDelivery {
+  return isObject(row) && validStatus(row) &&
+    (row.rule_id === null || typeof row.rule_id === 'string') &&
+    typeof row.delivery_id === 'string' && typeof row.target_id === 'string' &&
+    typeof row.version_id === 'string' && typeof row.channel === 'string' &&
+    Number.isInteger(row.attempts) && typeof row.uncertain === 'boolean'
+}
+
+// Never display an arbitrary payload or extra report fields as the accepted event.
+function acceptedEvent(value: unknown): AgentNotification | null {
+  if (!isObject(value) || Object.keys(value).length !== 4 ||
+    value.source !== 'multica' || value.type !== 'agent.notification' ||
+    typeof value.event_id !== 'string' || !value.event_id ||
+    !isObject(value.payload) || Object.keys(value.payload).length !== 1 ||
+    !isObject(value.payload.card) || value.payload.card.schema !== '2.0') return null
+  return { source: value.source, type: value.type, event_id: value.event_id, payload: { card: value.payload.card } }
 }
 
 const blockerKinds = ['rule_selections', 'receipts', 'deliveries', 'tests'] as const
@@ -177,6 +209,19 @@ export const notifications = {
   },
   async toggle(rule: Rule) {
     await api.patch(`${root}/rules/${segment(rule.id)}`, { enabled: !rule.enabled })
+  },
+  async receipt(id: string, signal: AbortSignal): Promise<ReceiptReport> {
+    const report = await apiRequest<unknown>(`${root}/receipts/${segment(id)}`, { signal, cache: 'no-store' })
+    if (!isObject(report) || report.receipt_id !== id.toLowerCase() || typeof report.accepted_at !== 'string' ||
+      !validStatus(report.processing) || !Array.isArray(report.deliveries) || !report.deliveries.every(validDelivery))
+      throw new ApiError({ status: 200, code: 'invalid_receipt', message: 'Invalid receipt report' })
+    return {
+      receipt_id: report.receipt_id,
+      accepted_at: report.accepted_at,
+      processing: report.processing,
+      deliveries: report.deliveries,
+      accepted_event: acceptedEvent(report.accepted_event),
+    }
   },
   async history(id: string, signal: AbortSignal, offset = 0): Promise<Trigger[]> {
     const { triggers } = await api.get<{ triggers: TriggerDTO[] }>(
