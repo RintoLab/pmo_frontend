@@ -1,11 +1,8 @@
 import { Copy } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Component, createRef, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { mcpTokens, type McpTokenCatalog } from '@/api/mcpTokens'
-import { listActors } from '@/api/actors'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
-import { ActorAvatar } from '@/components/ActorAvatar'
-import { useAsync } from '@/hooks/useAsync'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DialogDescription } from '@/components/ui/dialog'
@@ -13,10 +10,72 @@ import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { CapabilityPicker } from './CapabilityPicker'
 import { useCapabilitySelection } from './useCapabilitySelection'
+import type { tokenActors } from './tokenActors'
 import { tokenError } from './tokenError'
 
-export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: {
+type OptionsProps = { loadingProfiles: boolean; children: ReactNode }
+
+// Measure before React inserts the bios. A layout effect alone would already
+// see the expanded rows and lose the user's position.
+class ActorOptions extends Component<OptionsProps> {
+  private list = createRef<HTMLDivElement>()
+  private navigatingByKey = false
+  private pressed: { pointerId: number; radio: HTMLInputElement } | null = null
+
+  private release = ({ pointerId }: { pointerId: number }) => {
+    if (this.pressed?.pointerId === pointerId) this.pressed = null
+  }
+
+  getSnapshotBeforeUpdate(previous: OptionsProps) {
+    const list = this.list.current
+    if (!list || !previous.loadingProfiles || this.props.loadingProfiles) return null
+    // Auto-focus stays on the first radio even when the user scrolls away.
+    // Anchor the whole hovered label unless the keyboard moved the selection last.
+    const hovered = list.querySelector<HTMLInputElement>('label:hover input')
+    const active = list.querySelector<HTMLInputElement>('input:focus, input:checked')
+    const visible = (input: HTMLInputElement) => input.offsetTop >= list.scrollTop &&
+      input.offsetTop + input.offsetHeight <= list.scrollTop + list.clientHeight
+    const current = active && visible(active) ? active : null
+    // A touch has no hover, and the browser can hit-test the eventual click
+    // again on release. Keep the pressed label under the finger until then.
+    const radio = this.pressed?.radio ?? (this.navigatingByKey ? current ?? hovered : hovered ?? current) ??
+      Array.from(list.querySelectorAll('input')).find(visible)
+    return { height: list.offsetHeight, radio, top: radio ? radio.offsetTop - list.scrollTop : 0 }
+  }
+
+  componentDidUpdate(_previous: OptionsProps, _state: unknown, snapshot: ReturnType<ActorOptions['getSnapshotBeforeUpdate']>) {
+    const list = this.list.current
+    if (!list || !snapshot) return
+    // Preserve the viewport, not a row height: long bios stay in the same scrollable list.
+    list.style.height = `${snapshot.height}px`
+    if (snapshot.radio) list.scrollTop = snapshot.radio.offsetTop - snapshot.top
+  }
+
+  render() {
+    return (
+      <div ref={this.list} className="relative max-h-52 overflow-y-auto rounded-md border border-input [overflow-anchor:none]"
+        onKeyDown={() => { this.navigatingByKey = true }}
+        onPointerMove={() => { this.navigatingByKey = false }}
+        onPointerDown={event => {
+          this.navigatingByKey = false
+          if (!event.isPrimary || event.pointerType === 'mouse' || !(event.target instanceof Element)) return
+          const radio = event.target.closest('label')?.querySelector('input')
+          if (radio) this.pressed = { pointerId: event.pointerId, radio }
+        }}
+        onPointerUp={this.release}
+        onPointerCancel={this.release}
+        onLostPointerCapture={this.release}
+        onWheel={() => { this.navigatingByKey = false }}>
+        {this.props.children}
+      </div>
+    )
+  }
+}
+
+export function IssueTokenDialog({ catalog, actorInfo, loadingProfiles, close, restoreFocus, refreshList }: {
+  loadingProfiles: boolean
   catalog: McpTokenCatalog
+  actorInfo: ReturnType<typeof tokenActors>
   close: () => void
   restoreFocus: (event: Event) => void
   refreshList: () => void
@@ -33,9 +92,6 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
   const [copyResult, setCopyResult] = useState<'copied' | 'manual' | null>(null)
   const request = useRef<AbortController | null>(null)
   const firstField = useRef<HTMLInputElement>(null)
-  // The profile directory supplies presentation only; the catalog owns eligibility.
-  const profiles = useAsync(async (signal) => (await listActors(signal)).data, [])
-  const byId = new Map(profiles.data?.map((profile) => [profile.id, profile]))
   const secretInput = useRef<HTMLTextAreaElement>(null)
   const revealHeading = useRef<HTMLHeadingElement>(null)
   const nameCounts = new Map<string, number>()
@@ -124,29 +180,31 @@ export function IssueTokenDialog({ catalog, close, restoreFocus, refreshList }: 
             {error && <Alert variant="error">{t(error)}</Alert>}
             <fieldset className="min-w-0">
               <legend className="mb-1.5 font-semibold">{t('mcpTokens.actor')}</legend>
-              <div className="max-h-52 overflow-y-auto rounded-md border border-input">
+              <ActorOptions loadingProfiles={loadingProfiles}>
                 {actorGroups.map(({ kind, entries }) => entries.length > 0 && (
                   <div key={kind} role="group" aria-label={t(kind === 'human' ? 'mcpTokens.humanGroup' : 'mcpTokens.agentGroup')}>
                     {entries.map((entry) => {
                       const name = (nameCounts.get(entry.name) ?? 0) > 1 ? `${entry.name} (${entry.id})` : entry.name
-                      const profile = byId.get(entry.id)
+                      const { avatar, description } = actorInfo(entry.id)
                       return (
-                        <label key={entry.id} className="flex cursor-pointer items-center gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+                        <label key={entry.id} className="flex cursor-pointer items-start gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
                           <input type="radio" name="actor" required value={entry.id} checked={actor === entry.id}
-                            className="size-4 shrink-0 accent-primary"
+                            className="mt-1.5 size-4 shrink-0 accent-primary"
                             ref={entry === (actorGroups[0].entries[0] ?? actorGroups[1].entries[0]) ? firstField : undefined}
                             onChange={() => setActor(entry.id)} />
-                          <ActorAvatar kind={kind} url={profile?.avatar_url} className="size-7" />
-                          <span className="min-w-0 break-words">
-                            <span className="block font-medium">{kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}</span>
-                            {profile?.description && <span className="block text-xs text-muted-foreground"><InlineMarkdown text={profile.description} renderLinks={false} /></span>}
+                          {avatar}
+                          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                            <span className="block font-medium leading-5">{kind === 'human' ? t('mcpTokens.selfActor', { name }) : name}</span>
+                            <span className="block min-h-4 text-xs text-muted-foreground">
+                              {description && <InlineMarkdown text={description} renderLinks={false} />}
+                            </span>
                           </span>
                         </label>
                       )
                     })}
                   </div>
                 ))}
-              </div>
+              </ActorOptions>
             </fieldset>
             <CapabilityPicker catalog={catalog} selected={selected} onSetChecked={onSetChecked} />
           </fieldset>

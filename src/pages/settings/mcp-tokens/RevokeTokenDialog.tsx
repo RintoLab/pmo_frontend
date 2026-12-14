@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { mcpTokens, type McpCredential } from '@/api/mcpTokens'
+import { mcpTokens } from '@/api/mcpTokens'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DialogDescription } from '@/components/ui/dialog'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { tokenError } from './tokenError'
-import { CapabilityKeys, TokenDetails } from './TokenDetails'
+import { CapabilityKeys, TokenDetails, type TokenDetailsProps } from './TokenDetails'
 
-export function RevokeTokenDialog({ credential, close, restoreFocus, refreshList, onRevoked }: {
-  credential: McpCredential
+export function RevokeTokenDialog({ credential, avatar, close, restoreFocus, refreshList, onRevoked }: TokenDetailsProps & {
   close: () => void
   restoreFocus: (event: Event) => void
   refreshList: () => void
@@ -57,7 +56,7 @@ export function RevokeTokenDialog({ credential, close, restoreFocus, refreshList
       <div className="space-y-3">
         {error && <Alert variant="error">{t(error)}</Alert>}
         <div className="space-y-3 rounded-md border border-border px-3 py-2.5">
-          <TokenDetails credential={credential} />
+          <TokenDetails credential={credential} avatar={avatar} />
           <div className="space-y-1.5">
             <p className="font-semibold">{t('mcpTokens.grants')}</p>
             <CapabilityKeys keys={credential.capability_keys} />

@@ -1,5 +1,6 @@
 import { Plus, RefreshCw } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
+import { listActors } from '@/api/actors'
 import { mcpTokens, type McpCredential } from '@/api/mcpTokens'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
@@ -13,6 +14,7 @@ import { EditTokenDialog } from './EditTokenDialog'
 import { IssueTokenDialog } from './IssueTokenDialog'
 import { RevokeTokenDialog } from './RevokeTokenDialog'
 import { CapabilityKeys, TokenDetails } from './TokenDetails'
+import { tokenActors } from './tokenActors'
 import { tokenError } from './tokenError'
 
 export function McpTokensPage() {
@@ -20,6 +22,16 @@ export function McpTokensPage() {
   const flash = useFlash()
   const catalog = useAsync(mcpTokens.catalog)
   const list = useAsync(mcpTokens.list)
+  const profiles = useAsync(async signal => {
+    const { data } = await listActors(signal)
+    // Keep malformed optional profile data out of the credential and dialog renders.
+    return data.filter(profile => typeof profile?.id === 'string' &&
+      (profile.kind === 'agent' || profile.kind === 'human') &&
+      (profile.avatar_url == null || typeof profile.avatar_url === 'string') &&
+      (profile.description == null || typeof profile.description === 'string'))
+  })
+  const [refreshKey, setRefreshKey] = useState(0)
+  const actorInfo = tokenActors(profiles.error ? [] : profiles.data ?? [], catalog.data?.actors ?? [], refreshKey)
   const [issuing, setIssuing] = useState(false)
   const [editing, setEditing] = useState<McpCredential | null>(null)
   const [revoking, setRevoking] = useState<McpCredential | null>(null)
@@ -41,7 +53,11 @@ export function McpTokensPage() {
       <PageHeader title={t('mcpTokens.title')} description={t('mcpTokens.intro')} actions={(
         <>
           <Button ref={refresh} aria-disabled={loading} aria-busy={loading} onClick={() => {
-            if (!loading) { void catalog.reload(); void list.reload() }
+            if (loading) return
+            void catalog.reload()
+            void list.reload()
+            void profiles.reload()
+            setRefreshKey(key => key + 1)
           }}><RefreshCw aria-hidden="true" />{t('mcpTokens.refresh')}</Button>
           <Button variant="primary" disabled={!canIssue} onClick={(event) => {
             opener.current = event.currentTarget
@@ -60,7 +76,7 @@ export function McpTokensPage() {
               {list.data.map((credential) => (
                 <li key={credential.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-4 py-3.5">
                   <div className="min-w-0 flex-1 basis-64">
-                    <TokenDetails credential={credential} />
+                    <TokenDetails credential={credential} avatar={actorInfo(credential.actor.id).avatar} />
                     <details className="mt-2.5">
                       <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
                         {t('mcpTokens.grantCount', { count: credential.capability_keys.length })}
@@ -88,16 +104,17 @@ export function McpTokensPage() {
           ) : <EmptyState title={t('mcpTokens.emptyList')} description={t('mcpTokens.emptyListHelp')} />}
         </section>
       )}
-      {issuing && catalog.data && <IssueTokenDialog catalog={catalog.data} close={closeIssue}
+      {issuing && catalog.data && <IssueTokenDialog catalog={catalog.data} actorInfo={actorInfo}
+        loadingProfiles={profiles.status === 'loading'} close={closeIssue}
         restoreFocus={restoreFocus} refreshList={list.reload} />}
-      {editing && catalog.data && <EditTokenDialog credential={editing} catalog={catalog.data}
+      {editing && catalog.data && <EditTokenDialog credential={editing} avatar={actorInfo(editing.actor.id).avatar} catalog={catalog.data}
         close={() => setEditing(null)} restoreFocus={restoreFocus} refreshList={list.reload}
         onSaved={() => {
           setEditing(null)
           void list.reload()
           flash.success(t('mcpTokens.editSuccess'))
         }} />}
-      {revoking && <RevokeTokenDialog credential={revoking} close={() => setRevoking(null)}
+      {revoking && <RevokeTokenDialog credential={revoking} avatar={actorInfo(revoking.actor.id).avatar} close={() => setRevoking(null)}
         restoreFocus={restoreFocus} refreshList={list.reload} onRevoked={() => {
           opener.current = null
           setRevoking(null)

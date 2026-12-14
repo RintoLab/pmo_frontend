@@ -69,6 +69,13 @@ async function verifyGrants(token, allowed, denied, tools) {
 let writes = 0, deletes = 0, fixtureRows = [], failIssue = true, failRevoke = true, managementError
 const patches = []
 let failEdit = true
+const portrait = id => `/fixture-avatar/${id}.svg`
+const profiles = directory.actors.map(actor => ({
+  ...actor, description: actor.name + ' 简介', avatar_url: portrait(actor.id),
+}))
+let fixtureProfiles = profiles
+let profileRequests = 0
+let profileDelay, failProfiles = false, brokenImage = false
 let fixtureCatalog = bulkDirectory
 let expectedIssue
 let browser
@@ -90,7 +97,7 @@ try {
   const screenshot = async (name, mask = []) => {
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, `${name}.png`), animations: 'disabled', mask, maskColor: '#475569' })
   }
-  await page.route('**/*', async (route) => {
+  const routeRequest = async (route) => {
     const req = route.request()
     const url = new URL(req.url())
     if (url.origin !== origin) return route.abort()
@@ -98,11 +105,18 @@ try {
     if (url.pathname === '/config.json') {
       return route.fulfill({ json: { apiToken: webBearer, resourceLinkAllowedHosts: [] }, headers: { 'Cache-Control': 'no-store' } })
     }
+    if (!backend && url.pathname.startsWith('/fixture-avatar/')) {
+      if (brokenImage && url.pathname === portrait('archived')) return route.fulfill({ status: 404 })
+      const color = url.pathname === portrait('fixture-agent') ? 'teal' : 'indigo'
+      return route.fulfill({ contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="${color}"/></svg>` })
+    }
     if (!url.pathname.startsWith('/api/')) return route.continue()
     if (!backend && url.pathname === '/api/v1/actors') {
-      return route.fulfill({ json: { data: [...directory.actors, { id: 'ineligible', name: 'Excluded' }].map(actor => ({
-        ...actor, description: actor.name + ' 简介', avatar_url: '/fixture-avatar.svg',
-      })) } })
+      profileRequests++
+      await profileDelay
+      if (failProfiles) return route.fulfill({ status: 503, json: { error: 'unavailable' } })
+      return route.fulfill({ json: { data: fixtureProfiles } })
     }
     if (!url.pathname.startsWith(path)) return backend ? route.continue() : route.fulfill({ json: { data: [] } })
     assert.ok(req.headers().authorization === `Bearer ${webBearer}`, 'Expected the existing web Bearer')
@@ -150,7 +164,8 @@ try {
       ? { ...item, status: 'revoked', revoked_at: '2026-12-03T10:01:00Z' }
       : item)
     return route.fulfill({ status: 204 })
-  })
+  }
+  await page.route('**/*', routeRequest)
 
   await page.goto(`${origin}/settings/profile`)
   await page.getByRole('link', { name: 'MCP Token', exact: true }).click()
@@ -158,6 +173,18 @@ try {
   const issue = page.getByRole('button', { name: '签发 Token', exact: true })
   const dialog = page.getByRole('dialog')
   const search = dialog.getByRole('searchbox')
+  const row = id => page.getByRole('listitem').filter({ has: page.getByText(id, { exact: true }) })
+  const avatar = parent => parent.locator('span.rounded-full[aria-hidden=true]')
+  const expectPortrait = async (parent, id) => {
+    const slot = avatar(parent)
+    await slot.waitFor()
+    assert.deepEqual(await slot.evaluate(el => [el.offsetWidth, el.offsetHeight]), [28, 28])
+    if (backend) return // External images are intentionally blocked in the sandbox.
+    const img = slot.locator('img')
+    await img.evaluate(el => el.decode())
+    assert.ok(await img.evaluate(el => el.naturalWidth > 0 && el.alt === '' && el.referrerPolicy === 'no-referrer'))
+    assert.equal(await img.getAttribute('src'), portrait(id))
+  }
   const openForm = async (kind, withGrant = true) => {
     await issue.click()
     const choices = dialog.getByRole('group', { name: '归属 Actor', exact: true })
@@ -171,6 +198,7 @@ try {
       assert.equal(await choices.getByRole('radio').count(), 2)
     }
     const actorId = await option.inputValue()
+    await expectPortrait(option.locator('..'), actorId)
     await option.check()
     assert.equal(await dialog.locator('input[type=checkbox]:checked').count(), 0)
     const name = kind === 'human' ? 'actor_list' : 'workset_list'
@@ -191,6 +219,212 @@ try {
     return actorId
   }
   if (!backend) {
+    // Delay only profiles: a duplicate name must remain selectable by ID before images load.
+    const agent = { ...directory.actors[1], name: '测试成员' }
+    const duplicate = { ...agent, id: 'twin' }
+    const archived = { ...profiles[1], id: 'archived', avatar_url: portrait('archived') }
+    const twinsCatalog = { ...directory, actors: [directory.actors[0], agent, duplicate] }
+    fixtureRows = [archived, ...twinsCatalog.actors].map(({ id, name }) => ({
+      actor: { id, name }, id: 'token-' + id, status: id === 'archived' ? 'actor_unavailable' : 'active',
+      capability_keys: [], issued_at: '2026-12-03T10:00:00Z', revoked_at: null,
+    }))
+    brokenImage = true
+    const refresh = page.getByRole('button', { name: '刷新清单与目录' })
+    const reloadProfiles = async () => {
+      const request = page.waitForRequest('**/api/v1/actors')
+      await refresh.click()
+      await request
+    }
+    const twin = row('token-twin')
+    const choice = dialog.locator('input[value=twin]')
+    const previous = dialog.locator('input[value=fixture-agent]')
+    const longDescription = '负责项目需求与验收标准核对、变更记录整理，以及页面交互和多种屏宽下的回归测试。'
+    // The first radio retains focus while browsing with a pointer. Click the original
+    // screen coordinates, not the locator (which would follow a displaced option).
+    const agents = Array.from({ length: 12 }, (_, i) => ({
+      id: `agent-${i + 1}`, kind: 'agent', name: `测试成员 ${i + 1}`,
+    }))
+    for (const [width, height, targetId] of [[320, 800, 'agent-8'], [390, 844, 'agent-8'], [1440, 1000, 'agent-8'], [320, 800, 'twin']]) {
+      await page.setViewportSize({ width, height })
+      fixtureCatalog = targetId === 'twin' ? twinsCatalog : { ...directory, actors: [directory.actors[0], ...agents] }
+      fixtureProfiles = fixtureCatalog.actors.map(actor => ({
+        ...actor, avatar_url: portrait(actor.id), description: actor.kind === 'agent' ? longDescription : null,
+      }))
+      const delayed = Promise.withResolvers()
+      profileDelay = delayed.promise
+      await page.reload()
+      await issue.click()
+      await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      const target = dialog.locator(`input[value="${targetId}"]`)
+      const label = target.locator('..')
+      const self = dialog.getByRole('radio').first()
+      const checked = dialog.locator('input[type=radio]:checked')
+      if (targetId !== 'twin') {
+        await target.evaluate(el => { el.closest('[role=group]').parentElement.scrollTop = 338 })
+      }
+      const before = await target.boundingBox()
+      const portraitBefore = await avatar(label).boundingBox()
+      const x = before.x + before.width / 2
+      const y = before.y + before.height / 2
+      await page.mouse.move(x, y)
+      assert.ok(await target.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [x, y]))
+      assert.equal(await checked.count(), 0)
+      assert.ok(await self.evaluate(el => document.activeElement === el))
+      const shot = `browse-${width}-${targetId}`
+      await screenshot(shot + '-before')
+      delayed.resolve()
+      profileDelay = undefined
+      await expectPortrait(label, targetId)
+      await screenshot(shot + '-after')
+      assert.equal(await checked.count(), 0)
+      assert.ok(await self.evaluate(el => document.activeElement === el))
+      const after = await target.boundingBox()
+      const portraitAfter = await avatar(label).boundingBox()
+      await page.mouse.click(x, y)
+      assert.equal(await checked.inputValue(), targetId, `Original click picked a different actor at ${width}px`)
+      assert.deepEqual(after, before)
+      assert.deepEqual(portraitAfter, portraitBefore)
+      await screenshot(shot + '-clicked')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
+
+    // A tap has no hover. A synthetic click is hit-tested again at touchEnd, even
+    // when both pointer events were delivered to the originally pressed radio.
+    const mobile = await browser.newContext({ locale: 'zh-CN', isMobile: true, hasTouch: true })
+    const touchPage = await mobile.newPage()
+    touchPage.setDefaultTimeout(8000)
+    touchPage.on('pageerror', err => pageErrors.push(err.message))
+    await touchPage.route('**/*', routeRequest)
+    const cdp = await mobile.newCDPSession(touchPage)
+    const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const touchDialog = touchPage.getByRole('dialog')
+    const touchShot = async name => {
+      if (screenshotDir) await touchPage.screenshot({ path: join(screenshotDir, name + '.png'), animations: 'disabled' })
+    }
+    for (const [width, height, targetId] of [[320, 800, 'twin'], [320, 800, 'agent-8'], [390, 844, 'agent-8']]) {
+      await touchPage.setViewportSize({ width, height })
+      fixtureCatalog = targetId === 'twin' ? twinsCatalog : { ...directory, actors: [directory.actors[0], ...agents] }
+      fixtureProfiles = fixtureCatalog.actors.map(actor => ({
+        ...actor, avatar_url: portrait(actor.id), description: actor.kind === 'agent' ? longDescription : null,
+      }))
+      const delayed = Promise.withResolvers()
+      profileDelay = delayed.promise
+      await touchPage.goto(`${origin}/settings/mcp-tokens`)
+      await touchPage.getByRole('button', { name: '签发 Token', exact: true }).tap()
+      await touchDialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      const target = touchDialog.locator(`input[value="${targetId}"]`)
+      const label = target.locator('..')
+      if (targetId !== 'twin') await target.evaluate(el => { el.closest('[role=group]').parentElement.scrollTop = 338 })
+      const bounds = await target.boundingBox()
+      const portraitBefore = await avatar(label).boundingBox()
+      const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+      const shot = `touch-${width}-${targetId}`
+      const checked = touchDialog.locator('input[type=radio]:checked')
+      await touch('touchStart', [point])
+      await touchShot(shot + '-before')
+      delayed.resolve()
+      profileDelay = undefined
+      await expectPortrait(label, targetId)
+      await touchShot(shot + '-after')
+      assert.equal(await checked.count(), 0)
+      const after = await target.boundingBox()
+      const portraitAfter = await avatar(label).boundingBox()
+      await touch('touchEnd')
+      await checked.waitFor()
+      await touchShot(shot + '-released')
+      assert.deepEqual(await checked.evaluateAll(inputs => inputs.map(input => input.value)), [targetId])
+      assert.deepEqual(after, bounds)
+      assert.deepEqual(portraitAfter, portraitBefore)
+    }
+    await mobile.close()
+    assert.equal(writes, 0)
+
+    fixtureCatalog = twinsCatalog
+    for (const [width, description] of [[320, '简介'], [320, longDescription], [390, longDescription], [1440, longDescription]]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 1000 : 800 })
+      fixtureProfiles = [archived, { ...duplicate, description, avatar_url: portrait('twin') }, { ...profiles[1], description },
+        { ...profiles[0], avatar_url: null, description: null }]
+      const delayed = Promise.withResolvers()
+      profileDelay = delayed.promise
+      await page.reload()
+      await avatar(twin).locator('.lucide-bot').waitFor()
+      const requests = profileRequests
+      const before = await avatar(twin).boundingBox()
+      await issue.click()
+      await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+      // Keyboard navigation takes precedence over a pointer parked on another row.
+      await previous.hover()
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('ArrowDown')
+      assert.equal(await dialog.getByRole('radio').count(), 3)
+      assert.equal(await dialog.locator('input[value=archived]').count(), 0)
+      assert.ok(await choice.isChecked() && await choice.evaluate(el => document.activeElement === el))
+      const label = choice.locator('..')
+      await avatar(label).locator('.lucide-bot').waitFor()
+      const radioBefore = await choice.boundingBox()
+      const choiceBefore = await avatar(label).boundingBox()
+      if (description === longDescription) await screenshot(`delayed-${width}-before`)
+      delayed.resolve()
+      profileDelay = undefined
+      await expectPortrait(label, 'twin')
+      await expectPortrait(previous.locator('..'), 'fixture-agent')
+      if (description === longDescription) await screenshot(`delayed-${width}-after`)
+      assert.deepEqual(await choice.boundingBox(), radioBefore, `radio moved at ${width}px`)
+      assert.deepEqual(await avatar(label).boundingBox(), choiceBefore, `avatar moved at ${width}px`)
+      assert.ok(await choice.evaluate(el => {
+        const bounds = el.closest('[role=group]').parentElement.getBoundingClientRect()
+        const box = el.getBoundingClientRect()
+        return el.checked && document.activeElement === el && box.top >= bounds.top && box.bottom <= bounds.bottom
+      }))
+      for (const [option, id] of [[choice, 'twin'], [previous, 'fixture-agent']]) {
+        const item = option.locator('..')
+        for (const text of [`测试成员 (${id})`, description]) {
+          const field = item.getByText(text, { exact: true })
+          await field.scrollIntoViewIfNeeded()
+          assert.ok(await field.evaluate(el => {
+            const bounds = el.closest('[role=group]').parentElement.getBoundingClientRect()
+            const box = el.getBoundingClientRect()
+            return el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth &&
+              box.top >= bounds.top && box.bottom <= bounds.bottom
+          }), `Full actor text must be reachable at ${width}px`)
+        }
+        if (id === 'twin' && width === 320 && description === longDescription) await screenshot('delayed-320-scrolled')
+      }
+      assert.equal(profileRequests, requests, 'The dialog must reuse the page directory')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      assert.ok(await issue.evaluate(el => document.activeElement === el))
+      await expectPortrait(twin, 'twin')
+      assert.deepEqual(await avatar(twin).boundingBox(), before)
+    }
+    await expectPortrait(row('token-fixture-agent'), 'fixture-agent')
+    await avatar(row('token-fixture-human')).locator('.lucide-user').waitFor()
+    const unavailable = row('token-archived')
+    await avatar(unavailable).locator('.lucide-bot').waitFor()
+    brokenImage = false
+    await reloadProfiles()
+    await expectPortrait(unavailable, 'archived') // same URL after an image error
+
+    failProfiles = true
+    await reloadProfiles()
+    await avatar(unavailable).locator('.lucide-circle-dashed').waitFor()
+    await avatar(twin).locator('.lucide-bot').waitFor()
+    assert.ok(await twin.getByRole('button', { name: /编辑/ }).isEnabled())
+    assert.ok(await unavailable.getByRole('button', { name: /撤销/ }).isEnabled())
+    await issue.click()
+    await choice.check()
+    assert.ok(await dialog.getByRole('button', { name: '签发 Token' }).isEnabled())
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    failProfiles = false
+    await reloadProfiles()
+    await expectPortrait(twin, 'twin')
+    fixtureProfiles = profiles
+    fixtureCatalog = bulkDirectory
+    fixtureRows = []
+    await page.reload()
+    await page.getByText('尚无凭据', { exact: true }).waitFor()
     await openForm('agent')
     const button = (name) => dialog.getByRole('button', { name, exact: true })
     const checked = () => dialog.locator('input[type=checkbox]:checked').count()
@@ -251,6 +485,7 @@ try {
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   await expectAbsent()
   await page.getByText(agentCredential.id, { exact: true }).waitFor()
+  await expectPortrait(row(agentCredential.id), agentId)
   await page.getByText('已授予 1 项能力', { exact: true }).click()
   await page.getByText('tool:workset_list', { exact: true }).waitFor()
 
@@ -260,7 +495,7 @@ try {
     fixtureRows.push(sibling, { ...sibling, id: 'unavailable-id', status: 'actor_unavailable' })
     fixtureRows[0].capability_keys = [...agentCredential.capability_keys, 'tool:retired']
     await page.reload()
-    const target = page.getByRole('listitem').filter({ has: page.getByText(agentCredential.id, { exact: true }) })
+    const target = row(agentCredential.id)
     const edit = target.getByRole('button', { name: `编辑 ${agentCredential.actor.name} 的 Token 权限（${agentCredential.id}）` })
     const save = dialog.getByRole('button', { name: '保存', exact: true })
     const actorTool = dialog.getByRole('checkbox', { name: 'actor_list', exact: true })
@@ -270,6 +505,8 @@ try {
     await edit.click()
     await dialog.getByText(agentCredential.id, { exact: true }).waitFor()
     await dialog.getByText(agentCredential.actor.name, { exact: true }).waitFor()
+    await expectPortrait(dialog, agentId)
+    await screenshot('edit-desktop')
     await dialog.getByText('tool:retired', { exact: true }).waitFor()
     await dialog.getByText(agentCredential.actor.id, { exact: true }).waitFor()
     await expectAbsent()
@@ -349,6 +586,7 @@ try {
   await dialog.getByText(humanCredential.actor.name, { exact: true }).waitFor()
   await dialog.getByText('tool:actor_list', { exact: true }).waitFor()
   assert.ok(await dialog.getByRole('button', { name: '取消' }).evaluate((node) => node === document.activeElement), 'Revocation should focus cancel')
+  await expectPortrait(dialog, humanId)
   await screenshot('04-revoke-mobile')
   await dialog.getByRole('button', { name: '取消' }).click()
   assert.equal(deletes, 0)
@@ -365,6 +603,7 @@ try {
   assert.equal(await revoke.count(), 0)
   assert.equal(await page.getByRole('button', { name: `编辑 ${humanCredential.actor.name} 的 Token 权限（${humanCredential.id}）` }).count(), 0)
   await page.getByRole('button', { name: `撤销 ${agentCredential.actor.name} 的 Token（${agentCredential.id}）` }).waitFor()
+  await expectPortrait(row(humanCredential.id), humanId)
   await screenshot('05-list-mobile')
   if (!backend) {
     await openForm('human', false)
