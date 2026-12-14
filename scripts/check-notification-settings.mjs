@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
+import { checkAgentNotifications } from './check-agent-notifications.mjs'
 
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
@@ -30,12 +31,15 @@ const pmoEvents = [
   ['skill.updated', '技能更新', 'Skill updated'],
   ['skill.source_review_needed', '技能来源待审查', 'Skill source review needed'],
 ]
-const multicaEvents = [['conversation.stage_completed', '阶段性对话完成', 'Conversation turn completed']]
+const multicaEvents = [
+  ['conversation.stage_completed', '阶段性对话完成', 'Conversation turn completed'],
+  ['agent.notification', 'Agent 通知', 'Agent notification'],
+]
 const unknownType = 'fixture.event_with_an_unusually_long_unrecognized_identifier'
 const pmoEvent = ([type]) => ({ source: 'pmo', type })
 const events = [
   ...pmoEvents.slice(0, 2).map(pmoEvent),
-  { source: 'external/multica', type: multicaEvents[0][0] },
+  ...multicaEvents.map(([type]) => ({ source: 'external/multica', type })),
   ...gitea.map(({ type }) => ({ source: 'external/gitea', type })),
   ...pmoEvents.slice(2).map(pmoEvent),
   { source: 'external/fixture', type: unknownType },
@@ -273,7 +277,7 @@ try {
   await dialog.getByRole('checkbox', { name: /文档发布/ }).check()
   await dialog.getByRole('checkbox', { name: /运维群/ }).check()
   await button('保存规则', dialog).click()
-  await dialog.getByText('validation_error').waitFor()
+  await dialog.getByText(/validation_error/).waitFor()
   assert.equal(await name.inputValue(), '双输入通知')
   await button('保存规则', dialog).click()
   await dialog.waitFor({ state: 'hidden' })
@@ -501,6 +505,7 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   assert.deepEqual(rules.find((r) => r.id === 'legacy').inputs, [{ source_id: null, type: gitea[0].type }])
   assert.deepEqual(rules[0].events, ['conversation.stage_completed'])
+  await checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot })
 
   await page.reload()
   await search.fill(sources[0])
@@ -553,7 +558,7 @@ try {
   await main.getByText('No supported events are available.').waitFor()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: all 19 bilingual event names and identifiers, read-only event states, workbench navigation, rule actions and history context, source copy and scoped subscriptions in zh-CN/en-US (isolated HTTP fixtures)',
+    'PASS: Agent rules and receipt lookup, all 20 bilingual event names and identifiers, read-only event states, workbench navigation, rule actions and history context, source copy and scoped subscriptions in zh-CN/en-US (isolated HTTP fixtures)',
   )
 } finally {
   await browser?.close()

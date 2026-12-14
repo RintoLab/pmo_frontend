@@ -31,6 +31,34 @@ export interface Rule extends RuleInput {
   id: string
   latest?: TriggerSummary
 }
+export interface ReceiptStatus {
+  state: string
+  reason: string | null
+  next_attempt_at: string | null
+}
+export interface ReceiptDelivery extends ReceiptStatus {
+  rule_id: string | null
+  delivery_id: string
+  target_id: string
+  version_id: string
+  channel: string
+  attempts: number
+  uncertain: boolean
+}
+export interface AgentNotification {
+  source: 'multica'
+  type: 'agent.notification'
+  event_id: string
+  payload: { card: Record<string, unknown> }
+}
+export interface ReceiptReport {
+  receipt_id: string
+  accepted_at: string
+  processing: ReceiptStatus
+  deliveries: ReceiptDelivery[]
+  accepted_event: AgentNotification | null
+}
+
 export interface Delivery {
   id: string
   targetId: string

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { useFlash } from '@/components/ui/flashContext'
 import { notifications } from '@/api/notifications'
 import { useT } from '@/i18n/context'
+import { ReceiptLookup } from './ReceiptLookup'
 import { RuleEditor } from './RuleEditor'
 import { DeleteResourceDialog, type DeleteRequest } from './DeleteResourceDialog'
 import { History } from './History'
@@ -128,14 +129,17 @@ export function NotificationsPage() {
           title={title}
           description={description}
           actions={tab === 'rules' && (
-            <Button
-              variant="primary"
-              disabled={!catalogReady || rules.loading || !!rules.error || !rules.data}
-              onClick={(e) => open('new', e.currentTarget)}
-            >
-              <Plus />
-              {t('notifications.new')}
-            </Button>
+            <>
+              <ReceiptLookup key={locationKey} />
+              <Button
+                variant="primary"
+                disabled={!catalogReady || rules.loading || !!rules.error || !rules.data}
+                onClick={(e) => open('new', e.currentTarget)}
+              >
+                <Plus />
+                {t('notifications.new')}
+              </Button>
+            </>
           )}
         />
       </div>
@@ -241,6 +245,7 @@ export function NotificationsPage() {
         <RuleEditor
           initial={editor === 'new' ? blankRule() : editor}
           editing={editor !== 'new'}
+          refreshTargets={targets.reload}
           events={events.data ?? []}
           sources={sources.data ?? []}
           targets={targets.data ?? []}

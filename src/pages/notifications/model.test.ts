@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { translate, type LocaleId, type MessageKey } from '@/i18n'
-import { eventKey, eventName, eventScope, ruleOptions, sourceName } from './model'
+import { eventKey, eventName, eventScope, needsSplitRule, ruleOptions, sourceName } from './model'
 
 describe('rule input options', () => {
   const source = 'external/gitea'
@@ -23,6 +23,16 @@ describe('rule input options', () => {
     expect(eventScope({ ...legacy, sourceId: 'b' }, sources, t)).toBe('CI · b · Gitea')
     expect(eventScope(unavailable, sources, t)).toBe('Source unavailable · missing')
     expect(eventScope(legacy, sources, t)).toBe('Gitea (legacy · all Gitea sources)')
+  })
+})
+
+describe('notification channel compatibility', () => {
+  const agent = { source: 'external/multica', type: 'agent.notification' }
+  it.each(['status_changed', 'created', 'updated', 'archived'])('splits requirement.%s from bots only', (suffix) => {
+    const events = [agent, { source: 'pmo', type: `requirement.${suffix}` }]
+    expect(needsSplitRule(events, [{ kind: 'webhook' }, { kind: 'bot' }])).toBe(true)
+    expect(needsSplitRule(events, [{ kind: 'webhook' }])).toBe(false)
+    expect(needsSplitRule([agent, { ...agent, type: 'conversation.stage_completed' }], [{ kind: 'bot' }])).toBe(false)
   })
 })
 

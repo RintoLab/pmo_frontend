@@ -45,6 +45,43 @@ describe('notification resource deletion', () => {
   })
 })
 
+describe('receipt lookup', () => {
+  const id = '6b1f0c2e-7d3a-4c1e-9a5b-2f0d8e4c1a77'
+  const status = { state: 'matched', reason: null, next_attempt_at: null }
+  const report = {
+    receipt_id: id, accepted_at: '2026-12-13T08:00:00Z', processing: status, approval_sync: null,
+    deliveries: [{
+      ...status, state: 'failed', rule_id: null, delivery_id: 'delivery', target_id: 'target',
+      version_id: 'version', channel: 'feishu', attempts: 1, uncertain: false, reason: 'feishu_rejected',
+    }],
+  }
+  const event = {
+    source: 'multica', type: 'agent.notification', event_id: 'example-link-001',
+    payload: { card: { schema: '2.0', body: { elements: [
+      { tag: 'button', behaviors: [{ type: 'open_url', default_url: 'https://sandbox.example/i/123', ios_url: '' }] },
+    ] } } },
+  }
+
+  it('reads the direct report without an attempt log, retaining the full event even on failure', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ ...report, accepted_event: event }))
+    vi.stubGlobal('fetch', fetch)
+    const result = await notifications.receipt(id, signal)
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/notifications/receipts/' + id),
+      expect.objectContaining({ method: 'GET', signal, cache: 'no-store' }))
+    expect(result.accepted_event).toEqual(event)
+    expect(result.deliveries).toEqual(report.deliveries)
+  })
+  it.each([undefined, null, { ...event, source: 'other' }, { ...event, type: 'conversation.stage_completed' },
+    { ...event, payload: { card: [] } }, { ...event, extra: 'private' }])('never exposes unsupported original data (%#)', async (value) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...report, accepted_event: value })))
+    expect((await notifications.receipt(id, signal)).accepted_event).toBeNull()
+  })
+  it('rejects a mismatched response instead of displaying another receipt', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...report, accepted_event: event })))
+    await expect(notifications.receipt('other', signal)).rejects.toMatchObject({ code: 'invalid_receipt' })
+  })
+})
+
 describe('independent rule identities', () => {
   it('does not turn an old source/type replacement set into editable rules', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({

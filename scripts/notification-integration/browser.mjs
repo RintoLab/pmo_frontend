@@ -4,6 +4,8 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
+import samples from './agent-events.json' with { type: 'json' }
+import { checkRuleSaveError } from './rule-save.mjs'
 const [phase, backend, receiver] = process.argv.slice(2)
 for (const origin of [backend, receiver]) assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 const server = await preview({
@@ -61,7 +63,65 @@ try {
     await card(name).waitFor()
   }
   await page.goto(`${origin}/notifications`)
-  if (phase === 'delete-resources') {
+  if (phase === 'agent-configure' || phase === 'agent-results') {
+    const receipts = JSON.parse(process.env.SANDBOX_RECEIPTS)
+    const ruleName = 'Agent 沙箱通知'
+    const checkbox = (name) => dialog.getByRole('checkbox', { name })
+    const lookup = async (state, expected, label) => {
+      await btn('按回执 ID 查询').click()
+      const input = dialog.getByRole('textbox', { name: '回执 ID' })
+      await input.fill(receipts[state])
+      const response = page.waitForResponse((r) => r.url().endsWith('/receipts/' + receipts[state]))
+      await input.press('Enter')
+      const result = await response
+      assert.equal(result.status(), 200)
+      assert.deepEqual((await result.json()).accepted_event, expected)
+      await dialog.getByText(label, { exact: true }).waitFor()
+      assert.deepEqual(JSON.parse(await dialog.locator('pre').textContent()), expected)
+      assert.equal(await dialog.getByRole('link').count(), 0)
+      await shot('agent-' + state)
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    }
+    if (phase === 'agent-configure') {
+      await lookup('no_match', samples.minimal, '未匹配规则，未发送')
+      await btn('新建规则').click()
+      await dialog.getByRole('textbox', { name: '规则名称' }).fill(ruleName)
+      await checkbox('Multica').check()
+      await checkbox('Agent 通知').check()
+      await checkbox(/Sandbox Bot/).check()
+      const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/notifications/rules'))
+      await btn('保存规则', dialog).click()
+      const response = await saved
+      assert.equal(response.status(), 201)
+      const rule = await response.json()
+      assert.deepEqual(rule.inputs, [{ source_id: null, type: 'agent.notification' }])
+      assert.deepEqual(response.request().postDataJSON(), {
+        name: ruleName, inputs: rule.inputs, target_ids: rule.target_ids, enabled: true,
+      })
+      await page.reload()
+      await btn('编辑规则 · ' + ruleName).click()
+      assert(await checkbox('Agent 通知').isChecked() && await checkbox('启用规则').isChecked())
+      assert(await checkbox(/Sandbox Bot/).isChecked())
+      await shot('agent-rule')
+      await checkRuleSaveError({ page, dialog, shot, status: 422, code: 'invalid_fields' })
+      assert(await checkbox('Agent 通知').isChecked() && await checkbox(/Sandbox Bot/).isChecked())
+      const retried = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/rules/' + rule.id))
+      await btn('保存规则', dialog).click()
+      assert.equal((await retried).status(), 200)
+      await dialog.waitFor({ state: 'hidden' })
+    } else {
+      await lookup('succeeded', { ...samples.link, event_id: 'sandbox-succeeded' }, '成功')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await lookup('failed', { ...samples.minimal, event_id: 'sandbox-failed' }, '失败')
+      await btn('查看发送历史 ›', card(ruleName)).click()
+      for (const summary of ['0 / 1 个目标成功', '1 / 1 个目标成功']) {
+        const entry = page.locator('details').filter({ hasText: summary })
+        await entry.locator('summary').click()
+        await entry.getByText('#1', { exact: true }).waitFor()
+      }
+    }
+  } else if (phase === 'delete-resources') {
     const deleteButton = (kind, name) => btn(`删除${kind}：${name}`)
     const deletions = []
     page.on('request', req => {
@@ -235,6 +295,14 @@ try {
   } else if (phase === 'retry') {
     await card('同步到两个目标').getByText('部分失败').waitFor()
     await shot('rules')
+    await btn('按回执 ID 查询').click()
+    const input = dialog.getByRole('textbox', { name: '回执 ID' })
+    await input.fill(JSON.parse(process.env.SANDBOX_RECEIPTS).conversation)
+    await input.press('Enter')
+    await dialog.getByText('此事件不提供原文').waitFor()
+    assert.equal(await dialog.locator('pre').count(), 0)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
     await card('仅发 Bot').getByText('全部成功').waitFor()
     // The newly ready B was not added to existing rules. It can be selected explicitly.
     await btn('编辑规则 · 同步到两个目标').click()
@@ -244,7 +312,7 @@ try {
     await btn('查看发送历史 ›', card('仅发 Bot')).click()
     await page.locator('summary').click()
     assert.equal(await btn('仅重试此目标').count(), 0)
-    await page.getByText('1 / 1 个目标成功').waitFor()
+    await page.locator('summary').getByText('1 / 1 个目标成功', { exact: true }).waitFor()
     await btn('← 返回通知规则').click()
     await btn('查看发送历史 ›', card('同步到两个目标')).click()
     await page.locator('summary').focus()
@@ -260,7 +328,7 @@ try {
     await card('备用规则').getByText('已停用', { exact: true }).waitFor()
     await btn('查看发送历史 ›', card('同步到两个目标')).click()
     await page.locator('summary').click()
-    await page.getByText('2 / 2 个目标成功').waitFor()
+    await page.locator('summary').getByText('2 / 2 个目标成功', { exact: true }).waitFor()
     await page.getByText('HTTP 400').waitFor()
     await page.getByText('HTTP 204').waitFor()
     await page.getByText('#2', { exact: true }).waitFor()
@@ -286,8 +354,8 @@ try {
     await card('仅发 Bot').getByText('Bot A', { exact: true }).waitFor()
     await btn('查看发送历史 ›', card('同步到两个目标')).click()
     await page.locator('summary').click()
-    await page.getByText('2 / 2 个目标成功').waitFor()
-    await page.getByText('Bot A', { exact: true }).waitFor()
+    await page.locator('summary').getByText('2 / 2 个目标成功', { exact: true }).waitFor()
+    await page.locator('details').getByText('Bot A', { exact: true }).waitFor()
   } else if (phase === 'delete-blockers') {
     await card('仅发 Bot').getByRole('switch').click()
     await card('仅发 Bot').getByText('已停用', { exact: true }).waitFor()

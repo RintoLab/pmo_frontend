@@ -50,6 +50,7 @@ const eventNameKeys: Record<string, MessageKey> = {
   'requirement.status_changed': 'notifications.requirementStatusChanged',
   'document.created': 'notifications.created',
   'document.published': 'notifications.published',
+  'agent.notification': 'notifications.agentNotification',
   'conversation.stage_completed': 'notifications.conversation',
   'gitea.workflow_run.started': 'notifications.giteaWorkflowStarted',
   'gitea.workflow_run.completed': 'notifications.giteaWorkflowCompleted',
@@ -63,4 +64,13 @@ export function eventName(e: EventKey, t: (key: MessageKey) => string) {
   const key = eventNameKey(e.type)
   return key ? t(key) : e.type
 }
+// Mirror EventBus.requirement_types/0; other events (including Agent) allow either channel.
+const webhookOnly = new Set([
+  'requirement.status_changed', 'requirement.created', 'requirement.updated', 'requirement.archived',
+])
+
+export function needsSplitRule(events: EventKey[], targets: { kind: 'webhook' | 'bot' }[]) {
+  return events.some((event) => webhookOnly.has(event.type)) && targets.some((target) => target.kind === 'bot')
+}
+
 export const blankRule = (): RuleInput => ({ name: '', enabled: true, events: [], targetIds: [] })
