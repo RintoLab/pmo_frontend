@@ -258,7 +258,7 @@ try {
   // RINTO-170: the same topbar control owns the desktop column and narrow drawer.
   await page.setViewportSize({ width: 1440, height: 900 })
   const toggle = topbar.locator('button[aria-controls="workbench-context"]')
-  assert.equal(await toggle.getAttribute('aria-label'), 'Show context panel')
+  await toggle.and(topbar.getByRole('button', { name: 'Hide context panel', expanded: true })).waitFor()
   const menu = page.getByRole('complementary', { name: 'Context panel' })
   const reader = page.locator('main')
   const book = reader.getByRole('link', { name: worksetTitle, exact: true })
@@ -278,6 +278,7 @@ try {
   await shot('rinto-170-desktop-list')
   await toggle.press('Space')
   await menu.waitFor({ state: 'hidden' })
+  assert.equal(await toggle.getAttribute('aria-label'), 'Show context panel')
   assert.deepEqual(await menuPosition(), [target, crumb])
   assert.equal((await bounds(reader)).width, openWidth + 220)
   assert.equal(new URL(page.url()).search, '?q=Quarterly')
