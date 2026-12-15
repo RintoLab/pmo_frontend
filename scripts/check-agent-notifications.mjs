@@ -1,7 +1,7 @@
 // Called by check-notification-settings.mjs with that suite's isolated HTTP fixtures.
 import assert from 'node:assert/strict'
 
-export async function checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot, source }) {
+export async function checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot, source, bots, targets }) {
   const save = button('保存规则', dialog)
   const create = button('新建规则')
   const agent = scope(/Multica · Agent 通知/)
@@ -60,6 +60,20 @@ export async function checkAgentNotifications({ page, dialog, button, scope, nam
   assert.equal(writes, 1)
   await page.unroute(updateUrl)
   await button('编辑规则 · Agent 报告').click()
+  let lost = 0
+  await page.route(updateUrl, route => {
+    lost++
+    Object.assign(saved, route.request().postDataJSON())
+    return route.abort()
+  })
+  await name.fill('响应丢失')
+  const reloaded = page.waitForResponse(r => r.request().method() === 'GET' && r.url().endsWith('/notifications/rules'))
+  await save.click()
+  await reloaded
+  await button('编辑规则 · 响应丢失').click()
+  assert.equal(lost, 1)
+  await page.unroute(updateUrl)
+  await name.fill('Agent 报告')
   assert.equal(await scope(/阶段性对话完成/).count(), 0)
   await scope(/Gitea · 工作流结束/).check()
   await scope('启用规则').check()
@@ -67,6 +81,47 @@ export async function checkAgentNotifications({ page, dialog, button, scope, nam
   await dialog.waitFor({ state: 'hidden' })
   assert.deepEqual(saved.inputs.map((input) => input.type), ['agent.notification', 'gitea.workflow_run.completed'])
   assert(saved.enabled)
+  await page.unroute(targetsUrl)
+
+  // Resolve C first. A stale second binding must not discard C, send a
+  // partial rule, or register C again after refreshing the target list.
+  const extra = { ...bots[0], id: 'C', name: '测试群' }
+  bots.push(extra)
+  const partial = []
+  await page.route(targetsUrl, route => {
+    if (route.request().method() === 'GET') return route.fallback()
+    const { bot_id } = route.request().postDataJSON()
+    partial.push(bot_id)
+    const bot = bots.find(b => b.id === bot_id)
+    if (bot_id === 'B') {
+      bot.binding_version++
+      return route.fulfill({ status: 409, json: { error: { code: 'stale_binding' } } })
+    }
+    const row = { id: 'resolved-C', channel: 'feishu', bot_id, binding_version: bot.binding_version, name: bot.name, ready: true }
+    targets.push(row)
+    return route.fulfill({ status: 201, json: row })
+  })
+  await create.click()
+  await name.fill('部分登记')
+  await scope(source.name).check()
+  await agent.check()
+  await scope(/测试群/).check()
+  await candidate.check()
+  const before = rules.length
+  await save.dblclick()
+  const expired = scope(/binding:B:2/)
+  await expired.waitFor()
+  assert(await expired.isChecked())
+  assert(!(await candidate.isChecked()))
+  assert(await scope(/测试群/).isChecked())
+  assert.equal(rules.length, before)
+  await expired.click()
+  await expired.waitFor({ state: 'detached' })
+  await save.click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(partial, ['C', 'B'])
+  assert.equal(rules.length, before + 1)
+  assert.deepEqual(rules.at(-1).target_ids, ['resolved-C'])
   await page.unroute(targetsUrl)
 
   const botsUrl = '**/api/v1/notify/bots'

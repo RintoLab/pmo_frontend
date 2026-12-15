@@ -654,6 +654,7 @@ export default {
   'notifications.deleteBotGone': "「{name}」已不存在。",
   'notifications.deleteBotClose': "关闭",
   'notifications.botUnavailable': "此飞书 Bot 不再是可用的输出目标。",
+  'notifications.retryUnknown': "无法确认重试是否入队。请先核对发送历史，勿重复提交。",
   'notifications.retryUnavailable': "此投递目前无法重试。",
   'notifications.system': "通知系统",
   'notifications.intro': "查看哪些事件会发往哪些目标，以及上一次投递的结果。",

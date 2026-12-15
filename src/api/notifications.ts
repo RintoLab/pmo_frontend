@@ -148,11 +148,17 @@ export const notifications = {
     }))
   },
   async retry(ruleId: string, deliveryId: string) {
-    await api.post(`${root}/rules/${segment(ruleId)}/deliveries/${segment(deliveryId)}/retry`)
+    const response = await apiResponse(`${root}/rules/${segment(ruleId)}/deliveries/${segment(deliveryId)}/retry`, { method: 'POST' })
+    if (!response.ok) throw await parseApiError(response)
+    const result = await response.json()
+    if (response.status !== 202 || result?.delivery_id !== deliveryId || result.state !== 'pending')
+      throw malformed('invalid_ack')
   },
   async registerBot(botId: string, bindingVersion: number) {
     const t = await api.post<TargetDTO>(`${root}/targets`, { channel: 'feishu', bot_id: botId })
-    if (!t.ready || t.binding_version !== bindingVersion)
+    if (!t || typeof t.id !== 'string' || !t.id || t.channel !== 'feishu' || t.bot_id !== botId)
+      throw malformed('invalid_ack')
+    if (t.ready !== true || t.binding_version !== bindingVersion)
       throw new ApiError({ status: 409, code: 'stale_binding', message: 'Binding changed' })
     return t.id
   },

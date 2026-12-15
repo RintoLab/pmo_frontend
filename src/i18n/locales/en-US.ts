@@ -675,6 +675,7 @@ const dict: Record<MessageKey, string> = {
   'notifications.deleteBotGone': "“{name}” no longer exists.",
   'notifications.deleteBotClose': "Close",
   'notifications.botUnavailable': "This Feishu bot is no longer an available target.",
+  'notifications.retryUnknown': "Retry status unknown. Check delivery history before trying again.",
   'notifications.retryUnavailable': "This delivery can no longer be retried.",
   'notifications.system': "Notification system",
   'notifications.intro': "See which events are sent to which targets, and how the latest delivery went.",

@@ -175,8 +175,25 @@ describe('independent rule identities', () => {
     expect((await notifications.receipt(data.missingKeyReceipt.receipt_id, signal)).original_event_id).toBeNull()
   })
 
+  it('checks the delivery identity and queue response before acknowledging a retry', async () => {
+    const pending = { delivery_id: 'd', state: 'pending' }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(pending))
+      .mockResolvedValueOnce(Response.json({ ...pending, delivery_id: 'other' }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json(pending, { status: 202 }))
+    vi.stubGlobal('fetch', fetch)
+    for (let i = 0; i < 2; i++)
+      await expect(notifications.retry('r', 'd')).rejects.toMatchObject({ code: 'invalid_ack' })
+    await expect(notifications.retry('r', 'd')).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('never adopts another bot with the same binding version', async () => {
+    vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', channel: 'feishu', bot_id: 'A', ready: true, binding_version: 1 })
+    await expect(notifications.registerBot('B', 1)).rejects.toMatchObject({ code: 'invalid_ack' })
+  })
+
   it('rejects a different bot binding registered while the editor was open', async () => {
-    vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', ready: true, binding_version: 2 })
+    vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', channel: 'feishu', bot_id: 'B', ready: true, binding_version: 2 })
     await expect(notifications.registerBot('B', 1)).rejects.toMatchObject({ code: 'stale_binding' })
   })
 })

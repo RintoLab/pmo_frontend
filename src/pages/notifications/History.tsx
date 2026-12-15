@@ -6,6 +6,7 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { notifications } from '@/api/notifications'
+import { writeUncertain } from '@/api/notificationRules'
 import { eventName, type InboundSource, type Rule, type Trigger, type Delivery, type Target } from './model'
 import { ReadState, Status, small } from './shared'
 import { useResource } from './useResource'
@@ -50,7 +51,8 @@ function TargetResult({
       reload()
     } catch (e) {
       const code = notifyErrorCode(e)
-      flash.error(code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
+      flash.error(writeUncertain(e) ? t('notifications.retryUnknown')
+        : code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
       reload() // A conflicting retry may have been accepted from another session.
     } finally {
       setWorking(false)

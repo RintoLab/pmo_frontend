@@ -189,7 +189,7 @@ try {
       retryCount++
       Object.assign(trigger, { state: 'succeeded', succeeded: 2 })
       Object.assign(trigger.deliveries[1], { state: 'succeeded', attempts: 2, reason: null })
-      return send({}, 202)
+      return send({ delivery_id: 'dW', state: 'pending' }, 202)
     }
     if (path === '/notify/bots') return send({ bots })
     if (path === '/notify/registrations' && method === 'POST') {
@@ -315,6 +315,17 @@ try {
   await page.locator('summary').click()
   assert.equal(await button('仅重试此目标').count(), 1)
   await shot('desktop-history')
+  // A rejection or a transport failure must re-read the delivery, not replay it.
+  const retryUrl = '**/notifications/rules/two/deliveries/dW/retry'
+  for (const rejected of [true, false]) {
+    await page.route(retryUrl, route => rejected
+      ? route.fulfill({ status: 409, json: management.errors.retry }) : route.abort(), { times: 1 })
+    const refreshed = page.waitForResponse(r => r.url().includes('/notifications/rules/two/history?'))
+    await button('仅重试此目标').click()
+    await refreshed
+    await page.getByText(rejected ? /此投递目前无法重试/ : /无法确认重试是否入队/).waitFor()
+    assert.equal(retryCount, 0)
+  }
   await button('仅重试此目标').click()
   await page.getByText('2 / 2 个目标成功').waitFor()
   assert.equal(retryCount, 1)
@@ -630,7 +641,7 @@ try {
   page.once('dialog', d => d.accept())
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
-  await checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot, source: inbound[0] })
+  await checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot, source: inbound[0], bots, targets })
 
   await page.reload()
   await search.fill(sources[0])
