@@ -137,8 +137,8 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
           {canReview && live && (
             <section aria-label={t('knowledge.reader.actions')} className="space-y-2 border-t border-border px-2 pt-3">
               <h2 className="m-0 flex flex-wrap items-center justify-between gap-1 font-sans text-sm">{t('knowledge.reader.actions')}<SnapshotVersion revision={live} /></h2>
-              <Button size="sm" variant="primary" className="w-full" data-action-id={`${kind}.confirm`} disabled={busy} onClick={() => { dismiss?.(); void decide('confirm') }}><Check aria-hidden />{t('knowledge.reader.confirm')}</Button>
-              <Button size="sm" variant="danger" className="w-full" data-action-id={`${kind}.reject`} disabled={busy} onClick={() => { dismiss?.(); void decide('reject') }}><X aria-hidden />{t('knowledge.reader.reject')}</Button>
+              <Button size="sm" variant="primary" className="w-full whitespace-normal" data-action-id={`${kind}.confirm`} disabled={busy} onClick={() => { dismiss?.(); void decide('confirm') }}><Check aria-hidden />{t('knowledge.reader.confirm')}</Button>
+              <Button size="sm" variant="danger" className="w-full whitespace-normal" data-action-id={`${kind}.reject`} disabled={busy} onClick={() => { dismiss?.(); void decide('reject') }}><X aria-hidden />{t('knowledge.reader.reject')}</Button>
             </section>
           )}
           {data && <section className="space-y-2 border-t border-border px-2 pt-3" hidden={history || evidence !== null || archived || Boolean(redirectToPending) || !(live || (pin === null && selected === null))}>

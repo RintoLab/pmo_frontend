@@ -79,6 +79,8 @@ const records = [
   revision(32, 1, { subject: 'Large exports', conditions: 'Large batch' }),
   revision(33, 1, {
     subject: 'Compatibility',
+    decision: 'Spreadsheet',
+    options: [{ key: 'a', summary: 'Spreadsheet', tradeoff: 'Requires a reader' }],
     sources: [{ key: 's', kind: 'discussion', summary: 'Discussion', purpose: 'decision' }],
   }),
   revision(34, 1, { subject: 'Review columns', labels }),
@@ -108,7 +110,9 @@ const habits = [1, 2, 3].map((n) => ({
   base_revision_id: n === 1 ? null : id(399 + n),
 }))
 function links(h) {
-  return (h.content_seq === 1 ? [31] : [31, 32]).map((n) => {
+  const cases = h.content_seq === 1 ? [31] : [31, 32]
+  if (includePreference && h.content_seq === 3) cases.push(33)
+  return cases.map((n) => {
     const row = records.find((r) => r.case_id === id(n))
     const { subject: case_subject, conditions, decision, selected_key } = row.snapshot
     return {
@@ -126,11 +130,16 @@ function links(h) {
       conditions,
       decision,
       selected_key,
-      selected_summary: 'CSV',
+      selected_summary: row.snapshot.options.find((o) => o.key === selected_key).summary,
       case_current_revision_id: current(row.case_id).revision_id,
-      effect: 'exception',
-      change_kind: 'condition',
-      impact_note: n === 32 && h.content_seq === 3 ? 'Changed last explanation' : 'Original explanation',
+      effect: n === 33 ? 'overturn' : 'exception',
+      change_kind: n === 33 ? 'preference' : 'condition',
+      impact_note:
+        n === 33
+          ? 'Same conditions, different preference'
+          : n === 32 && h.content_seq === 3
+            ? 'Changed last explanation'
+            : 'Original explanation',
     }
   })
 }
@@ -141,6 +150,7 @@ const queries = [],
   receipts = new Map()
 const manual = process.env.CASE_FIXTURE_ONLY === '1'
 let nextCase = 50
+let includePreference = manual
 let lose = false,
   conflict = false,
   deny = false,
@@ -313,9 +323,37 @@ else {
     const text = (s) => main.getByText(s, { exact: true }).first()
     const button = (s) => main.getByRole('button', { name: s, exact: true })
     const field = (k) => main.locator('[name="' + k + '"]')
+    const desktop = { width: 1280, height: 900 }
     const shot = async (name) => {
+      const overflow = await tab
+        .locator('main, .case-page, .case-page form, #workbench-context, [id^="evidence-"]')
+        .evaluateAll((nodes) =>
+          nodes
+            .filter((node) => node.clientWidth && node.scrollWidth > node.clientWidth + 1)
+            .map((node) => [node.id || node.tagName, node.clientWidth, node.scrollWidth])
+        )
+      assert.deepEqual(overflow, [], name + ' horizontal overflow: ' + JSON.stringify(overflow))
       if (process.env.WORKBENCH_SCREENSHOTS)
-        await tab.screenshot({ path: resolve(process.env.WORKBENCH_SCREENSHOTS, name + '.png') })
+        await tab.screenshot({
+          path: resolve(process.env.WORKBENCH_SCREENSHOTS, name + '.png'),
+          animations: 'disabled',
+        })
+    }
+    async function screens(name, target) {
+      await shot(name)
+      for (const [width, height] of [
+        [390, 844],
+        [320, 568],
+        [760, 530],
+      ]) {
+        await tab.emulateMedia({ colorScheme: width === 760 ? 'dark' : 'light' })
+        await tab.setViewportSize({ width, height })
+        await tab.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))))
+        if (target) await target.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        await shot(name + '-' + width)
+      }
+      await tab.emulateMedia({ colorScheme: 'light' })
+      await tab.setViewportSize(desktop)
     }
     async function addLabel(scope, key, value) {
       await scope.getByRole('button', { name: 'Add label' }).click()
@@ -328,19 +366,48 @@ else {
     await tab.goto(origin + '/cases')
     await text('Select at least one property value').waitFor()
     assert.equal(queries.length, 0)
+    const toggle = tab.locator('.workbench-panel-toggle')
+    for (const width of [320, 390, 640, 641]) {
+      await tab.setViewportSize({ width, height: width === 320 ? 568 : 844 })
+      if (width <= 640) {
+        await panel.waitFor({ state: 'hidden' })
+        await toggle.focus()
+        await tab.keyboard.press('Enter')
+        await panel.waitFor()
+        await tab.keyboard.press('Tab')
+        assert(await panel.locator(':focus').count())
+        await shot('case-drawer-' + width)
+        await tab.keyboard.press('Escape')
+        await toggle.and(tab.locator(':focus')).waitFor()
+        await button('Filters').click()
+        await panel.waitFor()
+        await tab.keyboard.press('Escape')
+        await button('Filters').and(tab.locator(':focus')).waitFor()
+      } else await panel.waitFor()
+    }
+    await tab.setViewportSize(desktop)
     await addLabel(panel, 'project', 'atlas')
     await button('Next').click()
     await main.getByRole('link', { name: /Large exports/ }).click()
     const h2 = main.locator('a[href$="review=' + id(402) + '"]')
     await h2.waitFor()
     assert.match(await h2.innerText(), new RegExp(habit))
+    await h2.evaluate((a) => a.scrollIntoView({ block: 'center' }))
+    await screens('case-reverse', h2)
     await h2.click()
     await main.locator('#evidence-candidate-' + id(31)).click()
     await text('Small exports').waitFor()
     assert.equal(await button('Revise case').count(), 0)
     await button('Open original').click()
     await text('Archived source v1').waitFor()
-    await shot('case-history')
+    await screens('case-history')
+    await button('Close').click()
+    await tab.route('**/api/v1/worksets/**', (route) => route.fulfill({ status: 404, json: { error: 'not_found' } }))
+    await button('Open original').click()
+    await main.getByRole('alert').filter({ hasText: 'Original unavailable' }).waitFor()
+    assert.doesNotMatch(await main.innerText(), /Archived source v1/)
+    assert.match(await main.innerText(), new RegExp(id(73)))
+    await tab.unrouteAll({ behavior: 'wait' })
     await button('Back').click()
     await main.locator('#evidence-candidate-' + id(31) + ':focus').waitFor()
     await tab.goBack()
@@ -350,13 +417,28 @@ else {
     await addLabel(panel, 'scope', 'review')
     await main.getByRole('link', { name: /Review columns/ }).waitFor()
     assert.equal(queries.at(-1).label_match, 'all')
-    await shot('case-list')
+    await screens('case-list')
     await panel.getByRole('button', { name: 'ANY' }).click()
     await button('Next').waitFor()
     assert.equal(queries.at(-1).label_match, 'any')
+    await toggle.click()
+    await panel.waitFor({ state: 'hidden' })
+    await button('Remove scope: review').click()
+    await button('Remove project: atlas').click()
+    await text('Select at least one property value').waitFor()
+    assert.equal(await main.locator('#cases-results').count(), 0)
+    await toggle.click()
+    await addLabel(panel, 'project', 'atlas')
+    await button('Next').waitFor()
+    assert.equal(queries.at(-1).label_match, 'all')
+    await main.locator('summary').click()
+    await field('workspace_id').fill(id(80))
+    assert(await button('Search').isDisabled())
+    await field('issue_id').fill(id(81))
     await field('q').fill('Large')
     await button('Search').click()
     await main.getByRole('link', { name: /Large exports/ }).waitFor()
+    assert.equal(queries.at(-1).issue_id, id(81))
     assert(!tab.url().includes('Large'))
     // Resolve an old search after switching back to the first filter.
     let release
@@ -382,11 +464,37 @@ else {
     await tab.goto(origin + '/habits/' + habit + '?review=' + id(403))
     await button('Retry').waitFor()
     assert.doesNotMatch(await main.innerText(), /No content changes/)
+    await shot('case-read-failure')
     failLast = false
     await button('Retry').click()
     await text('Main text is unchanged').waitFor()
     assert.match(await main.innerText(), /Changed last explanation/)
-    await shot('case-compare')
+    await screens('case-compare')
+    const divider = main.getByRole('separator', { name: 'Resize reading panes' })
+    await tab.setViewportSize({ width: 900, height: 760 })
+    await divider.focus()
+    const split = Number(await divider.getAttribute('aria-valuenow'))
+    await tab.keyboard.press('ArrowLeft')
+    assert(Number(await divider.getAttribute('aria-valuenow')) < split)
+    await tab.keyboard.press('ArrowRight')
+    await shot('case-compare-900')
+    await tab.setViewportSize({ width: 899, height: 760 })
+    await divider.waitFor({ state: 'hidden' })
+    const candidate = main.locator('input[value="candidate"]')
+    assert(await candidate.isChecked())
+    await candidate.focus()
+    await tab.keyboard.press('ArrowRight')
+    await main.locator('#evidence-base').waitFor()
+    await shot('case-base-899')
+    await tab.setViewportSize({ width: 390, height: 844 })
+    const fromBase = main.locator('#evidence-base-' + id(31))
+    await fromBase.focus()
+    await tab.keyboard.press('Enter')
+    await text('Small exports').waitFor()
+    await button('Back').click()
+    await fromBase.and(tab.locator(':focus')).waitFor()
+    await shot('case-base-return')
+    await tab.setViewportSize(desktop)
     await tab.route('**/api/v1/habits/' + habit + '/revisions/' + id(403) + '/cases?cursor=*', (route) =>
       route.fulfill({ status: 403, json: { error: 'case_forbidden' } })
     )
@@ -398,6 +506,13 @@ else {
       .count()
       .then((count) => assert.equal(count, 0))
     await tab.unrouteAll({ behavior: 'wait' })
+    includePreference = true
+    await tab.goto(origin + '/cases/' + id(33))
+    const h3 = main.locator('a[href$="review=' + id(403) + '"]')
+    await h3.click()
+    await main.locator('#evidence-candidate-' + id(33)).waitFor()
+    await text('Same conditions, different preference').waitFor()
+    assert.match(await main.innerText(), /Changed preference/)
     await tab.goto(origin + '/cases/' + id(32) + '/revisions/' + id(321))
     await h2.waitFor()
     deny = true
@@ -408,11 +523,14 @@ else {
     await tab.goto(origin + '/cases/new')
     await field('subject').fill('Unsubmitted')
     tab.once('dialog', (dialog) => dialog.dismiss())
-    await button('Cancel').click()
+    await button('Cancel').first().click()
     assert.equal(await field('subject').inputValue(), 'Unsubmitted')
     await button('Verify and save').click()
     await text('Check these fields').waitFor()
-    await shot('case-validation')
+    await screens('case-validation')
+    await main.locator('[data-case-error="background"]').focus()
+    await tab.keyboard.press('Enter')
+    await field('background').and(tab.locator(':focus')).waitFor()
     await addLabel(main, 'project', 'atlas')
     for (const [k, v] of Object.entries({
       subject: 'Independent',
@@ -446,12 +564,35 @@ else {
       await field('sources.1.' + key).fill(v)
     validation = true
     await verify()
-    await main.getByRole('button', { name: /sources.1.version/ }).click()
+    const secondVersion = main.getByRole('button', { name: /Source 2 · Version/ })
+    assert.equal(await secondVersion.getAttribute('data-case-error'), 'sources.1.version')
+    await secondVersion.click()
     await field('sources.1.version').and(tab.locator(':focus')).waitFor()
     await field('sources.1.version').fill('2')
+    await button('Add · Options').click()
+    await field('options.1.summary').and(tab.locator(':focus')).waitFor()
+    await field('options.1.summary').fill('CSV')
+    await field('options.1.tradeoff').fill('Plain')
+    await tab.route(
+      '**/api/v1/cases',
+      (route) =>
+        route.fulfill({
+          status: 422,
+          json: { error: 'validation_error', details: { 'snapshot.options.1.key': ['duplicate'] } },
+        }),
+      { times: 1 }
+    )
+    await verify()
+    await main.getByRole('button', { name: /Option 2 · Row ID/ }).click()
+    await field('options.1.summary').and(tab.locator(':focus')).waitFor()
+    await button('Remove Option 2').click()
+    await field('options.0.summary').and(tab.locator(':focus')).waitFor()
+    assert.equal(await field('selected_key').evaluate((el) => el.selectedIndex), 1)
     posts.length = 0
     lose = true
     await verify()
+    await button('Check original request').waitFor()
+    await screens('case-write-recovery')
     await button('Check original request').click()
     await text('Independent').waitFor()
     assert.equal(posts.length, 2)
@@ -469,9 +610,10 @@ else {
     conflict = true
     await verify()
     await button('Review and continue editing').waitFor()
-    await shot('case-conflict')
+    await screens('case-conflict', main.getByRole('radio', { name: /My input/ }))
     await main.getByRole('radio', { name: /My input/ }).check()
     await button('Review and continue editing').click()
+    await field('change_note').and(tab.locator(':focus')).waitFor()
     await field('change_note').fill('Reconciled')
     await verify()
     await text('My change').waitFor()

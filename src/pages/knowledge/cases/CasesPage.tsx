@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { Filter, PencilLine, Plus, Search, X } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { Badge } from '@/components/ui/badge'
@@ -82,12 +82,30 @@ function List({ labels }: { labels: Label[] }) {
   const saved = usePosition()
   const workbench = useContext(WorkbenchContext)
   const scopePanel = useRef<HTMLDivElement>(null)
+  const filters = useRef<HTMLButtonElement>(null)
+  const choose = useRef<HTMLButtonElement>(null)
+  const opener = useRef<'filters' | 'choose' | null>(null)
+  // The drawer also opens from the page. Its original CTA can disappear
+  // after the first selection; in that case return to the filter control.
+  useLayoutEffect(() => {
+    if (!opener.current || workbench?.mobilePanelOpen) return
+    if (!workbench?.panelOpen) {
+      const trigger = opener.current === 'choose' ? (choose.current ?? filters.current) : filters.current
+      trigger?.focus()
+    }
+    opener.current = null
+  }, [workbench?.mobilePanelOpen, workbench?.panelOpen])
   useRestoreFocus(true, 'new-case')
   const [filter, setFilter] = useState(saved?.filter ?? initial)
   const [query, search] = useState<CaseFilter | null>(saved?.filter ?? null)
   const [epoch, refresh] = useState(0)
   const scoped = filter.label_ids.length > 0
   const valid = validFilter(filter) && filter.label_ids.every((id) => labels.some((l) => l.id === id))
+  function removeLabel(id: string) {
+    const remaining = filter.label_ids.filter((v) => v !== id)
+    scope({ label_ids: remaining, label_match: remaining.length ? filter.label_match : 'all' })
+    workbench?.focusPanelToggle()
+  }
   function scope(patch: Partial<CaseFilter>) {
     const next = { ...filter, ...patch }
     setFilter(next)
@@ -107,6 +125,9 @@ function List({ labels }: { labels: Label[] }) {
             onIds={(ids) => scope({ label_ids: ids, label_match: ids.length ? filter.label_match : 'all' })}
             onMode={(label_match) => scope({ label_match })}
           />
+          {filter.label_ids.length === 1 && (
+            <strong className="mt-2 block text-xs">{filter.label_match.toUpperCase()}</strong>
+          )}
           <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t('cases.scopeHint')}</p>
         </div>
       </LibraryPanel>
@@ -127,7 +148,15 @@ function List({ labels }: { labels: Label[] }) {
       <p className="text-muted-foreground">{t('cases.listHint')}</p>
       {!workbench?.panelOpen && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={workbench?.showPanel}>
+          <Button
+            ref={filters}
+            onClick={() => {
+              opener.current = 'filters'
+              workbench?.showPanel()
+            }}
+            aria-controls="workbench-context"
+            aria-expanded={false}
+          >
             <Filter aria-hidden />
             {t('cases.filter')}
           </Button>
@@ -142,10 +171,7 @@ function List({ labels }: { labels: Label[] }) {
                 variant="ghost"
                 className="max-w-full rounded-full bg-primary-soft text-primary"
                 aria-label={t('requirements.labels.remove', { label: caption })}
-                onClick={() => {
-                  scope({ label_ids: filter.label_ids.filter((v) => v !== id) })
-                  workbench?.focusPanelToggle()
-                }}
+                onClick={() => removeLabel(id)}
               >
                 {caption}
                 <X aria-hidden />
@@ -169,7 +195,7 @@ function List({ labels }: { labels: Label[] }) {
             name="q"
             value={filter.q}
             aria-label={t('cases.keywords')}
-            placeholder={t('cases.keywords')}
+            placeholder={t('cases.searchPlaceholder')}
             onChange={(e) => {
               setFilter({ ...filter, q: e.target.value })
               search(null)
@@ -214,7 +240,11 @@ function List({ labels }: { labels: Label[] }) {
         <div className="space-y-3 rounded-lg border border-border bg-card px-3 py-9 text-center">
           <h2>{t('cases.scope')}</h2>
           <Button
+            ref={choose}
+            aria-controls="workbench-context"
+            aria-expanded={workbench?.panelOpen}
             onClick={() => {
+              if (!workbench?.panelOpen) opener.current = 'choose'
               workbench?.showPanel()
               requestAnimationFrame(() =>
                 scopePanel.current?.querySelector<HTMLButtonElement>('button[aria-expanded]')?.focus()

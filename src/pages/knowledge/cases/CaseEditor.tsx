@@ -10,7 +10,8 @@ import { useAsync } from '@/hooks/useAsync'
 import { newCommandId } from '@/lib/commandId'
 import { KnowledgeLoading } from '../KnowledgeUI'
 import { CaseFields, Problem, TextField } from './CaseFields'
-import { draft, fieldId, fieldIssues, issueKey, prepare, type Draft, type Issues } from './editor'
+import { comparisonText, fieldLabel, problemText, shortId } from './caseDisplay'
+import { draft, fieldId, fieldIssues, prepare, type Draft, type Issues } from './editor'
 import { ReadFailure } from './CaseUI'
 import { casePath, useClearOnUnauthorized } from './navigation'
 
@@ -58,7 +59,10 @@ function Editor({
     }
   }, [])
   useEffect(() => {
-    if (state.kind !== 'edit' || Object.keys(errors).length) feedback.current?.focus()
+    if (state.kind !== 'edit' || Object.keys(errors).length) {
+      feedback.current?.focus({ preventScroll: true })
+      feedback.current?.scrollIntoView({ block: 'start' })
+    }
   }, [state, errors])
   useClearOnUnauthorized(state.kind === 'denied' ? state.error : null)
   const block = () => running.current || (dirty.current && !window.confirm(t('cases.discard')))
@@ -125,6 +129,14 @@ function Editor({
   }
   if (state.kind === 'denied') return <p role="alert">{t('cases.denied')}</p>
   const locked = state.kind !== 'edit'
+  const selected = value.options.find((o) => o.key === value.selected_key)
+  const decisionMakers = people.actors.filter((a) => value.decider_ids.includes(a.id))
+  function cancelEdit() {
+    if (!block()) {
+      dirty.current = false
+      cancel()
+    }
+  }
   return (
     <form
       className="space-y-4 [overflow-wrap:anywhere]"
@@ -134,30 +146,37 @@ function Editor({
         submit()
       }}
     >
-      <h1>
-        {t(base ? 'cases.edit' : 'cases.create')}
-        {base && ' · v' + base.version}
-      </h1>
-      <p>{t('cases.intro')}</p>
-      {base && <p>{t('cases.reviseHelp')}</p>}
-      <p>
-        {t('cases.authored')} · {people.myself.name} · {people.myself.id}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1>
+          {t(base ? 'cases.edit' : 'cases.create')}
+          {base && ' · v' + base.version}
+        </h1>
+        <Button disabled={state.kind === 'sending'} onClick={cancelEdit}>
+          {t('cases.cancel')}
+        </Button>
+      </div>
+      <p className="case-note">{t(base ? 'cases.reviseHelp' : 'cases.intro')}</p>
+      <p className="text-muted-foreground">
+        {t(base ? 'cases.reviseBy' : 'cases.recordBy')} · {people.myself.name} · <code>{people.myself.id}</code>
       </p>
-      <div tabIndex={-1} ref={feedback} aria-live="polite">
+      <div tabIndex={-1} ref={feedback} aria-live="polite" className="scroll-mt-3 empty:hidden">
         {Object.keys(errors).length > 0 && (
-          <div role="alert" className="rounded border p-3">
+          <div role="alert" className="border-l-3 border-destructive bg-destructive-soft px-3 py-2 text-destructive">
             <strong>{t('cases.invalid')}</strong>
             {Object.entries(errors).map(([path, code]) => (
               <button
-                className="block text-left underline"
+                className="block cursor-pointer py-1 text-left text-primary underline underline-offset-3"
                 key={path}
+                data-case-error={path}
                 type="button"
                 onClick={() => {
                   let part = path
                   while (part) {
                     const field = document.getElementById(fieldId(part))
                     if (field) {
-                      ;(field.querySelector<HTMLElement>('input,textarea,select') ?? field).focus()
+                      ;(
+                        field.querySelector<HTMLElement>('input,textarea,select,button:not(:disabled)') ?? field
+                      ).focus()
                       return
                     }
                     part = part.split('.').slice(0, -1).join('.')
@@ -165,22 +184,24 @@ function Editor({
                   feedback.current?.focus()
                 }}
               >
-                {path} · {t(issueKey(code))}
+                {fieldLabel(t, path)} · {problemText(t, code)}
               </button>
             ))}
           </div>
         )}
         {state.kind === 'sending' && t('cases.saving')}
         {state.kind === 'unknown' && (
-          <>
+          <div className="space-y-3 border-l-3 border-warning bg-warning-soft p-3 text-warning">
             <p>{t('cases.confirmUnknown')}</p>
             <Button onClick={() => void send(state.command)}>{t('cases.replay')}</Button>
-          </>
+          </div>
         )}
-        {state.kind === 'keyConflict' && <p>{t('cases.keyConflict')}</p>}
+        {state.kind === 'keyConflict' && <p className="case-note">{t('cases.keyConflict')}</p>}
         {state.kind === 'conflict' && base && (
           <Resolve
             original={base}
+            actors={people.actors}
+            labels={labels}
             mine={value}
             denied={(error) => {
               dirty.current = false
@@ -195,6 +216,9 @@ function Editor({
               set(merged)
               setNote('')
               transition({ kind: 'edit' })
+              requestAnimationFrame(() =>
+                document.getElementById(fieldId('change_note'))?.querySelector('textarea')?.focus()
+              )
             }}
           />
         )}
@@ -224,57 +248,100 @@ function Editor({
             }}
           />
         )}
-        <strong>{t('cases.review')}</strong>
-        <label id={fieldId('participation_confirmed')} className="block">
-          <input
-            type="checkbox"
-            checked={participation}
-            onChange={(e) => {
-              dirty.current = true
-              participate(e.target.checked)
-            }}
-          />{' '}
-          {t('cases.participation')}
-          <Problem path="participation_confirmed" errors={errors} />
-        </label>
-        <label id={fieldId('sharing_confirmed')} className="block">
-          <input
-            type="checkbox"
-            checked={sharing}
-            onChange={(e) => {
-              dirty.current = true
-              share(e.target.checked)
-            }}
-          />{' '}
-          {t('cases.sharing')}
-          <Problem path="sharing_confirmed" errors={errors} />
-        </label>
-        <Button variant="primary" type="submit">
+        <section className="space-y-2 border-t border-border pt-5" aria-labelledby="case-review">
+          <h2 id="case-review">{t('cases.review')}</h2>
+          <p className="text-muted-foreground">{t('cases.reviewNote')}</p>
+          <div className="case-note space-y-1 whitespace-pre-wrap">
+            <strong>{value.subject || t('cases.subject')}</strong>
+            {selected && (
+              <p>
+                {t('cases.selected_key')}: {selected.summary}
+              </p>
+            )}
+            {value.decision && (
+              <p>
+                {t('cases.decision')}: {value.decision}
+              </p>
+            )}
+            {value.decision_kind && (
+              <p>
+                {t(`cases.${value.decision_kind}`)} ·{' '}
+                {decisionMakers.map((a) => a.name + ' (' + shortId(a.id) + ')').join(', ')}
+              </p>
+            )}
+            {value.reasons.map(
+              (r, i) =>
+                r.kind && (
+                  <p key={r.key}>
+                    {t('cases.reasonRow', { n: i + 1 })}: {t(`cases.${r.kind}`)}
+                  </p>
+                )
+            )}
+            {value.sources.map((s, i) => (
+              <p key={s.key}>
+                {t('cases.sourceRow', { n: i + 1 })}: {t(`cases.${s.kind}`)} · {s.summary}
+              </p>
+            ))}
+          </div>
+          <label id={fieldId('participation_confirmed')} className="case-check">
+            <input
+              type="checkbox"
+              aria-invalid={!!errors.participation_confirmed}
+              aria-describedby={
+                errors.participation_confirmed ? fieldId('participation_confirmed') + '-error' : undefined
+              }
+              checked={participation}
+              onChange={(e) => {
+                dirty.current = true
+                participate(e.target.checked)
+              }}
+            />{' '}
+            <span>
+              {t('cases.participation')}
+              <Problem path="participation_confirmed" errors={errors} />
+            </span>
+          </label>
+          <label id={fieldId('sharing_confirmed')} className="case-check">
+            <input
+              type="checkbox"
+              aria-invalid={!!errors.sharing_confirmed}
+              aria-describedby={errors.sharing_confirmed ? fieldId('sharing_confirmed') + '-error' : undefined}
+              checked={sharing}
+              onChange={(e) => {
+                dirty.current = true
+                share(e.target.checked)
+              }}
+            />{' '}
+            <span>
+              {t('cases.sharing')}
+              <Problem path="sharing_confirmed" errors={errors} />
+            </span>
+          </label>
+        </section>
+      </fieldset>
+      <div className="flex flex-wrap gap-3 border-t border-border pt-4">
+        <Button disabled={locked} variant="primary" type="submit">
           {t('cases.save')}
         </Button>
-      </fieldset>
-      <Button
-        disabled={state.kind === 'sending'}
-        onClick={() => {
-          if (!block()) {
-            dirty.current = false
-            cancel()
-          }
-        }}
-      >
-        {t('cases.cancel')}
-      </Button>
+        <Button disabled={state.kind === 'sending'} onClick={cancelEdit}>
+          {t('cases.cancel')}
+        </Button>
+      </div>
     </form>
   )
 }
 
 function Resolve({
   original,
+  actors,
+  labels,
   mine,
   apply,
   denied,
 }: {
   original: CaseDetail
+  actors: CaseDetail['snapshot']['deciders']
+  labels: Label[]
   mine: Draft
   apply: (latest: CaseDetail, value: Draft) => void
   denied: (e: ApiError) => void
@@ -293,25 +360,32 @@ function Resolve({
     (key) => JSON.stringify(mine[key]) !== JSON.stringify(current[key])
   )
   return (
-    <section className="space-y-3 rounded border p-3">
+    <section className="space-y-3 border-l-3 border-warning bg-warning-soft p-3">
       <h2>
-        {t('cases.conflict')} · v{latest.data.version}
+        {t('cases.conflictTitle')} · v{latest.data.version}
       </h2>
+      <p>{t('cases.conflict')}</p>
       {keys.map((k) => (
-        <fieldset key={k} className="min-w-0 border-t py-2">
-          <legend>{k}</legend>
+        <fieldset key={k} className="min-w-0 space-y-2 border-t border-input py-2">
+          <legend className="pr-2 font-semibold">{fieldLabel(t, k)}</legend>
           <p className="whitespace-pre-wrap">
-            {t('cases.original')}: {JSON.stringify(before[k])}
+            {t('cases.original')} · v{original.version}: {comparisonText(t, before, k, actors, labels)}
           </p>
           {(['latest', 'mine'] as const).map((side) => (
-            <label key={side} className="block whitespace-pre-wrap">
+            <label
+              key={side}
+              className="case-check rounded border border-border bg-card px-3 has-checked:border-primary"
+            >
               <input
                 type="radio"
                 name={'resolve-' + k}
                 checked={answers[k] === side}
                 onChange={() => select({ ...answers, [k]: side })}
               />{' '}
-              {t(`cases.${side}`)}: {JSON.stringify(side === 'mine' ? mine[k] : current[k])}
+              <span className="whitespace-pre-wrap">
+                <strong>{t(`cases.${side}`)}</strong>:{' '}
+                {comparisonText(t, side === 'mine' ? mine : current, k, actors, labels)}
+              </span>
             </label>
           ))}
         </fieldset>

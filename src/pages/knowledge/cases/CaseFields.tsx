@@ -1,13 +1,17 @@
 import type { ReactNode } from 'react'
+import { Plus, Trash2 } from 'lucide-react'
+import { problemText } from './caseDisplay'
 import type { CaseActor, Snapshot } from '@/api/caseContract'
 import type { Label } from '@/api/labels'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/i18n/context'
 import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
-import { fieldId, issueKey, locators, option, reason, source, type Draft, type Issues } from './editor'
+import { fieldId, locators, option, reason, source, type Draft, type Issues } from './editor'
 
-const control = 'block mt-1 w-full min-w-0 rounded border border-border bg-background px-3 py-2 text-sm'
-const section = 'min-w-0 space-y-3 rounded border border-border p-3'
+const control = 'case-input mt-1'
+const section = 'min-w-0 space-y-3'
+const entry = 'min-w-0 space-y-3 rounded-lg border border-border p-3 sm:p-4'
+const legend = 'font-semibold text-heading'
 type FieldProps = { path: string; label: string; errors: Issues }
 function Field({ path, label, errors, children }: FieldProps & { children: ReactNode }) {
   return (
@@ -26,7 +30,7 @@ export function Problem({ path, errors }: Pick<FieldProps, 'path' | 'errors'>) {
   return (
     errors[path] && (
       <span id={fieldId(path) + '-error'} className="text-sm text-destructive">
-        {t(issueKey(errors[path]))}
+        {problemText(t, errors[path])}
       </span>
     )
   )
@@ -44,7 +48,7 @@ export function TextField(props: FieldProps & { value: string; onChange: (s: str
   return (
     <Field {...props}>
       {long ? (
-        <textarea {...attrs} rows={3} onChange={(e) => onChange(e.target.value)} />
+        <textarea {...attrs} rows={path === 'subject' ? 1 : 3} onChange={(e) => onChange(e.target.value)} />
       ) : (
         <input {...attrs} onChange={(e) => onChange(e.target.value)} />
       )}
@@ -64,6 +68,7 @@ function Choice<T extends string>(
         value={props.value}
         name={props.path}
         aria-invalid={!!props.errors[props.path]}
+        aria-describedby={props.errors[props.path] ? fieldId(props.path) + '-error' : undefined}
         onChange={(e) => {
           const item = props.items.find(([key]) => key === e.target.value)
           if (item) props.onChange(item[0])
@@ -112,11 +117,27 @@ export function CaseFields({
   function setPeople(ids: string[]) {
     update({ decider_ids: ids, reasons: d.reasons.map((r) => (ids.includes(r.actor_id) ? r : { ...r, actor_id: '' })) })
   }
+  function focusEntry(path: 'options' | 'sources' | 'reasons', index: number) {
+    requestAnimationFrame(() => {
+      const row = document.getElementById(fieldId(path + '.' + index))
+      row?.querySelector<HTMLElement>('textarea,select')?.focus()
+    })
+  }
   function count(path: 'options' | 'sources' | 'reasons', add: () => void) {
     return (
       <>
         <Problem path={path} errors={errors} />
-        <Button size="sm" disabled={d[path].length >= 12} onClick={add}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-primary"
+          disabled={d[path].length >= 12}
+          onClick={() => {
+            add()
+            focusEntry(path, d[path].length)
+          }}
+        >
+          <Plus aria-hidden />
           {t('cases.add')} · {t(`cases.${path}`)}
         </Button>
       </>
@@ -149,9 +170,9 @@ export function CaseFields({
         />
       ))}
       <fieldset className={section} tabIndex={-1} id={fieldId('options')}>
-        <legend>{t('cases.options')}</legend>
+        <legend className={legend}>{t('cases.options')}</legend>
         {d.options.map((o, i) => (
-          <div className={section} key={o.key} id={fieldId('options.' + i)} tabIndex={-1}>
+          <div className={entry} key={o.key} id={fieldId('options.' + i)} tabIndex={-1}>
             <Problem path={'options.' + i + '.key'} errors={errors} />
             {(['summary', 'tradeoff'] as const).map((k) => (
               <TextField
@@ -166,14 +187,18 @@ export function CaseFields({
             ))}
             <Button
               size="sm"
+              variant="ghost"
+              aria-label={t('cases.removeRow', { row: t('cases.optionRow', { n: i + 1 }) })}
               disabled={d.options.length === 1}
-              onClick={() =>
+              onClick={() => {
+                focusEntry('options', Math.min(i, d.options.length - 2))
                 update({
                   options: d.options.filter((x) => x.key !== o.key),
                   selected_key: d.selected_key === o.key ? '' : d.selected_key,
                 })
-              }
+              }}
             >
+              <Trash2 aria-hidden />
               {t('cases.remove')}
             </Button>
           </div>
@@ -203,9 +228,11 @@ export function CaseFields({
         value={d.decided_at}
         onChange={(decided_at) => update({ decided_at })}
       />
+      <h2 className="border-t border-border pt-5">{t('cases.decisionGroup')}</h2>
+      <p className="text-muted-foreground">{t('cases.attributionHint')}</p>
       <Choice
         path="decision_kind"
-        label={t('cases.deciders')}
+        label={t('cases.decisionType')}
         errors={errors}
         value={d.decision_kind}
         items={modes.map((k) => [k, t(`cases.${k}`)] as const)}
@@ -218,20 +245,33 @@ export function CaseFields({
           })
         }
       />
-      <fieldset className={section} id={fieldId('decider_ids')} tabIndex={-1}>
-        <legend>{t('cases.deciders')}</legend>
-        {eligible.map((a) => (
-          <label className="block" key={a.id}>
-            <input
-              type="checkbox"
-              checked={d.decider_ids.includes(a.id)}
-              onChange={(e) =>
-                setPeople(e.target.checked ? [...d.decider_ids, a.id] : d.decider_ids.filter((id) => id !== a.id))
-              }
-            />{' '}
-            {a.name} · {a.kind} · {a.id}
-          </label>
-        ))}
+      <fieldset
+        className="min-w-0"
+        id={fieldId('decider_ids')}
+        tabIndex={-1}
+        aria-describedby={errors.decider_ids ? fieldId('decider_ids') + '-error' : undefined}
+      >
+        <legend className={legend}>{t('cases.deciders')}</legend>
+        {!eligible.length && (
+          <p className="text-muted-foreground">{t(d.decision_kind ? 'cases.noActor' : 'cases.choose')}</p>
+        )}
+        <div className="mt-1 max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border empty:hidden">
+          {eligible.map((a) => (
+            <label className="case-check px-3 hover:bg-muted has-checked:bg-primary-soft" key={a.id}>
+              <input
+                type="checkbox"
+                checked={d.decider_ids.includes(a.id)}
+                onChange={(e) =>
+                  setPeople(e.target.checked ? [...d.decider_ids, a.id] : d.decider_ids.filter((id) => id !== a.id))
+                }
+              />{' '}
+              <span>
+                <bdi>{a.name}</bdi> · {t(a.kind === 'human' ? 'cases.whoHuman' : 'cases.whoAgent')}
+                <code className="block text-xs text-muted-foreground">{a.id}</code>
+              </span>
+            </label>
+          ))}
+        </div>
         <Problem path="decider_ids" errors={errors} />
       </fieldset>
       <TextField
@@ -243,22 +283,23 @@ export function CaseFields({
         onChange={(attribution_basis) => update({ attribution_basis })}
       />
       <fieldset className={section} id={fieldId('reasons')} tabIndex={-1}>
-        <legend>{t('cases.reasons')}</legend>
+        <legend className="case-legend">{t('cases.reasonGroup')}</legend>
         {d.reasons.map((r, i) => {
           const set = (patch: Partial<typeof r>) => update({ reasons: replace(d.reasons, i, { ...r, ...patch }) })
           const path = 'reasons.' + i + '.'
           const prior = original?.reasons.find((x) => x.key === r.key)
           return (
-            <div className={section} key={r.key} id={fieldId('reasons.' + i)} tabIndex={-1}>
+            <div className={entry} key={r.key} id={fieldId('reasons.' + i)} tabIndex={-1}>
               <Problem path={path + 'key'} errors={errors} />
               <Choice
                 path={path + 'kind'}
-                label={t('cases.kind') + ' ' + (i + 1)}
+                label={t('cases.reasonRow', { n: i + 1 }) + ' · ' + t('cases.reviewKind')}
                 errors={errors}
                 items={types.map((k) => [k, t(`cases.${k}`)] as const)}
                 value={r.kind}
                 onChange={(kind) => set({ ...reason(r.key), kind })}
               />
+              {r.kind === 'unknown' && <p className="text-muted-foreground">{t('cases.reasonUnknown')}</p>}
               {r.kind === 'stated' && (
                 <>
                   <Choice
@@ -297,9 +338,15 @@ export function CaseFields({
               )}
               <Button
                 size="sm"
+                variant="ghost"
+                aria-label={t('cases.removeRow', { row: t('cases.reasonRow', { n: i + 1 }) })}
                 disabled={d.reasons.length === 1}
-                onClick={() => update({ reasons: d.reasons.filter((x) => x.key !== r.key) })}
+                onClick={() => {
+                  focusEntry('reasons', Math.min(i, d.reasons.length - 2))
+                  update({ reasons: d.reasons.filter((x) => x.key !== r.key) })
+                }}
               >
+                <Trash2 aria-hidden />
                 {t('cases.remove')}
               </Button>
             </div>
@@ -308,17 +355,17 @@ export function CaseFields({
         {count('reasons', () => update({ reasons: [...d.reasons, reason()] }))}
       </fieldset>
       <fieldset className={section} id={fieldId('sources')} tabIndex={-1}>
-        <legend>{t('cases.sources')}</legend>
-        <p>{t('cases.privacy')}</p>
+        <legend className="case-legend">{t('cases.sources')}</legend>
+        <p className="text-muted-foreground">{t('cases.privacy')}</p>
         {d.sources.map((s, i) => {
           const set = (patch: Partial<typeof s>) => update({ sources: replace(d.sources, i, { ...s, ...patch }) })
           const path = 'sources.' + i + '.'
           return (
-            <div className={section} key={s.key} id={fieldId('sources.' + i)} tabIndex={-1}>
+            <div className={entry} key={s.key} id={fieldId('sources.' + i)} tabIndex={-1}>
               <Problem path={path + 'key'} errors={errors} />
               <Choice
                 path={path + 'kind'}
-                label={t('cases.kind') + ' ' + (i + 1)}
+                label={t('cases.sourceRow', { n: i + 1 }) + ' · ' + t('cases.sourceKind')}
                 errors={errors}
                 value={s.kind}
                 items={kinds.map((k) => [k, t(`cases.${k}`)] as const)}
@@ -367,14 +414,18 @@ export function CaseFields({
               )}
               <Button
                 size="sm"
+                variant="ghost"
+                aria-label={t('cases.removeRow', { row: t('cases.sourceRow', { n: i + 1 }) })}
                 disabled={d.sources.length === 1}
-                onClick={() =>
+                onClick={() => {
+                  focusEntry('sources', Math.min(i, d.sources.length - 2))
                   update({
                     sources: d.sources.filter((x) => x.key !== s.key),
                     reasons: d.reasons.map((r) => (r.source_key === s.key ? { ...r, source_key: '' } : r)),
                   })
-                }
+                }}
               >
+                <Trash2 aria-hidden />
                 {t('cases.remove')}
               </Button>
             </div>
