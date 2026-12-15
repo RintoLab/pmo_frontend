@@ -54,6 +54,8 @@ export function AppShell() {
   const draftBook = pathname.startsWith('/draft-books/')
   const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
+  // Keep the same Outlet parent across book routes so the directory and creation focus survive.
+  const isPrototype = /^\/worksets\/[^/]+\/prototypes\/[^/]+\/?$/.test(pathname)
   const isPlanning = pathname === '/planning'
   const isRequirementList = pathname === '/'
   const isRequirementDetail = /^\/requirements\/[^/]+\/?$/.test(pathname)
@@ -171,9 +173,11 @@ export function AppShell() {
                           !panelOpen && 'hidden')}>
                         <div ref={setPanel} />
                       </aside>
-                      <main inert={mobileOpen} className={cn('min-h-0 min-w-0 flex-1', isFullBleed ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+                      <main inert={mobileOpen} className={cn('min-h-0 min-w-0 flex-1', isFullBleed || isPrototype ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
                         {isFullBleed || isWorksetList ? <Outlet /> : (
-                          <div className={cn('min-w-0 px-3 pt-4 sm:px-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
+                          <div className={isPrototype
+                            ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-auto'
+                            : cn('min-w-0 px-3 pt-4 sm:px-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
                             <Outlet />
                           </div>
                         )}
