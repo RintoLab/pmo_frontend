@@ -116,16 +116,47 @@ try {
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await frame.getByRole('heading', { name: 'Standalone film' }).waitFor()
   await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  // Only the first read after the real DELETE is fault-injected. Preview
+  // grants and the retry still use the archived book on the sandbox backend.
+  const detail = `${origin}/api/v1/worksets/${book.id}`
+  let releaseRead
+  const stalled = new Promise(resolve => { releaseRead = resolve })
+  let writesWhileArchived = 0
+  page.on('request', request => {
+    if (request.method() === 'POST' && /\/prototypes(?:\/[^/]+\/files)?$/.test(new URL(request.url()).pathname)) writesWhileArchived++
+  })
   await main.getByRole('button', { name: 'Archive draft book' }).click()
+  const archived = page.waitForResponse(response => response.url() === detail && response.request().method() === 'DELETE')
+  await page.route(detail, async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    await stalled
+    await route.fulfill({ status: 503, json: { error: 'read_unavailable', message: 'Book read unavailable' } })
+  })
+  const reading = page.waitForRequest(request => request.url() === detail && request.method() === 'GET')
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  assert.equal((await archived).status(), 204)
+  await reading
   await main.getByText(/This draft book is archived/).waitFor()
   assert(await upload.isDisabled())
   await cinema.click()
   await frame.getByRole('heading', { name: '本周排片' }).waitFor()
   assert(await upload.isDisabled())
+  releaseRead()
+  await main.getByText(/Book read unavailable/).waitFor()
+  assert(await upload.isDisabled())
   assert.equal(await page.getByRole('button', { name: 'Prototype actions' }).count(), 0)
+  const archivedGrants = grants.length
   await refresh.click()
   await frame.getByRole('heading', { name: '本周排片' }).waitFor()
+  assert.equal(grants.length, archivedGrants + 1)
+  await page.unroute(detail)
+  const recovered = page.waitForResponse(detail)
+  await main.getByRole('button', { name: 'Retry' }).click()
+  assert.equal((await recovered).status(), 200)
+  await main.getByText(/Book read unavailable/).waitFor({ state: 'hidden' })
+  await main.getByText(/This draft book is archived/).waitFor()
+  assert(await upload.isDisabled())
+  assert.equal(writesWhileArchived, 0)
   assert.equal(openedPages, 0)
   assert.deepEqual(errors, [])
   assert(grants.length >= 4 && requests.length >= 5)
@@ -135,7 +166,7 @@ try {
     const headers = await req.allHeaders()
     assert(!headers.authorization && !headers.cookie && !headers.referer, 'Unexpected preview credentials or referrer')
   }
-  console.log(`PASS: directory upload, JS count, image/CSS, in-pane navigation, draft append, independent entries, disposal/reset, Markdown, standalone HTML, archived read-only; ${grants.length} grants, ${requests.length} isolated requests, ${openedPages} popups.`)
+  console.log(`PASS: directory upload, JS count, image/CSS, in-pane navigation, draft append, independent entries, disposal/reset, Markdown, standalone HTML, archived read-only (delayed/503 read, real retry, zero writes); ${grants.length} grants, ${requests.length} isolated requests, ${openedPages} popups.`)
 } finally {
   await browser?.close()
   await server.close()
