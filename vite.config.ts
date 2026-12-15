@@ -84,6 +84,15 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<ViteUs
         [pairing ? '^/api(?:/|\\?|$)' : '/api']: {
           target: apiProxyTarget,
           changeOrigin: true,
+          configure(proxy) {
+            // Vite's default error listener logs req.url, including search terms.
+            // Redact only on failure, after dispatch to the original destination.
+            proxy.on('error', (_error, req) => {
+              if (/^\/api\/v1\/(cases|habits\/[^/]+\/revisions\/[^/]+\/cases)([/?]|$)/.test(req.url ?? '')) {
+                req.url = '/api/v1/cases/[redacted]'
+              }
+            })
+          },
         },
         // PMO Phoenix socket, including Multica chat subscriptions.
         [pairing ? '^/socket(?:/|\\?|$)' : '/socket']: {
