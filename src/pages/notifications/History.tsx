@@ -10,15 +10,18 @@ import { eventName, type InboundSource, type Rule, type Trigger, type Delivery, 
 import { ReadState, Status, small } from './shared'
 import { useResource } from './useResource'
 import { RuleFlow } from './Rules'
+import { EventEvidence } from './EventEvidence'
 
 function TargetResult({
   row,
+  eventType,
   ruleId,
   reload,
   targets,
   targetsKnown,
   busy,
 }: {
+  eventType: string
   row: Delivery
   ruleId: string
   reload: () => void
@@ -36,7 +39,9 @@ function TargetResult({
         ? t('notifications.hook')
         : row.channel
   const target = targets.find((x) => x.id === row.targetId)
-  const missingBot = targetsKnown && row.channel === 'feishu' && !target
+  const missingBot = targetsKnown && row.channel === 'feishu' && !target?.ready
+  const canRetry = row.state === 'failed' && !row.uncertain && eventType !== 'conversation.stage_completed' &&
+    (row.channel === 'webhook' || (targetsKnown && !!target?.ready))
   async function retry() {
     setWorking(true)
     try {
@@ -72,7 +77,7 @@ function TargetResult({
           {!missingBot && `${channelName} · `}
           {t('notifications.attempts', { n: row.attempts })}
         </span>
-        {row.state === 'failed' && !missingBot && (
+        {canRetry && (
           <Button
             size="sm"
             className="ml-auto"
@@ -90,6 +95,9 @@ function TargetResult({
           <code className="break-all">{row.targetId}</code>
         </div>
       )}
+      <p className={small}>{row.targetId} · {t('notifications.versionId')} · {row.versionId}</p>
+      {row.uncertain && <p>{t('notifications.uncertain')}</p>}
+      {row.nextAttemptAt && <p>{t('notifications.nextAttempt', { time: formatDateTime(row.nextAttemptAt, locale) })}</p>}
       {row.reason && <p className={`${small} break-all`}>{row.reason}</p>}
       <ol className={small}>
         {row.log?.map((a) => (
@@ -190,7 +198,7 @@ export function History({
           <summary className="cursor-pointer p-3">
             <span className="inline-flex max-w-full flex-wrap items-center gap-x-4 gap-y-1 align-middle">
               <time className={small}>{formatDateTime(h.at, locale)}</time>
-              <strong>{eventName(h.event, t)}</strong>
+              <strong>{eventName(h.identity, t)}</strong>
               <Status value={h.state} />
               <span className={small}>
                 {t('notifications.successCount', {
@@ -200,10 +208,12 @@ export function History({
               </span>
             </span>
           </summary>
+          <EventEvidence identity={h.identity} />
           <ul className="space-y-2 border-t border-border bg-muted p-3">
             {h.deliveries.map((d) => (
               <TargetResult
                 key={d.id}
+                eventType={h.identity.type}
                 row={d}
                 targets={targets}
                 targetsKnown={targetsKnown}

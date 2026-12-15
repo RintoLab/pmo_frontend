@@ -9,16 +9,19 @@ import { preview } from 'vite'
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const event = { source: 'external/gitea', type: 'gitea.workflow_run.completed' }
-const fixtureSource = (id, name) => ({ id, name, url: `${origin}/webhooks/${id}`, supported_events: [event.type] })
+const types = [event.type, 'gitea.workflow_run.started', 'agent.notification']
+const used = '00000000-0000-4000-8000-000000000001'
+const idle = '00000000-0000-4000-8000-000000000002'
+const fixtureSource = (id, name) => ({ id, name, path: '/webhooks/' + id, url: `${origin}/webhooks/${id}`, supported_events: types })
 const fixtureHook = (id, name) => ({ id, name, channel: 'webhook', ready: true, rule_count: 0 })
 const bot = { id: 'bot', name: '飞书示例', state: 'ready', binding_version: 1 }
 const { SCREENSHOT_DIR, CHROME_PATH } = process.env
 const rows = {
   rules: [
-    { id: 'disabled', name: '已停用的构建规则', enabled: false, inputs: [{ source_id: 'used-source', type: event.type }], target_ids: ['used-hook'] },
-    { id: 'idle-rule', name: '无历史的规则', enabled: true, inputs: [{ source_id: 'used-source', type: event.type }], target_ids: ['used-hook'] },
+    { id: 'disabled', name: '已停用的构建规则', enabled: false, inputs: [{ source_id: used, ...event }], retired_inputs: [], events: [], target_ids: ['used-hook'] },
+    { id: 'idle-rule', name: '无历史的规则', enabled: true, inputs: [{ source_id: used, ...event }], retired_inputs: [], events: [], target_ids: ['used-hook'] },
   ],
-  'inbound-webhooks': [fixtureSource('used-source', '构建来源'), fixtureSource('idle-source', '备用来源')],
+  'inbound-webhooks': [fixtureSource(used, '构建来源'), fixtureSource(idle, '备用来源')],
   targets: [
     { ...fixtureHook('used-hook', '构建接收器'), rule_count: 2 }, fixtureHook('idle-hook', '备用接收器'),
     { id: 'feishu-binding', name: bot.name, channel: 'feishu', ready: true, bot_id: bot.id, binding_version: 1 },
@@ -28,7 +31,7 @@ const writes = []
 const errors = []
 const blockers = {
   disabled: { counts: { deliveries: 1 }, labels: ['在途或历史投递：1'] },
-  'used-source': { counts: { rule_selections: 1, receipts: 0 }, labels: ['规则选择引用（含已停用规则）：1'] },
+  [used]: { counts: { rule_selections: 1, receipts: 0 }, labels: ['规则选择引用（含已停用规则）：1'] },
   'used-hook': { counts: { rule_selections: 1, deliveries: 0, tests: 0 }, labels: ['规则选择引用（含已停用规则）：1'] },
 }
 let browser
@@ -49,7 +52,7 @@ try {
     const path = pathname.replace('/api/v1/', '')
     const method = request.method()
     if (method === 'GET') {
-      if (path === 'notifications/events') return send({ events: [event] })
+      if (path === 'notifications/events') return send({ events: types.map(type => ({ type, source: type.startsWith('gitea.') ? 'external/gitea' : 'external/multica' })) })
       if (path === 'notifications/rules/disabled/history') return send({ triggers: [] })
       if (path === 'notify/bots') return send({ bots: [bot] })
       const collection = path.split('/').at(1)
@@ -147,7 +150,7 @@ try {
   await shot('rinto-99-mobile-sources')
   await cancelDeletion('来源', '备用来源')
   await remove('来源', '备用来源', 'inbound-webhooks')
-  await blocked('来源', '构建来源', 'used-source', 'rinto-99-mobile-source-conflict')
+  await blocked('来源', '构建来源', used, 'rinto-99-mobile-source-conflict')
 
   await page.goto(`${origin}/settings/feishu-notify`)
   await page.waitForURL(`${origin}/notifications?tab=targets#feishu-notify`)
@@ -162,7 +165,7 @@ try {
   await page.waitForURL(`${origin}/notifications`)
   assert.deepEqual(writes, [
     'DELETE notifications/rules/idle-rule', 'DELETE notifications/rules/disabled',
-    'DELETE notifications/inbound-webhooks/idle-source', 'DELETE notifications/inbound-webhooks/used-source',
+    'DELETE notifications/inbound-webhooks/' + idle, 'DELETE notifications/inbound-webhooks/' + used,
     'DELETE notifications/targets/idle-hook', 'DELETE notifications/targets/used-hook',
     'DELETE notifications/targets/feishu-binding',
   ])

@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { useT } from '@/i18n/context'
-import { inboundSourceName, type InboundSource } from './model'
+import { capabilitiesKnown, eventName, sourceName, inboundSourceName, type EventKey, type InboundSource } from './model'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { Section, small } from './shared'
 
@@ -62,11 +62,15 @@ function SourceAddress({ url, name }: { url: string; name: string }) {
 
 export function Sources({
   sources,
+  catalog,
+  retry,
   add,
   ready,
   onDelete,
 }: {
   sources?: InboundSource[]
+  catalog?: EventKey[]
+  retry: () => void
   add: MouseEventHandler<HTMLButtonElement>
   ready: boolean
   onDelete: (request: DeleteRequest) => void
@@ -100,6 +104,15 @@ export function Sources({
                 ) : (
                   <p className={small}>{t('notifications.inboundUrlUnavailable')}</p>
                 )}
+                {catalog && capabilitiesKnown(catalog, source) ? (
+                  <div className={small}>
+                    <strong>{t('notifications.capabilities')}</strong>
+                    {['external/gitea', 'external/multica'].map(protocol => (
+                      <p key={protocol}>{sourceName(protocol)} · {catalog.filter(e => e.source === protocol)
+                        .map(e => eventName(e, t)).join(' · ')}</p>
+                    ))}
+                  </div>
+                ) : <p>{t('notifications.capabilityUnknown')} <Button size="sm" onClick={retry}>{t('notifications.retryRead')}</Button></p>}
               </article>
             )
           })}

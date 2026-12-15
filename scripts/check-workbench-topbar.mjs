@@ -9,7 +9,7 @@ import { preview } from 'vite'
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const screenshotDir = process.env.WORKBENCH_SCREENSHOTS
-const rule = { id: 'demo', name: 'Publication alert', events: ['document.published'], target_ids: ['hook'], enabled: false }
+const rule = { id: 'demo', name: 'Publication alert', inputs: [{ source: 'pmo', type: 'document.published', source_id: null }], retired_inputs: [], events: ['document.published'], target_ids: ['hook'], enabled: false }
 const failure = 'unavailable'
 const validation = 'Choose another display name.'
 const requirement = {
@@ -60,7 +60,7 @@ try {
       case '/api/v1/notifications/rules/demo': {
         assert.equal(route.request().method(), 'PATCH')
         writes.push(route.request().postDataJSON())
-        if (writes.length === 2) return send({ error: { code: failure } }, 503)
+        if (writes.length === 2) return send({ error: { code: failure } }, 422)
         rule.enabled = writes.at(-1).enabled
         return send(rule)
       }

@@ -10,7 +10,8 @@ import { formatDateTime } from '@/lib/format'
 import type { ReceiptReport, ReceiptStatus } from '@/types/notifications'
 import { modalClass, small } from './shared'
 
-const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
+import { uuid } from '@/lib/notificationSelection'
+import { EventEvidence } from './EventEvidence'
 const states: Record<string, MessageKey> = {
   pending: 'notifications.pending',
   retrying: 'notifications.retrying',
@@ -46,6 +47,7 @@ function ReceiptDetails({ report }: { report: ReceiptReport }) {
         <p className={small}>{t('notifications.receiptId')} · {report.receipt_id}</p>
         <StatusDetails status={report.processing} />
       </div>
+      <EventEvidence identity={report} showReceipt={false} />
       {report.deliveries.length > 0 && (
         <ul className="space-y-2">
           {report.deliveries.map((row) => (
@@ -54,6 +56,8 @@ function ReceiptDetails({ report }: { report: ReceiptReport }) {
                 {row.channel === 'feishu' ? t('notifications.bot') : row.channel === 'webhook' ? t('notifications.hook') : row.channel}
                 {' · '}{row.target_id} · {t('notifications.attempts', { n: row.attempts })}
               </p>
+              <p className={small}>{t('notifications.versionId')} · {row.version_id}</p>
+              {row.uncertain && <p>{t('notifications.uncertain')}</p>}
               <StatusDetails status={row} />
             </li>
           ))}

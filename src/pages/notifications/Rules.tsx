@@ -8,7 +8,8 @@ import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
-import { eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
+import { writeUncertain } from '@/api/notificationRules'
+import { needsSplitRule, eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { small, Status } from './shared'
 
@@ -23,21 +24,39 @@ function FlowLabels({ items }: { items: { id: string; label: string }[] }) {
   ))
 }
 
+export function RetiredInputs({ rule }: { rule: Rule }) {
+  const t = useI18n().t
+  if (!rule.retired.length) return null
+  return (
+    <aside className="space-y-1 border-l-2 border-amber-500 pl-2 text-xs [overflow-wrap:anywhere]">
+      {rule.retired.map(e => <p key={eventKey(e)}>
+        {t('notifications.retired')} · {e.sourceId ?? t('notifications.noAddress')} · {eventScope(e, [], t)} · {eventName(e, t)}
+      </p>)}
+      <p>{t(rule.active.length ? 'notifications.onlyActive' : 'notifications.cannotEnable')}</p>
+    </aside>
+  )
+}
+
 export function RuleFlow({ rule, targets, sources }: { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
   const t = useI18n().t
   return (
-    <p className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
+    <div className="min-w-0 space-y-1 text-muted-foreground [overflow-wrap:anywhere]">
+      <p>
+      {rule.active.length ? <>
       <span className="sr-only">{t('notifications.any')}{' '}</span>
-      <FlowLabels items={rule.events.map((event) => ({
+      <FlowLabels items={rule.active.map((event) => ({
         id: eventKey(event),
         label: [eventScope(event, sources, t), eventName(event, t)].filter(Boolean).join(' · '),
       }))} />
       <ArrowRight aria-hidden className="mx-1.5 inline size-3.5 align-text-bottom" />
+      </> : t('notifications.noActive')}
       <span className="sr-only">{t('notifications.all', { n: rule.targetIds.length })}{' '}</span>
       <span className="text-foreground">
         <FlowLabels items={rule.targetIds.map((id) => ({ id, label: targets.find((target) => target.id === id)?.name ?? id }))} />
       </span>
-    </p>
+      </p>
+      <RetiredInputs rule={rule} />
+    </div>
   )
 }
 function RuleCard({
@@ -53,12 +72,15 @@ function RuleCard({
   const { t, locale } = useI18n()
   const flash = useFlash()
   const [busy, working] = useState(false)
+  const selected = targets.filter(x => rule.targetIds.includes(x.id))
+  const canEnable = rule.active.length > 0 && selected.length === rule.targetIds.length &&
+    selected.every(x => x.ready) && !needsSplitRule(rule.active, selected)
   async function change() {
     working(true)
     try {
       await toggle(rule)
     } catch (e) {
-      flash.error(e instanceof LegacyPublicationError ? t(e.messageKey) : notifyErrorCode(e))
+      flash.error(e instanceof LegacyPublicationError ? t(e.messageKey) : writeUncertain(e) ? t('notifications.unknownWrite') : notifyErrorCode(e))
     } finally {
       working(false)
     }
@@ -92,7 +114,7 @@ function RuleCard({
             role="switch"
             aria-checked={rule.enabled}
             aria-label={`${t(rule.enabled ? 'notifications.disable' : 'notifications.enable')} · ${rule.name}`}
-            disabled={stale || busy}
+            disabled={stale || busy || (!rule.enabled && !canEnable)}
             onClick={() => void change()}
             className={`relative h-5 w-9 shrink-0 rounded-full border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 ${rule.enabled ? 'bg-primary' : 'bg-muted-foreground'}`}
           >
@@ -103,7 +125,7 @@ function RuleCard({
           <Button
             size="sm"
             variant="ghost"
-            disabled={stale}
+            disabled={stale || busy}
             title={t('notifications.edit')}
             aria-label={`${t('notifications.edit')} · ${rule.name}`}
             onClick={(e) => edit(rule, e.currentTarget)}
@@ -117,6 +139,7 @@ function RuleCard({
   )
 }
 interface RuleActions {
+  safe: (rule: Rule) => boolean
   edit: (rule: Rule, opener: HTMLElement) => void
   history: (rule: Rule, opener: HTMLElement) => void
   toggle: (rule: Rule) => Promise<void>
@@ -135,7 +158,7 @@ export function Rules({ rules, targets, sources, ...actions }: RuleActions & { r
         (state === 'all' || r.enabled === (state === 'enabled')) &&
         [
           r.name,
-          ...r.events.flatMap((e) => [e.source, e.type, eventScope(e, sources, t), eventName(e, t)]),
+          ...[...r.active, ...r.retired].flatMap((e) => [e.sourceId ?? '', e.source, e.type, eventScope(e, sources, t), eventName(e, t)]),
           ...r.targetIds.map((id) => targets.find((x) => x.id === id)?.name ?? id),
         ].some((s) => s.toLowerCase().includes(q)),
     )
@@ -188,7 +211,7 @@ export function Rules({ rules, targets, sources, ...actions }: RuleActions & { r
             <span>{t('notifications.ruleActions')}</span>
           </div>
           {rows.map((r) => (
-            <RuleCard key={r.id} rule={r} targets={targets} sources={sources} {...actions} />
+            <RuleCard key={r.id} rule={r} targets={targets} sources={sources} {...actions} stale={actions.stale || !actions.safe(r)} />
           ))}
         </div>
       ) : (
