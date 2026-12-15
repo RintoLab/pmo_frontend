@@ -13,7 +13,18 @@ defmodule NotificationBrowserTest do
   alias RintoPMO.{Notify, Repo}
   alias RintoPMO.Notify.Bot
   alias RintoPMO.EventBus
-  alias RintoPMO.EventBus.{Delivery, Instance, NotificationRule, Receipt, Routing, Rule}
+
+  alias RintoPMO.EventBus.{
+    Delivery,
+    InboundWebhooks,
+    Instance,
+    NotificationRule,
+    Receipt,
+    Routing,
+    Rule,
+    Targets
+  }
+
   import Ecto.Query, only: [from: 2]
 
   defp listen(plug, id) do
@@ -215,18 +226,7 @@ defmodule NotificationBrowserTest do
 
   test "named Gitea sources keep their copied URLs and route isolated samples by instance" do
     endpoint = listen(RintoPMOWeb.Endpoint, :gitea_endpoint)
-    parent = self()
-
-    receiver =
-      listen(
-        fn conn, _opts ->
-          {:ok, body, conn} = Plug.Conn.read_body(conn)
-          [key] = Plug.Conn.get_req_header(conn, "idempotency-key")
-          send(parent, {:hook, conn.request_path, Jason.decode!(body)["type"], key})
-          Plug.Conn.send_resp(conn, 204, "")
-        end,
-        :gitea_receiver
-      )
+    receiver = webhook_receiver()
 
     [a, b, c] = copied("gitea-configure", endpoint, receiver)
 
@@ -265,6 +265,100 @@ defmodule NotificationBrowserTest do
     [dev] = start.target_ids
     [qa] = agent.target_ids
     legacy_matrix(endpoint, receiver, [a, b, c], dev, qa)
+  end
+
+  defp webhook_receiver do
+    parent = self()
+
+    listen(
+      fn conn, _opts ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        [key] = Plug.Conn.get_req_header(conn, "idempotency-key")
+        send(parent, {:hook, conn.request_path, Jason.decode!(body)["type"], key})
+        Plug.Conn.send_resp(conn, 204, "")
+      end,
+      :webhook_receiver
+    )
+  end
+
+  for {width, mixed} <- [{1440, false}, {390, false}, {320, false}, {1440, true}, {320, true}] do
+    @tag :recovery
+    test "recover a deleted draft source: width=#{width} mixed=#{mixed}" do
+      endpoint = listen(RintoPMOWeb.Endpoint, :recovery_endpoint)
+      receiver = webhook_receiver()
+      {:ok, a} = InboundWebhooks.create(%{"name" => "A"})
+      {:ok, b} = InboundWebhooks.create(%{"name" => "B"})
+
+      register = fn name ->
+        {:ok, target} =
+          Targets.register(%{
+            "channel" => "webhook",
+            "name" => name,
+            "destination_url" => receiver <> "/" <> name
+          })
+
+        target.id
+      end
+
+      target = register.("Build")
+      register.("Unselected")
+
+      rule =
+        if unquote(mixed) do
+          type = "gitea.workflow_run.completed"
+
+          {:ok, initial} =
+            Routing.create(%{
+              "name" => "Mixed",
+              "enabled" => true,
+              "inputs" => [%{"source_id" => b.id, "type" => type}],
+              "target_ids" => [target]
+            })
+
+          Repo.insert!(%Rule{
+            rule_id: initial.id,
+            source: "external/gitea",
+            type: type,
+            target_id: target,
+            enabled: false
+          })
+
+          initial.id
+        end
+
+      browser("recover", endpoint, receiver, %{
+        width: unquote(width),
+        a: a.id,
+        b: b.id,
+        target: target,
+        rule: rule
+      })
+
+      [saved] = Routing.rules()
+      assert saved.retired_inputs == []
+      assert saved.target_ids == [target]
+      b_url = endpoint <> "/webhooks/" <> b.id
+
+      assert %{status: 404} =
+               Req.post!(endpoint <> "/webhooks/" <> a.id,
+                 json: samples()["minimal"],
+                 redirect: false
+               )
+
+      if rule do
+        assert saved.id == rule
+        replacement = Enum.find(InboundWebhooks.list(), &(&1.name == "A"))
+        assert replacement.id != a.id
+        new_url = endpoint <> "/webhooks/" <> replacement.id
+        route(new_url, samples()["minimal"], rule, ["/Build"])
+        route(b_url, samples()["minimal"], nil, [])
+        route(b_url, completed(workflow(1)), rule, ["/Build"])
+        route(new_url, completed(workflow(1)), nil, [])
+      else
+        route(b_url, samples()["minimal"], nil, [])
+        route(b_url, completed(workflow(1)), saved.id, ["/Build"])
+      end
+    end
   end
 
   defp workflow(attempt) do

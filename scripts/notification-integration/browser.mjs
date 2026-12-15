@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import samples from './agent-events.json' with { type: 'json' }
+import { checkRecovery } from './recovery.mjs'
 import { checkRuleSaveError } from './rule-save.mjs'
 const [phase, backend, receiver] = process.argv.slice(2)
 for (const origin of [backend, receiver]) assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
@@ -16,7 +17,12 @@ const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 let browser
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
-  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } })
+  const recovery = phase === 'recover' ? JSON.parse(process.env.SANDBOX_RECEIPTS) : null
+  const width = recovery?.width ?? 1440
+  const page = await browser.newPage({
+    locale: width === 320 ? 'en-US' : 'zh-CN',
+    viewport: { width, height: width === 1440 ? 1000 : 844 },
+  })
   page.setDefaultTimeout(7000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -86,7 +92,11 @@ try {
   }
   await page.goto(`${origin}/notifications`)
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-  if (phase === 'source') {
+  if (recovery) {
+    const other = await browser.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${process.env.SANDBOX_ACTOR_TOKEN}` } })
+    await checkRecovery({ page, other: other.request, backend, shot, ...recovery })
+    await other.close()
+  } else if (phase === 'source') {
     await selectSection('输入来源')
     const source = await addSource(inboundName)
     await page.reload()
