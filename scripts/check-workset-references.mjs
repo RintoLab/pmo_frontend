@@ -21,7 +21,7 @@ const turns = [
 const html = `<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Routes, Route } from 'react-router-dom';
 import { WorksetPage } from '/src/pages/worksets/WorksetPage.tsx';
 import { MarkdownContent } from '/src/components/docs/MarkdownContent.tsx';
 import { ConversationDetail } from '/src/components/docs/ConversationPanel.tsx';
@@ -38,13 +38,14 @@ const examples = h('div', null,
     conversation: ${JSON.stringify(conversation)}, turns: ${JSON.stringify(turns)},
     agentControl: { kind: 'session', agent: { id: 'agent', name: 'Agent' } }, onBack() {}, onSend: async () => {}
   })));
-createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
+const router = createBrowserRouter([{ path: '*', element:
   h(I18nContext.Provider, {value: {locale: 'en-US', setLocale() {}, t: (key, params) => translate('en-US', key, params)}},
   h(ThemeProvider, null, h(DocReaderSettingsProvider, null, h(FlashProvider, null,
     h('main', {style: {padding: 24}}, h(Routes, null,
       h(Route, {path: '/refs-test', element: examples}),
       h(Route, {path: '/draft-books/:worksetId', element: h(WorksetPage)})
-    ))))))));
+    ))))))}])
+createRoot(document.getElementById('root')).render(h(RouterProvider, {router}))
 </script></body></html>`
 
 const server = await createServer({
@@ -119,7 +120,7 @@ try {
   await page.getByRole('heading', { name: 'Investigation', exact: true }).waitFor()
   await page.goBack()
   await page.locator('#markdown').getByRole('link', { name: 'Past', exact: true }).click()
-  await page.getByText('This draft book is archived.', { exact: false }).waitFor()
+  await page.getByText('Archived · Read only', { exact: false }).waitFor()
   assert.equal(new URL(page.url()).pathname, `/draft-books/${archived}`)
   assert.deepEqual(errors, [])
   console.log('Workset references passed: Markdown, autolinks, bare links, user/AI chat, previews, archived targets, unavailable links, code exclusion, preserved mention chips and internal navigation.')

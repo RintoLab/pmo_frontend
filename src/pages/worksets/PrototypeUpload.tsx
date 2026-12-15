@@ -8,8 +8,8 @@ import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { assetPath, bundleError, encodeBundle, validPath } from './prototypeBundle'
 
-export function PrototypeUpload({ book, saved, onClose, onCloseAutoFocus, onSaved }: {
-  book: string; saved?: PrototypeSummary; onClose: () => void; onCloseAutoFocus?: (event: Event) => void; onSaved: (item: PrototypeSummary) => void
+export function PrototypeUpload({ book, saved, onArchived, onClose, onCloseAutoFocus, onSaved }: {
+  book: string; onArchived: () => void; saved?: PrototypeSummary; onClose: () => void; onCloseAutoFocus?: (event: Event) => void; onSaved: (item: PrototypeSummary) => void
 }) {
   const t = useT()
   const [title, setTitle] = useState('')
@@ -38,7 +38,11 @@ export function PrototypeUpload({ book, saved, onClose, onCloseAutoFocus, onSave
       if (!mounted.current) return
       if (saved && saved.id !== item.id) { setError(t('prototypes.invalidResponse')); return }
       onSaved(item)
-    } catch (err) { if (mounted.current) setError(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
+    } catch (err) {
+      if (!mounted.current) return
+      if (err instanceof ApiError && err.code === 'review_archived') onArchived()
+      else setError(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    }
     finally { if (mounted.current) setBusy(false) }
   }
 

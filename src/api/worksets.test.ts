@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWorkset, createWorksetDocument, getWorksetDocument, getWorksetRevision, listWorksetDocuments, listWorksets, updateWorkset, updateWorksetDocument } from './worksets'
+import { createWorkset, createWorksetDocument, getWorksetDocument, getWorksetRevision, listWorksetDocuments, listWorksetRevisions, listWorksets, updateWorkset, updateWorksetDocument } from './worksets'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 afterEach(() => vi.unstubAllGlobals())
@@ -54,8 +54,12 @@ describe('workset collections', () => {
     const fetcher = vi.fn(async (_url: string) => json({ data: {} }))
     vi.stubGlobal('fetch', fetcher)
     await getWorksetDocument('r/id', 'd/id')
-    await getWorksetRevision('r/id', 'd/id', 'v/id')
-    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/v1/worksets/r%2Fid/documents/d%2Fid', '/api/v1/worksets/r%2Fid/documents/d%2Fid/revisions/v%2Fid'])
+    const signal = new AbortController().signal
+    await listWorksetRevisions('r/id', 'd/id', signal)
+    await getWorksetRevision('r/id', 'd/id', 'v/id', signal)
+    expect(fetcher).toHaveBeenNthCalledWith(1, '/api/v1/worksets/r%2Fid/documents/d%2Fid', expect.objectContaining({ method: 'GET' }))
+    expect(fetcher).toHaveBeenNthCalledWith(2, '/api/v1/worksets/r%2Fid/documents/d%2Fid/revisions', expect.objectContaining({ signal }))
+    expect(fetcher).toHaveBeenNthCalledWith(3, '/api/v1/worksets/r%2Fid/documents/d%2Fid/revisions/v%2Fid', expect.objectContaining({ signal }))
   })
 
   it('surfaces a stale version without retrying or claiming the content was saved', async () => {

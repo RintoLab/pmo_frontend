@@ -153,7 +153,8 @@ try {
   page.on('request', request => {
     if (request.method() === 'POST' && /\/prototypes(?:\/[^/]+\/files)?$/.test(new URL(request.url()).pathname)) writesWhileArchived++
   })
-  await main.getByRole('button', { name: 'Archive draft book' }).click()
+  await page.getByRole('button', { name: 'Draft book actions' }).click()
+  await page.getByRole('button', { name: 'Archive draft book' }).click()
   const archived = page.waitForResponse(response => response.url() === detail && response.request().method() === 'DELETE')
   await page.route(detail, async route => {
     if (route.request().method() !== 'GET') return route.continue()
@@ -164,7 +165,7 @@ try {
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
   assert.equal((await archived).status(), 204)
   await reading
-  await main.getByText(/This draft book is archived/).waitFor()
+  await page.getByRole('navigation', { name: 'Draft book contents' }).getByText('Archived · Read only').waitFor()
   assert(await upload.isDisabled())
   await cinema.click()
   await frame.getByRole('heading', { name: '本周排片' }).waitFor()
@@ -182,7 +183,7 @@ try {
   await main.getByRole('button', { name: 'Retry' }).click()
   assert.equal((await recovered).status(), 200)
   await main.getByText(/Book read unavailable/).waitFor({ state: 'hidden' })
-  await main.getByText(/This draft book is archived/).waitFor()
+  await page.getByRole('navigation', { name: 'Draft book contents' }).getByText('Archived · Read only').waitFor()
   assert(await upload.isDisabled())
   assert.equal(writesWhileArchived, 0)
   assert.equal(openedPages, 0)

@@ -8,7 +8,7 @@ import { createServer } from 'vite'
 const html = `<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Routes, Route } from 'react-router-dom';
 import { WorksetListPage } from '/src/pages/worksets/WorksetListPage.tsx';
 import { WorksetPage } from '/src/pages/worksets/WorksetPage.tsx';
 import { LegacyWorksetRedirect } from '/src/pages/worksets/LegacyWorksetRedirect.tsx';
@@ -19,7 +19,7 @@ import { DocReaderSettingsProvider } from '/src/hooks/useDocReaderSettings.tsx';
 import { ThemeProvider } from '/src/theme/ThemeProvider.tsx';
 import '/src/index.css';
 const h = React.createElement;
-createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
+const router = createBrowserRouter([{ path: '*', element:
   h(I18nContext.Provider, {value: {locale: 'en-US', setLocale() {}, t: (key, params) => translate('en-US', key, params)}},
   h(ThemeProvider, null, h(DocReaderSettingsProvider, null, h(FlashProvider, null,
     h('main', {style: {padding: 24}}, h(Routes, null,
@@ -28,7 +28,8 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
       h(Route, {path: '/worksets/:worksetId/documents/:documentId', element: h(WorksetPage)}),
       h(Route, {path: '/worksets/:worksetId/prototypes/:prototypeId', element: h(WorksetPage)}),
       h(Route, {path: '/reviews/*', element: h(LegacyWorksetRedirect)})
-    )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))))));
+    )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))))}])
+createRoot(document.getElementById('root')).render(h(RouterProvider, {router}))
 </script></body></html>`
 
 const server = await createServer({
@@ -70,7 +71,12 @@ try {
   const draftId = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
   const draftUri = `rinto://draft_book/${draftId}`
   const draftWebUrl = `https://pmo.example.test:8443/r/draft_book/${draftId}`
+  const bookMenu = page.getByRole('button', { name: 'Draft book actions', exact: true })
+  const openBookMenu = async () => {
+    if (await bookMenu.getAttribute('aria-expanded') !== 'true') await bookMenu.click()
+  }
   const copy = async (kind) => {
+    await openBookMenu()
     await page.getByRole('button', { name: 'Copy draft book links', exact: true }).click()
     await page.getByRole('menuitem', { name: kind, exact: true }).click()
   }
@@ -147,6 +153,8 @@ try {
     }
     if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/documents/document-1' && method === 'PATCH') {
       if (body.base_version !== document.version) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'stale_review_document', message: 'Changed', details: {} }) })
+      assert.deepEqual(Object.keys(body).sort(), ['base_version', 'markdown', 'title'])
+      if (body.title === document.title && body.markdown === document.markdown) return reply(document)
       document = { ...document, title: body.title, markdown: body.markdown, version: document.version + 1 }
       snapshot()
       return reply(document)
@@ -314,19 +322,23 @@ try {
   await page.getByText('Version 4', { exact: false }).waitFor()
   assert.equal(document.markdown, 'Remote session finding\n\nLocal draft')
 
-  // History can be restored through the same guarded direct save.
-  await page.getByRole('button', { name: 'History', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /Version 2/ }).click()
-  await page.getByRole('dialog').getByRole('heading', { name: 'First findings' }).waitFor()
+  // Viewing history cannot mutate the live document.
+  const beforeHistory = writes.length
+  await directory.getByRole('button', { name: /Version 4/ }).click()
+  await page.getByRole('menuitemradio', { name: /Version 2/ }).click()
+  await page.getByRole('heading', { name: 'First findings' }).waitFor()
+  assert.equal(writes.length, beforeHistory)
+  assert.equal(document.version, 4)
   await page.getByRole('button', { name: 'Edit from this version' }).click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByText('Version 5', { exact: false }).waitFor()
   assert.equal(document.markdown, '# First findings\n\nDo not fix yet.')
 
   // Completion and archiving are separate. Completion does not discard a draft.
-  await page.locator('section').getByRole('button', { name: 'Edit', exact: true }).click()
+  await directory.getByRole('button', { name: 'Edit', exact: true }).click()
   await page.getByLabel('Markdown content').fill('Draft while completing')
   await overview.click()
+  await openBookMenu()
   await page.getByRole('button', { name: 'Mark complete', exact: true }).click()
   await page.getByText('Completed', { exact: true }).waitFor()
   await roadmap.click()
@@ -339,7 +351,8 @@ try {
   // Editing workset metadata sends only those fields, preserving completion.
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
   await overview.click()
-  await page.locator('header').getByRole('button', { name: 'Edit', exact: true }).click()
+  await openBookMenu()
+  await page.getByRole('button', { name: 'Edit draft book', exact: true }).click()
   await page.getByLabel('Purpose and description', { exact: true }).fill('Human-reviewed findings')
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
@@ -368,9 +381,11 @@ try {
   await page.getByRole('link', { name: 'Cross-session audit', exact: true }).waitFor()
   if (process.env.WORKSET_SCREENSHOTS) await page.screenshot({ path: '/tmp/rinto-workset-list.png', fullPage: true })
   await page.getByRole('link', { name: /Cross-session audit/ }).click()
+  await openBookMenu()
   await page.getByRole('button', { name: 'Reopen draft book', exact: true }).click()
   await page.getByText('In progress', { exact: true }).waitFor()
   assert.equal(workset.status, 'open')
+  await openBookMenu()
   await page.getByRole('button', { name: 'Mark complete', exact: true }).click()
   await page.getByText('Completed', { exact: true }).waitFor()
   await page.getByRole('link', { name: 'Roadmap', exact: true }).click()
@@ -411,11 +426,12 @@ try {
   }
   let releaseRead
   archiveRead = new Promise(resolve => { releaseRead = resolve })
+  await openBookMenu()
   await page.getByRole('button', { name: 'Archive draft book', exact: true }).click()
   const readStarted = page.waitForRequest(req => req.method() === 'GET' && req.url().endsWith(`/worksets/${draftId}`))
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
   await readStarted
-  await page.getByText('This draft book is archived.', { exact: false }).waitFor()
+  await page.getByText('Archived · Read only', { exact: false }).waitFor()
   await checkArchived()
   releaseRead()
   archiveRead = null
@@ -423,7 +439,7 @@ try {
   await checkArchived()
   await page.getByRole('button', { name: 'Retry' }).click()
   await page.getByText(/Book read unavailable/).waitFor({ state: 'hidden' })
-  await page.getByText('This draft book is archived.', { exact: false }).waitFor()
+  await page.getByText('Archived · Read only', { exact: false }).waitFor()
   await checkArchived()
   for (const add of [newDoc, newPrototype]) {
     assert.ok(await add.isDisabled())
@@ -471,8 +487,10 @@ try {
   await copy('Copy internal reference')
   await copyError.waitFor()
   assert.deepEqual(await page.evaluate(() => window.attemptedCopies), [draftWebUrl, draftUri])
+  await openBookMenu()
   await page.getByRole('button', { name: 'Restore draft book', exact: true }).click()
-  await page.locator('header').getByRole('button', { name: 'Edit', exact: true }).waitFor()
+  await openBookMenu()
+  await page.getByRole('button', { name: 'Edit draft book', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Reopen draft book', exact: true }).waitFor()
   assert.equal(workset.status, 'completed')
   assert(await newPrototype.isEnabled())
