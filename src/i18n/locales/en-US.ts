@@ -821,6 +821,8 @@ const dict: Record<MessageKey, string> = {
   'notifications.agentNotification': "Agent notification",
   'notifications.splitRule': "Requirement events only support webhooks. Use a separate rule for Feishu bots.",
   'notifications.noReadyBot': "No Feishu bot is ready. Go to Manage targets to bind a bot.",
+  'notifications.readOnlyInput': "Existing only",
+  'notifications.storedPmoInput': "This existing PMO event cannot be saved again. Cancel to keep the rule, or deselect the event and verify the replacement.",
   'notifications.reselectInput': "A selected source or event is unavailable. Deselect it, then check the rule.",
   'notifications.reselectTarget': "Target unavailable or binding changed. Deselect the unavailable target and select a ready one.",
   'notifications.saveFailed': "Could not save ({code}). Check the rule and selected targets, then try again.",

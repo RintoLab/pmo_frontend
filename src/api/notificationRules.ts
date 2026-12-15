@@ -1,6 +1,6 @@
 import { api, apiRequest, apiResponse } from './client'
 import { ApiError, parseApiError } from './errors'
-import { isSelection, protocol, selectorKey, uuid, validCapabilities } from '@/lib/notificationSelection'
+import { isSelection, writableSelection, protocol, selectorKey, uuid, validCapabilities } from '@/lib/notificationSelection'
 import type { EventIdentity, EventKey, InboundSource, Rule, RuleInput, Selection, TriggerSummary } from '@/types/notifications'
 
 const root = '/notifications'
@@ -153,7 +153,7 @@ export const notificationRules = {
     return result
   },
   async save(id: string | undefined, input: RuleInput) {
-    if (!input.name.trim() || !input.events.length || !input.events.every(isSelection) ||
+    if (!input.name.trim() || !input.events.length || !input.events.every(writableSelection) ||
         !input.targetIds.length || input.targetIds.some(t => !t || t.startsWith('binding:'))) {
       throw new ApiError({ status: 422, code: 'invalid_fields', message: 'Incomplete rule' })
     }

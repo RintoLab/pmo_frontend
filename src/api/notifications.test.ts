@@ -134,6 +134,17 @@ describe('independent rule identities', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it.each(['fact.created', 'habit.created'])('reads %s without allowing it in a replacement', async type => {
+    const input = { type, source: 'pmo', source_id: null }
+    const stored = { ...data.rules.rules[1], inputs: [input], retired_inputs: [], events: [type] }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ rules: [stored] }))
+    vi.stubGlobal('fetch', fetch)
+    const [rule] = await notifications.rules(signal)
+    expect(rule.active).toEqual([{ type, source: 'pmo', sourceId: null }])
+    await expect(notifications.save(rule.id, { ...rule, events: rule.active })).rejects.toMatchObject({ status: 422 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('only toggles enabled and requires a matching acknowledgment', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(data.rules)
     const [, rule] = await notifications.rules(signal)

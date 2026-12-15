@@ -1,6 +1,6 @@
 import type { MessageKey } from '@/i18n'
 
-import { isSelection, validCapabilities } from '@/lib/notificationSelection'
+import { storedPmoInput, writableSelection, validCapabilities } from '@/lib/notificationSelection'
 import type { EventKey, InboundSource, RuleInput, Rule, Selection, Target } from '@/types/notifications'
 export type { EventKey, InboundSource, Target, RuleInput, Rule, Trigger, Delivery } from '@/types/notifications'
 
@@ -42,7 +42,7 @@ export function ruleOptions(catalog: EventKey[], sources: InboundSource[]) {
     ...sources.flatMap(({ id, events }) => catalog.filter(e => events?.includes(e.type)).map(e => ({ ...e, sourceId: id }))),
     ...catalog.filter(e => e.source === 'pmo').map(e => ({ ...e, sourceId: null })),
   ]
-  return options.filter(isSelection)
+  return options.filter(writableSelection)
 }
 
 // Keep a display identity for a selected scope even if it vanishes on refresh.
@@ -89,7 +89,7 @@ export function capabilitiesKnown(catalog: EventKey[], source: InboundSource) {
 }
 
 export function editable(rule: Rule, options: Selection[], targets: Target[]) {
-  return rule.active.every(e => options.some(o => eventKey(o) === eventKey(e))) &&
+  return rule.active.every(e => storedPmoInput(e) || options.some(o => eventKey(o) === eventKey(e))) &&
     rule.targetIds.every(id => targets.some(t => t.id === id))
 }
 

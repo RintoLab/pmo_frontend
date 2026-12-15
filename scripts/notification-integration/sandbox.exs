@@ -281,6 +281,37 @@ defmodule NotificationBrowserTest do
     )
   end
 
+  @tag :recovery
+  test "existing PMO selections are readable and toggleable but cannot be saved again" do
+    endpoint = listen(RintoPMOWeb.Endpoint, :stored_endpoint)
+    receiver = webhook_receiver()
+
+    {:ok, target} =
+      Targets.register(%{
+        "channel" => "webhook",
+        "name" => "Build",
+        "destination_url" => receiver <> "/Build"
+      })
+
+    {:ok, rule} =
+      Routing.create(%{
+        "name" => "Stored",
+        "enabled" => true,
+        "events" => ["document.created"],
+        "target_ids" => [target.id]
+      })
+
+    for type <- ["fact.created", "habit.created"] do
+      Repo.insert!(%Rule{rule_id: rule.id, source: "pmo", type: type, target_id: target.id})
+    end
+
+    browser("stored-pmo", endpoint, receiver)
+    [saved] = Routing.rules()
+    assert saved.id == rule.id and saved.enabled
+    assert saved.events == ["document.created"]
+    assert saved.target_ids == [target.id]
+  end
+
   for {width, mixed} <- [{1440, false}, {390, false}, {320, false}, {1440, true}, {320, true}] do
     @tag :recovery
     test "recover a deleted draft source: width=#{width} mixed=#{mixed}" do

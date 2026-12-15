@@ -8,6 +8,7 @@ import { useResource } from './useResource'
 import { ReadState } from './shared'
 import { notifications } from '@/api/notifications'
 import { feishuNotify, notifyErrorCode } from '@/api/feishuNotify'
+import { storedPmoInput } from '@/lib/notificationSelection'
 import { writeUncertain } from '@/api/notificationRules'
 import type { Rule } from '@/types/notifications'
 import { RetiredInputs } from './Rules'
@@ -132,7 +133,9 @@ export function RuleEditor({
   const outputs = available.filter((x) => draft.targetIds.includes(x.id))
   const unavailable = draft.targetIds.some((id) => !outputs.some((x) => x.id === id && x.ready))
   const split = needsSplitRule(draft.events, outputs)
-  const saveError = ready && invalidInput ? t('notifications.reselectInput')
+  const saveError = ready && invalidInput
+    ? t(!missingScope && draft.events.some(e => eventKey(e) === invalidEvent && storedPmoInput(e))
+        ? 'notifications.storedPmoInput' : 'notifications.reselectInput')
     : unavailable ? t('notifications.reselectTarget') : error
   const noBot = !bots.loading && !bots.error && !available.some((x) => x.kind === 'bot' && x.ready)
   const guard = (next: () => void) => {
@@ -376,7 +379,9 @@ export function RuleEditor({
                         }
                       />
                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
-                        {invalid.has(eventKey(e)) && <strong className="text-destructive">{t('notifications.unavailable')}</strong>}
+                        {invalid.has(eventKey(e)) && <strong className="text-destructive">
+                          {t(storedPmoInput(e) ? 'notifications.readOnlyInput' : 'notifications.unavailable')}
+                        </strong>}
                         <span>{sourceName(e.source)} · {eventName(e, t)}</span>
                         <code className={small}>{e.type}</code>
                       </span>

@@ -20,6 +20,16 @@ export function isSelection(event: EventKey): event is Selection {
     : event.source === 'pmo' && event.sourceId === null
 }
 
+// These stored PMO inputs still route pending work and support parent
+// toggles, but are deliberately absent from the current write catalog.
+export function storedPmoInput(e: EventKey) {
+  return e.source === 'pmo' && e.sourceId === null && (e.type === 'fact.created' || e.type === 'habit.created')
+}
+
+export function writableSelection(e: EventKey): e is Selection {
+  return isSelection(e) && !storedPmoInput(e)
+}
+
 export const selectorKey = (event: Pick<EventKey, "sourceId" | "type">) => JSON.stringify([event.sourceId, event.type])
 
 export function validCapabilities(types: unknown): types is string[] {

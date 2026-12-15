@@ -96,6 +96,37 @@ try {
     const other = await browser.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${process.env.SANDBOX_ACTOR_TOKEN}` } })
     await checkRecovery({ page, other: other.request, backend, shot, ...recovery })
     await other.close()
+  } else if (phase === 'stored-pmo') {
+    const row = card('Stored')
+    const types = ['fact.created', 'habit.created']
+    for (const type of types) await row.getByText('PMO · ' + type, { exact: true }).waitFor()
+    for (const enabled of [false, true]) {
+      const patch = page.waitForResponse(r => r.request().method() === 'PATCH')
+      await row.getByRole('switch').click()
+      const response = await patch
+      assert.equal(response.status(), 200)
+      assert.deepEqual(response.request().postDataJSON(), { enabled })
+      await row.getByRole('switch', { checked: enabled }).waitFor()
+    }
+    await btn('编辑规则 · Stored').click()
+    const old = type => checkbox(new RegExp(type))
+    for (const type of types) assert(await old(type).isChecked())
+    const writes = []
+    page.on('request', req => {
+      if (req.method() === 'PUT') writes.push(req.postDataJSON())
+    })
+    await btn('保存规则', dialog).click()
+    await dialog.getByText(/此 PMO 事件仅保留原订阅/).waitFor()
+    await shot('stored-pmo')
+    assert.equal(writes.length, 0)
+    for (const type of types) {
+      await old(type).click()
+      await old(type).waitFor({ state: 'detached' })
+    }
+    await btn('保存规则', dialog).click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(writes.length, 1)
+    assert.deepEqual(writes[0].inputs, [{ source_id: null, type: 'document.created' }])
   } else if (phase === 'source') {
     await selectSection('输入来源')
     const source = await addSource(inboundName)
