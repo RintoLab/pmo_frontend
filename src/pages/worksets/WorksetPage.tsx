@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RefreshCw, RotateCcw } from 'lucide-react'
+import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, createWorksetDocument, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
@@ -19,7 +19,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { listPrototypes, type PrototypeSummary } from '@/api/worksetPrototypes'
-import { PrototypeActions } from './PrototypeActions'
+import { PreviewRefresh, PrototypeActions } from './PrototypeActions'
 import { usePrototypePreview } from './usePrototypePreview'
 import { PrototypePanel } from './PrototypePanel'
 import { PrototypeUpload } from './PrototypeUpload'
@@ -187,20 +187,18 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
           <h2 className="font-sans text-xs text-muted-foreground">{t('prototypes.title')}</h2>
           <PrototypeActions selected={selected} readOnlyHint={archived ? readOnlyHint : undefined} onUpload={openUpload} />
         </div>
-        {prototypes.data?.map(item => <div key={item.id} ref={item === selected ? currentRow : undefined} className="flex items-center">
-          <NavLink end to={`${worksetPath}/prototypes/${item.id}`} state={listState} className={`${directoryLink} min-w-0 flex-1`} onClick={onDirectorySelect}>
+        {prototypes.data?.map(item => <div key={item.id} ref={item === selected ? currentRow : undefined}
+          className="flex items-center rounded-[3px] has-[a[aria-current=page]]:bg-primary-soft">
+          <NavLink end to={`${worksetPath}/prototypes/${item.id}`} state={listState} className={`${directoryLink} min-w-0 flex-1 aria-[current=page]:bg-transparent`} onClick={onDirectorySelect}>
             <AppWindow aria-hidden /><span className="min-w-0 wrap-anywhere">{item.title}</span>
           </NavLink>
-          {selected === item && item.ready && <Button size="icon" variant="ghost" className="shrink-0 text-primary [@media(width<=640px)]:size-11"
-            aria-label={t('prototypes.refresh', { title: item.title })} title={t('prototypes.refreshHint')}
-            aria-description={t('prototypes.refreshHint')} aria-disabled={preview.busy} aria-busy={preview.busy}
-            onClick={() => {
-              if (preview.busy) return
+          {selected === item && item.ready && <PreviewRefresh title={item.title} busy={preview.busy}
+            onRefresh={() => {
               preview.refresh()
               workbench?.dismissMobilePanel()
-            }}><RefreshCw aria-hidden className={preview.busy ? 'motion-safe:animate-spin' : ''} /></Button>}
+            }} />}
         </div>)}
-        {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
+        {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
         {prototypes.status === 'loading' && !prototypes.data && <div className="p-2"><Spinner /></div>}
         {prototypes.status === 'success' && !prototypes.data.length && <p className="px-2 py-1 text-xs text-muted-foreground">{t('prototypes.empty')}</p>}
         {archived && <p id={readOnlyHint} className="mt-2 px-2 text-xs text-muted-foreground">{t('worksets.creationDisabled')}</p>}
@@ -209,7 +207,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     {prototypeId ? selected ? <PrototypePanel key={selected.id} prototype={selected} preview={preview}
       headingRef={headingRef} onAppend={archived ? undefined : trigger => openUpload(trigger, selected)} />
       : prototypes.status === 'loading' ? <Spinner /> : prototypes.error
-        ? <Alert variant="error">{prototypes.error.summary} <Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
+        ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
         : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
       : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} headingRef={headingRef} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}

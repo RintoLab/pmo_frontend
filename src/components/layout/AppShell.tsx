@@ -162,7 +162,7 @@ export function AppShell() {
                           else showMobilePanel()
                         }}><PanelIcon aria-hidden /></button>}
                       <div className={cn('min-w-0 flex-1', !hasPanel && 'pl-1.5')}>
-                        <div ref={setTrail} className="workbench-location-slot" />
+                        <div ref={setTrail} className="workbench-location-slot" data-prototype-trail={isPrototype || undefined} />
                         <div className="workbench-location-fallback"><WorkbenchTrail current={label} /></div>
                       </div>
                     </header>

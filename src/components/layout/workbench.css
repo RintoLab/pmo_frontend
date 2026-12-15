@@ -92,6 +92,15 @@
     .workbench-context:has(.requirement-filters) { width: max(17rem, var(--wb-context-width)); }
   }
   @media (max-width: 640px) {
+    /* The book name replaces Close preview, so keep its link on screen even at 320px. */
+    [data-prototype-trail] ol { gap: 1px; }
+    [data-prototype-trail] .workbench-trail .workbench-crumb:not(.workbench-trail-current) {
+      flex-shrink: 1;
+      min-width: 44px;
+    }
+    [data-prototype-trail] .workbench-trail-current { min-width: 2rem; }
+    [data-prototype-trail] .workbench-crumb > a { line-height: var(--wb-topbar-height); }
+
     /* Keep both the requirement context and the selected resource legible inside the 44px bar. */
     .workbench-trail[data-requirement-trail] ol { flex-wrap: wrap; row-gap: 0; }
     .workbench-trail[data-requirement-trail] .workbench-crumb { min-width: 0; flex: 1 1 0; }
@@ -197,6 +206,13 @@
     /* A document can show eight status tools. Keep their 44px row height. */
     .workbench-status-tools .workbench-status-action { min-width: 38px; }
   }
+}
+
+/* The upload dialog is portaled outside the workbench. Size its controls only. */
+@media (width <= 640px) {
+  .prototype-upload > button { top: 6px; right: 6px; width: 44px; height: 44px; }
+  .prototype-upload form :is(button, input:not([type="checkbox"]), label:has(input[type="checkbox"]), summary),
+  .prototype-upload input::file-selector-button { min-height: 44px; }
 }
 
 .workbench-context:has(.conv-workbench-list, .workset-context) {

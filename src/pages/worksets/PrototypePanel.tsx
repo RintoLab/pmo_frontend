@@ -17,13 +17,14 @@ export function PrototypePanel({ prototype, preview, headingRef, onAppend }: {
     <h1 className="sr-only" ref={headingRef} tabIndex={-1}>{prototype.title}</h1>
     {preview.url ? <iframe className="block min-h-0 w-full flex-1 border-0 bg-white" title={prototype.title}
       sandbox="allow-scripts" referrerPolicy="no-referrer" src={preview.url} /> :
-      <div className="min-h-0 overflow-auto p-4 wrap-anywhere">
+      <div className="min-h-0 overflow-auto p-4 wrap-anywhere motion-reduce:[&_svg]:animate-none">
         {!prototype.ready ? <Alert>
           {t(onAppend ? 'prototypes.notReady' : 'prototypes.archivedMissing', { path: prototype.entry_path })}
-          {onAppend && <Button onClick={event => onAppend(event.currentTarget)}>{t('prototypes.append')}</Button>}
+          {onAppend && <Button className="mt-3 block [@media(width<=640px)]:min-h-11" onClick={event => onAppend(event.currentTarget)}>{t('prototypes.append')}</Button>}
         </Alert> : preview.error ? <Alert variant="error">
-          {preview.error} <Button onClick={preview.refresh}>{t('common.retry')}</Button>
-        </Alert> : <div role="status" className="flex items-center gap-2"><Spinner />{t('prototypes.opening')}</div>}
+          {preview.error}
+          <Button className="mt-3 block [@media(width<=640px)]:min-h-11" onClick={preview.refresh}>{t('common.retry')}</Button>
+        </Alert> : <Spinner label={t('prototypes.opening')} />}
       </div>}
   </section>
 }

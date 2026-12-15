@@ -42,13 +42,15 @@ export function PrototypeUpload({ book, saved, onClose, onCloseAutoFocus, onSave
     finally { if (mounted.current) setBusy(false) }
   }
 
-  return <Modal open title={t(saved ? 'prototypes.append' : 'prototypes.new')} onClose={() => { if (!busy) onClose() }} onCloseAutoFocus={onCloseAutoFocus}>
-    <form className="flex flex-col gap-4" onSubmit={submit}>
+  return <Modal open title={t(saved ? 'prototypes.append' : 'prototypes.new')}
+    className="prototype-upload"
+    onClose={() => { if (!busy) onClose() }} onCloseAutoFocus={onCloseAutoFocus}>
+    <form className="flex min-w-0 flex-col gap-4 wrap-anywhere" onSubmit={submit}>
       {saved && <p className="wrap-anywhere">{t('prototypes.appendTo', { title: saved.title })}</p>}
       {!saved && <Field label={t('prototypes.name')}><TextInput required maxLength={255} value={title} disabled={busy} onChange={e => setTitle(e.target.value)} /></Field>}
       <p className="text-sm text-muted-foreground">{t('prototypes.bundleHint')}</p>
       <label className="flex items-center gap-2"><input type="checkbox" checked={folder} disabled={busy} onChange={e => { setFolder(e.target.checked); setFiles([]) }} />{t('prototypes.folder')}</label>
-      <Field label={t('prototypes.files')}><input key={String(folder)} type="file" multiple required disabled={busy} {...(folder ? { webkitdirectory: '' } : {})} onChange={e => setFiles(Array.from(e.target.files ?? []))} /></Field>
+      <Field label={t('prototypes.files')}><input className="min-w-0 max-w-full file:cursor-pointer" key={String(folder)} type="file" multiple required disabled={busy} {...(folder ? { webkitdirectory: '' } : {})} onChange={e => setFiles(Array.from(e.target.files ?? []))} /></Field>
       <Field label={t('prototypes.directory')}><TextInput value={directory} placeholder="assets/images" disabled={busy} onChange={e => setDirectory(e.target.value)} /></Field>
       {!saved && <Field label={t('prototypes.entry')} hint={t('prototypes.entryHint')}><TextInput list="prototype-entries" value={entry} disabled={busy} required onChange={e => setCustomEntry(e.target.value)} /><datalist id="prototype-entries">{pages.map((path, i) => <option key={i} value={path} />)}</datalist></Field>}
       {saved && <p className="text-sm">{t('prototypes.entry')}: <code className="wrap-anywhere">{saved.entry_path}</code></p>}
