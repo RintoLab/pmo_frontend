@@ -43,7 +43,8 @@ export async function checkRecovery({ page, other, backend, shot, width, a, b, t
   }
 
   const edit = label => button(t('编辑规则', 'Edit rule') + ' · ' + label)
-  await (rule ? edit('Mixed') : button(t('新建规则', 'New rule'))).click()
+  const create = button(t('新建规则', 'New rule'))
+  await (rule ? edit('Mixed') : create).click()
   await name.fill(tag)
   await scope('A').check()
   await completed('A').check()
@@ -119,6 +120,16 @@ export async function checkRecovery({ page, other, backend, shot, width, a, b, t
   assert.deepEqual(saved.retired_inputs, [])
   if (rule) assert.equal(saved.id, rule)
   await editor.waitFor({ state: 'hidden' })
+  const trigger = rule ? edit(tag) : create
+  await trigger.and(page.locator(':focus')).waitFor()
+  assert(await trigger.evaluate(el => el.matches(':focus-visible')))
+  await shot(tag + '-saved-focus')
+  await page.keyboard.press('Tab')
+  if (rule) {
+    assert(await page.getByRole('article', { name: tag }).evaluate(el => el.contains(document.activeElement)))
+  } else {
+    await page.getByRole('main').getByRole('searchbox').and(page.locator(':focus')).waitFor()
+  }
   await page.reload()
   await edit(tag).click()
   await counts(rule ? 2 : 1, rule ? 2 : 1)
@@ -145,5 +156,5 @@ export async function checkRecovery({ page, other, backend, shot, width, a, b, t
     assert.deepEqual(writes.at(-1), writes[1])
     console.log('PASS unselected source: DELETE 204, invalid name PUT 422 → corrected PUT 200; selection unchanged')
   }
-  console.log(`PASS ${tag}: DELETE 204, ${method} 422 → explicit correction → ${rule ? 200 : 201}; two writes, reopened`)
+  console.log(`PASS ${tag}: DELETE 204, ${method} 422 → explicit correction → ${rule ? 200 : 201}; two writes, trigger focus and Tab, reopened`)
 }
