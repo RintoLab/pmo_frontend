@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RefreshCw, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, createWorksetDocument, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
@@ -18,7 +18,9 @@ import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
-import { listPrototypes } from '@/api/worksetPrototypes'
+import { listPrototypes, type PrototypeSummary } from '@/api/worksetPrototypes'
+import { PrototypeActions } from './PrototypeActions'
+import { usePrototypePreview } from './usePrototypePreview'
 import { PrototypePanel } from './PrototypePanel'
 import { PrototypeUpload } from './PrototypeUpload'
 import { WorksetDocumentPanel } from './WorksetDocumentPanel'
@@ -34,8 +36,7 @@ type CreateFocus = { fromKey: string; pathname: string }
 function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const { documentId, prototypeId } = useParams()
   const prototypes = useAsync(signal => listPrototypes(worksetId, signal), [worksetId])
-  const selected = prototypes.data?.find(item => item.id === prototypeId)
-  const [newPrototype, setNewPrototype] = useState(false)
+  const [upload, setUpload] = useState<{ path: string; trigger: HTMLButtonElement; target?: PrototypeSummary } | null>(null)
   const { t } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
@@ -50,11 +51,23 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
   const createDocumentButton = useRef<HTMLButtonElement>(null)
-  const createPrototypeButton = useRef<HTMLButtonElement>(null)
+  const currentRow = useRef<HTMLDivElement>(null)
   const successfulCreate = useRef<CreateFocus | null>(null)
   const [createFocus, setCreateFocus] = useState<CreateFocus | null>(null)
   const readOnlyHint = useId()
   const workset = query.data
+  const selected = workset && prototypes.status === 'success' ? prototypes.data.find(item => item.id === prototypeId) : undefined
+  const preview = usePrototypePreview(worksetId, selected)
+
+  useEffect(() => {
+    if (upload && upload.path !== pathname) setUpload(null)
+  }, [upload, pathname])
+
+  useEffect(() => {
+    if (workbench?.panel && currentRow.current?.getClientRects().length) {
+      currentRow.current.scrollIntoView({ block: 'nearest' })
+    }
+  }, [selected?.id, workbench?.panel, workbench?.desktopPanelOpen, workbench?.mobilePanelOpen])
 
   useEffect(() => {
     if (createFocus && pathname !== createFocus.pathname && locationKey !== createFocus.fromKey) setCreateFocus(null)
@@ -123,10 +136,15 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const onOverview = !documentId && !prototypeId
   const directoryLink = 'workbench-filter border-s-2 font-medium aria-[current=page]:border-s-primary'
   const onDirectorySelect = (event: MouseEvent) => {
-    if (event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) workbench?.dismissMobilePanel()
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (event.currentTarget.getAttribute('aria-current') === 'page' && prototypeId) event.preventDefault()
+    workbench?.dismissMobilePanel()
+  }
+  function openUpload(trigger: HTMLButtonElement, target?: PrototypeSummary) {
+    if (!archived) setUpload({ path: pathname, trigger, target })
   }
 
-  return <div className="flex flex-col gap-5">
+  return <div className={prototypeId ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'flex flex-col gap-5'}>
     <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: listBack },
       { label: workset.title, to: overviewPath, state: listState },
@@ -167,29 +185,45 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         {workset.documents.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.noDocuments')}</p>}
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2">
           <h2 className="font-sans text-xs text-muted-foreground">{t('prototypes.title')}</h2>
-          <Button ref={createPrototypeButton} size="icon" variant="ghost" className="size-7 text-primary max-[640px]:size-11"
-            aria-label={t('prototypes.new')} title={t(archived ? 'worksets.creationDisabled' : 'prototypes.new')}
-            aria-describedby={archived ? readOnlyHint : undefined} disabled={archived}
-            onClick={() => setNewPrototype(true)}><Plus aria-hidden className="size-4" /></Button>
+          <PrototypeActions selected={selected} readOnlyHint={archived ? readOnlyHint : undefined} onUpload={openUpload} />
         </div>
-        {prototypes.data?.map(item => <NavLink end key={item.id} to={`${worksetPath}/prototypes/${item.id}`} state={listState} className={directoryLink} onClick={onDirectorySelect}>
-          <AppWindow aria-hidden /><span className="min-w-0 wrap-anywhere">{item.title}</span>
-        </NavLink>)}
+        {prototypes.data?.map(item => <div key={item.id} ref={item === selected ? currentRow : undefined} className="flex items-center">
+          <NavLink end to={`${worksetPath}/prototypes/${item.id}`} state={listState} className={`${directoryLink} min-w-0 flex-1`} onClick={onDirectorySelect}>
+            <AppWindow aria-hidden /><span className="min-w-0 wrap-anywhere">{item.title}</span>
+          </NavLink>
+          {selected === item && item.ready && <Button size="icon" variant="ghost" className="shrink-0 text-primary [@media(width<=640px)]:size-11"
+            aria-label={t('prototypes.refresh', { title: item.title })} title={t('prototypes.refreshHint')}
+            aria-description={t('prototypes.refreshHint')} aria-disabled={preview.busy} aria-busy={preview.busy}
+            onClick={() => {
+              if (preview.busy) return
+              preview.refresh()
+              workbench?.dismissMobilePanel()
+            }}><RefreshCw aria-hidden className={preview.busy ? 'motion-safe:animate-spin' : ''} /></Button>}
+        </div>)}
         {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
         {prototypes.status === 'loading' && !prototypes.data && <div className="p-2"><Spinner /></div>}
         {prototypes.status === 'success' && !prototypes.data.length && <p className="px-2 py-1 text-xs text-muted-foreground">{t('prototypes.empty')}</p>}
         {archived && <p id={readOnlyHint} className="mt-2 px-2 text-xs text-muted-foreground">{t('worksets.creationDisabled')}</p>}
       </nav>
     </WorkbenchPanel>
-    {prototypeId ? selected ? <PrototypePanel key={selected.id} book={worksetId} prototype={selected} archived={!!workset.archived_at}
-      headingRef={headingRef} onAppended={prototypes.reload} onClose={() => navigate(overviewPath, { state: listState })} />
-      : prototypes.status === 'loading' ? <Spinner /> : <Alert>{prototypes.error?.summary ?? t('prototypes.missing')}</Alert>
+    {prototypeId ? selected ? <PrototypePanel key={selected.id} prototype={selected} preview={preview}
+      headingRef={headingRef} onAppend={archived ? undefined : trigger => openUpload(trigger, selected)} />
+      : prototypes.status === 'loading' ? <Spinner /> : prototypes.error
+        ? <Alert variant="error">{prototypes.error.summary} <Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
+        : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
       : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} headingRef={headingRef} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
-    {!archived && newPrototype && <PrototypeUpload book={worksetId}
-      onClose={() => setNewPrototype(false)} onCloseAutoFocus={(event) => onCreateCloseAutoFocus(event, createPrototypeButton.current)} onSaved={item => {
-        void prototypes.reload()
-        openCreatedContent(`${worksetPath}/prototypes/${item.id}`, () => setNewPrototype(false))
+    {!archived && upload?.path === pathname && (!upload.target || upload.target.id === selected?.id) && <PrototypeUpload
+      book={worksetId} saved={upload.target} onClose={() => setUpload(null)}
+      onCloseAutoFocus={event => onCreateCloseAutoFocus(event, upload.trigger)} onSaved={item => {
+        if (upload.target) {
+          prototypes.updateData(items => items.map(previous => previous.id === item.id ? item : previous))
+          setUpload(null)
+          workbench?.dismissMobilePanel()
+        } else {
+          void prototypes.reload()
+          openCreatedContent(`${worksetPath}/prototypes/${item.id}`, () => setUpload(null))
+        }
       }} />}
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }} /> : null}
