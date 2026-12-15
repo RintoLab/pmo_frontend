@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import data from '../../scripts/notification-integration/management.json'
+import { writeUncertain } from './notificationRules'
 import { api } from './client'
 import { ApiError } from './errors'
 import { notificationDeleteBlockers, notifications } from './notifications'
@@ -49,6 +51,8 @@ describe('receipt lookup', () => {
   const id = '6b1f0c2e-7d3a-4c1e-9a5b-2f0d8e4c1a77'
   const status = { state: 'matched', reason: null, next_attempt_at: null }
   const report = {
+    ...data.agentReceipt,
+    event_id: 'example-link-001', original_event_id: 'example-link-001',
     receipt_id: id, accepted_at: '2026-12-13T08:00:00Z', processing: status, approval_sync: null,
     deliveries: [{
       ...status, state: 'failed', rule_id: null, delivery_id: 'delivery', target_id: 'target',
@@ -90,94 +94,117 @@ describe('independent rule identities', () => {
     await expect(notifications.rules(signal)).rejects.toMatchObject({ code: 'unsupported_rule_format' })
   })
 
-  it('saves both event identities and both target IDs in a single request', async () => {
-    const post = vi.spyOn(api, 'post').mockResolvedValue({})
-    const events = [
-      { source: 'pmo', type: 'document.created' },
-      { source: 'external/multica', type: 'conversation.stage_completed' },
-    ]
-    await notifications.save(undefined, { name: 'Both', enabled: true, events, targetIds: ['bot-a', 'hook'] })
-    expect(post.mock.calls).toEqual([
-      [
-        '/notifications/rules',
-        { name: 'Both', enabled: true, inputs: events.map(({ type }) => ({ source_id: null, type })), target_ids: ['bot-a', 'hook'] },
-      ],
-    ])
+  it('separates retired selectors before saving a confirmed replacement', async () => {
+    const [, mixed] = data.rules.rules
+    const response = { ...mixed, inputs: mixed.inputs.slice(1), retired_inputs: [] }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(data.rules)).mockResolvedValueOnce(Response.json(response))
+    vi.stubGlobal('fetch', fetch)
+    const [old, rule, paused] = await notifications.rules(signal)
+    expect(old.active).toEqual([])
+    expect(rule.retired).toEqual(old.retired)
+    expect(rule.active.map(e => e.sourceId)).toEqual([data.createdRule.inputs[0].source_id, null])
+    expect(paused.retired).toEqual([])
+    expect(paused.active).toHaveLength(2)
+    expect(rule.latest?.identity.receipt_id).toBe(data.legacyReceipt.receipt_id)
+    await notifications.save(rule.id, { name: rule.name, enabled: rule.enabled, events: rule.active, targetIds: rule.targetIds })
+    expect(fetch.mock.calls[1][0]).toMatch('/rules/' + mixed.id)
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(data.replaceMixed)
   })
-})
 
-describe('wire contracts', () => {
-  it('replaces one rule by id, never a source/type set', async () => {
-    const put = vi.spyOn(api, 'put').mockResolvedValue({})
-    await notifications.save('rule-a', {
-      name: 'Updated',
-      enabled: false,
-      events: [{ source: 'pmo', type: 'document.published' }],
-      targetIds: ['target-a'],
-    })
-    expect(put).toHaveBeenCalledWith('/notifications/rules/rule-a', {
-      name: 'Updated',
-      enabled: false,
-      inputs: [{ source_id: null, type: 'document.published' }],
-      target_ids: ['target-a'],
-    })
-  })
-  it('treats inputs as authoritative and round-trips both instance and legacy scopes', async () => {
-    const type = 'gitea.workflow_run.started'
-    const inputs = [{ source_id: 'a', type }, { source_id: 'b', type }, { source_id: null, type }]
-    vi.spyOn(api, 'get').mockResolvedValue({
-      rules: [{ id: 'rule', name: 'Mixed', enabled: true, inputs, events: [type], target_ids: ['t'] }],
-    })
-    const put = vi.spyOn(api, 'put').mockResolvedValue({})
-    const [rule] = await notifications.rules(signal, [{ source: 'external/gitea', type }])
-    expect(rule.events.map((e) => e.sourceId)).toEqual(['a', 'b', undefined])
-    await notifications.save(rule.id, rule)
-    expect(put).toHaveBeenCalledWith('/notifications/rules/rule', {
-      name: 'Mixed', enabled: true, inputs, target_ids: ['t'],
-    })
-  })
-  it('does not fall back to events when an instance input is malformed', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({
-      rules: [{ id: 'a', name: 'Broken', events: ['document.created'], target_ids: ['t'], inputs: [{ type: 'document.created' }] }],
-    })
+  it.each([
+    { inputs: undefined }, { retired_inputs: undefined }, { retired_inputs: [] },
+    { inputs: [{ source_id: null, type: 'document.created' }] },
+    { retired_inputs: [{ source_id: null, type: 'document.created' }] },
+    { inputs: [{ source_id: null, type: 'agent.notification', source: 'pmo' }] },
+    { enabled: true }, { events: ['document.created'] }, { target_ids: [] },
+  ])('rejects unsafe reads without falling back to the events projection (%#)', async patch => {
+    vi.spyOn(api, 'get').mockResolvedValue({ rules: [{ ...data.rules.rules[0], ...patch }] })
     await expect(notifications.rules(signal)).rejects.toMatchObject({ code: 'unsupported_rule_format' })
   })
-  it('uses the server-provided receiving URL, not the path or browser origin', async () => {
-    const base = '/notifications/inbound-webhooks'
-    const path = '/webhooks/fixture-a'
-    const url = `https://sender-visible.example.test${path}`
-    const type = 'gitea.workflow_run.started'
-    const get = vi.spyOn(api, 'get').mockResolvedValue({
-      inbound_webhooks: [{ id: 'a', name: 'CI', path, url, supported_events: [type] }],
-    })
-    const post = vi.spyOn(api, 'post').mockResolvedValue({})
-    expect(await notifications.sources(signal)).toEqual([{ id: 'a', name: 'CI', url, events: [type] }])
-    expect(get).toHaveBeenCalledWith(base, signal)
-    await notifications.createSource('CI')
-    expect(post).toHaveBeenCalledWith(base, { name: 'CI' })
+
+  it('will not issue a write for a wildcard, retired event or unresolved binding', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    const valid = { source: 'external/multica', sourceId: data.createdSource.id, type: 'agent.notification' } as const
+    const input = { name: 'Test', targetIds: ['t'], enabled: false, events: [valid] }
+    for (const patch of [{ events: [{ ...valid, sourceId: '' }] },
+      { events: [{ ...valid, type: 'conversation.stage_completed' }] }, { targetIds: ['binding:x:1'] }]) {
+      await expect(notifications.save(undefined, { ...input, ...patch })).rejects.toMatchObject({ status: 422 })
+    }
+    expect(fetch).not.toHaveBeenCalled()
   })
+
+  it.each(['fact.created', 'habit.created'])('reads %s without allowing it in a replacement', async type => {
+    const input = { type, source: 'pmo', source_id: null }
+    const stored = { ...data.rules.rules[1], inputs: [input], retired_inputs: [], events: [type] }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ rules: [stored] }))
+    vi.stubGlobal('fetch', fetch)
+    const [rule] = await notifications.rules(signal)
+    expect(rule.active).toEqual([{ type, source: 'pmo', sourceId: null }])
+    await expect(notifications.save(rule.id, { ...rule, events: rule.active })).rejects.toMatchObject({ status: 422 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('only toggles enabled and requires a matching acknowledgment', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue(data.rules)
+    const [, rule] = await notifications.rules(signal)
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(data.toggle))
+      .mockResolvedValueOnce(Response.json({ ...data.toggle, enabled: true }))
+    vi.stubGlobal('fetch', fetch)
+    await notifications.toggle(rule)
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ enabled: false })
+    expect(writeUncertain(await notifications.toggle(rule).catch(e => e))).toBe(true)
+  })
+
+  it('keeps addresses independent from malformed capabilities and rejects unsafe URLs', async () => {
+    const [a, b] = data.sources.inbound_webhooks
+    const fetch = vi.fn().mockResolvedValue(Response.json({ inbound_webhooks: [
+      { ...a, supported_events: [] }, { ...b, url: a.url }, { ...data.createdSource, url: 'https://me@example.test' + data.createdSource.path },
+    ] }))
+    vi.stubGlobal('fetch', fetch)
+    const sources = await notifications.sources(signal)
+    expect(sources.map(s => s.url)).toEqual([a.url, null, null])
+    expect(sources[0].events).toBeNull()
+    expect(fetch.mock.calls[0][1].cache).toBe('no-store')
+  })
+
+  it('does not accept original data on the wrong source or event ID', async () => {
+    for (const patch of [{ source: 'external/gitea' }, { type: 'other' }, { event_id: 'different' }]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...data.agentReceipt, ...patch })))
+      expect((await notifications.receipt(data.agentReceipt.receipt_id, signal)).accepted_event).toBeNull()
+    }
+  })
+
+  it('uses the same historical evidence on trigger and receipt without joining current targets', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(data.history))
+      .mockResolvedValueOnce(Response.json(data.legacyReceipt))
+      .mockResolvedValueOnce(Response.json(data.missingKeyReceipt)))
+    const [trigger] = await notifications.history(data.history.triggers[0].rule_id, signal)
+    expect(trigger.identity.inbound_webhook_id).toBeNull()
+    expect(await notifications.receipt(trigger.identity.receipt_id, signal)).toMatchObject(trigger.identity)
+    expect(trigger.deliveries[0].versionId).not.toBe(data.targets.targets[0].version_id)
+    expect((await notifications.receipt(data.missingKeyReceipt.receipt_id, signal)).original_event_id).toBeNull()
+  })
+
+  it('checks the delivery identity and queue response before acknowledging a retry', async () => {
+    const pending = { delivery_id: 'd', state: 'pending' }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(pending))
+      .mockResolvedValueOnce(Response.json({ ...pending, delivery_id: 'other' }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json(pending, { status: 202 }))
+    vi.stubGlobal('fetch', fetch)
+    for (let i = 0; i < 2; i++)
+      await expect(notifications.retry('r', 'd')).rejects.toMatchObject({ code: 'invalid_ack' })
+    await expect(notifications.retry('r', 'd')).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('never adopts another bot with the same binding version', async () => {
+    vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', channel: 'feishu', bot_id: 'A', ready: true, binding_version: 1 })
+    await expect(notifications.registerBot('B', 1)).rejects.toMatchObject({ code: 'invalid_ack' })
+  })
+
   it('rejects a different bot binding registered while the editor was open', async () => {
-    vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', ready: true, binding_version: 2 })
+    vi.spyOn(api, 'post').mockResolvedValue({ id: 'target', channel: 'feishu', bot_id: 'B', ready: true, binding_version: 2 })
     await expect(notifications.registerBot('B', 1)).rejects.toMatchObject({ code: 'stale_binding' })
-  })
-  it('uses the real aggregate even when latest has no deliveries', async () => {
-    vi.spyOn(api, 'get').mockResolvedValue({
-      rules: [
-        {
-          id: 'a',
-          name: 'latest',
-          enabled: true,
-          events: ['document.created'],
-          target_ids: ['q', 'z'],
-          latest: { state: 'partial_failure', succeeded: 1, total: 2, triggered_at: '2026-12-01T00:00:00Z' },
-        },
-      ],
-    })
-    expect(
-      (await notifications.rules(signal, [{ source: 'pmo', type: 'document.created' }]))[0],
-    ).toMatchObject({
-      latest: { state: 'partial', total: 2, succeeded: 1 },
-      events: [{ source: 'pmo', type: 'document.created' }],
-    })
   })
 })

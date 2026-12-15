@@ -1,11 +1,10 @@
 // Called by check-notification-settings.mjs with that suite's isolated HTTP fixtures.
 import assert from 'node:assert/strict'
-import { checkRuleSaveError } from './notification-integration/rule-save.mjs'
 
-export async function checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot }) {
+export async function checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot, source, bots, targets }) {
   const save = button('保存规则', dialog)
   const create = button('新建规则')
-  const agent = scope('Agent 通知')
+  const agent = scope(/Multica · Agent 通知/)
   const candidate = dialog.getByRole('checkbox', { name: /产品群/ })
   const registrations = []
   const targetsUrl = '**/api/v1/notifications/targets'
@@ -16,14 +15,14 @@ export async function checkAgentNotifications({ page, dialog, button, scope, nam
   })
   await create.click()
   await name.fill('Agent 报告')
-  await scope('Multica').check()
+  await scope(source.name).check()
   await agent.check()
   assert(!(await target.isChecked()))
   await save.click()
   await dialog.getByRole('alert').waitFor()
   await candidate.check()
   await scope('PMO').check()
-  await scope('需求状态变更').check()
+  await scope(/需求状态变更/).check()
   await save.click()
   await dialog.getByText(/请将飞书 Bot 通知拆分/).waitFor()
   assert.equal(registrations.length, 0)
@@ -39,24 +38,90 @@ export async function checkAgentNotifications({ page, dialog, button, scope, nam
   await save.click()
   await dialog.waitFor({ state: 'hidden' })
   const saved = rules.find((rule) => rule.name === 'Agent 报告')
-  assert.deepEqual(saved.inputs, [{ source_id: null, type: 'agent.notification' }])
+  assert.deepEqual(saved.inputs, [{ source_id: source.id, type: 'agent.notification' }])
   assert.deepEqual(saved.target_ids, ['a'])
   assert.equal(saved.enabled, false)
   await page.reload()
   await button('编辑规则 · Agent 报告').click()
-  assert(await scope('Multica').isChecked() && await agent.isChecked() && await target.isChecked())
+  assert(await scope(source.name).isChecked() && await agent.isChecked() && await target.isChecked())
   assert(!(await scope('启用规则').isChecked()))
   await shot('desktop-agent-rule')
   const updateUrl = `**/api/v1/notifications/rules/${saved.id}`
-  await page.route(updateUrl, route => route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } }))
-  await checkRuleSaveError({ page, dialog, shot, status: 503, code: 'unavailable' })
+  let writes = 0
+  await page.route(updateUrl, route => {
+    writes++
+    return route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } })
+  })
+  const verify = page.waitForRequest(r => r.method() === 'GET' && r.url().endsWith('/notifications/rules'))
+  await save.click()
+  await verify
+  await dialog.waitFor({ state: 'hidden' })
+  await page.getByText(/操作结果不明/).waitFor()
+  assert.equal(writes, 1)
   await page.unroute(updateUrl)
-  await scope('阶段性对话完成').check()
+  await button('编辑规则 · Agent 报告').click()
+  let lost = 0
+  await page.route(updateUrl, route => {
+    lost++
+    Object.assign(saved, route.request().postDataJSON())
+    return route.abort()
+  })
+  await name.fill('响应丢失')
+  const reloaded = page.waitForResponse(r => r.request().method() === 'GET' && r.url().endsWith('/notifications/rules'))
+  await save.click()
+  await reloaded
+  await button('编辑规则 · 响应丢失').click()
+  assert.equal(lost, 1)
+  await page.unroute(updateUrl)
+  await name.fill('Agent 报告')
+  assert.equal(await scope(/阶段性对话完成/).count(), 0)
+  await scope(/Gitea · 工作流结束/).check()
   await scope('启用规则').check()
   await save.click()
   await dialog.waitFor({ state: 'hidden' })
-  assert.deepEqual(saved.inputs.map((input) => input.type), ['agent.notification', 'conversation.stage_completed'])
+  assert.deepEqual(saved.inputs.map((input) => input.type), ['agent.notification', 'gitea.workflow_run.completed'])
   assert(saved.enabled)
+  await page.unroute(targetsUrl)
+
+  // Resolve C first. A stale second binding must not discard C, send a
+  // partial rule, or register C again after refreshing the target list.
+  const extra = { ...bots[0], id: 'C', name: '测试群' }
+  bots.push(extra)
+  const partial = []
+  await page.route(targetsUrl, route => {
+    if (route.request().method() === 'GET') return route.fallback()
+    const { bot_id } = route.request().postDataJSON()
+    partial.push(bot_id)
+    const bot = bots.find(b => b.id === bot_id)
+    if (bot_id === 'B') {
+      bot.binding_version++
+      return route.fulfill({ status: 409, json: { error: { code: 'stale_binding' } } })
+    }
+    const row = { id: 'resolved-C', channel: 'feishu', bot_id, binding_version: bot.binding_version, name: bot.name, ready: true }
+    targets.push(row)
+    return route.fulfill({ status: 201, json: row })
+  })
+  await create.click()
+  await name.fill('部分登记')
+  await scope(source.name).check()
+  await agent.check()
+  await scope(/测试群/).check()
+  await candidate.check()
+  const before = rules.length
+  await save.dblclick()
+  const expired = scope(/binding:B:2/)
+  await expired.waitFor()
+  assert(await expired.isChecked())
+  assert(!(await candidate.isChecked()))
+  assert(await scope(/测试群/).isChecked())
+  assert.equal(rules.length, before)
+  await expired.click()
+  await expired.waitFor({ state: 'detached' })
+  await save.click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(partial, ['C', 'B'])
+  assert.equal(rules.length, before + 1)
+  assert.deepEqual(rules.at(-1).target_ids, ['resolved-C'])
   await page.unroute(targetsUrl)
 
   const botsUrl = '**/api/v1/notify/bots'
@@ -64,7 +129,7 @@ export async function checkAgentNotifications({ page, dialog, button, scope, nam
   await page.route(targetsUrl, (route) => route.fulfill({ json: { targets: [] } }))
   await page.reload()
   await create.click()
-  await scope('Multica').check()
+  await scope(source.name).check()
   await agent.check()
   await dialog.getByText(/暂无就绪的飞书 Bot/).waitFor()
   page.once('dialog', (prompt) => prompt.dismiss())
@@ -86,6 +151,8 @@ export async function checkAgentNotifications({ page, dialog, button, scope, nam
     ] } } },
   }
   const report = {
+    inbound_webhook_id: source.id, inbound_webhook_name: source.name, source: 'external/multica',
+    type: event.type, event_id: event.event_id, original_event_id: event.event_id,
     receipt_id: a, accepted_at: '2026-12-13T08:00:00Z', approval_sync: null,
     processing: { state: 'no_match', reason: null, next_attempt_at: null }, deliveries: [], accepted_event: event,
   }

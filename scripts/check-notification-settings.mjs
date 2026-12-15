@@ -1,10 +1,12 @@
 // UI interaction contract, not proof of server-side delivery. After pnpm build:
 // SCREENSHOT_DIR=... node scripts/check-notification-settings.mjs
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
+import management from './notification-integration/management.json' with { type: 'json' }
 import { checkAgentNotifications } from './check-agent-notifications.mjs'
 
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
@@ -32,7 +34,6 @@ const pmoEvents = [
   ['skill.source_review_needed', '技能来源待审查', 'Skill source review needed'],
 ]
 const multicaEvents = [
-  ['conversation.stage_completed', '阶段性对话完成', 'Conversation turn completed'],
   ['agent.notification', 'Agent 通知', 'Agent notification'],
 ]
 const unknownType = 'fixture.event_with_an_unusually_long_unrecognized_identifier'
@@ -46,6 +47,16 @@ const events = [
 ]
 let catalogMode = 'full', catalogGate
 const inbound = []
+const readRule = rule => {
+  const inputs = (rule.inputs ?? rule.events.map(type => ({ source_id: null, type }))).map(i => ({
+    ...i, source: events.find(e => e.type === i.type).source,
+  }))
+  return {
+    ...rule, inputs, latest: rule.latest ?? null,
+    retired_inputs: inputs.filter(i => i.source !== 'pmo' && i.source_id === null).map(({ source_id, type }) => ({ source_id, type })),
+    events: inputs.filter(i => i.source === 'pmo').map(i => i.type),
+  }
+}
 let failSource = true
 const targets = [
   { id: 'a', channel: 'feishu', bot_id: 'A', binding_version: 1, name: '运维群', ready: true, enabled: true },
@@ -63,7 +74,9 @@ const bots = [
   },
 ]
 const trigger = {
-  instance_id: 'trigger-1',
+  instance_id: 'trigger-1', rule_id: 'two',
+  receipt_id: '00000000-0000-4000-8000-000000000005',
+  inbound_webhook_id: null, inbound_webhook_name: null, original_event_id: null, event_id: 'publication-1',
   total: 2,
   succeeded: 1,
   state: 'partial_failure',
@@ -81,8 +94,11 @@ const trigger = {
     },
   ],
 }
+for (const row of trigger.deliveries) Object.assign(row, {
+  rule_id: 'two', version_id: row.target_id, uncertain: false, reason: row.reason ?? null, next_attempt_at: null,
+})
 const rules = [
-  { id: 'one', name: '阶段进展通知', events: [events[2].type], target_ids: ['a'], enabled: true },
+  { id: 'one', name: '阶段进展通知', events: [events[0].type], target_ids: ['a'], enabled: true },
   {
     id: 'two',
     name: '文档发布同步',
@@ -130,14 +146,14 @@ try {
         failSource = false
         return send({ error: { code: 'invalid_fields' } }, 422)
       }
-      const id = `fixture-${inbound.length + 1}`
+      const id = `00000000-0000-4000-8000-00000000000${inbound.length + 1}`
       const path = `/webhooks/${id}`
-      const row = { name, id, path, url: `https://sender-visible.example.test${path}`, supported_events: gitea.map((x) => x.type) }
+      const row = { name, id, path, url: `https://sender-visible.example.test${path}`, supported_events: [...gitea.map(x => x.type), 'agent.notification'] }
       inbound.push(row)
       return send(row, 201)
     }
     if (path === '/notifications/targets' && method === 'GET') return send({ targets })
-    if (path === '/notifications/rules' && method === 'GET') return send({ rules })
+    if (path === '/notifications/rules' && method === 'GET') return send({ rules: rules.map(readRule) })
     if (path === '/notifications/rules' && method === 'POST') {
       if (failSave) {
         failSave = false
@@ -146,13 +162,13 @@ try {
       const row = { id: rules.length === 2 ? 'new' : `new-${rules.length}`, ...req.postDataJSON() }
       rules.push(row)
       ruleWrites++
-      return send(row, 201)
+      return send(readRule(row), 201)
     }
     if (path.startsWith('/notifications/rules/') && (method === 'PATCH' || method === 'PUT')) {
       const row = rules.find((r) => r.id === path.split('/').at(-1))
       Object.assign(row, req.postDataJSON())
       ruleWrites++
-      return send(row)
+      return send(method === 'PATCH' ? { id: row.id, enabled: row.enabled } : readRule(row))
     }
     // Another rule matched the same event/target. Its delivery is a different server record.
     if (path === '/notifications/rules/new/history')
@@ -160,11 +176,11 @@ try {
         triggers: [
           {
             ...trigger,
-            instance_id: 'trigger-new',
+            instance_id: 'trigger-new', rule_id: 'new',
             state: 'succeeded',
             total: 1,
             succeeded: 1,
-            deliveries: [{ ...trigger.deliveries[0], delivery_id: 'new-A' }],
+            deliveries: [{ ...trigger.deliveries[0], delivery_id: 'new-A', rule_id: 'new' }],
           },
         ],
       })
@@ -173,7 +189,7 @@ try {
       retryCount++
       Object.assign(trigger, { state: 'succeeded', succeeded: 2 })
       Object.assign(trigger.deliveries[1], { state: 'succeeded', attempts: 2, reason: null })
-      return send({}, 202)
+      return send({ delivery_id: 'dW', state: 'pending' }, 202)
     }
     if (path === '/notify/bots') return send({ bots })
     if (path === '/notify/registrations' && method === 'POST') {
@@ -258,16 +274,16 @@ try {
   await create.click()
   await button('保存规则', dialog).click()
   await dialog.getByText('先选择至少一个来源。').waitFor()
-  const scope = (name) => dialog.getByRole('checkbox', { name, exact: true })
+  const scope = (name) => dialog.getByRole('checkbox', name instanceof RegExp ? { name } : { name, exact: true })
   const target = dialog.getByRole('checkbox', { name: /运维群/ })
-  assert.equal(await scope('文档创建').count(), 0)
+  assert.equal(await scope(/文档创建/).count(), 0)
   assert(await target.isDisabled())
   await scope('PMO').check()
   assert(await target.isDisabled())
-  await scope('文档创建').check()
+  await scope(/文档创建/).check()
   assert(await target.isEnabled())
   await scope('PMO').uncheck()
-  assert.equal(await scope('文档创建').count(), 0)
+  assert.equal(await scope(/文档创建/).count(), 0)
   assert(await target.isDisabled())
   await scope('PMO').check()
   const name = dialog.getByRole('textbox', { name: '规则名称' })
@@ -299,6 +315,17 @@ try {
   await page.locator('summary').click()
   assert.equal(await button('仅重试此目标').count(), 1)
   await shot('desktop-history')
+  // A rejection or a transport failure must re-read the delivery, not replay it.
+  const retryUrl = '**/notifications/rules/two/deliveries/dW/retry'
+  for (const rejected of [true, false]) {
+    await page.route(retryUrl, route => rejected
+      ? route.fulfill({ status: 409, json: management.errors.retry }) : route.abort(), { times: 1 })
+    const refreshed = page.waitForResponse(r => r.url().includes('/notifications/rules/two/history?'))
+    await button('仅重试此目标').click()
+    await refreshed
+    await page.getByText(rejected ? /此投递目前无法重试/ : /无法确认重试是否入队/).waitFor()
+    assert.equal(retryCount, 0)
+  }
   await button('仅重试此目标').click()
   await page.getByText('2 / 2 个目标成功').waitFor()
   assert.equal(retryCount, 1)
@@ -449,7 +476,8 @@ try {
   }
   assert.deepEqual(copied, inbound.map((s) => s.url))
   assert.notEqual(copied[0], copied[1])
-  assert.equal(await main.getByText(/Gitea|工作流|支持的事件/).count(), 0)
+  assert.equal(await main.getByText(/Gitea · 工作流开始/).count(), 2)
+  assert.equal(await main.getByText(/Multica · Agent 通知/).count(), 2)
   await shot('desktop-sources')
   await page.reload()
   for (const [i, source] of sources.entries()) assert.equal(await copy(source), copied[i])
@@ -473,18 +501,36 @@ try {
   rules.push({ id: 'legacy', name: '旧规则', events: [gitea[0].type], target_ids: ['a'], enabled: false })
   await page.reload()
   await section('通知规则').click()
-  const workflowChoice = (scope, label) => dialog.getByRole('group', { name: scope, exact: true }).getByRole('checkbox', { name: label, exact: true })
+  const workflowChoice = (scope, label) => dialog.getByRole('group', { name: scope, exact: true }).getByRole('checkbox', { name: new RegExp(label) })
   for (const [i, event] of gitea.entries()) {
     await create.click()
     await name.fill(event.rule)
     assert.equal(await dialog.getByRole('group', { name: /旧订阅/ }).count(), 0)
     await scope(sources[0]).check()
-    await workflowChoice(`${sources[0]} · Gitea`, event.zh).check()
-    assert.equal(await workflowChoice(`${sources[1]} · Gitea`, event.zh).count(), 0)
+    await workflowChoice(sources[0], event.zh).check()
+    assert.equal(await workflowChoice(sources[1], event.zh).count(), 0)
     if (i === 1) {
       await scope(sources[1]).check()
       assert(await target.isDisabled())
-      await workflowChoice(`${sources[1]} · Gitea`, gitea[0].zh).check()
+      // A missing event must be identified inside the right group, even on a narrow screen.
+      await page.setViewportSize({ width: 320, height: 844 })
+      await button('保存规则', dialog).click()
+      const group = dialog.getByRole('group', { name: sources[1], exact: true })
+      const issue = group.getByRole('alert')
+      assert((await issue.innerText()).includes(sources[1]))
+      const firstChoice = group.getByRole('checkbox').first()
+      await firstChoice.and(page.locator(':focus')).waitFor()
+      assert(await issue.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        const body = el.closest('[data-slot="dialog-body"]').getBoundingClientRect()
+        return box.top >= body.top && box.bottom <= body.bottom && el.scrollWidth <= el.clientWidth
+      }))
+      await shot('mobile-missing-event')
+      await page.keyboard.press('Space')
+      assert(await firstChoice.isChecked())
+      await page.keyboard.press('Space')
+      await workflowChoice(sources[1], gitea[0].zh).check()
+      await page.setViewportSize({ width: 1440, height: 1000 })
     }
     await dialog.getByRole('checkbox', { name: /运维群/ }).check()
     if (i === 1) await dialog.getByRole('checkbox', { name: /工单系统/ }).check()
@@ -497,15 +543,118 @@ try {
     ])
     assert.deepEqual(row.target_ids, i === 1 ? ['a', 'w'] : ['a'])
   }
+  assert(await page.getByRole('article', { name: '旧规则' }).getByRole('switch').isDisabled())
   await button('编辑规则 · 旧规则').click()
-  assert(await workflowChoice('Gitea（旧订阅 · 所有 Gitea 来源）', gitea[0].zh).isChecked())
-  assert.equal(await workflowChoice(`${sources[0]} · Gitea`, gitea[0].zh).count(), 0)
-  await name.fill('旧规则（已改名）')
+  assert.equal(await dialog.getByRole('checkbox', { checked: true }).count(), 0)
+  assert(await scope('启用规则').isDisabled())
+  await scope(sources[0]).check()
+  await workflowChoice(sources[0], gitea[0].zh).check()
+  await target.check()
+  const writes = ruleWrites
   await button('保存规则', dialog).click()
+  await button('返回编辑').and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Escape')
+  await button('返回编辑').waitFor({ state: 'hidden' })
+  await button('保存规则', dialog).and(page.locator(':focus')).waitFor()
+  assert.equal(ruleWrites, writes)
+  assert(await target.isChecked())
+  await button('保存规则', dialog).click()
+  await button('确认移除并保存').click()
   await dialog.waitFor({ state: 'hidden' })
-  assert.deepEqual(rules.find((r) => r.id === 'legacy').inputs, [{ source_id: null, type: gitea[0].type }])
-  assert.deepEqual(rules[0].events, ['conversation.stage_completed'])
-  await checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot })
+  assert.equal(ruleWrites, writes + 1)
+  const replaced = rules.find(r => r.id === 'legacy')
+  assert.deepEqual(replaced.inputs, [{ source_id: inbound[0].id, type: gitea[0].type }])
+  assert.equal(replaced.enabled, false)
+
+  // A replacement on A must not relabel the original delivery on B.
+  const prior = management.history.triggers[0]
+  const b = inbound[1]
+  const previous = {
+    ...prior, rule_id: replaced.id, inbound_webhook_id: b.id, inbound_webhook_name: b.name,
+    event_id: createHash('sha256').update(`${b.id}:${prior.original_event_id}`).digest('hex'),
+    deliveries: prior.deliveries.map(d => ({ ...d, rule_id: replaced.id })),
+  }
+  await page.route('**/notifications/rules/legacy/history?*', route =>
+    route.fulfill({ json: { triggers: [previous], offset: 0 } }), { times: 1 })
+  await button('查看发送历史 ›', main.getByRole('article', { name: '旧规则' })).click()
+  await main.locator('section').getByText(`${sources[0]} · Gitea · ${gitea[0].zh}`, { exact: true }).waitFor()
+  const record = main.locator('details')
+  await record.locator('summary').click()
+  await record.getByText(`${b.name} · ${b.id}`, { exact: true }).waitFor()
+  for (const value of [previous.event_id, previous.original_event_id, previous.receipt_id, previous.deliveries[0].version_id])
+    await record.getByText(value, { exact: true }).waitFor()
+  assert(!(await record.innerText()).includes(sources[0]))
+  await shot('current-a-history-b')
+  await button('← 返回通知规则').click()
+  assert.equal(ruleWrites, writes + 1)
+  // A mixed rule must not lose its explicit selection when the legacy input
+  // references the same type. PATCH must not perform a full replacement.
+  const mixed = {
+    id: 'mixed', name: '混合通知', enabled: true, target_ids: ['a', 'w'],
+    inputs: [{ source_id: null, type: gitea[1].type }, { source_id: inbound[0].id, type: gitea[1].type },
+      { source_id: null, type: 'document.created' }],
+  }
+  rules.push(mixed)
+  await page.reload()
+  const mixedRow = page.getByRole('article', { name: mixed.name })
+  const toggle = mixedRow.getByRole('switch')
+  for (const enabled of [false, true]) {
+    const request = page.waitForRequest(r => r.method() === 'PATCH' && r.url().endsWith('/rules/mixed'))
+    await toggle.click()
+    assert.deepEqual((await request).postDataJSON(), { enabled })
+    await mixedRow.getByRole('switch', { checked: enabled }).waitFor()
+    await mixedRow.getByText(/旧输入已停用/).waitFor()
+    assert.equal(mixed.inputs.length, 3)
+  }
+  await button('编辑规则 · 混合通知').click()
+  assert(await workflowChoice(sources[0], gitea[1].zh).isChecked())
+  assert(await scope(/文档创建/).isChecked())
+  assert.equal(await scope(sources[1]).isChecked(), false)
+  await name.fill('混合通知改名')
+  const before = ruleWrites
+  await button('保存规则', dialog).click()
+  await button('返回编辑').click()
+  await button('保存规则', dialog).and(page.locator(':focus')).waitFor()
+  assert.equal(ruleWrites, before)
+  assert.equal(await name.inputValue(), '混合通知改名')
+  await button('保存规则', dialog).click()
+  await shot('mixed-confirm')
+  const rulesUrl = '**/api/v1/notifications/rules'
+  await page.route(rulesUrl, route => route.fulfill({ status: 503, json: management.errors.unavailable }), { times: 1 })
+  await button('确认移除并保存').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await main.getByText(/已保存，回读失败/).waitFor()
+  assert(await create.isDisabled())
+  await main.getByRole('alert').getByRole('button').click()
+  await button('编辑规则 · 混合通知改名').click()
+  assert.equal(await dialog.getByText(/旧输入已停用/).count(), 0)
+  assert(await target.isChecked())
+  assert(await scope(/工单系统/).isChecked())
+  await page.keyboard.press('Escape')
+  assert.deepEqual(mixed.inputs, management.replaceMixed.inputs.map(i => i.source_id ? { ...i, source_id: inbound[0].id } : i))
+  assert.equal(ruleWrites, before + 1)
+  // Refuse an old management response instead of deriving editable inputs
+  // from events. A successful retry must restore the existing selection.
+  await page.route(rulesUrl, route => route.fulfill({ json: { rules: [mixed] } }), { times: 1 })
+  await page.reload()
+  const stale = main.getByRole('alert').filter({ hasText: /无法确认规则范围/ })
+  await stale.waitFor()
+  assert(await create.isDisabled())
+  assert.equal(await main.getByRole('switch').count(), 0)
+  await button('重新读取', stale).click()
+  await button('编辑规则 · 混合通知改名').click()
+  assert(await workflowChoice(sources[0], gitea[1].zh).isChecked())
+  await page.keyboard.press('Escape')
+  assert.equal(ruleWrites, before + 1)
+  await create.click()
+  await scope(sources[1]).check()
+  page.once('dialog', d => d.dismiss())
+  await page.keyboard.press('Escape')
+  assert(await scope(sources[1]).isChecked())
+  page.once('dialog', d => d.accept())
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot, source: inbound[0], bots, targets })
 
   await page.reload()
   await search.fill(sources[0])
@@ -519,10 +668,17 @@ try {
     await shot(`gitea-rules-${language}`)
     await fit() // The actions column must fit its controls in every locale (R190-1).
     await button(`${editLabel} · ${gitea[1].rule}`).click()
-    assert(await workflowChoice(`${sources[0]} · Gitea`, gitea[1][language]).isChecked())
-    assert(await workflowChoice(`${sources[1]} · Gitea`, gitea[0][language]).isChecked())
-    assert(!(await workflowChoice(`${sources[1]} · Gitea`, gitea[1][language]).isChecked()))
+    assert(await workflowChoice(sources[0], gitea[1][language]).isChecked())
+    assert(await workflowChoice(sources[1], gitea[0][language]).isChecked())
+    assert(!(await workflowChoice(sources[1], gitea[1][language]).isChecked()))
     await shot(`gitea-editor-${language}`)
+    await page.setViewportSize({ width: 320, height: 844 })
+    const body = dialog.locator('[data-slot="dialog-body"]')
+    await workflowChoice(sources[0], gitea[1][language]).scrollIntoViewIfNeeded()
+    assert(await body.evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert(await dialog.locator('[data-slot="dialog-footer"]').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight))
+    await shot(`mobile-gitea-editor-${language}`)
+    await page.setViewportSize({ width: 1440, height: 1000 })
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     if (language === 'zh') {
@@ -558,7 +714,7 @@ try {
   await main.getByText('No supported events are available.').waitFor()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: Agent rules and receipt lookup, all 20 bilingual event names and identifiers, read-only event states, workbench navigation, rule actions and history context, source copy and scoped subscriptions in zh-CN/en-US (isolated HTTP fixtures)',
+    'PASS: Agent rules and receipt lookup, all 19 bilingual event names and identifiers, read-only event states, workbench navigation, rule actions and history context, source copy and scoped subscriptions in zh-CN/en-US (isolated HTTP fixtures)',
   )
 } finally {
   await browser?.close()

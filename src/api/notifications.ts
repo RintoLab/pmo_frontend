@@ -1,32 +1,19 @@
+import { identity, malformed, notificationRules, summary, type SummaryDTO } from './notificationRules'
 import { api, apiRequest, apiResponse } from './client'
 import { ApiError, parseApiError } from './errors'
 import type {
   AgentNotification,
   Attempt,
-  EventKey,
-  InboundSource,
   ReceiptDelivery,
   ReceiptReport,
   ReceiptStatus,
-  Rule,
-  RuleInput,
   Target,
   TestResult,
   Trigger,
-  TriggerSummary,
 } from '@/types/notifications'
 
 const root = '/notifications'
 const segment = encodeURIComponent
-interface SummaryDTO {
-  instance_id: string
-  triggered_at: string
-  source: string
-  type: string
-  state: 'succeeded' | 'partial_failure' | 'failed' | 'processing'
-  succeeded: number
-  total: number
-}
 interface TriggerDTO extends SummaryDTO {
   deliveries: {
     delivery_id: string
@@ -34,28 +21,12 @@ interface TriggerDTO extends SummaryDTO {
     channel: string
     state: string
     attempts: number
+    version_id: string
+    uncertain: boolean
+    next_attempt_at: string | null
     reason?: string
     attempt_log: Attempt[]
   }[]
-}
-interface RuleInputDTO {
-  source_id: string | null
-  type: string
-}
-interface InboundSourceDTO {
-  id: string
-  name: string
-  url: string | null
-  supported_events: string[]
-}
-interface RuleDTO {
-  id: string
-  name: string
-  enabled: boolean
-  events: string[]
-  inputs?: RuleInputDTO[]
-  target_ids: string[]
-  latest: SummaryDTO | null
 }
 interface TargetDTO {
   id: string
@@ -68,28 +39,6 @@ interface TargetDTO {
   last_test: TestResult | null
   rule_count: number
 }
-const summary = (row: SummaryDTO): TriggerSummary => ({
-  at: row.triggered_at,
-  succeeded: row.succeeded,
-  total: row.total,
-  state: row.state === 'partial_failure' ? 'partial' : row.state === 'processing' ? 'pending' : row.state,
-})
-const validInput = (input: RuleInputDTO) =>
-  input && typeof input.type === 'string' && !!input.type &&
-  (input.source_id === null || (typeof input.source_id === 'string' && !!input.source_id))
-
-function receivingUrl(value: string | null): string | null {
-  if (!value) return null
-  try {
-    const url = new URL(value)
-    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
-      ? value
-      : null
-  } catch {
-    return null
-  }
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
@@ -143,21 +92,7 @@ export const notifications = {
   deleteRule: (id: string) => removeResource('rules', id),
   deleteSource: (id: string) => removeResource('inbound-webhooks', id),
   deleteTarget: (id: string) => removeResource('targets', id),
-  async sources(signal: AbortSignal): Promise<InboundSource[]> {
-    const { inbound_webhooks: rows } = await api.get<{ inbound_webhooks: InboundSourceDTO[] }>(`${root}/inbound-webhooks`, signal)
-    return rows.map((x) => ({
-      id: x.id,
-      name: x.name,
-      url: receivingUrl(x.url),
-      events: x.supported_events,
-    }))
-  },
-  async createSource(name: string) {
-    await api.post(`${root}/inbound-webhooks`, { name })
-  },
-  async events(signal: AbortSignal) {
-    return (await api.get<{ events: EventKey[] }>(`${root}/events`, signal)).events
-  },
+  ...notificationRules,
   async targets(signal: AbortSignal): Promise<Target[]> {
     const { targets } = await api.get<{ targets: TargetDTO[] }>(`${root}/targets`, signal)
     return targets.map((x) => ({
@@ -172,55 +107,20 @@ export const notifications = {
       lastTest: x.last_test,
     }))
   },
-  async rules(signal: AbortSignal, catalog: EventKey[] = []): Promise<Rule[]> {
-    const { rules } = await api.get<{ rules: RuleDTO[] }>(`${root}/rules`, signal)
-    if (
-      !Array.isArray(rules) ||
-      rules.some(
-        (x) =>
-          !x?.id || typeof x.name !== 'string' || !Array.isArray(x.target_ids) ||
-          (x.inputs === undefined
-            ? !Array.isArray(x.events) || x.events.some((type) => typeof type !== 'string')
-            : !Array.isArray(x.inputs) || !x.inputs.length || !x.inputs.every(validInput)),
-      )
-    )
-      throw new ApiError({ status: 200, code: 'unsupported_rule_format', message: 'Unsupported rule format' })
-    return rules.map((x) => ({
-      id: x.id,
-      name: x.name,
-      enabled: x.enabled,
-      events: (x.inputs ?? x.events.map((type) => ({ source_id: null, type }))).map(({ source_id, type }) => {
-        const event = catalog.find((e) => e.type === type) ?? { source: '', type }
-        return source_id ? { ...event, sourceId: source_id } : event
-      }),
-      targetIds: x.target_ids,
-      latest: x.latest ? summary(x.latest) : undefined,
-    }))
-  },
-  async save(id: string | undefined, input: RuleInput) {
-    const body = {
-      name: input.name,
-      enabled: input.enabled,
-      inputs: input.events.map((e) => ({ source_id: e.sourceId ?? null, type: e.type })),
-      target_ids: input.targetIds,
-    }
-    if (id) await api.put(`${root}/rules/${segment(id)}`, body)
-    else await api.post(`${root}/rules`, body)
-  },
-  async toggle(rule: Rule) {
-    await api.patch(`${root}/rules/${segment(rule.id)}`, { enabled: !rule.enabled })
-  },
   async receipt(id: string, signal: AbortSignal): Promise<ReceiptReport> {
     const report = await apiRequest<unknown>(`${root}/receipts/${segment(id)}`, { signal, cache: 'no-store' })
     if (!isObject(report) || report.receipt_id !== id.toLowerCase() || typeof report.accepted_at !== 'string' ||
       !validStatus(report.processing) || !Array.isArray(report.deliveries) || !report.deliveries.every(validDelivery))
       throw new ApiError({ status: 200, code: 'invalid_receipt', message: 'Invalid receipt report' })
+    const evidence = identity(report)
+    const event = acceptedEvent(report.accepted_event)
     return {
-      receipt_id: report.receipt_id,
+      ...evidence,
       accepted_at: report.accepted_at,
       processing: report.processing,
       deliveries: report.deliveries,
-      accepted_event: acceptedEvent(report.accepted_event),
+      accepted_event: evidence.source === 'external/multica' && evidence.type === 'agent.notification' &&
+        event?.event_id === evidence.event_id && evidence.original_event_id === evidence.event_id ? event : null,
     }
   },
   async history(id: string, signal: AbortSignal, offset = 0): Promise<Trigger[]> {
@@ -228,13 +128,17 @@ export const notifications = {
       `${root}/rules/${segment(id)}/history?offset=${offset}`,
       signal,
     )
+    if (!Array.isArray(triggers) || triggers.some(h => h.rule_id !== id || !Array.isArray(h.deliveries) ||
+      !h.deliveries.every(validDelivery))) throw malformed('invalid_history')
     return triggers.map((h) => ({
       ...summary(h),
       id: h.instance_id,
-      event: { source: h.source, type: h.type },
       deliveries: h.deliveries.map((d) => ({
         id: d.delivery_id,
         targetId: d.target_id,
+        versionId: d.version_id,
+        uncertain: d.uncertain,
+        nextAttemptAt: d.next_attempt_at,
         channel: d.channel,
         state: d.state,
         attempts: d.attempts,
@@ -244,11 +148,17 @@ export const notifications = {
     }))
   },
   async retry(ruleId: string, deliveryId: string) {
-    await api.post(`${root}/rules/${segment(ruleId)}/deliveries/${segment(deliveryId)}/retry`)
+    const response = await apiResponse(`${root}/rules/${segment(ruleId)}/deliveries/${segment(deliveryId)}/retry`, { method: 'POST' })
+    if (!response.ok) throw await parseApiError(response)
+    const result = await response.json()
+    if (response.status !== 202 || result?.delivery_id !== deliveryId || result.state !== 'pending')
+      throw malformed('invalid_ack')
   },
   async registerBot(botId: string, bindingVersion: number) {
     const t = await api.post<TargetDTO>(`${root}/targets`, { channel: 'feishu', bot_id: botId })
-    if (!t.ready || t.binding_version !== bindingVersion)
+    if (!t || typeof t.id !== 'string' || !t.id || t.channel !== 'feishu' || t.bot_id !== botId)
+      throw malformed('invalid_ack')
+    if (t.ready !== true || t.binding_version !== bindingVersion)
       throw new ApiError({ status: 409, code: 'stale_binding', message: 'Binding changed' })
     return t.id
   },

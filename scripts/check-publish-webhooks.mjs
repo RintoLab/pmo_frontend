@@ -12,6 +12,7 @@ const legacy = {
 }
 const event = { source: 'pmo', type: 'document.published' }
 const rules = []
+const readRule = r => ({ ...r, inputs: r.inputs.map(i => ({ ...i, source: 'pmo' })), retired_inputs: [], events: ['document.published'] })
 let retired = 0
 let browser
 try {
@@ -57,12 +58,12 @@ try {
           },
         ],
       })
-    if (p === '/notifications/rules' && method === 'GET') return send({ rules })
+    if (p === '/notifications/rules' && method === 'GET') return send({ rules: rules.map(readRule) })
     if (p === '/notifications/rules' && method === 'POST') {
       assert.equal(legacy.enabled, false)
       const row = { id: 'new', ...req.postDataJSON() }
       rules.push(row)
-      return send(row)
+      return send(readRule(row), 201)
     }
     if (method !== 'GET') errors.push(`Unexpected write ${method} ${p}`)
     return send({ data: [] })

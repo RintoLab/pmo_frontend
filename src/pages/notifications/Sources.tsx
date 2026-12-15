@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { useT } from '@/i18n/context'
-import { inboundSourceName, type InboundSource } from './model'
+import { capabilitiesKnown, eventName, sourceName, inboundSourceName, type EventKey, type InboundSource } from './model'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { Section, small } from './shared'
 
@@ -62,11 +62,15 @@ function SourceAddress({ url, name }: { url: string; name: string }) {
 
 export function Sources({
   sources,
+  catalog,
+  retry,
   add,
   ready,
   onDelete,
 }: {
   sources?: InboundSource[]
+  catalog?: EventKey[]
+  retry: () => void
   add: MouseEventHandler<HTMLButtonElement>
   ready: boolean
   onDelete: (request: DeleteRequest) => void
@@ -88,9 +92,9 @@ export function Sources({
           {sources.map((source) => {
             const name = inboundSourceName(source, sources)
             return (
-              <article key={source.id} aria-label={name} className="min-w-0 space-y-1 px-2 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{name}</h3>
+              <article key={source.id} aria-label={name} className="min-w-0 space-y-2 px-2 py-4">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <h3 className="min-w-0 max-w-full text-sm font-semibold [overflow-wrap:anywhere]">{name}</h3>
                   <DeleteResourceButton
                     kind="source" resource={{ id: source.id, name }} disabled={!ready} onDelete={onDelete}
                   />
@@ -100,6 +104,18 @@ export function Sources({
                 ) : (
                   <p className={small}>{t('notifications.inboundUrlUnavailable')}</p>
                 )}
+                {catalog && capabilitiesKnown(catalog, source) ? (
+                  <div className="grid gap-1 text-xs leading-relaxed text-muted-foreground sm:grid-cols-[auto_1fr] sm:gap-x-4">
+                    <strong className="row-span-2 font-medium text-foreground">{t('notifications.capabilities')}</strong>
+                    {['external/gitea', 'external/multica'].map(protocol => (
+                      <p key={protocol}>{sourceName(protocol)} · {catalog.filter(e => e.source === protocol)
+                        .map(e => eventName(e, t)).join(' · ')}</p>
+                    ))}
+                  </div>
+                ) : <p className="flex flex-wrap items-center gap-2 text-xs">
+                  {t('notifications.capabilityUnknown')}
+                  <Button size="sm" onClick={retry}>{t('notifications.retryRead')}</Button>
+                </p>}
               </article>
             )
           })}

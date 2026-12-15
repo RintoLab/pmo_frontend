@@ -6,19 +6,23 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { notifications } from '@/api/notifications'
+import { writeUncertain } from '@/api/notificationRules'
 import { eventName, type InboundSource, type Rule, type Trigger, type Delivery, type Target } from './model'
 import { ReadState, Status, small } from './shared'
 import { useResource } from './useResource'
 import { RuleFlow } from './Rules'
+import { EventEvidence } from './EventEvidence'
 
 function TargetResult({
   row,
+  eventType,
   ruleId,
   reload,
   targets,
   targetsKnown,
   busy,
 }: {
+  eventType: string
   row: Delivery
   ruleId: string
   reload: () => void
@@ -36,7 +40,9 @@ function TargetResult({
         ? t('notifications.hook')
         : row.channel
   const target = targets.find((x) => x.id === row.targetId)
-  const missingBot = targetsKnown && row.channel === 'feishu' && !target
+  const missingBot = targetsKnown && row.channel === 'feishu' && !target?.ready
+  const canRetry = row.state === 'failed' && !row.uncertain && eventType !== 'conversation.stage_completed' &&
+    (row.channel === 'webhook' || (targetsKnown && !!target?.ready))
   async function retry() {
     setWorking(true)
     try {
@@ -45,7 +51,8 @@ function TargetResult({
       reload()
     } catch (e) {
       const code = notifyErrorCode(e)
-      flash.error(code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
+      flash.error(writeUncertain(e) ? t('notifications.retryUnknown')
+        : code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
       reload() // A conflicting retry may have been accepted from another session.
     } finally {
       setWorking(false)
@@ -62,17 +69,17 @@ function TargetResult({
             ? 'retrying'
             : 'unknown'
   return (
-    <li className="space-y-1 rounded border border-border bg-card p-3">
+    <li className="min-w-0 space-y-1.5 rounded border border-border bg-card p-3 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-2">
         <strong className="break-all">
-          {row.name || target?.name || (missingBot ? t('notifications.bot') : row.targetId)}
+          {row.name || channelName}
         </strong>
         <Status value={working ? 'retrying' : status} />
         <span className={small}>
-          {!missingBot && `${channelName} · `}
+          {row.name && `${channelName} · `}
           {t('notifications.attempts', { n: row.attempts })}
         </span>
-        {row.state === 'failed' && !missingBot && (
+        {canRetry && (
           <Button
             size="sm"
             className="ml-auto"
@@ -84,12 +91,20 @@ function TargetResult({
           </Button>
         )}
       </div>
+      {!row.name && targetsKnown && target && !missingBot && (
+        <p className={small}>{t('notifications.currentTargetName')} · <span>{target.name}</span></p>
+      )}
       {missingBot && (
         <div className={small}>
           <p>{t('notifications.botUnavailable')}</p>
-          <code className="break-all">{row.targetId}</code>
         </div>
       )}
+      <p className={small}>
+        {t('notifications.targetId')} · <code>{row.targetId}</code>
+        <span className="block">{t('notifications.versionId')} · <code>{row.versionId}</code></span>
+      </p>
+      {row.uncertain && <p>{t('notifications.uncertain')}</p>}
+      {row.nextAttemptAt && <p>{t('notifications.nextAttempt', { time: formatDateTime(row.nextAttemptAt, locale) })}</p>}
       {row.reason && <p className={`${small} break-all`}>{row.reason}</p>}
       <ol className={small}>
         {row.log?.map((a) => (
@@ -114,12 +129,14 @@ function TargetResult({
 }
 export function History({
   rule,
+  scopeKnown,
   targets,
   sources,
   targetsKnown,
   back,
 }: {
   rule: Rule
+  scopeKnown: boolean
   targets: Target[]
   sources: InboundSource[]
   targetsKnown: boolean
@@ -148,9 +165,17 @@ export function History({
       <h1 ref={heading} tabIndex={-1} className="m-0 font-sans text-lg [overflow-wrap:anywhere]">
         {rule.name} · {t('notifications.historyTitle')}
       </h1>
-      <RuleFlow rule={rule} targets={targets} sources={sources} />
+      <div className="space-y-1 rounded-md border border-border p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong>{t('notifications.currentRule')}</strong>
+          {scopeKnown && <Status value={rule.enabled ? 'enabled' : 'disabled'} />}
+        </div>
+        {scopeKnown
+          ? <RuleFlow rule={rule} targets={targets} sources={sources} />
+          : <p>{t('notifications.scopeUnknown')}</p>}
+      </div>
       <p className={small}>{t('notifications.historyHint')} {!rule.enabled && t('notifications.keepHistory')}</p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <select
           aria-label={t('notifications.allStates')}
           value={filter}
@@ -186,11 +211,11 @@ export function History({
         <EmptyState title={t(state.data?.length ? 'notifications.noMatches' : 'notifications.noHistory')} />
       )}
       {rows?.map((h) => (
-        <details key={h.id} className="rounded-md border border-border">
+        <details key={h.id} className="min-w-0 rounded-md border border-border [overflow-wrap:anywhere]">
           <summary className="cursor-pointer p-3">
             <span className="inline-flex max-w-full flex-wrap items-center gap-x-4 gap-y-1 align-middle">
               <time className={small}>{formatDateTime(h.at, locale)}</time>
-              <strong>{eventName(h.event, t)}</strong>
+              <strong>{eventName(h.identity, t)}</strong>
               <Status value={h.state} />
               <span className={small}>
                 {t('notifications.successCount', {
@@ -200,10 +225,15 @@ export function History({
               </span>
             </span>
           </summary>
+          <div className="space-y-2 border-t border-border p-3">
+            <strong>{t('notifications.triggerEvent')}</strong>
+            <EventEvidence identity={h.identity} />
+          </div>
           <ul className="space-y-2 border-t border-border bg-muted p-3">
             {h.deliveries.map((d) => (
               <TargetResult
                 key={d.id}
+                eventType={h.identity.type}
                 row={d}
                 targets={targets}
                 targetsKnown={targetsKnown}

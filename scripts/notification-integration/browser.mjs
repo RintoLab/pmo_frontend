@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import samples from './agent-events.json' with { type: 'json' }
+import { checkRecovery } from './recovery.mjs'
 import { checkRuleSaveError } from './rule-save.mjs'
 const [phase, backend, receiver] = process.argv.slice(2)
 for (const origin of [backend, receiver]) assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
@@ -16,7 +17,12 @@ const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 let browser
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
-  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } })
+  const recovery = phase === 'recover' ? JSON.parse(process.env.SANDBOX_RECEIPTS) : null
+  const width = recovery?.width ?? 1440
+  const page = await browser.newPage({
+    locale: width === 320 ? 'en-US' : 'zh-CN',
+    viewport: { width, height: width === 1440 ? 1000 : 844 },
+  })
   page.setDefaultTimeout(7000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -51,11 +57,33 @@ try {
       })
     }
   }
+  const checkbox = (name, group = dialog) => group.getByRole('checkbox', { name })
+  const inboundName = '沙箱接收入口'
+  const copy = async (name, url) => {
+    await btn(`复制地址：${name}`, card(name)).click()
+    await card(name).getByText('已复制接收地址。').waitFor()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), url)
+  }
+  const addSource = async name => {
+    await btn('新建 Webhook 来源').click()
+    await dialog.getByRole('textbox', { name: '来源名称' }).fill(name)
+    const created = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/inbound-webhooks'))
+    await btn('创建来源', dialog).click()
+    const response = await created
+    assert.equal(response.status(), 201)
+    assert.deepEqual(response.request().postDataJSON(), { name })
+    const source = await response.json()
+    assert.match(source.id, /^[a-f0-9-]{36}$/)
+    assert.equal(source.url, backend + '/webhooks/' + source.id)
+    await dialog.waitFor({ state: 'hidden' })
+    return source
+  }
+  const writable = inputs => inputs.map(({ source_id, type }) => ({ source_id, type }))
   async function create(name, targetNames, enabled = true) {
     await btn('新建规则').click()
     await dialog.getByRole('textbox', { name: '规则名称' }).fill(name)
-    await dialog.getByRole('checkbox', { name: 'Multica', exact: true }).check()
-    await dialog.getByRole('checkbox', { name: /阶段性对话完成/ }).check()
+    await checkbox(inboundName).check()
+    await checkbox(/Multica · Agent 通知/).check()
     for (const n of targetNames) await dialog.getByRole('checkbox', { name: new RegExp(n) }).check()
     if (!enabled) await dialog.getByRole('checkbox', { name: '保存后启用' }).uncheck()
     await btn('保存规则', dialog).click()
@@ -63,10 +91,51 @@ try {
     await card(name).waitFor()
   }
   await page.goto(`${origin}/notifications`)
-  if (phase === 'agent-configure' || phase === 'agent-results') {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  if (recovery) {
+    const other = await browser.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${process.env.SANDBOX_ACTOR_TOKEN}` } })
+    await checkRecovery({ page, other: other.request, backend, shot, ...recovery })
+    await other.close()
+  } else if (phase === 'stored-pmo') {
+    const row = card('Stored')
+    const types = ['fact.created', 'habit.created']
+    for (const type of types) await row.getByText('PMO · ' + type, { exact: true }).waitFor()
+    for (const enabled of [false, true]) {
+      const patch = page.waitForResponse(r => r.request().method() === 'PATCH')
+      await row.getByRole('switch').click()
+      const response = await patch
+      assert.equal(response.status(), 200)
+      assert.deepEqual(response.request().postDataJSON(), { enabled })
+      await row.getByRole('switch', { checked: enabled }).waitFor()
+    }
+    await btn('编辑规则 · Stored').click()
+    const old = type => checkbox(new RegExp(type))
+    for (const type of types) assert(await old(type).isChecked())
+    const writes = []
+    page.on('request', req => {
+      if (req.method() === 'PUT') writes.push(req.postDataJSON())
+    })
+    await btn('保存规则', dialog).click()
+    await dialog.getByText(/此 PMO 事件仅保留原订阅/).waitFor()
+    await shot('stored-pmo')
+    assert.equal(writes.length, 0)
+    for (const type of types) {
+      await old(type).click()
+      await old(type).waitFor({ state: 'detached' })
+    }
+    await btn('保存规则', dialog).click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(writes.length, 1)
+    assert.deepEqual(writes[0].inputs, [{ source_id: null, type: 'document.created' }])
+  } else if (phase === 'source') {
+    await selectSection('输入来源')
+    const source = await addSource(inboundName)
+    await page.reload()
+    await copy(inboundName, source.url)
+    console.log('COPIED ' + JSON.stringify([source.url]))
+  } else if (phase === 'agent-configure' || phase === 'agent-results') {
     const receipts = JSON.parse(process.env.SANDBOX_RECEIPTS)
     const ruleName = 'Agent 沙箱通知'
-    const checkbox = (name) => dialog.getByRole('checkbox', { name })
     const lookup = async (state, expected, label) => {
       await btn('按回执 ID 查询').click()
       const input = dialog.getByRole('textbox', { name: '回执 ID' })
@@ -87,7 +156,7 @@ try {
       await lookup('no_match', samples.minimal, '未匹配规则，未发送')
       await btn('新建规则').click()
       await dialog.getByRole('textbox', { name: '规则名称' }).fill(ruleName)
-      await checkbox('Multica').check()
+      await checkbox(inboundName).check()
       await checkbox('Agent 通知').check()
       await checkbox(/Sandbox Bot/).check()
       const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/notifications/rules'))
@@ -95,16 +164,16 @@ try {
       const response = await saved
       assert.equal(response.status(), 201)
       const rule = await response.json()
-      assert.deepEqual(rule.inputs, [{ source_id: null, type: 'agent.notification' }])
+      assert.deepEqual(rule.inputs, [{ source_id: receipts.source, source: 'external/multica', type: 'agent.notification' }])
       assert.deepEqual(response.request().postDataJSON(), {
-        name: ruleName, inputs: rule.inputs, target_ids: rule.target_ids, enabled: true,
+        name: ruleName, inputs: writable(rule.inputs), target_ids: rule.target_ids, enabled: true,
       })
       await page.reload()
       await btn('编辑规则 · ' + ruleName).click()
       assert(await checkbox('Agent 通知').isChecked() && await checkbox('启用规则').isChecked())
       assert(await checkbox(/Sandbox Bot/).isChecked())
       await shot('agent-rule')
-      await checkRuleSaveError({ page, dialog, shot, status: 422, code: 'invalid_fields' })
+      await checkRuleSaveError({ page, dialog, shot })
       assert(await checkbox('Agent 通知').isChecked() && await checkbox(/Sandbox Bot/).isChecked())
       const retried = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/rules/' + rule.id))
       await btn('保存规则', dialog).click()
@@ -184,29 +253,16 @@ try {
     await btn('删除 Bot：飞书示例').waitFor()
     assert(await page.getByRole('main').evaluate(el => el.scrollWidth <= el.clientWidth))
   } else if (phase === 'gitea-configure') {
-    const sourceNames = ['前端仓库 CI', '后端仓库 CI']
-    const choices = dialog.getByRole('group', { name: `${sourceNames[0]} · Gitea`, exact: true })
-    const otherChoices = dialog.getByRole('group', { name: `${sourceNames[1]} · Gitea`, exact: true })
-    const eventChoice = (group, name) => group.getByRole('checkbox', { name, exact: true })
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await selectSection('输入来源')
-    const copy = async (name) => {
-      await btn(`复制地址：${name}`, card(name)).click()
-      await card(name).getByText('已复制接收地址。').waitFor()
-      return page.evaluate(() => navigator.clipboard.readText())
-    }
-    const urls = []
-    for (const name of sourceNames) {
-      await btn('新建 Webhook 来源').click()
-      await dialog.getByRole('textbox', { name: '来源名称' }).fill(name)
-      await btn('创建来源', dialog).click()
-      await dialog.waitFor({ state: 'hidden' })
-      urls.push(await copy(name))
-    }
-    assert.notEqual(urls[0], urls[1])
-    await shot('gitea-sources')
+    const same = '同名 CI'
+    const sources = [await addSource(same), await addSource(same)]
+    const sourceNames = sources.map(({ id }) => same + ' · ' + id)
+    assert.notEqual(sources[0].id, sources[1].id)
+    const [choices, otherChoices] = sourceNames.map(name => dialog.getByRole('group', { name, exact: true }))
+    const eventChoice = (group, name) => checkbox(new RegExp(name), group)
     await page.reload()
-    for (const [i, name] of sourceNames.entries()) assert.equal(await copy(name), urls[i])
+    for (const [i, name] of sourceNames.entries()) await copy(name, sources[i].url)
+    await shot('gitea-sources')
     await selectSection('输出目标')
     for (const [name, path] of [['研发接收器', 'dev'], ['测试接收器', 'qa']]) {
       await btn('添加 Webhook').click()
@@ -220,6 +276,7 @@ try {
     const routing = [
       ['A 开始 → 研发', '工作流开始', ['研发接收器']],
       ['A 结束 → 研发和测试', '工作流结束', ['研发接收器', '测试接收器']],
+      ['A Agent → 测试', 'Agent 通知', ['测试接收器']],
     ]
     for (const [name, event, targetNames] of routing) {
       await btn('新建规则').click()
@@ -235,14 +292,71 @@ try {
     for (const [i, [name, event, targetNames]] of routing.entries()) {
       await btn(`编辑规则 · ${name}`).click()
       assert(await eventChoice(choices, event).isChecked())
-      assert(!(await eventChoice(choices, routing[1 - i][1]).isChecked()))
+      for (const [, other] of routing) if (other !== event) assert(!(await eventChoice(choices, other).isChecked()))
       assert.equal(await eventChoice(otherChoices, event).count(), 0)
       for (const targetName of targetNames) assert(await dialog.getByRole('checkbox', { name: new RegExp(targetName) }).isChecked())
       if (i === 1) await shot('gitea-editor')
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
     }
-    console.log(`GITEA_COPY ${JSON.stringify(urls)}`)
+    await selectSection('输入来源')
+    const c = await addSource('新增 C')
+    await copy(c.name, c.url)
+    console.log('COPIED ' + JSON.stringify([...sources, c].map(s => s.url)))
+  } else if (phase === 'replace-old' || phase === 'extend-rule') {
+    const { a, b, prior, rule } = JSON.parse(process.env.SANDBOX_RECEIPTS)
+    const scope = id => '同名 CI · ' + id
+    const group = id => dialog.getByRole('group', { name: scope(id), exact: true })
+    const start = id => checkbox(/工作流开始/, group(id))
+    const replacing = phase === 'replace-old'
+    await btn('编辑规则 · 旧范围').click()
+    if (replacing) {
+      assert.equal(await dialog.getByRole('checkbox', { checked: true }).count(), 0)
+      await checkbox(scope(a)).check()
+      await start(a).check()
+      await checkbox(/研发接收器/).check()
+      await checkbox('启用规则').check()
+    } else {
+      assert(await start(a).isChecked())
+      assert(!(await checkbox(scope(b)).isChecked()))
+      await checkbox(scope(b)).check()
+      await start(b).check()
+      await checkbox(/Agent 通知/, group(a)).check()
+      await checkbox(/测试接收器/).check()
+    }
+    const saved = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/rules/' + rule))
+    await btn('保存规则', dialog).click()
+    if (replacing) {
+      await btn('返回编辑').click()
+      await btn('保存规则', dialog).click()
+      await shot('legacy-replacement')
+      await btn('确认移除并保存').click()
+    }
+    const response = await saved
+    assert.equal(response.status(), 200)
+    const row = await response.json()
+    assert.deepEqual(row.retired_inputs, [])
+    assert.equal(row.inputs.length, replacing ? 1 : 3)
+    assert.equal(row.target_ids.length, replacing ? 1 : 2)
+    assert.deepEqual(response.request().postDataJSON().inputs, writable(response.request().postDataJSON().inputs))
+    await dialog.waitFor({ state: 'hidden' })
+    await page.reload()
+    if (replacing) {
+      await btn('查看发送历史 ›', card('旧范围')).click()
+      await page.locator('section').getByText(scope(a) + ' · Gitea · 工作流开始', { exact: true }).waitFor()
+      const entry = page.locator('details')
+      await entry.locator('summary').click()
+      await entry.getByText(scope(b), { exact: true }).waitFor()
+      await entry.getByText(prior, { exact: true }).waitFor()
+      await shot('current-a-history-b')
+    } else {
+      await btn('编辑规则 · 旧范围').click()
+      assert(await start(a).isChecked() && await start(b).isChecked())
+      assert(await checkbox(/Agent 通知/, group(a)).isChecked())
+      assert(!(await checkbox(/Agent 通知/, group(b)).isChecked()))
+      assert(!(await checkbox('新增 C').isChecked()))
+      await shot('multi-input')
+    }
   } else if (phase === 'gitea-history') {
     for (const [name, count, event] of [
       ['A 开始 → 研发', 1, '工作流开始'],
@@ -297,10 +411,9 @@ try {
     await shot('rules')
     await btn('按回执 ID 查询').click()
     const input = dialog.getByRole('textbox', { name: '回执 ID' })
-    await input.fill(JSON.parse(process.env.SANDBOX_RECEIPTS).conversation)
+    await input.fill(JSON.parse(process.env.SANDBOX_RECEIPTS).agent)
     await input.press('Enter')
-    await dialog.getByText('此事件不提供原文').waitFor()
-    assert.equal(await dialog.locator('pre').count(), 0)
+    assert.deepEqual(JSON.parse(await dialog.locator('pre').textContent()), samples.minimal)
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     await card('仅发 Bot').getByText('全部成功').waitFor()
@@ -385,12 +498,12 @@ try {
     await btn('删除 Bot：Bot A').click()
 
     // Simulate a concurrent edit after the confirmation opens. Verify the real combined 409.
-    const setTargets = async ({ name, enabled, events, target_ids }) =>
+    const setTargets = async ({ name, enabled, inputs, target_ids }) =>
       assert.equal(
         (
           await page.request.put(`${rulesRoot}/${original.id}`, {
             headers,
-            data: { name, enabled, events, target_ids },
+            data: { name, enabled, inputs: writable(inputs), target_ids },
           })
         ).status(),
         200,

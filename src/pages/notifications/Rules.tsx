@@ -8,7 +8,8 @@ import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
-import { eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
+import { writeUncertain } from '@/api/notificationRules'
+import { sourceName, needsSplitRule, eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { small, Status } from './shared'
 
@@ -23,21 +24,47 @@ function FlowLabels({ items }: { items: { id: string; label: string }[] }) {
   ))
 }
 
+export function RetiredInputs({ rule, context = 'summary' }: {
+  rule: Rule
+  context?: 'summary' | 'editor' | 'removal'
+}) {
+  const t = useI18n().t
+  if (!rule.retired.length) return null
+  return (
+    <aside className="space-y-1 rounded-sm border-l-2 border-amber-500 bg-amber-500/5 px-2.5 py-2 text-xs leading-relaxed text-foreground [overflow-wrap:anywhere]">
+      {rule.retired.map(e => <p key={eventKey(e)}>
+        {t('notifications.retired')} · {e.sourceId ?? t('notifications.noAddress')} · {sourceName(e.source)} · {eventName(e, t)}
+      </p>)}
+      {context === 'summary' && (
+        <p className="text-muted-foreground">{t(rule.active.length ? 'notifications.onlyActive' : 'notifications.cannotEnable')}</p>
+      )}
+      {context === 'editor' && <p className="text-muted-foreground">{t('notifications.retiredReadOnly')}</p>}
+    </aside>
+  )
+}
+
 export function RuleFlow({ rule, targets, sources }: { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
   const t = useI18n().t
   return (
-    <p className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
-      <span className="sr-only">{t('notifications.any')}{' '}</span>
-      <FlowLabels items={rule.events.map((event) => ({
-        id: eventKey(event),
-        label: [eventScope(event, sources, t), eventName(event, t)].filter(Boolean).join(' · '),
-      }))} />
-      <ArrowRight aria-hidden className="mx-1.5 inline size-3.5 align-text-bottom" />
-      <span className="sr-only">{t('notifications.all', { n: rule.targetIds.length })}{' '}</span>
-      <span className="text-foreground">
-        <FlowLabels items={rule.targetIds.map((id) => ({ id, label: targets.find((target) => target.id === id)?.name ?? id }))} />
-      </span>
-    </p>
+    <div className="min-w-0 space-y-2 leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+      <p>
+        {rule.active.length ? (
+          <>
+            <span className="sr-only">{t('notifications.any')}{' '}</span>
+            <FlowLabels items={rule.active.map((event) => ({
+              id: eventKey(event),
+              label: [eventScope(event, sources, t), eventName(event, t)].filter(Boolean).join(' · '),
+            }))} />
+            <ArrowRight aria-hidden className="mx-1.5 inline size-3.5 align-text-bottom" />
+            <span className="sr-only">{t('notifications.all', { n: rule.targetIds.length })}{' '}</span>
+          </>
+        ) : t('notifications.noActive')}
+        <span className="text-foreground">
+          <FlowLabels items={rule.targetIds.map((id) => ({ id, label: targets.find((target) => target.id === id)?.name ?? id }))} />
+        </span>
+      </p>
+      <RetiredInputs rule={rule} />
+    </div>
   )
 }
 function RuleCard({
@@ -47,52 +74,56 @@ function RuleCard({
   edit,
   history,
   toggle,
+  safe,
   stale,
   onDelete,
 }: RuleActions & { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
   const { t, locale } = useI18n()
   const flash = useFlash()
   const [busy, working] = useState(false)
+  const selected = targets.filter(x => rule.targetIds.includes(x.id))
+  const canEnable = rule.active.length > 0 && selected.length === rule.targetIds.length &&
+    selected.every(x => x.ready) && !needsSplitRule(rule.active, selected)
   async function change() {
     working(true)
     try {
       await toggle(rule)
     } catch (e) {
-      flash.error(e instanceof LegacyPublicationError ? t(e.messageKey) : notifyErrorCode(e))
+      flash.error(e instanceof LegacyPublicationError ? t(e.messageKey) : writeUncertain(e) ? t('notifications.unknownWrite') : notifyErrorCode(e))
     } finally {
       working(false)
     }
   }
   return (
-    <article aria-label={rule.name} className={`${ruleColumns} grid grid-cols-[minmax(0,1fr)_auto] @max-[17rem]:grid-cols-1 items-start gap-x-4 gap-y-2 px-2 py-3`}>
+    <article aria-label={rule.name} className={`${ruleColumns} grid grid-cols-[minmax(0,1fr)_auto] @max-[24rem]:grid-cols-1 items-start gap-x-4 gap-y-3 px-2 py-3`}>
       <div className="col-span-full min-w-0 space-y-1 @min-[40rem]:col-span-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h2 className="m-0 min-w-0 text-sm [overflow-wrap:anywhere]">{rule.name}</h2>
           <Status value={rule.enabled ? 'enabled' : 'disabled'} />
         </div>
-        <RuleFlow rule={rule} targets={targets} sources={sources} />
+        {safe(rule) ? <RuleFlow rule={rule} targets={targets} sources={sources} /> : <p>{t('notifications.scopeUnknown')}</p>}
       </div>
-      <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 @min-[24rem]:flex-col @min-[24rem]:items-start">
         <span className="block text-xs text-muted-foreground @min-[40rem]:sr-only">{t('notifications.latestDelivery')}</span>
         <Status value={rule.latest?.state ?? 'idle'} />
         {rule.latest && (
-          <p className={`${small} text-pretty`}>
+          <p className={`${small} flex flex-wrap gap-x-2 @min-[24rem]:flex-col`}>
             {t('notifications.successCount', { n: rule.latest.succeeded, total: rule.latest.total })}
             <time className="block" dateTime={rule.latest.at}>{formatDateTime(rule.latest.at, locale)}</time>
           </p>
         )}
       </div>
-      <div>
+      <div className="flex flex-wrap items-center gap-y-1 @min-[24rem]:flex-col @min-[24rem]:items-start">
         <Button size="sm" variant="ghost" onClick={(event) => history(rule, event.currentTarget)}>
           {t('notifications.history')} ›
         </Button>
-        <div className="flex items-center gap-1 @min-[40rem]:pl-2">
+        <div className="flex flex-wrap items-center gap-1 pl-2">
           <button
             type="button"
             role="switch"
             aria-checked={rule.enabled}
             aria-label={`${t(rule.enabled ? 'notifications.disable' : 'notifications.enable')} · ${rule.name}`}
-            disabled={stale || busy}
+            disabled={stale || busy || (!rule.enabled && !canEnable)}
             onClick={() => void change()}
             className={`relative h-5 w-9 shrink-0 rounded-full border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 ${rule.enabled ? 'bg-primary' : 'bg-muted-foreground'}`}
           >
@@ -103,7 +134,8 @@ function RuleCard({
           <Button
             size="sm"
             variant="ghost"
-            disabled={stale}
+            disabled={stale || busy}
+            className="focus-visible:outline-solid"
             title={t('notifications.edit')}
             aria-label={`${t('notifications.edit')} · ${rule.name}`}
             onClick={(e) => edit(rule, e.currentTarget)}
@@ -117,6 +149,7 @@ function RuleCard({
   )
 }
 interface RuleActions {
+  safe: (rule: Rule) => boolean
   edit: (rule: Rule, opener: HTMLElement) => void
   history: (rule: Rule, opener: HTMLElement) => void
   toggle: (rule: Rule) => Promise<void>
@@ -135,7 +168,7 @@ export function Rules({ rules, targets, sources, ...actions }: RuleActions & { r
         (state === 'all' || r.enabled === (state === 'enabled')) &&
         [
           r.name,
-          ...r.events.flatMap((e) => [e.source, e.type, eventScope(e, sources, t), eventName(e, t)]),
+          ...[...r.active, ...r.retired].flatMap((e) => [e.sourceId ?? '', e.source, e.type, eventScope(e, sources, t), eventName(e, t)]),
           ...r.targetIds.map((id) => targets.find((x) => x.id === id)?.name ?? id),
         ].some((s) => s.toLowerCase().includes(q)),
     )
@@ -188,7 +221,7 @@ export function Rules({ rules, targets, sources, ...actions }: RuleActions & { r
             <span>{t('notifications.ruleActions')}</span>
           </div>
           {rows.map((r) => (
-            <RuleCard key={r.id} rule={r} targets={targets} sources={sources} {...actions} />
+            <RuleCard key={r.id} rule={r} targets={targets} sources={sources} {...actions} stale={actions.stale || !actions.safe(r)} />
           ))}
         </div>
       ) : (
