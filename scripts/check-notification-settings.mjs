@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
+import management from './notification-integration/management.json' with { type: 'json' }
 import { checkAgentNotifications } from './check-agent-notifications.mjs'
 
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
@@ -533,6 +534,59 @@ try {
   const replaced = rules.find(r => r.id === 'legacy')
   assert.deepEqual(replaced.inputs, [{ source_id: inbound[0].id, type: gitea[0].type }])
   assert.equal(replaced.enabled, false)
+  // A mixed rule must not lose its explicit selection when the legacy input
+  // references the same type. PATCH must not perform a full replacement.
+  const mixed = {
+    id: 'mixed', name: '混合通知', enabled: true, target_ids: ['a', 'w'],
+    inputs: [{ source_id: null, type: gitea[1].type }, { source_id: inbound[0].id, type: gitea[1].type },
+      { source_id: null, type: 'document.created' }],
+  }
+  rules.push(mixed)
+  await page.reload()
+  const mixedRow = page.getByRole('article', { name: mixed.name })
+  const toggle = mixedRow.getByRole('switch')
+  for (const enabled of [false, true]) {
+    const request = page.waitForRequest(r => r.method() === 'PATCH' && r.url().endsWith('/rules/mixed'))
+    await toggle.click()
+    assert.deepEqual((await request).postDataJSON(), { enabled })
+    await mixedRow.getByRole('switch', { checked: enabled }).waitFor()
+    await mixedRow.getByText(/旧输入已停用/).waitFor()
+    assert.equal(mixed.inputs.length, 3)
+  }
+  await button('编辑规则 · 混合通知').click()
+  assert(await workflowChoice(sources[0], gitea[1].zh).isChecked())
+  assert(await scope(/文档创建/).isChecked())
+  assert.equal(await scope(sources[1]).isChecked(), false)
+  await name.fill('混合通知改名')
+  const before = ruleWrites
+  await button('保存规则', dialog).click()
+  await button('返回编辑').click()
+  assert.equal(ruleWrites, before)
+  assert.equal(await name.inputValue(), '混合通知改名')
+  await button('保存规则', dialog).click()
+  await shot('mixed-confirm')
+  const rulesUrl = '**/api/v1/notifications/rules'
+  await page.route(rulesUrl, route => route.fulfill({ status: 503, json: management.errors.unavailable }), { times: 1 })
+  await button('确认移除并保存').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await main.getByText(/已保存，回读失败/).waitFor()
+  assert(await create.isDisabled())
+  await main.getByRole('alert').getByRole('button').click()
+  await button('编辑规则 · 混合通知改名').click()
+  assert.equal(await dialog.getByText(/旧输入已停用/).count(), 0)
+  assert(await target.isChecked())
+  assert(await scope(/工单系统/).isChecked())
+  await page.keyboard.press('Escape')
+  assert.deepEqual(mixed.inputs, management.replaceMixed.inputs.map(i => i.source_id ? { ...i, source_id: inbound[0].id } : i))
+  assert.equal(ruleWrites, before + 1)
+  await create.click()
+  await scope(sources[1]).check()
+  page.once('dialog', d => d.dismiss())
+  await page.keyboard.press('Escape')
+  assert(await scope(sources[1]).isChecked())
+  page.once('dialog', d => d.accept())
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
   await checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot, source: inbound[0] })
 
   await page.reload()

@@ -98,7 +98,7 @@ export function RuleEditor({
   const [error, setError] = useState('')
   // A ready binding need not have a bus target yet. Resolve only the bindings the user saves.
   const bots = useResource(feishuNotify.listBots)
-  const candidates = (bots.data?.bots ?? [])
+  const candidates = (bots.error ? [] : bots.data?.bots ?? [])
     .filter(
       (b) =>
         b.state === 'ready' &&
@@ -127,8 +127,16 @@ export function RuleEditor({
   const validInputs = draft.events.every(e => options.some(o => eventKey(e) === eventKey(o)))
   const complete = inputsReady && validInputs && draft.targetIds.length > 0 && !split && !unavailable
   const pureOld = rule && !rule.active.length
-  const groups = new Map<string, Selection[]>()
-  const missingName = sources.find(s => options.some(e => e.sourceId === s.id && eventScopeKey(e) === missingEvents))
+  const groups = new Map<string, { label: string; events: Selection[] }>()
+  for (const option of options) {
+    const key = eventScopeKey(option)
+    const group = groups.get(key)
+    if (group) group.events.push(option)
+    else {
+      const source = sources.find(s => s.id === option.sourceId)
+      groups.set(key, { label: source ? inboundSourceName(source, sources) : 'PMO', events: [option] })
+    }
+  }
   const busyReading = refreshing || bots.loading
 
   async function submit(confirmed = false) {
@@ -179,12 +187,6 @@ export function RuleEditor({
       inFlight.current = false
       setBusy(false)
     }
-  }
-  for (const option of options) {
-    const key = eventScopeKey(option)
-    const group = groups.get(key)
-    if (group) group.push(option)
-    else groups.set(key, [option])
   }
   const choices = [
     ...available,
@@ -281,9 +283,7 @@ export function RuleEditor({
               hint={t('notifications.sourcesHint')}
               error={checked && !scopes.length ? t('notifications.requiredSources') : undefined}
             >
-              {[...groups].map(([key, [event] /* scope identity only */]) => {
-                const source = sources.find((s) => s.id === event.sourceId)
-                return (
+              {[...groups].map(([key, group]) => (
                   <label key={key} className="flex items-center gap-2 py-1">
                     <input type="checkbox" checked={scopes.includes(key)} onChange={(v) => {
                       if (v.target.checked) setScopes([...scopes, key])
@@ -292,10 +292,9 @@ export function RuleEditor({
                         set({ ...draft, events: draft.events.filter((e) => eventScopeKey(e) !== key) })
                       }
                     }} />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{source ? inboundSourceName(source, sources) : eventScope(event, sources, t)}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{group.label}</span>
                   </label>
-                )
-              })}
+              ))}
               {!sources.length && events.some((e) => e.source === giteaSource) && (
                 <p className={small}>{t('notifications.noSourcesRuleHint')}</p>
               )}
@@ -306,14 +305,14 @@ export function RuleEditor({
               title={t('notifications.chooseInputs')}
               count={selected.length}
               hint={t('notifications.inputsHint')}
-              error={checked && missingEvents ? (missingName ? inboundSourceName(missingName, sources) : 'PMO') + ' · ' + t('notifications.requiredInputs') : undefined}
+              error={checked && missingEvents ? groups.get(missingEvents)?.label + ' · ' + t('notifications.requiredInputs') : undefined}
             >
               {[...groups].filter(([key]) => scopes.includes(key)).map(([key, group]) => (
                 <fieldset key={key} data-scope={key} className="min-w-0 rounded-md border border-border px-2 pb-1">
                   <legend className="max-w-full px-1 text-xs font-medium [overflow-wrap:anywhere]">
-                    {sources.filter(s => group.some(e => e.sourceId === s.id)).map(s => inboundSourceName(s, sources)).join('') || 'PMO'}
+                    {group.label}
                   </legend>
-                  {group.map((e) => (
+                  {group.events.map((e) => (
                     <label key={eventKey(e)} title={e.type} className="flex items-start gap-2 py-1.5">
                       <input
                         type="checkbox"
@@ -381,7 +380,7 @@ export function RuleEditor({
           </div>
           <div className="rounded-md border border-primary/25 bg-primary/5 p-3" aria-live="polite">
             {t('notifications.rulePreview')}
-            {draft.events.length && validInputs ? preview(draft) : '—'}
+            {ready && validInputs && draft.events.length > 0 && !split && !unavailable ? preview(draft) : '—'}
           </div>
         </fieldset>
       </form>

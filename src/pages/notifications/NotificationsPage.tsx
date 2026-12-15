@@ -89,7 +89,8 @@ export function NotificationsPage() {
   }
   const unverified = (saved === 'rule' && (rules.error || targets.error)) ||
     (saved === 'source' && sources.error)
-  const scopeWarning = (readable && (!catalogReady || rules.data?.some(r => !safe(r)))) || rules.error === 'unsupported_rule_format'
+  const invalidRules = ['unsupported_rule_format', 'invalid_fields', 'invalid_event_identity'].includes(rules.error)
+  const scopeWarning = (readable && (!catalogReady || rules.data?.some(r => !safe(r)))) || invalidRules
   const original = editor && editor !== 'new' ? editor : undefined
   const current = original && rules.data?.find(r => r.id === original.id)
   const changed = !!original && (!current || ruleSnapshot(original) !== ruleSnapshot(current))
@@ -179,17 +180,17 @@ export function NotificationsPage() {
         // Keep toolbar state mounted while viewing a rule's history.
         <div hidden={!!history} className="space-y-3">
           {scopeWarning && <p role="alert">{t('notifications.scopeUnknown')} <Button onClick={reloadAll}>{t('notifications.retryRead')}</Button></p>}
-          <ReadState state={rules} />
+          {!invalidRules && <ReadState state={rules} />}
           {targets.error && <ReadState state={targets} />}
           {events.error && <ReadState state={events} />}
           <ReadState state={sources} />
-          {rules.data && (
+          {!invalidRules && rules.data && (
             <Rules
               rules={rules.data}
               targets={targets.data ?? []}
               sources={sources.data ?? []}
               stale={!catalogReady || rules.loading || !!rules.error}
-              safe={safe}
+              safe={r => catalogReady && safe(r)}
               edit={open}
               onDelete={setDeletion}
               history={(rule, trigger) => {
@@ -215,7 +216,7 @@ export function NotificationsPage() {
         <>
           <ReadState state={sources} />
           <Sources
-            catalog={catalog}
+            catalog={sources.loading || sources.error ? undefined : catalog}
             retry={reloadAll}
             sources={sources.data}
             ready={!!sources.data && !sources.error && !sources.loading}

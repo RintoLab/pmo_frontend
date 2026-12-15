@@ -134,7 +134,7 @@ export const notificationRules = {
   },
   async createSource(name: string) {
     const created = decodeSource(await write('/inbound-webhooks', 'POST', { name }))
-    if (created.name !== name) throw malformed('invalid_ack')
+    if (created.name !== name || !created.url || !created.events) throw malformed('invalid_ack')
     return created
   },
   async events(signal: AbortSignal) {

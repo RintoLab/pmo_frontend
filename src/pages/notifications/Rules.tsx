@@ -9,7 +9,7 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { writeUncertain } from '@/api/notificationRules'
-import { needsSplitRule, eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
+import { sourceName, needsSplitRule, eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { small, Status } from './shared'
 
@@ -30,7 +30,7 @@ export function RetiredInputs({ rule }: { rule: Rule }) {
   return (
     <aside className="space-y-1 border-l-2 border-amber-500 pl-2 text-xs [overflow-wrap:anywhere]">
       {rule.retired.map(e => <p key={eventKey(e)}>
-        {t('notifications.retired')} · {e.sourceId ?? t('notifications.noAddress')} · {eventScope(e, [], t)} · {eventName(e, t)}
+        {t('notifications.retired')} · {e.sourceId ?? t('notifications.noAddress')} · {sourceName(e.source)} · {eventName(e, t)}
       </p>)}
       <p>{t(rule.active.length ? 'notifications.onlyActive' : 'notifications.cannotEnable')}</p>
     </aside>
@@ -66,6 +66,7 @@ function RuleCard({
   edit,
   history,
   toggle,
+  safe,
   stale,
   onDelete,
 }: RuleActions & { rule: Rule; targets: Target[]; sources: InboundSource[] }) {
@@ -92,7 +93,7 @@ function RuleCard({
           <h2 className="m-0 min-w-0 text-sm [overflow-wrap:anywhere]">{rule.name}</h2>
           <Status value={rule.enabled ? 'enabled' : 'disabled'} />
         </div>
-        <RuleFlow rule={rule} targets={targets} sources={sources} />
+        {safe(rule) ? <RuleFlow rule={rule} targets={targets} sources={sources} /> : <p>{t('notifications.scopeUnknown')}</p>}
       </div>
       <div className="space-y-1">
         <span className="block text-xs text-muted-foreground @min-[40rem]:sr-only">{t('notifications.latestDelivery')}</span>
