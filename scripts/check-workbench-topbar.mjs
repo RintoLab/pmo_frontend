@@ -38,6 +38,10 @@ try {
   const writes = []
   const requirementWrites = []
   let createdPrototype
+  let listGate
+  let precedingPrototypes = []
+  let prototypeWrites = 0
+  let previewGrants = 0
   let createdDocument
   page.on('pageerror', error => errors.push(error.message))
   await page.routeWebSocket('**/socket/**', () => {})
@@ -45,6 +49,7 @@ try {
     const url = new URL(route.request().url())
     if (url.href === previewUrl) return route.fulfill({ contentType: 'text/html', body: '<h2>Mobile sign-in</h2><label>Phone number <input type="tel"></label> <button>Get code</button>' })
     if (url.origin !== origin) return route.abort()
+    if (route.request().method() === 'POST' && /\/prototypes(?:\/[^/]+\/files)?$/.test(url.pathname)) prototypeWrites++
     const send = (json, status = 200) => route.fulfill({ json, status })
     switch (url.pathname) {
       case '/config.json': return send({ resourceLinkAllowedHosts: [] })
@@ -81,14 +86,25 @@ try {
         return send({ data: createdDocument }, 201)
       }
       case '/api/v1/worksets/quarter/prototypes': {
-        if (route.request().method() === 'GET') return send({ data: [prototype, createdPrototype].filter(Boolean) })
+        if (route.request().method() === 'GET') {
+          if (listGate) await listGate
+          return send({ data: [...precedingPrototypes, prototype, createdPrototype].filter(Boolean) })
+        }
         assert.equal(route.request().method(), 'POST')
         const { title, entry_path } = route.request().postDataJSON()
         createdPrototype = { ...prototype, id: 'new-demo', title, entry_path }
         return send({ data: createdPrototype }, 201)
       }
+      case '/api/v1/worksets/quarter/prototypes/demo/files': {
+        const [file] = route.request().postDataJSON().files
+        prototype.file_count++
+        prototype.ready = file.path === prototype.entry_path
+        return send({ data: prototype })
+      }
       case '/api/v1/worksets/quarter/prototypes/demo/preview':
-      case '/api/v1/worksets/quarter/prototypes/new-demo/preview': return send({ data: { url: previewUrl } })
+      case '/api/v1/worksets/quarter/prototypes/new-demo/preview':
+        previewGrants++
+        return send({ data: { url: previewUrl } })
       default: return url.pathname.startsWith('/api/v1/') ? send({ data: [] }) : route.continue()
     }
   })
@@ -307,7 +323,66 @@ try {
   await expectSelection(prototypeLink, prototype.title)
   assert.ok(await directoryNode.evaluate(el => el.isConnected), 'Switching within the same book must not replace the directory')
   await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  const refresh = directory.getByRole('button', { name: 'Refresh preview: SMS login prototype' })
+  await prototypeLink.focus()
+  await page.keyboard.press('Tab')
+  await refresh.and(page.locator(':focus')).waitFor()
+  const hint = page.getByRole('tooltip')
+  await hint.getByText(/Temporary changes may be lost/).waitFor()
+  assert.equal(await hint.getAttribute('data-state'), 'open')
+  assert.equal(await refresh.evaluate(el => getComputedStyle(el).outlineStyle), 'solid')
+  const scroll = await menu.evaluate(el => el.scrollTop)
+  await refresh.press('Space')
+  await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  assert.equal(await menu.evaluate(el => el.scrollTop), scroll)
+  await refresh.and(page.locator(':focus')).waitFor()
+  // Use the live shell, not a standalone panel: all four edges must follow the workspace.
+  const embedded = reader.locator('iframe')
+  const originalFrame = await embedded.elementHandle()
+  const checkEdges = async () => {
+    const workspace = await bounds(reader)
+    assert.deepEqual(await bounds(embedded), workspace)
+    assert.equal(workspace.y, (await bounds(topbar)).height)
+    assert.equal(workspace.y + workspace.height, (await bounds(footer)).y)
+    assert.ok(await originalFrame.evaluate(el => el.isConnected))
+  }
+  await checkEdges()
   await shot('rinto-199-desktop-prototype')
+  await toggle.click()
+  await menu.waitFor({ state: 'hidden' })
+  await checkEdges()
+  await toggle.click()
+  const actions = directory.getByRole('button', { name: 'Prototype actions' })
+  const touchTarget = async locator => {
+    const { width, height } = await bounds(locator)
+    assert.ok(width >= 44 && height >= 44, `${locator} has a ${width}×${height} touch target`)
+  }
+  for (const [width, height] of [[1280, 800], [900, 672], [641, 480], [640, 560], [390, 780], [320, 510], [740, 344]]) {
+    await page.setViewportSize({ width, height })
+    const narrow = width <= 640
+    await menu.waitFor({ state: narrow ? 'hidden' : 'visible' })
+    await checkEdges()
+    if (narrow) {
+      await touchTarget(parentWorkset)
+      const bookLink = await bounds(parentWorkset)
+      assert.ok(bookLink.x >= 0 && bookLink.x + bookLink.width <= width, 'The book remains reachable from the path')
+      await toggle.click()
+      for (const control of [prototypeLink, refresh, actions]) await touchTarget(control)
+    }
+    await actions.press('Enter')
+    const popup = page.getByRole('menu')
+    await popup.waitFor()
+    await popup.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)))
+    const box = await bounds(popup)
+    assert.ok(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height)
+    if (narrow) for (const item of await popup.getByRole('menuitem').all()) await touchTarget(item)
+    await page.keyboard.press('Escape')
+    await actions.and(page.locator(':focus')).waitFor()
+    if (narrow) await toggle.click()
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await parentWorkset.click()
+  await reader.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
   await listCrumb.click()
   assert.equal(await search.inputValue(), 'Quarterly')
 
@@ -375,7 +450,17 @@ try {
 
   // Successful directory creation must focus new content, not the hidden mobile trigger.
   const createDialog = page.getByRole('dialog')
-  await newPrototype.press('Enter')
+  await refresh.press('Enter')
+  await menu.waitFor({ state: 'hidden' })
+  await toggle.and(page.locator(':focus')).waitFor()
+  await toggle.press('Enter')
+  await actions.press('Enter')
+  await page.getByRole('menuitem', { name: /Add files to .*SMS login prototype/ }).press('Enter')
+  await createDialog.waitFor()
+  await page.keyboard.press('Escape')
+  await actions.and(page.locator(':focus')).waitFor()
+  await actions.press('Enter')
+  await page.getByRole('menuitem', { name: 'New prototype' }).press('Enter')
   await createDialog.getByLabel('Prototype title').fill('Second prototype')
   await createDialog.locator('input[type=file]').setInputFiles({ name: 'index.html', mimeType: 'text/html', buffer: Buffer.from('<h2>Mobile sign-in</h2>') })
   await createDialog.getByRole('button', { name: 'Save', exact: true }).press('Enter')
@@ -391,6 +476,175 @@ try {
   await menu.waitFor({ state: 'hidden' })
   await reader.getByRole('heading', { name: 'Second document', exact: true }).and(page.locator(':focus')).waitFor()
   await shot('rinto-199-mobile-created-document-focus')
+
+  // Crossing into desktop mode must reveal even a row taller than the panel.
+  const deepLink = `${origin}/worksets/quarter/prototypes/demo`
+  const shortTitle = prototype.title
+  prototype.title = 'A'.repeat(250)
+  await page.goto(deepLink)
+  await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  await page.setViewportSize({ width: 740, height: 344 })
+  await menu.waitFor()
+  const rowRefresh = directory.getByRole('button', { name: /^Refresh preview:/ })
+  const panelBox = await bounds(menu)
+  const buttonBox = await bounds(rowRefresh)
+  assert.ok(buttonBox.y >= panelBox.y && buttonBox.y + buttonBox.height <= panelBox.y + panelBox.height)
+  const initialScroll = await menu.evaluate(el => el.scrollTop)
+  await rowRefresh.press('Enter')
+  await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  assert.equal(await menu.evaluate(el => el.scrollTop), initialScroll)
+  prototype.title = shortTitle
+
+  // A delayed directory can replace the original upload trigger before Esc.
+  await page.setViewportSize({ width: 641, height: 480 })
+  let releaseList
+  listGate = new Promise(resolve => { releaseList = resolve })
+  await page.goto(deepLink)
+  await newPrototype.press('Enter')
+  await createDialog.waitFor()
+  releaseList()
+  listGate = null
+  await reader.locator('iframe').waitFor()
+  await page.keyboard.press('Escape')
+  await actions.and(page.locator(':focus')).waitFor()
+  // Crossing into drawer mode hides even a still-connected menu trigger.
+  await actions.press('Enter')
+  await page.getByRole('menuitem', { name: /Add files to .*SMS login prototype/ }).press('Enter')
+  await createDialog.waitFor()
+  const beforeCancel = previewGrants
+  await page.setViewportSize({ width: 640, height: 560 })
+  await page.keyboard.press('Escape')
+  await toggle.and(page.locator(':focus')).waitFor()
+  assert.equal(previewGrants, beforeCancel)
+
+  // Use only real keys: locator actions could scroll an offscreen focus target
+  // into view, hiding a broken handoff from the dialog to the menu.
+  const tabTo = async locator => {
+    await locator.waitFor()
+    for (let i = 0; i < 50; i++) {
+      if (await locator.evaluate(el => el === document.activeElement)) return
+      await page.keyboard.press('Tab')
+    }
+    assert.fail(`Could not tab to ${locator}`)
+  }
+  const inside = (box, clip, margin = 0) => {
+    assert.ok(box.x - margin >= clip.x && box.y - margin >= clip.y &&
+      box.x + box.width + margin <= clip.x + clip.width && box.y + box.height + margin <= clip.y + clip.height,
+      JSON.stringify({ box, clip, margin }))
+  }
+  const cancelAndCheckMenu = async name => {
+    const viewport = { x: 0, y: 0, ...page.viewportSize() }
+    const before = [previewGrants, prototypeWrites]
+    await page.keyboard.press('Escape')
+    await createDialog.waitFor({ state: 'hidden' })
+    await actions.and(page.locator(':focus-visible')).waitFor()
+    const ring = await actions.evaluate(el => {
+      const style = getComputedStyle(el)
+      return style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+    })
+    assert.ok(ring > 0)
+    inside(await bounds(actions), await bounds(menu), ring)
+    inside(await bounds(actions), viewport, ring)
+    await shot(`${name}-focus`)
+    await page.keyboard.press('Enter')
+    const popup = page.getByRole('menu')
+    await popup.getByRole('menuitem', { name: 'New prototype' }).and(page.locator(':focus')).waitFor()
+    await popup.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)))
+    inside(await bounds(popup), viewport)
+    await page.keyboard.press('ArrowDown')
+    const active = popup.getByRole('menuitem', { name: /Add files to/ }).and(page.locator(':focus'))
+    await active.waitFor()
+    inside(await bounds(active), await bounds(popup))
+    assert(await active.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+    }))
+    await shot(`${name}-menu`)
+    await page.keyboard.press('Escape')
+    await actions.and(page.locator(':focus-visible')).waitFor()
+    inside(await bounds(actions), await bounds(menu), ring)
+    assert.deepEqual([previewGrants, prototypeWrites], before)
+  }
+  const originalDocuments = workset.documents
+  workset.documents = [worksetDocument]
+  precedingPrototypes = Array.from({ length: 25 }, (_, i) => ({ ...prototype, id: `draft-${i}`, title: `Draft ${i}` }))
+  for (const [width, height] of [[641, 480], [390, 780], [740, 344]]) {
+    await page.setViewportSize({ width, height })
+    listGate = new Promise(resolve => { releaseList = resolve })
+    await page.goto(deepLink)
+    if (width <= 640) {
+      await tabTo(toggle)
+      await page.keyboard.press('Enter')
+    }
+    await tabTo(newPrototype)
+    await page.keyboard.press('Enter')
+    await createDialog.waitFor()
+    releaseList()
+    listGate = null
+    await reader.locator('iframe').waitFor()
+    await cancelAndCheckMenu(`rinto-293-replaced-${width}`)
+  }
+  precedingPrototypes = []
+  workset.documents = Array.from({ length: 14 }, (_, i) => ({ ...worksetDocument, id: `note-${i}`, title: `Note ${i}` }))
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(deepLink)
+  await reader.locator('iframe').waitFor()
+  await tabTo(actions)
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'New prototype' }).and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await createDialog.waitFor()
+  await page.setViewportSize({ width: 740, height: 344 })
+  await cancelAndCheckMenu('rinto-293-resized')
+  workset.documents = originalDocuments
+
+  // Navigating away with the dialog open must not focus a replacement
+  // directory button on the previous page.
+  await page.goto(`${origin}/worksets/quarter/documents/notes`)
+  await tabTo(prototypeLink)
+  await page.keyboard.press('Enter')
+  await reader.locator('iframe').waitFor()
+  await page.keyboard.press('Shift+Tab')
+  await actions.and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'New prototype' }).and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Enter')
+  await createDialog.waitFor()
+  await page.goBack()
+  await createDialog.waitFor({ state: 'hidden' })
+  await reader.getByRole('heading', { name: documentTitle }).waitFor()
+  assert.equal(await actions.count(), 0)
+  assert.equal(await newPrototype.and(page.locator(':focus')).count(), 0)
+  assert.equal(await toggle.and(page.locator(':focus')).count(), 0)
+
+  // Repair in place: while incomplete return to the button; when it goes
+  // away, the very next Tab from the focused title must enter the preview.
+  for (const [width, height] of [[1280, 800], [390, 780]]) {
+    prototype.ready = false
+    await page.setViewportSize({ width, height })
+    await page.goto(deepLink)
+    const repair = reader.getByRole('button', { name: 'Add files', exact: true })
+    await repair.waitFor()
+    const beforeRepair = previewGrants
+    for (const name of ['extra.css', 'index.html']) {
+      await repair.press('Enter')
+      await createDialog.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('fixture') })
+      await createDialog.getByRole('button', { name: 'Save', exact: true }).press('Enter')
+      await createDialog.waitFor({ state: 'hidden' })
+      if (name !== 'index.html') {
+        await repair.and(page.locator(':focus-visible')).waitFor()
+        assert.equal(await repair.evaluate(el => getComputedStyle(el).outlineStyle), 'solid')
+        assert.equal(previewGrants, beforeRepair)
+      }
+    }
+    const phone = reader.frameLocator('iframe').getByRole('textbox', { name: 'Phone number' })
+    await phone.waitFor()
+    await reader.getByRole('heading', { name: prototype.title }).and(page.locator(':focus')).waitFor()
+    await page.keyboard.press('Tab')
+    assert(await phone.evaluate(el => document.activeElement === el))
+    assert.equal(previewGrants, beforeRepair + 1)
+  }
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(`${origin}/?q=Fixture&status=backlog`)

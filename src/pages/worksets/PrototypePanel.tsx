@@ -1,41 +1,30 @@
-import { useState, type RefCallback } from 'react'
-import { PrototypeUpload } from './PrototypeUpload'
+import type { RefCallback } from 'react'
 import type { PrototypeSummary } from '@/api/worksetPrototypes'
-import { grantPreview } from '@/api/worksetPrototypes'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
-import { isolatedGrant } from './prototypeBundle'
+import type { usePrototypePreview } from './usePrototypePreview'
 
-function Preview({ book, prototype }: { book: string; prototype: PrototypeSummary }) {
-  const t = useT()
-  const grant = useAsync(async signal => {
-    const { data } = await grantPreview(book, prototype.id, signal)
-    const url = isolatedGrant(data.url, new URL(window.location.href))
-    if (!url) throw new Error(t('prototypes.unsafeGrant'))
-    return url
-  }, [book, prototype.id])
-  return <>
-    {grant.status === 'success' ? <iframe className="h-[68vh] w-full rounded-md border border-border bg-white" title={prototype.title}
-      sandbox="allow-scripts" referrerPolicy="no-referrer" src={grant.data} />
-      : grant.error ? <Alert variant="error">{grant.error.summary}</Alert> : <Spinner />}
-    <Button disabled={grant.status === 'loading'} onClick={() => void grant.reload()}>{t('prototypes.reopen')}</Button>
-  </>
-}
-
-export function PrototypePanel({ book, prototype, archived, headingRef, onAppended, onClose }: {
-  book: string; prototype: PrototypeSummary; archived: boolean; headingRef?: RefCallback<HTMLHeadingElement>; onAppended: () => void; onClose: () => void
+export function PrototypePanel({ prototype, preview, headingRef, onAppend }: {
+  prototype: PrototypeSummary
+  preview: ReturnType<typeof usePrototypePreview>
+  headingRef?: RefCallback<HTMLHeadingElement>
+  onAppend?: (trigger: HTMLButtonElement) => void
 }) {
   const t = useT()
-  const [appending, setAppending] = useState(false)
-  return <section className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-border bg-card p-5 sm:p-6">
-    <header className="flex w-full flex-wrap items-center gap-2"><h1 ref={headingRef} tabIndex={-1} className="mr-auto min-w-0 wrap-anywhere text-xl font-semibold">{prototype.title}</h1>
-      {!archived && <Button onClick={() => setAppending(true)}>{t('prototypes.append')}</Button>}<Button onClick={onClose}>{t('prototypes.close')}</Button>
-    </header>
-    {prototype.ready ? <Preview key={prototype.file_count} book={book} prototype={prototype} /> :
-      <Alert>{t('prototypes.notReady', { path: prototype.entry_path })}</Alert>}
-    {appending && !archived && <PrototypeUpload book={book} saved={prototype} onClose={() => setAppending(false)} onSaved={() => { setAppending(false); onAppended() }} />}
+  return <section className="flex min-h-0 min-w-0 flex-1 flex-col has-[h1:focus]:outline-2 has-[h1:focus]:-outline-offset-2 has-[h1:focus]:outline-ring">
+    <h1 className="sr-only" ref={headingRef} tabIndex={-1}>{prototype.title}</h1>
+    {preview.url ? <iframe className="block min-h-0 w-full flex-1 border-0 bg-white" title={prototype.title}
+      sandbox="allow-scripts" referrerPolicy="no-referrer" src={preview.url} /> :
+      <div className="min-h-0 overflow-auto p-4 wrap-anywhere motion-reduce:[&_svg]:animate-none">
+        {!prototype.ready ? <Alert>
+          {t(onAppend ? 'prototypes.notReady' : 'prototypes.archivedMissing', { path: prototype.entry_path })}
+          {onAppend && <Button className="mt-3 block scroll-my-1 focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={event => onAppend(event.currentTarget)}>{t('prototypes.append')}</Button>}
+        </Alert> : preview.error ? <Alert variant="error">
+          {preview.error}
+          <Button className="mt-3 block focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={preview.refresh}>{t('common.retry')}</Button>
+        </Alert> : <Spinner label={t('prototypes.opening')} />}
+      </div>}
   </section>
 }

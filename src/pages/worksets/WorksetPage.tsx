@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
@@ -18,7 +18,9 @@ import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
-import { listPrototypes } from '@/api/worksetPrototypes'
+import { listPrototypes, type PrototypeSummary } from '@/api/worksetPrototypes'
+import { PreviewRefresh, PrototypeActions } from './PrototypeActions'
+import { usePrototypePreview } from './usePrototypePreview'
 import { PrototypePanel } from './PrototypePanel'
 import { PrototypeUpload } from './PrototypeUpload'
 import { WorksetDocumentPanel } from './WorksetDocumentPanel'
@@ -34,15 +36,19 @@ type CreateFocus = { fromKey: string; pathname: string }
 function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const { documentId, prototypeId } = useParams()
   const prototypes = useAsync(signal => listPrototypes(worksetId, signal), [worksetId])
-  const selected = prototypes.data?.find(item => item.id === prototypeId)
-  const [newPrototype, setNewPrototype] = useState(false)
+  const [upload, setUpload] = useState<{
+    path: string; trigger: HTMLButtonElement; target?: PrototypeSummary; inline: boolean
+  } | null>(null)
   const { t } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const navigate = useNavigate()
   const { key: locationKey, pathname, state: listState } = useLocation()
   const listBack = workbenchListReturn('/worksets', listState)
-  const query = useAsync(async (signal) => (await getWorkset(worksetId, signal)).data, [worksetId])
+  const query = useAsync(async signal => {
+    const { archived_at, ...book } = (await getWorkset(worksetId, signal)).data
+    return { ...book, archived: !!archived_at }
+  }, [worksetId])
   const [editing, setEditing] = useState(false)
   const [creating, setCreating] = useState(false)
   const [archiving, setArchiving] = useState(false)
@@ -50,11 +56,32 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
   const createDocumentButton = useRef<HTMLButtonElement>(null)
-  const createPrototypeButton = useRef<HTMLButtonElement>(null)
+  const prototypeTrigger = useRef<HTMLButtonElement>(null)
+  const currentRow = useRef<HTMLDivElement>(null)
+  const activePath = useRef<string | null>(null)
   const successfulCreate = useRef<CreateFocus | null>(null)
   const [createFocus, setCreateFocus] = useState<CreateFocus | null>(null)
   const readOnlyHint = useId()
   const workset = query.data
+  const selected = workset && prototypes.status === 'success' ? prototypes.data.find(item => item.id === prototypeId) : undefined
+  const preview = usePrototypePreview(worksetId, selected)
+
+  useLayoutEffect(() => {
+    activePath.current = pathname
+    return () => { activePath.current = null }
+  }, [pathname])
+
+  useEffect(() => {
+    if (upload && upload.path !== pathname) setUpload(null)
+  }, [upload, pathname])
+
+  useLayoutEffect(() => {
+    const row = currentRow.current
+    if (!workbench?.panelOpen || !row) return
+    row.scrollIntoView({ block: 'nearest' })
+    // When a wrapped title exceeds the directory height, reveal its refresh control.
+    row.querySelector('button')?.scrollIntoView({ block: 'nearest' })
+  }, [selected?.id, workbench?.panel, workbench?.panelOpen])
 
   useEffect(() => {
     if (createFocus && pathname !== createFocus.pathname && locationKey !== createFocus.fromKey) setCreateFocus(null)
@@ -73,21 +100,38 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     navigate({ pathname: target, search }, { state: listState })
   }
 
-  function onCreateCloseAutoFocus(event: Event, button: HTMLButtonElement | null) {
+  function onCreateCloseAutoFocus(event: Event, trigger: HTMLButtonElement | null, uploadPath?: string) {
+    // Radix releases focus after unmount. Do not refocus an old route when
+    // the user has already navigated away from an upload.
     const target = successfulCreate.current
-    if (target) {
-      // The new heading may mount before or after the dialog releases focus.
+    successfulCreate.current = null
+    if (uploadPath) {
       event.preventDefault()
-      successfulCreate.current = null
-      setCreateFocus(target)
-    } else if (button?.isConnected && button.getClientRects().length) {
-      event.preventDefault()
-      button.focus({ preventScroll: true })
+      if (activePath.current !== uploadPath && activePath.current !== target?.pathname) return
     }
+    if (target) {
+      // The new or repaired heading may mount before or after dialog teardown.
+      event.preventDefault()
+      setCreateFocus(target)
+      return
+    }
+    // A pending list read can replace the plus button with a menu trigger,
+    // or a breakpoint change can hide the entire directory.
+    for (const button of uploadPath ? [trigger, prototypeTrigger.current] : [trigger]) {
+      if (button?.isConnected && !button.disabled && button.getClientRects().length) {
+        event.preventDefault()
+        // The selected row may have scrolled the trigger out of the panel
+        // while the dialog was open. Reveal only the returning control.
+        if (uploadPath) button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+        button.focus({ preventScroll: true })
+        return
+      }
+    }
+    if (uploadPath) workbench?.focusPanelToggle()
   }
 
   async function toggleStatus() {
-    if (!workset || busy || workset.archived_at) return
+    if (!workset || busy || workset.archived) return
     setBusy(true)
     try {
       await updateWorkset(worksetId, { status: workset.status === 'completed' ? 'open' : 'completed' })
@@ -97,10 +141,15 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   }
 
   async function archive() {
+    if (!workset || busy) return
     setBusy(true)
     try {
-      if (workset?.archived_at) await restoreWorkset(worksetId)
-      else await archiveWorkset(worksetId)
+      const nextArchived = !workset.archived
+      if (nextArchived) await archiveWorkset(worksetId)
+      else await restoreWorkset(worksetId)
+      // DELETE returns 204. Cache the confirmed access state before reload,
+      // which retains the previous book while pending or on failure.
+      query.updateData(book => ({ ...book, archived: nextArchived }))
       setArchiving(false)
       await query.reload()
     } catch (err) {
@@ -119,14 +168,19 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const overviewPath = `/draft-books/${encodeURIComponent(worksetId)}`
   const worksetPath = `/worksets/${worksetId}`
   const currentDocument = workset.documents.find((document) => document.id === documentId)
-  const archived = !!workset.archived_at
+  const { archived } = workset
   const onOverview = !documentId && !prototypeId
   const directoryLink = 'workbench-filter border-s-2 font-medium aria-[current=page]:border-s-primary'
   const onDirectorySelect = (event: MouseEvent) => {
-    if (event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) workbench?.dismissMobilePanel()
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (event.currentTarget.getAttribute('aria-current') === 'page' && prototypeId) event.preventDefault()
+    workbench?.dismissMobilePanel()
+  }
+  function openUpload(trigger: HTMLButtonElement, target?: PrototypeSummary, inline = false) {
+    if (!archived) setUpload({ path: pathname, trigger, target, inline })
   }
 
-  return <div className="flex flex-col gap-5">
+  return <div className={prototypeId ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'flex flex-col gap-5'}>
     <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: listBack },
       { label: workset.title, to: overviewPath, state: listState },
@@ -142,11 +196,11 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         <code className="break-all text-xs text-muted-foreground">{workset.id}</code>
       </div>
       <div className="flex flex-wrap gap-2">
-        {!workset.archived_at ? <><Button variant={workset.status === 'open' ? 'primary' : 'secondary'} disabled={busy} onClick={() => void toggleStatus()}>{workset.status === 'completed' ? <RotateCcw className="size-4" /> : <Check className="size-4" />}{t(workset.status === 'completed' ? 'worksets.reopen' : 'worksets.complete')}</Button><Button disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button></> : null}
-        <Button disabled={busy} onClick={() => workset.archived_at ? void archive() : setArchiving(true)}>{workset.archived_at ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(workset.archived_at ? 'worksets.restore' : 'worksets.archive')}</Button>
+        {!archived ? <><Button variant={workset.status === 'open' ? 'primary' : 'secondary'} disabled={busy} onClick={() => void toggleStatus()}>{workset.status === 'completed' ? <RotateCcw className="size-4" /> : <Check className="size-4" />}{t(workset.status === 'completed' ? 'worksets.reopen' : 'worksets.complete')}</Button><Button disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button></> : null}
+        <Button disabled={busy} onClick={() => archived ? void archive() : setArchiving(true)}>{archived ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(archived ? 'worksets.restore' : 'worksets.archive')}</Button>
       </div>
     </header>}
-    {query.error ? <Alert variant="error">{query.error.summary}</Alert> : null}
+    {query.error && <Alert variant="error">{query.error.summary} <Button className="focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>}
     {archived ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
     <WorkbenchPanel>
       <nav aria-label={t('worksets.directory')} className="workset-context px-3 py-3">
@@ -167,29 +221,48 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         {workset.documents.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.noDocuments')}</p>}
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2">
           <h2 className="font-sans text-xs text-muted-foreground">{t('prototypes.title')}</h2>
-          <Button ref={createPrototypeButton} size="icon" variant="ghost" className="size-7 text-primary max-[640px]:size-11"
-            aria-label={t('prototypes.new')} title={t(archived ? 'worksets.creationDisabled' : 'prototypes.new')}
-            aria-describedby={archived ? readOnlyHint : undefined} disabled={archived}
-            onClick={() => setNewPrototype(true)}><Plus aria-hidden className="size-4" /></Button>
+          <PrototypeActions trigger={prototypeTrigger} selected={selected} readOnlyHint={archived ? readOnlyHint : undefined} onUpload={openUpload} />
         </div>
-        {prototypes.data?.map(item => <NavLink end key={item.id} to={`${worksetPath}/prototypes/${item.id}`} state={listState} className={directoryLink} onClick={onDirectorySelect}>
-          <AppWindow aria-hidden /><span className="min-w-0 wrap-anywhere">{item.title}</span>
-        </NavLink>)}
-        {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
+        {prototypes.data?.map(item => <div key={item.id} ref={item === selected ? currentRow : undefined}
+          className="flex items-center rounded-[3px] has-[a[aria-current=page]]:bg-primary-soft">
+          <NavLink end to={`${worksetPath}/prototypes/${item.id}`} state={listState} className={`${directoryLink} min-w-0 flex-1 aria-[current=page]:bg-transparent`} onClick={onDirectorySelect}>
+            <AppWindow aria-hidden /><span className="min-w-0 wrap-anywhere">{item.title}</span>
+          </NavLink>
+          {selected === item && item.ready && <PreviewRefresh title={item.title} busy={preview.busy}
+            onRefresh={() => {
+              preview.refresh()
+              workbench?.dismissMobilePanel()
+            }} />}
+        </div>)}
+        {prototypes.error && <Alert variant="error">{prototypes.error.summary}<Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>}
         {prototypes.status === 'loading' && !prototypes.data && <div className="p-2"><Spinner /></div>}
         {prototypes.status === 'success' && !prototypes.data.length && <p className="px-2 py-1 text-xs text-muted-foreground">{t('prototypes.empty')}</p>}
         {archived && <p id={readOnlyHint} className="mt-2 px-2 text-xs text-muted-foreground">{t('worksets.creationDisabled')}</p>}
       </nav>
     </WorkbenchPanel>
-    {prototypeId ? selected ? <PrototypePanel key={selected.id} book={worksetId} prototype={selected} archived={!!workset.archived_at}
-      headingRef={headingRef} onAppended={prototypes.reload} onClose={() => navigate(overviewPath, { state: listState })} />
-      : prototypes.status === 'loading' ? <Spinner /> : <Alert>{prototypes.error?.summary ?? t('prototypes.missing')}</Alert>
-      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} headingRef={headingRef} onSaved={query.reload} />
+    {prototypeId ? selected ? <PrototypePanel key={selected.id} prototype={selected} preview={preview}
+      headingRef={headingRef} onAppend={archived ? undefined : trigger => openUpload(trigger, selected, true)} />
+      : prototypes.status === 'loading' ? <Spinner /> : prototypes.error
+        ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
+        : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
+      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
-    {!archived && newPrototype && <PrototypeUpload book={worksetId}
-      onClose={() => setNewPrototype(false)} onCloseAutoFocus={(event) => onCreateCloseAutoFocus(event, createPrototypeButton.current)} onSaved={item => {
-        void prototypes.reload()
-        openCreatedContent(`${worksetPath}/prototypes/${item.id}`, () => setNewPrototype(false))
+    {!archived && upload?.path === pathname && (!upload.target || upload.target.id === selected?.id) && <PrototypeUpload
+      book={worksetId} saved={upload.target} onClose={() => setUpload(null)}
+      onCloseAutoFocus={event => onCreateCloseAutoFocus(event, upload.trigger, upload.path)} onSaved={item => {
+        if (upload.target) {
+          if (upload.inline && item.ready) {
+            // The inline repair button disappears. Continue at this preview's
+            // heading without navigating or requesting another grant.
+            successfulCreate.current = { fromKey: locationKey, pathname }
+          }
+          prototypes.updateData(items => items.map(previous => previous.id === item.id ? item : previous))
+          setUpload(null)
+          workbench?.dismissMobilePanel()
+        } else {
+          void prototypes.reload()
+          openCreatedContent(`${worksetPath}/prototypes/${item.id}`, () => setUpload(null))
+        }
       }} />}
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }} /> : null}

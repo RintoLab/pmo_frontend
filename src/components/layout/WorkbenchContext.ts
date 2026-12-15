@@ -5,6 +5,8 @@ export const WorkbenchContext = createContext<{
   setHasPanel: (present: boolean) => void
   desktopPanelOpen: boolean
   mobilePanelOpen: boolean
+  panelOpen: boolean
+  focusPanelToggle: () => void
   status: HTMLDivElement | null
   trail: HTMLDivElement | null
   chatActions: HTMLDivElement | null
