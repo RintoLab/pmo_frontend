@@ -262,6 +262,60 @@ try {
     const c = await addSource('新增 C')
     await copy(c.name, c.url)
     console.log('COPIED ' + JSON.stringify([...sources, c].map(s => s.url)))
+  } else if (phase === 'replace-old' || phase === 'extend-rule') {
+    const { a, b, prior, rule } = JSON.parse(process.env.SANDBOX_RECEIPTS)
+    const scope = id => '同名 CI · ' + id
+    const group = id => dialog.getByRole('group', { name: scope(id), exact: true })
+    const start = id => checkbox(/工作流开始/, group(id))
+    const replacing = phase === 'replace-old'
+    await btn('编辑规则 · 旧范围').click()
+    if (replacing) {
+      assert.equal(await dialog.getByRole('checkbox', { checked: true }).count(), 0)
+      await checkbox(scope(a)).check()
+      await start(a).check()
+      await checkbox(/研发接收器/).check()
+      await checkbox('启用规则').check()
+    } else {
+      assert(await start(a).isChecked())
+      assert(!(await checkbox(scope(b)).isChecked()))
+      await checkbox(scope(b)).check()
+      await start(b).check()
+      await checkbox(/Agent 通知/, group(a)).check()
+      await checkbox(/测试接收器/).check()
+    }
+    const saved = page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith('/rules/' + rule))
+    await btn('保存规则', dialog).click()
+    if (replacing) {
+      await btn('返回编辑').click()
+      await btn('保存规则', dialog).click()
+      await shot('legacy-replacement')
+      await btn('确认移除并保存').click()
+    }
+    const response = await saved
+    assert.equal(response.status(), 200)
+    const row = await response.json()
+    assert.deepEqual(row.retired_inputs, [])
+    assert.equal(row.inputs.length, replacing ? 1 : 3)
+    assert.equal(row.target_ids.length, replacing ? 1 : 2)
+    assert.deepEqual(response.request().postDataJSON().inputs, writable(response.request().postDataJSON().inputs))
+    await dialog.waitFor({ state: 'hidden' })
+    await page.reload()
+    if (replacing) {
+      await btn('查看发送历史 ›', card('旧范围')).click()
+      await page.locator('section').getByText(scope(a) + ' · Gitea · 工作流开始', { exact: true }).waitFor()
+      const entry = page.locator('details')
+      await entry.locator('summary').click()
+      await entry.getByText(scope(b), { exact: true }).waitFor()
+      await entry.getByText(prior, { exact: true }).waitFor()
+      await shot('current-a-history-b')
+    } else {
+      await btn('编辑规则 · 旧范围').click()
+      assert(await start(a).isChecked() && await start(b).isChecked())
+      assert(await checkbox(/Agent 通知/, group(a)).isChecked())
+      assert(!(await checkbox(/Agent 通知/, group(b)).isChecked()))
+      assert(!(await checkbox('新增 C').isChecked()))
+      await shot('multi-input')
+    }
   } else if (phase === 'gitea-history') {
     for (const [name, count, event] of [
       ['A 开始 → 研发', 1, '工作流开始'],

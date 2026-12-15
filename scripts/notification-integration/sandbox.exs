@@ -12,6 +12,9 @@ defmodule NotificationBrowserTest do
   use RintoPMOWeb.ConnCase, async: false
   alias RintoPMO.{Notify, Repo}
   alias RintoPMO.Notify.Bot
+  alias RintoPMO.EventBus
+  alias RintoPMO.EventBus.{Delivery, Instance, NotificationRule, Receipt, Routing, Rule}
+  import Ecto.Query, only: [from: 2]
 
   defp listen(plug, id) do
     pid =
@@ -75,6 +78,7 @@ defmodule NotificationBrowserTest do
 
     output = browser(phase, endpoint, receiver)
     [_, encoded] = Regex.run(~r/^COPIED (.*)$/m, output)
+
     for url <- Jason.decode!(encoded) do
       {:ok, id} = Ecto.UUID.cast(Path.basename(url))
       assert url == endpoint <> "/webhooks/" <> id
@@ -109,13 +113,19 @@ defmodule NotificationBrowserTest do
             "content" => content
           } = Jason.decode!(body)
 
-          send(parent, {:agent_card, uuid, Jason.decode!(content)})
+          send(parent, {:bot_post, uuid, Jason.decode!(content)})
 
           if Agent.get(reject, & &1) do
             conn |> Plug.Conn.put_status(400) |> Req.Test.json(%{code: 230_025})
           else
-            Req.Test.json(conn, %{code: 0, data: %{message_id: "sandbox-agent"}})
+            Req.Test.json(conn, %{code: 0, data: %{message_id: "sandbox-" <> uuid}})
           end
+
+        "/open-apis/im/v1/messages/sandbox-" <> key ->
+          assert conn.method == "PATCH"
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(parent, {:bot_patch, key, Jason.decode!(body)["content"]})
+          Req.Test.json(conn, %{code: 0})
       end
     end)
 
@@ -144,8 +154,12 @@ defmodule NotificationBrowserTest do
     unmatched = submit.(samples["minimal"])
     assert unmatched["processing"]["state"] == "no_match"
     assert unmatched["deliveries"] == []
-    refute_received {:agent_card, _, _}
-    browser("agent-configure", endpoint, endpoint, %{no_match: unmatched["receipt_id"], source: Path.basename(url)})
+    refute_received {:bot_post, _, _}
+
+    browser("agent-configure", endpoint, endpoint, %{
+      no_match: unmatched["receipt_id"],
+      source: Path.basename(url)
+    })
 
     receipts =
       for state <- ["succeeded", "failed"], into: %{} do
@@ -157,13 +171,46 @@ defmodule NotificationBrowserTest do
         assert report["processing"]["state"] == "matched"
         assert [%{"delivery_id" => uuid, "state" => ^state} = delivery] = report["deliveries"]
         refute Map.has_key?(delivery, "attempt_log")
-        assert_receive {:agent_card, ^uuid, card}
+        assert_receive {:bot_post, ^uuid, card}
         assert card == event["payload"]["card"]
-        refute_received {:agent_card, _, _}
+        refute_received {:bot_post, _, _}
         {state, report["receipt_id"]}
       end
 
     browser("agent-results", endpoint, endpoint, receipts)
+
+    # Same URL and target, native workflow cards must update their own message.
+    Agent.update(reject, fn _ -> false end)
+    [%{target_ids: targets}] = Routing.rules()
+
+    inputs =
+      for type <- EventBus.Gitea.event_types(),
+          do: %{"type" => type, "source_id" => Path.basename(url)}
+
+    assert {:ok, _} =
+             Routing.create(%{
+               "name" => "CI",
+               "inputs" => inputs,
+               "enabled" => true,
+               "target_ids" => targets
+             })
+
+    for body <- [workflow(1), completed(workflow(1))] do
+      assert %{status: 202} =
+               Req.post!(url,
+                 json: body,
+                 headers: [{"x-gitea-event", "workflow_run"}],
+                 redirect: false
+               )
+
+      assert %{success: 2, failure: 0} = Oban.drain_queue(queue: :default, with_recursion: true)
+    end
+
+    assert_receive {:bot_post, key, _}
+    assert_receive {:bot_patch, ^key, content}
+    assert content =~ "成功"
+    refute_received {:bot_post, _, _}
+    refute_received {:bot_patch, _, _}
   end
 
   test "named Gitea sources keep their copied URLs and route isolated samples by instance" do
@@ -174,7 +221,8 @@ defmodule NotificationBrowserTest do
       listen(
         fn conn, _opts ->
           {:ok, body, conn} = Plug.Conn.read_body(conn)
-          send(parent, {:gitea_delivery, conn.request_path, Jason.decode!(body)["type"]})
+          [key] = Plug.Conn.get_req_header(conn, "idempotency-key")
+          send(parent, {:hook, conn.request_path, Jason.decode!(body)["type"], key})
           Plug.Conn.send_resp(conn, 204, "")
         end,
         :gitea_receiver
@@ -182,35 +230,159 @@ defmodule NotificationBrowserTest do
 
     [a, b, c] = copied("gitea-configure", endpoint, receiver)
 
-    sample =
-      "apps/rinto_pmo_web/test/fixtures/gitea_workflow_run.json"
-      |> File.read!()
-      |> Jason.decode!()
+    rules = Routing.rules()
 
-    finished =
-      sample
-      |> Map.put("action", "completed")
-      |> put_in(["workflow_run", "status"], "completed")
-      |> put_in(["workflow_run", "conclusion"], "success")
+    [start, finish, agent] =
+      for name <- ["A 开始 → 研发", "A 结束 → 研发和测试", "A Agent → 测试"],
+          do: Enum.find(rules, &(&1.name == name))
 
-    for {body, type, paths} <- [
-          {sample, "gitea.workflow_run.started", ["/dev"]},
-          {finished, "gitea.workflow_run.completed", ["/dev", "/qa"]}
-        ] do
-      headers = [{"x-gitea-event", "workflow_run"}]
-      assert %{status: 202} = Req.post!(a, json: body, headers: headers)
-      Oban.drain_queue(queue: :default, with_recursion: true)
-      for path <- paths, do: assert_receive({:gitea_delivery, ^path, ^type})
-      refute_received {:gitea_delivery, _, _}
+    first = route(a, workflow(1), start.id, ["/dev"])
+    route(a, completed(workflow(1)), finish.id, ["/dev", "/qa"])
 
-      for other <- [b, c] do
-        assert %{status: 202} = Req.post!(other, json: body, headers: headers, redirect: false)
-        Oban.drain_queue(queue: :default, with_recursion: true)
-        refute_received {:gitea_delivery, _, _}
-      end
+    for other <- [b, c] do
+      route(other, workflow(1), nil, [])
+      route(other, completed(workflow(1)), nil, [])
     end
 
+    # Same bytes on three addresses, same event key as Gitea on A.
+    event = Map.put(samples()["minimal"], "event_id", first.event_id)
+    accepted = route(a, event, agent.id, ["/qa"])
+    assert accepted.id != first.id
+    assert accepted.source == "external/multica"
+    for other <- [b, c], do: route(other, event, nil, [])
+
+    assert %{status: 200, body: %{"duplicate" => true, "receipt_id" => id}} =
+             Req.post!(a, json: event, redirect: false)
+
+    assert id == accepted.id
+    conflict = Map.put(samples()["link"], "event_id", first.event_id)
+    assert %{status: 409} = Req.post!(a, json: conflict, redirect: false)
+    assert %{success: 0} = Oban.drain_queue(queue: :default, with_recursion: true)
+    refute_received {:hook, _, _, _}
     browser("gitea-history", endpoint, receiver)
+
+    for r <- rules, do: assert({:ok, _} = Routing.toggle(r.id, %{"enabled" => false}))
+    [dev] = start.target_ids
+    [qa] = agent.target_ids
+    legacy_matrix(endpoint, receiver, [a, b, c], dev, qa)
+  end
+
+  defp workflow(attempt) do
+    "apps/rinto_pmo_web/test/fixtures/gitea_workflow_run.json"
+    |> File.read!()
+    |> Jason.decode!()
+    |> put_in(["workflow_run", "run_attempt"], attempt)
+  end
+
+  defp completed(sample) do
+    sample
+    |> Map.put("action", "completed")
+    |> put_in(["workflow_run", "status"], "completed")
+    |> put_in(["workflow_run", "conclusion"], "success")
+  end
+
+  defp route(url, body, rule, paths) do
+    headers = if body["workflow_run"], do: [{"x-gitea-event", "workflow_run"}], else: []
+
+    assert %{status: 202, body: %{"duplicate" => false, "receipt_id" => id}} =
+             Req.post!(url, json: body, headers: headers, redirect: false)
+
+    row = Repo.get!(Receipt, id)
+    assert row.inbound_webhook_id == Path.basename(url)
+    assert %{success: n, failure: 0} = Oban.drain_queue(queue: :default, with_recursion: true)
+    assert n == 1 + length(paths)
+    assert Repo.get!(Oban.Job, row.job_id).state == "completed"
+    instance = Repo.get_by!(Instance, receipt_id: id)
+    assert instance.result == if(paths == [], do: "no_match", else: "matched")
+    deliveries = Repo.all(from(d in Delivery, where: d.instance_id == ^instance.id))
+    assert length(deliveries) == length(paths)
+
+    keys =
+      for path <- paths do
+        assert_receive {:hook, ^path, type, key}
+        assert type == row.type
+        key
+      end
+
+    refute_received {:hook, _, _, _}
+    assert Enum.sort(keys) == Enum.sort(Enum.map(deliveries, & &1.id))
+
+    for d <- deliveries do
+      assert d.rule_id == rule and d.outcome == "succeeded" and d.attempts == 1
+      assert Repo.get!(Oban.Job, d.job_id).state == "completed"
+    end
+
+    row
+  end
+
+  # Fixture represents the retired state after migration, not a migration test.
+  defp legacy_matrix(endpoint, receiver, [a, b, c] = urls, dev, qa) do
+    type = "gitea.workflow_run.started"
+    selector = fn url -> %{"source_id" => Path.basename(url), "type" => type} end
+
+    assert {:ok, old} =
+             Routing.create(%{
+               "name" => "旧范围",
+               "enabled" => true,
+               "inputs" => [selector.(b)],
+               "target_ids" => [dev]
+             })
+
+    history = route(b, workflow(2), old.id, ["/dev"])
+    # Retain the real B delivery while changing only the current selections.
+    assert {:ok, _} = Routing.toggle(old.id, %{"enabled" => false})
+    active = Repo.get_by!(Rule, rule_id: old.id)
+    Repo.update!(Ecto.Changeset.change(active, inbound_webhook_id: nil, enabled: false))
+    Repo.insert!(%Rule{source: "external/gitea", type: type, target_id: qa, enabled: false})
+    for url <- urls, do: route(url, workflow(3), nil, [])
+
+    params = %{a: Path.basename(a), b: Path.basename(b), prior: history.id, rule: old.id}
+    browser("replace-old", endpoint, receiver, params)
+    assert Repo.get!(NotificationRule, old.id).enabled
+    route(a, workflow(4), old.id, ["/dev"])
+    for url <- [b, c], do: route(url, workflow(4), nil, [])
+
+    browser("extend-rule", endpoint, receiver, params)
+    for url <- [a, b], do: route(url, workflow(5), old.id, ["/dev", "/qa"])
+    route(c, workflow(5), nil, [])
+    route(a, samples()["link"], old.id, ["/dev", "/qa"])
+    for url <- [b, c], do: route(url, samples()["link"], nil, [])
+
+    assert {:ok, _} = Routing.toggle(old.id, %{"enabled" => false})
+
+    assert {:ok, mixed} =
+             Routing.create(%{
+               "name" => "混合",
+               "enabled" => true,
+               "inputs" => [selector.(a), %{"source_id" => nil, "type" => "document.created"}],
+               "target_ids" => [qa]
+             })
+
+    Repo.insert!(%Rule{
+      rule_id: mixed.id,
+      source: "external/gitea",
+      type: type,
+      target_id: qa,
+      enabled: false
+    })
+
+    assert {:ok, _} = Routing.toggle(mixed.id, %{"enabled" => false})
+    route(a, workflow(6), nil, [])
+    assert {:ok, _} = Routing.toggle(mixed.id, %{"enabled" => true})
+    route(a, workflow(7), mixed.id, ["/qa"])
+    for url <- [b, c], do: route(url, workflow(7), nil, [])
+
+    assert {:ok, :ok} =
+             Repo.transaction(fn ->
+               EventBus.record_document("document.created", %{
+                 "document_id" => Ecto.UUID.generate()
+               })
+             end)
+
+    assert %{success: 2, failure: 0} = Oban.drain_queue(queue: :default, with_recursion: true)
+    assert_receive {:hook, "/qa", "document.created", _}
+    refute_received {:hook, _, _, _}
+    IO.puts("PASS A/B/C targets: old 0/0/0, A 1/0/0, A+B 2/2/0, Agent 2/0/0, mixed 1/0/0 + PMO 1")
   end
 
   if System.get_env("VERIFY_NOTIFICATION_DELETION") == "1" do
@@ -363,8 +535,10 @@ defmodule NotificationBrowserTest do
     assert_receive {:probe, _}
 
     event = samples()["minimal"]
+
     assert %{status: 202, body: %{"receipt_id" => agent}} =
              Req.post!(url, json: event, redirect: false)
+
     Oban.drain_queue(queue: :default, with_recursion: true)
     assert_receive {:event, [key]}
     assert_receive {:card, "Bot A", a}
@@ -384,7 +558,10 @@ defmodule NotificationBrowserTest do
     assert %{state: "ready", binding_version: 1} = Repo.get!(Bot, a_bot.id)
 
     assert %{status: 202} =
-             Req.post!(url, json: %{event | "event_id" => "after-output-removal"}, redirect: false)
+             Req.post!(url,
+               json: %{event | "event_id" => "after-output-removal"},
+               redirect: false
+             )
 
     Oban.drain_queue(queue: :default, with_recursion: true)
     assert_receive {:card, "Bot A", _}
@@ -395,7 +572,8 @@ defmodule NotificationBrowserTest do
     Agent.update(failure, fn _ -> true end)
 
     assert %{status: 202, body: %{"receipt_id" => receipt}} =
-             Req.post!(url, redirect: false,
+             Req.post!(url,
+               redirect: false,
                json: %{event | "event_id" => "pending-when-removing-bot"}
              )
 
