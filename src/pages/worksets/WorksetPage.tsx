@@ -262,7 +262,8 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       { label: workset.title, to: overviewPath, state: listState },
     ]} current={[pathTitle, ...pathStatus].join(' · ')} />
     {(onOverview || (doc.current && !doc.editor)) && <WorkbenchStatusEnd>
-      <ReaderSettings value={settings} onChange={updateSettings} />
+      <ReaderSettings value={settings} onChange={updateSettings}
+        draftBook={{ hint: t('worksets.sharedReading'), onOpen: () => workbench?.dismissMobilePanel() }} />
     </WorkbenchStatusEnd>}
     {!workbench && <Link to={listBack}>{t('worksets.title')}</Link>}
     {query.error && <Alert variant="error">{query.error.summary} <Button className="focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>}

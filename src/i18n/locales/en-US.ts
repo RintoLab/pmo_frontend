@@ -135,6 +135,7 @@ const dict: Record<MessageKey, string> = {
   "worksets.documentTitle": "Document title",
   "worksets.archiveConfirm": "Archiving hides this draft book from the default list and pauses editing. All documents and history are retained, and you can restore the draft book at any time.",
   "worksets.version": "Version {n}",
+  "worksets.sharedReading": "Shared with documents",
   "worksets.actions": "Draft book actions",
   "worksets.saved": "Document saved",
   "worksets.invalidDocument": "Could not verify this document. Read it again.",

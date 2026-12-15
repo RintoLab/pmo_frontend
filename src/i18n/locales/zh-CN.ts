@@ -133,6 +133,7 @@ export default {
   "worksets.documentTitle": "文档标题",
   "worksets.archiveConfirm": "归档后将从默认列表隐藏，并暂停编辑。所有文档和历史版本都会保留，可随时恢复。",
   "worksets.version": "版本 {n}",
+  "worksets.sharedReading": "与文档共用",
   "worksets.actions": "草稿本操作",
   "worksets.saved": "文档已保存",
   "worksets.invalidDocument": "无法核实当前文档，请重新读取。",
