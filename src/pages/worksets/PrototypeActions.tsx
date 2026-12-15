@@ -48,7 +48,7 @@ export function PrototypeActions({ selected, readOnlyHint, onUpload, trigger }: 
 }) {
   const t = useT()
   const openingDialog = useRef(false)
-  if (readOnlyHint || !selected) return <Button ref={trigger} size="icon" variant="ghost" className="size-7 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
+  if (readOnlyHint || !selected) return <Button ref={trigger} size="icon" variant="ghost" className="size-7 scroll-my-1 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
     aria-label={t('prototypes.new')} title={t(readOnlyHint ? 'worksets.creationDisabled' : 'prototypes.new')}
     aria-describedby={readOnlyHint} disabled={!!readOnlyHint} onClick={event => onUpload(event.currentTarget)}>
     <Plus aria-hidden className="size-4" />
@@ -62,7 +62,7 @@ export function PrototypeActions({ selected, readOnlyHint, onUpload, trigger }: 
 
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button ref={trigger} variant="ghost" className="gap-0 px-1 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
+      <Button ref={trigger} variant="ghost" className="scroll-my-1 gap-0 px-1 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
         aria-label={t('prototypes.actions')} title={t('prototypes.actions')}>
         <Plus aria-hidden /><ChevronDown aria-hidden className="size-3" />
       </Button>

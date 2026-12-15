@@ -39,6 +39,8 @@ try {
   const requirementWrites = []
   let createdPrototype
   let listGate
+  let precedingPrototypes = []
+  let prototypeWrites = 0
   let previewGrants = 0
   let createdDocument
   page.on('pageerror', error => errors.push(error.message))
@@ -47,6 +49,7 @@ try {
     const url = new URL(route.request().url())
     if (url.href === previewUrl) return route.fulfill({ contentType: 'text/html', body: '<h2>Mobile sign-in</h2><label>Phone number <input type="tel"></label> <button>Get code</button>' })
     if (url.origin !== origin) return route.abort()
+    if (route.request().method() === 'POST' && /\/prototypes(?:\/[^/]+\/files)?$/.test(url.pathname)) prototypeWrites++
     const send = (json, status = 200) => route.fulfill({ json, status })
     switch (url.pathname) {
       case '/config.json': return send({ resourceLinkAllowedHosts: [] })
@@ -85,7 +88,7 @@ try {
       case '/api/v1/worksets/quarter/prototypes': {
         if (route.request().method() === 'GET') {
           if (listGate) await listGate
-          return send({ data: [prototype, createdPrototype].filter(Boolean) })
+          return send({ data: [...precedingPrototypes, prototype, createdPrototype].filter(Boolean) })
         }
         assert.equal(route.request().method(), 'POST')
         const { title, entry_path } = route.request().postDataJSON()
@@ -513,6 +516,107 @@ try {
   await page.keyboard.press('Escape')
   await toggle.and(page.locator(':focus')).waitFor()
   assert.equal(previewGrants, beforeCancel)
+
+  // Use only real keys: locator actions could scroll an offscreen focus target
+  // into view, hiding a broken handoff from the dialog to the menu.
+  const tabTo = async locator => {
+    await locator.waitFor()
+    for (let i = 0; i < 50; i++) {
+      if (await locator.evaluate(el => el === document.activeElement)) return
+      await page.keyboard.press('Tab')
+    }
+    assert.fail(`Could not tab to ${locator}`)
+  }
+  const inside = (box, clip, margin = 0) => {
+    assert.ok(box.x - margin >= clip.x && box.y - margin >= clip.y &&
+      box.x + box.width + margin <= clip.x + clip.width && box.y + box.height + margin <= clip.y + clip.height,
+      JSON.stringify({ box, clip, margin }))
+  }
+  const cancelAndCheckMenu = async name => {
+    const viewport = { x: 0, y: 0, ...page.viewportSize() }
+    const before = [previewGrants, prototypeWrites]
+    await page.keyboard.press('Escape')
+    await createDialog.waitFor({ state: 'hidden' })
+    await actions.and(page.locator(':focus-visible')).waitFor()
+    const ring = await actions.evaluate(el => {
+      const style = getComputedStyle(el)
+      return style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+    })
+    assert.ok(ring > 0)
+    inside(await bounds(actions), await bounds(menu), ring)
+    inside(await bounds(actions), viewport, ring)
+    await shot(`${name}-focus`)
+    await page.keyboard.press('Enter')
+    const popup = page.getByRole('menu')
+    await popup.getByRole('menuitem', { name: 'New prototype' }).and(page.locator(':focus')).waitFor()
+    await popup.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)))
+    inside(await bounds(popup), viewport)
+    await page.keyboard.press('ArrowDown')
+    const active = popup.getByRole('menuitem', { name: /Add files to/ }).and(page.locator(':focus'))
+    await active.waitFor()
+    inside(await bounds(active), await bounds(popup))
+    assert(await active.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+    }))
+    await shot(`${name}-menu`)
+    await page.keyboard.press('Escape')
+    await actions.and(page.locator(':focus-visible')).waitFor()
+    inside(await bounds(actions), await bounds(menu), ring)
+    assert.deepEqual([previewGrants, prototypeWrites], before)
+  }
+  const originalDocuments = workset.documents
+  workset.documents = [worksetDocument]
+  precedingPrototypes = Array.from({ length: 25 }, (_, i) => ({ ...prototype, id: `draft-${i}`, title: `Draft ${i}` }))
+  for (const [width, height] of [[641, 480], [390, 780], [740, 344]]) {
+    await page.setViewportSize({ width, height })
+    listGate = new Promise(resolve => { releaseList = resolve })
+    await page.goto(deepLink)
+    if (width <= 640) {
+      await tabTo(toggle)
+      await page.keyboard.press('Enter')
+    }
+    await tabTo(newPrototype)
+    await page.keyboard.press('Enter')
+    await createDialog.waitFor()
+    releaseList()
+    listGate = null
+    await reader.locator('iframe').waitFor()
+    await cancelAndCheckMenu(`rinto-293-replaced-${width}`)
+  }
+  precedingPrototypes = []
+  workset.documents = Array.from({ length: 14 }, (_, i) => ({ ...worksetDocument, id: `note-${i}`, title: `Note ${i}` }))
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(deepLink)
+  await reader.locator('iframe').waitFor()
+  await tabTo(actions)
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'New prototype' }).and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await createDialog.waitFor()
+  await page.setViewportSize({ width: 740, height: 344 })
+  await cancelAndCheckMenu('rinto-293-resized')
+  workset.documents = originalDocuments
+
+  // Navigating away with the dialog open must not focus a replacement
+  // directory button on the previous page.
+  await page.goto(`${origin}/worksets/quarter/documents/notes`)
+  await tabTo(prototypeLink)
+  await page.keyboard.press('Enter')
+  await reader.locator('iframe').waitFor()
+  await page.keyboard.press('Shift+Tab')
+  await actions.and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'New prototype' }).and(page.locator(':focus')).waitFor()
+  await page.keyboard.press('Enter')
+  await createDialog.waitFor()
+  await page.goBack()
+  await createDialog.waitFor({ state: 'hidden' })
+  await reader.getByRole('heading', { name: documentTitle }).waitFor()
+  assert.equal(await actions.count(), 0)
+  assert.equal(await newPrototype.and(page.locator(':focus')).count(), 0)
+  assert.equal(await toggle.and(page.locator(':focus')).count(), 0)
 
   // Repair in place: while incomplete return to the button; when it goes
   // away, the very next Tab from the focused title must enter the preview.

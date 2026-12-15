@@ -120,6 +120,9 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     for (const button of uploadPath ? [trigger, prototypeTrigger.current] : [trigger]) {
       if (button?.isConnected && !button.disabled && button.getClientRects().length) {
         event.preventDefault()
+        // The selected row may have scrolled the trigger out of the panel
+        // while the dialog was open. Reveal only the returning control.
+        if (uploadPath) button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
         button.focus({ preventScroll: true })
         return
       }

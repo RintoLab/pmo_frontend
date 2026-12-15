@@ -20,7 +20,7 @@ export function PrototypePanel({ prototype, preview, headingRef, onAppend }: {
       <div className="min-h-0 overflow-auto p-4 wrap-anywhere motion-reduce:[&_svg]:animate-none">
         {!prototype.ready ? <Alert>
           {t(onAppend ? 'prototypes.notReady' : 'prototypes.archivedMissing', { path: prototype.entry_path })}
-          {onAppend && <Button className="mt-3 block focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={event => onAppend(event.currentTarget)}>{t('prototypes.append')}</Button>}
+          {onAppend && <Button className="mt-3 block scroll-my-1 focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={event => onAppend(event.currentTarget)}>{t('prototypes.append')}</Button>}
         </Alert> : preview.error ? <Alert variant="error">
           {preview.error}
           <Button className="mt-3 block focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={preview.refresh}>{t('common.retry')}</Button>
