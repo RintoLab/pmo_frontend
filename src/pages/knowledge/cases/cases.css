@@ -1,0 +1,62 @@
+/* Keep the workbench shell, drawer and comparison split in control of page width. */
+.case-page h1 {
+  font-size: 1.5625rem;
+  line-height: 1.4;
+}
+
+.case-page :is([data-slot='button'], [data-slot='badge']) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.case-page [data-slot='button'] {
+  min-height: 34px;
+  border-radius: 6px;
+}
+
+.case-page .case-input {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 400;
+}
+
+.case-page .case-input[aria-invalid='true'] { border-color: var(--danger); }
+.case-page :is(.case-input, button, a, summary, [tabindex='-1']):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.case-page #cases-results > ul {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+}
+.case-page #cases-results a:focus-visible { outline-offset: -3px; }
+
+.case-note {
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--accent);
+  background: var(--bg-muted);
+}
+
+.case-facts {
+  display: grid;
+  grid-template-columns: minmax(5rem, 20%) minmax(0, 1fr);
+  gap: 12px 16px;
+}
+.case-facts dt { font-size: 0.8125rem; color: var(--text-muted); }
+
+@media (width <= 640px) {
+  .case-page h1 { font-size: 1.375rem; }
+  .case-page :is(button, [data-slot='button'], .case-input, summary) { min-height: 44px; }
+  .case-page .case-input { font-size: 1rem; }
+  .case-facts { grid-template-columns: minmax(4.25rem, 24%) minmax(0, 1fr); gap: 10px; }
+  .case-note { padding: 9px 10px; }
+}

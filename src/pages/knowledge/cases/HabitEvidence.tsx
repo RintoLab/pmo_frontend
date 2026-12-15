@@ -3,7 +3,9 @@ import { useHabitEvidence } from './useHabitEvidence'
 import type { RevisionSnapshot } from '@/api/knowledge'
 import { useT } from '@/i18n/context'
 import { KnowledgeLoading } from '../KnowledgeUI'
-import { Impact, ReadFailure } from './CaseUI'
+import { Badge } from '@/components/ui/badge'
+import { Decision, Impact, ReadFailure } from './CaseUI'
+import { shortId } from './caseDisplay'
 import { casePath, remember, usePosition, useRestoreFocus } from './navigation'
 
 type Evidence = ReturnType<typeof useHabitEvidence>
@@ -17,11 +19,16 @@ export function EvidenceSection({ evidence, side }: { evidence: Evidence; side: 
   useRestoreFocus(rows.status === 'success' && !evidence.forbidden, prefix)
   if (evidence.forbidden && rows.error?.status !== 401) return <p role="alert">{t('cases.denied')}</p>
   return (
-    <section id={prefix} tabIndex={-1} className="py-2 [overflow-wrap:anywhere]">
-      <h3 className="m-0 text-sm">
+    <section
+      id={prefix}
+      tabIndex={-1}
+      aria-label={t('cases.basis')}
+      className="py-1 text-sm [overflow-wrap:anywhere] focus-visible:outline-ring"
+    >
+      <h3 className="m-0 flex flex-wrap items-center gap-2 font-sans text-sm tracking-normal">
         {t('cases.basis')}
         {parent && (
-          <span className="ml-2 text-xs">
+          <span className="text-xs font-normal text-warning" role="status">
             {changed ? t(changed.size ? 'knowledge.reader.changed' : 'cases.same') : t('cases.checking')}
           </span>
         )}
@@ -33,24 +40,34 @@ export function EvidenceSection({ evidence, side }: { evidence: Evidence; side: 
       ) : !rows.data.length ? (
         <p>{t('cases.none')}</p>
       ) : (
-        rows.data.map((row) => (
-          <article key={row.case_id} className="mt-2 border-l-2 border-border pl-3">
-            <Link
-              id={prefix + '-' + row.case_id}
-              to={casePath(row.case_id, row.case_revision_id)}
-              state={{ caseNavigation: true }}
-              onClick={(event) => remember(key, event.currentTarget, { side, returnRevision: evidence.rid })}
-            >
-              {row.case_subject} · v{row.case_version}
-            </Link>
-            {row.case_current_revision_id !== row.case_revision_id && <span> · {t('cases.corrected')}</span>}
-            {changed && <span> · {t(changed.has(row.case_id) ? 'knowledge.reader.changed' : 'cases.same')}</span>}
-            <p className="my-1 whitespace-pre-wrap">
-              {row.conditions} → {row.selected_summary} · {row.decision}
-            </p>
-            <Impact row={row} />
-          </article>
-        ))
+        <div className="divide-y divide-border pl-3">
+          {rows.data.map((row) => (
+            <article key={row.case_id} className="space-y-1.5 py-3 leading-relaxed">
+              <Link
+                className="font-semibold text-primary underline underline-offset-3 focus-visible:outline-ring"
+                id={prefix + '-' + row.case_id}
+                to={casePath(row.case_id, row.case_revision_id)}
+                state={{ caseNavigation: true }}
+                onClick={(event) => remember(key, event.currentTarget, { side, returnRevision: evidence.rid })}
+              >
+                {t('cases.caseVersion', { id: shortId(row.case_id), version: row.case_version })}　{row.case_subject}
+              </Link>
+              {changed && (
+                <Badge className="ml-1 whitespace-normal" variant={changed.has(row.case_id) ? 'warning' : 'muted'}>
+                  {t(changed.has(row.case_id) ? 'knowledge.reader.changed' : 'cases.same')}
+                </Badge>
+              )}
+              {row.case_current_revision_id !== row.case_revision_id && (
+                <p className="text-xs text-warning">{t('cases.corrected')}</p>
+              )}
+              <p className="whitespace-pre-wrap text-muted-foreground">{row.conditions}</p>
+              <p>
+                <Decision summary={row.selected_summary} decision={row.decision} />
+              </p>
+              <Impact row={row} />
+            </article>
+          ))}
+        </div>
       )}
     </section>
   )
@@ -65,8 +82,8 @@ export function SingleEvidence({ id, revision }: { id: string; revision: Revisio
       <EvidenceSection evidence={evidence} side="candidate" />
       {evidence.parent && (
         <details open={position?.side === 'base' || evidence.changed?.size ? true : undefined}>
-          <summary>
-            {t('cases.compare')} · {evidence.parent}
+          <summary className="cursor-pointer py-2 text-sm font-medium focus-visible:outline-ring">
+            {t('cases.compare')} · <code title={evidence.parent}>{shortId(evidence.parent)}</code>
           </summary>
           <EvidenceSection evidence={evidence} side="base" />
         </details>

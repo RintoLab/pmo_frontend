@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Link, useLocation } from 'react-router-dom'
 import type { ApiError } from '@/api/errors'
 import type { Relation } from '@/api/caseContract'
@@ -26,7 +28,7 @@ export function ReadFailure({ error, retry }: { error: ApiError; retry: () => vo
   useClearOnUnauthorized(error)
   const t = useT()
   return (
-    <div role="alert" className="my-2 space-y-1">
+    <div role="alert" className="my-2 space-y-2 border-l-3 border-warning bg-warning-soft p-3 text-warning">
       {unavailable(error) ? (
         t('cases.denied')
       ) : (
@@ -45,20 +47,37 @@ export function CaseBack({ fallback = '/cases' }: { fallback?: string }) {
   const t = useT()
   const { state } = useLocation()
   return state?.caseNavigation === true ? (
-    <Button size="sm" onClick={() => history.back()}>
+    <Button variant="ghost" onClick={() => history.back()}>
+      <ArrowLeft aria-hidden />
       {t('cases.back')}
     </Button>
   ) : (
-    <Link to={fallback}>{t('cases.title')}</Link>
+    <Link className="inline-flex items-center gap-1 text-primary" to={fallback}>
+      <ArrowLeft aria-hidden className="size-4" />
+      {t('cases.title')}
+    </Link>
+  )
+}
+
+export function Decision({ summary, decision }: { summary: string; decision: string }) {
+  return (
+    <span className="whitespace-pre-wrap">
+      {summary !== decision && summary + ' · '}
+      {decision}
+    </span>
   )
 }
 
 export function Impact({ row }: { row: Relation }) {
   const t = useT()
   return (
-    <p className="my-1 whitespace-pre-wrap">
-      {t('cases.change')} · {t(`cases.${row.change_kind}`)}
-      {row.effect && ' · ' + t(`cases.${row.effect}`)} — {row.impact_note}
+    <p className="my-1 leading-relaxed">
+      <span className="mr-1.5 text-xs text-muted-foreground">{t('cases.change')}</span>
+      <Badge variant="muted" className="mr-1.5 whitespace-normal text-xs text-foreground">
+        {row.effect && t(`cases.${row.effect}`) + ' · '}
+        {t(`cases.${row.change_kind}`)}
+      </Badge>
+      <span className="whitespace-pre-wrap">{row.impact_note}</span>
     </p>
   )
 }
@@ -79,9 +98,23 @@ export function Pages<T>(props: PagesProps<T>) {
     saved?.focus.startsWith(props.prefix) && saved.cursors ? saved.cursors : [null]
   )
   return (
-    <section id={props.prefix} tabIndex={-1} className="[overflow-wrap:anywhere]">
+    <section
+      id={props.prefix}
+      tabIndex={-1}
+      aria-label={t(
+        props.prefix === 'reverse' ? 'cases.reverse' : props.prefix === 'history' ? 'cases.history' : 'cases.title'
+      )}
+      className="space-y-2 [overflow-wrap:anywhere] focus-visible:outline-ring"
+    >
       {cursors.length > 1 && (
-        <Button size="sm" onClick={() => setCursors(cursors.slice(0, -1))}>
+        <Button
+          size="sm"
+          onClick={() => {
+            setCursors(cursors.slice(0, -1))
+            document.getElementById(props.prefix)?.focus()
+          }}
+        >
+          <ChevronLeft aria-hidden />
           {t('cases.prev')}
         </Button>
       )}
@@ -108,13 +141,25 @@ function PageBody<T>({
   if (query.status !== 'success') return <KnowledgeLoading />
   const { items, next } = query.data
   if (next && cursors.includes(next)) return <p role="alert">{t('cases.retry')}</p>
-  if (!items.length) return <p>{empty}</p>
+  if (!items.length)
+    return (
+      <p role="status" className="py-2 text-sm text-muted-foreground">
+        {empty}
+      </p>
+    )
   return (
     <>
       <ul className="m-0 list-none divide-y divide-border p-0">{items.map((item) => children(item, cursors))}</ul>
       {next && (
-        <Button size="sm" onClick={() => advance(next)}>
+        <Button
+          size="sm"
+          onClick={() => {
+            advance(next)
+            document.getElementById(prefix)?.focus()
+          }}
+        >
           {t('cases.next')}
+          <ChevronRight aria-hidden />
         </Button>
       )}
     </>
