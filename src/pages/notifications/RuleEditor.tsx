@@ -69,7 +69,7 @@ export function RuleEditor({
   refresh,
   save,
   close,
-  opener,
+  restoreFocus,
   manage,
 }: {
   rule?: Rule
@@ -81,7 +81,7 @@ export function RuleEditor({
   refresh: () => void
   save: (input: RuleInput) => Promise<void>
   close: () => void
-  opener: HTMLElement | null
+  restoreFocus: () => void
   manage: () => void
 }) {
   const t = useT()
@@ -232,7 +232,7 @@ export function RuleEditor({
       onClose={() => confirm ? setConfirm(false) : guard(close)}
       onCloseAutoFocus={(e) => {
         e.preventDefault()
-        opener?.focus()
+        restoreFocus()
       }}
       footerClassName="shrink-0 flex-wrap items-center max-h-[45dvh] overflow-y-auto"
       footer={

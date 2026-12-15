@@ -135,6 +135,7 @@ function RuleCard({
             size="sm"
             variant="ghost"
             disabled={stale || busy}
+            className="focus-visible:outline-solid"
             title={t('notifications.edit')}
             aria-label={`${t('notifications.edit')} · ${rule.name}`}
             onClick={(e) => edit(rule, e.currentTarget)}

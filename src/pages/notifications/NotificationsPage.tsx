@@ -73,6 +73,28 @@ export function NotificationsPage() {
   const known = !!catalog && !!sources.data && sources.data.every(s => capabilitiesKnown(catalog, s))
   const readable = [events, targets, sources, rules].every(r => r.data && !r.error && !r.loading)
   const catalogReady = readable && known
+  // Radix closes before the post-save reads finish. A disabled trigger can't take focus.
+  const pendingReturn = useRef<HTMLElement | null>(null)
+  const restoreEditorFocus = () => {
+    const trigger = opener.current
+    if (!trigger || !pageHeader.current || document.activeElement !== document.body) return
+    if (trigger.isConnected && !trigger.matches(':disabled')) {
+      trigger.focus()
+      return
+    }
+    pageHeader.current.focus()
+    if (trigger.isConnected) pendingReturn.current = trigger
+  }
+  useLayoutEffect(() => {
+    if (editor || history || tab !== 'rules') pendingReturn.current = null
+    if (!catalogReady || !pendingReturn.current) return
+    const trigger = pendingReturn.current
+    pendingReturn.current = null
+    // The retry button disappears on reread. Don't override a subsequent user focus.
+    if (document.activeElement !== document.body && document.activeElement !== pageHeader.current) return
+    if (trigger.isConnected && !trigger.matches(':disabled')) trigger.focus()
+    else pageHeader.current?.focus()
+  }, [catalogReady, editor, history, tab])
   const safe = (r: Rule) => editable(r, options, targets.data ?? [])
   const reloadAll = () => {
     rules.reload()
@@ -156,6 +178,7 @@ export function NotificationsPage() {
               <ReceiptLookup key={locationKey} />
               <Button
                 variant="primary"
+                className="focus-visible:outline-solid"
                 disabled={!catalogReady || rules.loading || !!rules.error || !rules.data}
                 onClick={(e) => open('new', e.currentTarget)}
               >
@@ -293,9 +316,10 @@ export function NotificationsPage() {
           events={events.data ?? []}
           sources={sources.data ?? []}
           targets={targets.data ?? []}
-          opener={opener.current}
+          restoreFocus={restoreEditorFocus}
           close={() => setEditor(null)}
           manage={() => {
+            opener.current = null
             setEditor(null)
             setParams({ tab: 'targets' }, { replace: true })
             targets.reload()
