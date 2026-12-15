@@ -38,6 +38,8 @@ try {
   const writes = []
   const requirementWrites = []
   let createdPrototype
+  let listGate
+  let previewGrants = 0
   let createdDocument
   page.on('pageerror', error => errors.push(error.message))
   await page.routeWebSocket('**/socket/**', () => {})
@@ -81,14 +83,25 @@ try {
         return send({ data: createdDocument }, 201)
       }
       case '/api/v1/worksets/quarter/prototypes': {
-        if (route.request().method() === 'GET') return send({ data: [prototype, createdPrototype].filter(Boolean) })
+        if (route.request().method() === 'GET') {
+          if (listGate) await listGate
+          return send({ data: [prototype, createdPrototype].filter(Boolean) })
+        }
         assert.equal(route.request().method(), 'POST')
         const { title, entry_path } = route.request().postDataJSON()
         createdPrototype = { ...prototype, id: 'new-demo', title, entry_path }
         return send({ data: createdPrototype }, 201)
       }
+      case '/api/v1/worksets/quarter/prototypes/demo/files': {
+        const [file] = route.request().postDataJSON().files
+        prototype.file_count++
+        prototype.ready = file.path === prototype.entry_path
+        return send({ data: prototype })
+      }
       case '/api/v1/worksets/quarter/prototypes/demo/preview':
-      case '/api/v1/worksets/quarter/prototypes/new-demo/preview': return send({ data: { url: previewUrl } })
+      case '/api/v1/worksets/quarter/prototypes/new-demo/preview':
+        previewGrants++
+        return send({ data: { url: previewUrl } })
       default: return url.pathname.startsWith('/api/v1/') ? send({ data: [] }) : route.continue()
     }
   })
@@ -460,6 +473,56 @@ try {
   await menu.waitFor({ state: 'hidden' })
   await reader.getByRole('heading', { name: 'Second document', exact: true }).and(page.locator(':focus')).waitFor()
   await shot('rinto-199-mobile-created-document-focus')
+
+  // A delayed directory can replace the original upload trigger before Esc.
+  const deepLink = `${origin}/worksets/quarter/prototypes/demo`
+  await page.setViewportSize({ width: 641, height: 480 })
+  let releaseList
+  listGate = new Promise(resolve => { releaseList = resolve })
+  await page.goto(deepLink)
+  await newPrototype.press('Enter')
+  await createDialog.waitFor()
+  releaseList()
+  listGate = null
+  await reader.locator('iframe').waitFor()
+  await page.keyboard.press('Escape')
+  await actions.and(page.locator(':focus')).waitFor()
+  // Crossing into drawer mode hides even a still-connected menu trigger.
+  await actions.press('Enter')
+  await page.getByRole('menuitem', { name: /Add files to .*SMS login prototype/ }).press('Enter')
+  await createDialog.waitFor()
+  const beforeCancel = previewGrants
+  await page.setViewportSize({ width: 640, height: 560 })
+  await page.keyboard.press('Escape')
+  await toggle.and(page.locator(':focus')).waitFor()
+  assert.equal(previewGrants, beforeCancel)
+
+  // Repair in place: while incomplete return to the button; when it goes
+  // away, the very next Tab from the focused title must enter the preview.
+  for (const [width, height] of [[1280, 800], [390, 780]]) {
+    prototype.ready = false
+    await page.setViewportSize({ width, height })
+    await page.goto(deepLink)
+    const repair = reader.getByRole('button', { name: 'Add files', exact: true })
+    await repair.waitFor()
+    const beforeRepair = previewGrants
+    for (const name of ['extra.css', 'index.html']) {
+      await repair.press('Enter')
+      await createDialog.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('fixture') })
+      await createDialog.getByRole('button', { name: 'Save', exact: true }).press('Enter')
+      await createDialog.waitFor({ state: 'hidden' })
+      if (name !== 'index.html') {
+        await repair.and(page.locator(':focus')).waitFor()
+        assert.equal(previewGrants, beforeRepair)
+      }
+    }
+    const phone = reader.frameLocator('iframe').getByRole('textbox', { name: 'Phone number' })
+    await phone.waitFor()
+    await reader.getByRole('heading', { name: prototype.title }).and(page.locator(':focus')).waitFor()
+    await page.keyboard.press('Tab')
+    assert(await phone.evaluate(el => document.activeElement === el))
+    assert.equal(previewGrants, beforeRepair + 1)
+  }
 
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(`${origin}/?q=Fixture&status=backlog`)

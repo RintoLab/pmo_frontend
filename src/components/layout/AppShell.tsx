@@ -131,7 +131,9 @@ export function AppShell() {
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
             <WorkbenchContext value={{
-              panel, setHasPanel, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen, status, trail, chatActions, statusEnd, showPanel, showMobilePanel, dismissMobilePanel,
+              panel, setHasPanel, panelOpen, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen,
+              focusPanelToggle: () => panelToggle.current?.focus({ preventScroll: true }),
+              status, trail, chatActions, statusEnd, showPanel, showMobilePanel, dismissMobilePanel,
             }}>
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">

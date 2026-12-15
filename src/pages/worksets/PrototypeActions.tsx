@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { Anchor } from '@radix-ui/react-popover'
 import { ChevronDown, Plus, RefreshCw } from 'lucide-react'
 import type { PrototypeSummary } from '@/api/worksetPrototypes'
@@ -40,15 +40,15 @@ export function PreviewRefresh({ title, busy, onRefresh }: {
   </Popover>
 }
 
-export function PrototypeActions({ selected, readOnlyHint, onUpload }: {
+export function PrototypeActions({ selected, readOnlyHint, onUpload, trigger }: {
+  trigger: RefObject<HTMLButtonElement | null>
   selected?: PrototypeSummary
   readOnlyHint?: string
   onUpload: (trigger: HTMLButtonElement, target?: PrototypeSummary) => void
 }) {
   const t = useT()
-  const trigger = useRef<HTMLButtonElement>(null)
   const openingDialog = useRef(false)
-  if (readOnlyHint || !selected) return <Button size="icon" variant="ghost" className="size-7 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
+  if (readOnlyHint || !selected) return <Button ref={trigger} size="icon" variant="ghost" className="size-7 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
     aria-label={t('prototypes.new')} title={t(readOnlyHint ? 'worksets.creationDisabled' : 'prototypes.new')}
     aria-describedby={readOnlyHint} disabled={!!readOnlyHint} onClick={event => onUpload(event.currentTarget)}>
     <Plus aria-hidden className="size-4" />

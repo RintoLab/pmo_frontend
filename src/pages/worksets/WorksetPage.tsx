@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
@@ -36,7 +36,9 @@ type CreateFocus = { fromKey: string; pathname: string }
 function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const { documentId, prototypeId } = useParams()
   const prototypes = useAsync(signal => listPrototypes(worksetId, signal), [worksetId])
-  const [upload, setUpload] = useState<{ path: string; trigger: HTMLButtonElement; target?: PrototypeSummary } | null>(null)
+  const [upload, setUpload] = useState<{
+    path: string; trigger: HTMLButtonElement; target?: PrototypeSummary; inline: boolean
+  } | null>(null)
   const { t } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
@@ -54,13 +56,20 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
   const createDocumentButton = useRef<HTMLButtonElement>(null)
+  const prototypeTrigger = useRef<HTMLButtonElement>(null)
   const currentRow = useRef<HTMLDivElement>(null)
+  const activePath = useRef<string | null>(null)
   const successfulCreate = useRef<CreateFocus | null>(null)
   const [createFocus, setCreateFocus] = useState<CreateFocus | null>(null)
   const readOnlyHint = useId()
   const workset = query.data
   const selected = workset && prototypes.status === 'success' ? prototypes.data.find(item => item.id === prototypeId) : undefined
   const preview = usePrototypePreview(worksetId, selected)
+
+  useLayoutEffect(() => {
+    activePath.current = pathname
+    return () => { activePath.current = null }
+  }, [pathname])
 
   useEffect(() => {
     if (upload && upload.path !== pathname) setUpload(null)
@@ -70,7 +79,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     if (workbench?.panel && currentRow.current?.getClientRects().length) {
       currentRow.current.scrollIntoView({ block: 'nearest' })
     }
-  }, [selected?.id, workbench?.panel, workbench?.desktopPanelOpen, workbench?.mobilePanelOpen])
+  }, [selected?.id, workbench?.panel, workbench?.panelOpen])
 
   useEffect(() => {
     if (createFocus && pathname !== createFocus.pathname && locationKey !== createFocus.fromKey) setCreateFocus(null)
@@ -89,17 +98,31 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     navigate({ pathname: target, search }, { state: listState })
   }
 
-  function onCreateCloseAutoFocus(event: Event, button: HTMLButtonElement | null) {
+  function onCreateCloseAutoFocus(event: Event, trigger: HTMLButtonElement | null, uploadPath?: string) {
+    // Radix releases focus after unmount. Do not refocus an old route when
+    // the user has already navigated away from an upload.
     const target = successfulCreate.current
-    if (target) {
-      // The new heading may mount before or after the dialog releases focus.
+    successfulCreate.current = null
+    if (uploadPath) {
       event.preventDefault()
-      successfulCreate.current = null
-      setCreateFocus(target)
-    } else if (button?.isConnected && button.getClientRects().length) {
-      event.preventDefault()
-      button.focus({ preventScroll: true })
+      if (activePath.current !== uploadPath && activePath.current !== target?.pathname) return
     }
+    if (target) {
+      // The new or repaired heading may mount before or after dialog teardown.
+      event.preventDefault()
+      setCreateFocus(target)
+      return
+    }
+    // A pending list read can replace the plus button with a menu trigger,
+    // or a breakpoint change can hide the entire directory.
+    for (const button of uploadPath ? [trigger, prototypeTrigger.current] : [trigger]) {
+      if (button?.isConnected && !button.disabled && button.getClientRects().length) {
+        event.preventDefault()
+        button.focus({ preventScroll: true })
+        return
+      }
+    }
+    if (uploadPath) workbench?.focusPanelToggle()
   }
 
   async function toggleStatus() {
@@ -148,8 +171,8 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     if (event.currentTarget.getAttribute('aria-current') === 'page' && prototypeId) event.preventDefault()
     workbench?.dismissMobilePanel()
   }
-  function openUpload(trigger: HTMLButtonElement, target?: PrototypeSummary) {
-    if (!archived) setUpload({ path: pathname, trigger, target })
+  function openUpload(trigger: HTMLButtonElement, target?: PrototypeSummary, inline = false) {
+    if (!archived) setUpload({ path: pathname, trigger, target, inline })
   }
 
   return <div className={prototypeId ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'flex flex-col gap-5'}>
@@ -193,7 +216,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         {workset.documents.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.noDocuments')}</p>}
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2">
           <h2 className="font-sans text-xs text-muted-foreground">{t('prototypes.title')}</h2>
-          <PrototypeActions selected={selected} readOnlyHint={archived ? readOnlyHint : undefined} onUpload={openUpload} />
+          <PrototypeActions trigger={prototypeTrigger} selected={selected} readOnlyHint={archived ? readOnlyHint : undefined} onUpload={openUpload} />
         </div>
         {prototypes.data?.map(item => <div key={item.id} ref={item === selected ? currentRow : undefined}
           className="flex items-center rounded-[3px] has-[a[aria-current=page]]:bg-primary-soft">
@@ -213,7 +236,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       </nav>
     </WorkbenchPanel>
     {prototypeId ? selected ? <PrototypePanel key={selected.id} prototype={selected} preview={preview}
-      headingRef={headingRef} onAppend={archived ? undefined : trigger => openUpload(trigger, selected)} />
+      headingRef={headingRef} onAppend={archived ? undefined : trigger => openUpload(trigger, selected, true)} />
       : prototypes.status === 'loading' ? <Spinner /> : prototypes.error
         ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
         : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
@@ -221,8 +244,13 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
     {!archived && upload?.path === pathname && (!upload.target || upload.target.id === selected?.id) && <PrototypeUpload
       book={worksetId} saved={upload.target} onClose={() => setUpload(null)}
-      onCloseAutoFocus={event => onCreateCloseAutoFocus(event, upload.trigger)} onSaved={item => {
+      onCloseAutoFocus={event => onCreateCloseAutoFocus(event, upload.trigger, upload.path)} onSaved={item => {
         if (upload.target) {
+          if (upload.inline && item.ready) {
+            // The inline repair button disappears. Continue at this preview's
+            // heading without navigating or requesting another grant.
+            successfulCreate.current = { fromKey: locationKey, pathname }
+          }
           prototypes.updateData(items => items.map(previous => previous.id === item.id ? item : previous))
           setUpload(null)
           workbench?.dismissMobilePanel()
