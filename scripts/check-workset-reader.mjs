@@ -171,9 +171,13 @@ try {
         await focus(choices.last())
         await press('Enter')
         await reader.getByText('Notes 1').waitFor()
+        // The inner menu unmounts before its animated popover finishes closing.
         await menu.waitFor({ state: 'hidden' })
+        await page.getByRole('dialog').waitFor({ state: 'hidden' })
+        const status = page.locator('.workbench-trail-status')
+        assert.equal(await status.innerText(), zh ? '旧版 1 · 只读' : 'Older v1 · Read only')
         await shot('archived')
-        await visible(page.locator('.workbench-trail-status'))
+        await visible(status)
       }
       console.log(`PASS ${label}`)
       await page.close()

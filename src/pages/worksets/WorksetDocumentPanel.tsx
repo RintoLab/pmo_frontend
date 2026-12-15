@@ -81,7 +81,7 @@ function VersionPicker({ doc }: { doc: DocumentSession }) {
         <Button autoFocus className="[@media(width<=640px)]:min-h-11"
           onClick={() => versions.failed ? void doc.selectVersion(versions.failed) : void doc.openVersions()}>{t('common.retry')}</Button>
       </Alert>}
-      {!rows?.length && !versions?.error && <Spinner />}
+      {versions && !versions.rows.length && !versions.error && <Spinner />}
       {pending && <p role="status" className="sticky top-0 bg-popover p-2">{t('worksets.readingVersion', {
         n: pending.kind === 'latest' ? rows?.[0]?.version ?? '' : pending.item.version,
       })}</p>}
