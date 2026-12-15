@@ -140,6 +140,7 @@ const queries = [],
   errors = [],
   receipts = new Map()
 const manual = process.env.CASE_FIXTURE_ONLY === '1'
+let nextCase = 50
 let lose = false,
   conflict = false,
   deny = false,
@@ -214,16 +215,30 @@ const server = createServer(async (req, res) => {
         )
         return send({ error: 'case_revision_conflict', details: { current_revision_id: id(322) } }, 409)
       }
-      const n = cid ? 32 : 50,
-        v = cid ? current(cid).version + 1 : 1
+      const prior = cid && current(cid)
+      if (cid && prior.revision_id !== body.expected_revision_id) {
+        return send({ error: 'case_revision_conflict', details: { current_revision_id: prior.revision_id } }, 409)
+      }
+      const n = cid ? Number(cid.slice(-12)) : nextCase++
+      const v = prior ? prior.version + 1 : 1
       const s = body.snapshot
       const row = revision(n, v, {
         ...s,
         labels: labels.filter((l) => s.label_ids.includes(l.id)),
         deciders: [human, agent].filter((a) => s.decider_ids.includes(a.id)),
-        reasons: s.reasons.map((r) => (r.kind === 'inferred' ? { ...r, inferred_by: agent } : r)),
+        reasons: s.reasons.map((r) => {
+          if (r.kind === 'stated') return { ...r, actor: [human, agent].find((a) => a.id === r.actor_id) }
+          if (r.kind !== 'inferred') return r
+          const old = prior && prior.snapshot.reasons.find((x) => x.key === r.key && x.text === r.text)
+          return { ...r, inferred_by: old?.inferred_by ?? human }
+        }),
         sources: s.sources.map((r) => (r.kind === 'draft_book' ? { ...r, revision_id: id(73) } : r)),
       })
+      row.authored_by = human
+      row.authored_via = 'http_api'
+      row.registered_by = prior ? prior.registered_by : human
+      row.registered_via = prior ? prior.registered_via : 'http_api'
+      row.change_note = body.change_note ?? null
       records.push(row)
       const receipt = {
         case_id: row.case_id,
@@ -250,7 +265,20 @@ const server = createServer(async (req, res) => {
             r.snapshot.sources.some((s) => s.issue_id === query.issue_id && s.workspace_id === query.workspace_id)) &&
           (!query.q || r.snapshot.subject.includes(query.q))
       )
-      return page(rows.map((r) => ({ ...r, ...r.snapshot, selected_summary: 'CSV', updated_at: time })))
+      return page(
+        rows.map(({ case_id, revision_id, version, snapshot: s }) => ({
+          case_id,
+          revision_id,
+          version,
+          subject: s.subject,
+          selected_key: s.selected_key,
+          selected_summary: s.options.find((o) => o.key === s.selected_key).summary,
+          decision: s.decision,
+          decision_kind: s.decision_kind,
+          decided_at: s.decided_at,
+          updated_at: time,
+        }))
+      )
     }
     if (sub === 'habit-revisions') {
       if (deny) return send({ error: 'case_forbidden', message: 'hidden test value' }, 403)
@@ -359,6 +387,17 @@ else {
     await text('Main text is unchanged').waitFor()
     assert.match(await main.innerText(), /Changed last explanation/)
     await shot('case-compare')
+    await tab.route('**/api/v1/habits/' + habit + '/revisions/' + id(403) + '/cases?cursor=*', (route) =>
+      route.fulfill({ status: 403, json: { error: 'case_forbidden' } })
+    )
+    await tab.reload()
+    await text('No information available').waitFor()
+    assert.doesNotMatch(await main.innerText(), /Original explanation|Changed last explanation/)
+    await main
+      .locator('[id^="evidence-"]')
+      .count()
+      .then((count) => assert.equal(count, 0))
+    await tab.unrouteAll({ behavior: 'wait' })
     await tab.goto(origin + '/cases/' + id(32) + '/revisions/' + id(321))
     await h2.waitFor()
     deny = true

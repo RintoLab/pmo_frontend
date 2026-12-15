@@ -22,7 +22,7 @@ import { LibraryPanel } from '../LibraryPanel'
 import { statusKeys } from '../revisionStatus'
 import { CaseEditor } from './CaseEditor'
 import { CaseBack, Impact, Pages, ReadFailure, SessionBoundary } from './CaseUI'
-import { casePath, habitPath, remember, useClearOnUnauthorized, usePosition } from './navigation'
+import { casePath, habitPath, remember, useClearOnUnauthorized, usePosition, useRestoreFocus } from './navigation'
 
 export function CasesPage({ create = false }: { create?: boolean }) {
   const { caseId, revisionId } = useParams()
@@ -75,6 +75,7 @@ function List({ labels }: { labels: Label[] }) {
   const t = useT()
   const { key } = useLocation()
   const saved = usePosition()
+  useRestoreFocus(true, 'new-case')
   const [filter, setFilter] = useState(saved?.filter ?? initial)
   const [query, search] = useState<CaseFilter | null>(saved?.filter ?? null)
   const [epoch, refresh] = useState(0)

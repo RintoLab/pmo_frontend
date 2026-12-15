@@ -14,7 +14,8 @@ export function EvidenceSection({ evidence, side }: { evidence: Evidence; side: 
   const { changed, parent } = evidence
   const rows = side === 'candidate' ? evidence.current : evidence.previous
   const prefix = 'evidence-' + side
-  useRestoreFocus(rows.status === 'success', prefix)
+  useRestoreFocus(rows.status === 'success' && !evidence.forbidden, prefix)
+  if (evidence.forbidden && rows.error?.status !== 401) return <p role="alert">{t('cases.denied')}</p>
   return (
     <section id={prefix} tabIndex={-1} className="py-2 [overflow-wrap:anywhere]">
       <h3 className="m-0 text-sm">

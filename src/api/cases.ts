@@ -166,7 +166,7 @@ export async function listCases(f: CaseFilter, cursor: string | null, signal?: A
 
 export async function readCase(id: string, rid?: string, signal?: AbortSignal) {
   const path = '/cases/' + uuid(id) + (rid === undefined ? '' : '/revisions/' + uuid(rid))
-  return detail(await request(path, signal), id, rid)
+  return detail(await request(path, signal), id.toLowerCase(), rid?.toLowerCase())
 }
 
 export async function caseHistory(id: string, cursor: string | null, signal?: AbortSignal) {

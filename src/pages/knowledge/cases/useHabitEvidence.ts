@@ -36,5 +36,8 @@ export function useHabitEvidence(id: string | undefined, revision: RevisionSnaps
     id && parent && current.status === 'success' && previous.status === 'success'
       ? changedCases(current.data, previous.data)
       : null
-  return { current, previous, changed, parent, rid }
+  // A missing capability applies to this direction, not just the failed page.
+  // Do not retain a successful sibling's rows after a later request lost access.
+  const forbidden = current.error?.status === 403 || previous.error?.status === 403
+  return { current, previous, changed, parent, rid, forbidden }
 }
