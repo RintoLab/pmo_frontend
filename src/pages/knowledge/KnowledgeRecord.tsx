@@ -1,6 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { usePosition } from './cases/navigation'
+import { CaseBack } from './cases/CaseUI'
+import { SingleEvidence } from './cases/HabitEvidence'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { BookOpen, Check, Folder, GitCompareArrows, History, X } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { confirmRevision, getKnowledge, getRevisionSnapshot, rejectRevision, type FactClassification, type KnowledgeKind, type RevisionSnapshot } from '@/api/knowledge'
@@ -26,7 +29,11 @@ const factStatuses = { current: 'current_confirmed', pending: 'current_pending',
 export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string }) {
   const t = useT()
   const [params] = useSearchParams()
-  const review = params.get('review')
+  const location = useLocation()
+  const position = usePosition()
+  // A return from an evidence link must not follow a moving current pointer.
+  const [returnPin] = useState(position?.returnRevision)
+  const review = params.get('review') ?? (kind === 'habit' ? returnPin ?? null : null)
   const evidence = kind === 'fact' ? params.get('evidence') : null
   const pin = evidence ?? review
   const mode = params.get('view')
@@ -121,6 +128,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
       <WorkbenchPanel>
         <div className="space-y-3 p-2">
           <nav aria-label={t('knowledge.reader.navigation')} className="flex flex-col gap-0.5">
+            {kind === 'habit' && location.state?.caseNavigation && <CaseBack />}
             {livePending && !archived ? navLink(revisionLink(livePending), view === 'pending', <GitCompareArrows aria-hidden />, t('knowledge.reader.pending')) :
               <button type="button" className="workbench-filter opacity-60" disabled><GitCompareArrows aria-hidden />{t('knowledge.reader.pending')}<span className="ml-auto shrink-0 text-xs">{t('knowledge.reader.noPending')}</span></button>}
             {(liveCurrent || !livePending) && navLink(currentLink, view === 'current', <BookOpen aria-hidden />, t('knowledge.reader.current'))}
@@ -162,7 +170,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
             <Button size="sm" onClick={() => void Promise.all([query.reload(), snapshot.reload()])}>{t('knowledge.action.reload')}</Button>
           </ReadingPage>
         ) : allowComparison && shown.revision.reviewable && !archived ? (
-          <RevisionComparison key={shown.revision.revision_id} kind={kind} candidate={shown.revision} base={shown.base} />
+          <RevisionComparison id={id} key={shown.revision.revision_id} kind={kind} candidate={shown.revision} base={shown.base} />
         ) : (
           <ReadingPage>
             {pin !== null && <h1>{t(evidence !== null ? 'knowledge.reader.evidenceBookmark' : 'knowledge.reader.snapshot')}</h1>}
@@ -173,7 +181,9 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
             </p>
             {pin !== null && shown.revision.classification === 'superseded' && !archived && feedback?.key !== 'knowledge.review.conflict' &&
               <Alert variant="warning">{t('knowledge.review.staleNotice')}</Alert>}
-            <SnapshotBody key={selected} kind={kind} revision={shown.revision} evidenceBookmark={evidence !== null} />
+            <SnapshotBody key={selected} kind={kind} revision={shown.revision} evidenceBookmark={evidence !== null}>
+              {kind === 'habit' && <SingleEvidence id={id} revision={shown.revision} />}
+            </SnapshotBody>
             <ViewLinks current={pin !== null && liveCurrent ? currentLink : undefined} pending={livePending && livePending !== selected && !archived ? revisionLink(livePending) : undefined} />
           </ReadingPage>
         ))}
@@ -187,7 +197,7 @@ function withQuery(path: string, params: URLSearchParams) {
 }
 
 function ReadingPage({ children }: { children: React.ReactNode }) {
-  return <article className="min-h-0 flex-1 overflow-auto bg-card"><div className="mx-auto max-w-3xl space-y-4 px-4 py-6 [overflow-wrap:anywhere] sm:px-8 sm:py-12">{children}</div></article>
+  return <article data-case-scroll className="min-h-0 flex-1 overflow-auto bg-card"><div className="mx-auto max-w-3xl space-y-4 px-4 py-6 [overflow-wrap:anywhere] sm:px-8 sm:py-12">{children}</div></article>
 }
 
 function ViewLinks({ current, pending }: { current?: string; pending?: string }) {

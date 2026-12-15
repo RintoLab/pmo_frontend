@@ -1,4 +1,7 @@
-import { useId, useState, type CSSProperties } from 'react'
+import { useHabitEvidence } from './cases/useHabitEvidence'
+import { EvidenceSection } from './cases/HabitEvidence'
+import { usePosition } from './cases/navigation'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { BookOpen, GitCompareArrows } from 'lucide-react'
 import type { KnowledgeKind, RevisionSnapshot } from '@/api/knowledge'
 import { useT } from '@/i18n/context'
@@ -22,8 +25,8 @@ export function SnapshotVersion({ revision }: { revision: Pick<RevisionSnapshot,
     <span className="font-mono text-xs text-muted-foreground" title={revision.revision_id}>{t('knowledge.version', { version: revision.content_seq })}</span>
 }
 
-export function SnapshotBody({ kind, revision, other, evidenceBookmark }: {
-  kind: KnowledgeKind; revision: RevisionSnapshot; other?: RevisionSnapshot; evidenceBookmark?: boolean
+export function SnapshotBody({ kind, revision, other, evidenceBookmark, children }: {
+  kind: KnowledgeKind; revision: RevisionSnapshot; other?: RevisionSnapshot; evidenceBookmark?: boolean; children?: ReactNode
 }) {
   const t = useT()
   return (
@@ -49,6 +52,7 @@ export function SnapshotBody({ kind, revision, other, evidenceBookmark }: {
           )
         })}
       </div>
+      {children}
       {revision.snapshot_backfilled && <p className="m-0 border-l-2 border-warning/40 pl-3 text-sm text-muted-foreground">{t('knowledge.review.backfilled')}</p>}
       <Disclosure summary={<span className="min-w-0 flex-1">{t('knowledge.review.audit')}</span>}>
         <AuditEvent label={t('knowledge.fact.proposed')} timestamp={revision.proposed_at} actor={revision.proposed_by} />
@@ -59,17 +63,24 @@ export function SnapshotBody({ kind, revision, other, evidenceBookmark }: {
   )
 }
 
-export function RevisionComparison({ kind, candidate, base }: {
-  kind: KnowledgeKind; candidate: RevisionSnapshot; base: RevisionSnapshot | null
+export function RevisionComparison({ kind, candidate, base, id }: {
+  id: string; kind: KnowledgeKind; candidate: RevisionSnapshot; base: RevisionSnapshot | null
 }) {
   const t = useT()
   const candidateId = useId()
   const baseId = useId()
   const radioName = useId()
-  const [pane, setPane] = useState<'candidate' | 'base'>('candidate')
+  const saved = usePosition()
+  const [pane, setPane] = useState<'candidate' | 'base'>(saved?.side ?? 'candidate')
+  const evidence = useHabitEvidence(kind === 'habit' ? id : undefined, candidate, base)
   const [split, setSplit] = useState(50)
   const changes = base ? compared.filter(([field]) => normalize(candidate[field]) !== normalize(base[field])) : []
   const bodyChanged = changes.some(([field]) => field === 'statement' || (kind === 'fact' && field === 'subject'))
+  const changedLabels = changes.map(([field, key]) => t(field === 'statement' && kind === 'habit' ? 'knowledge.habit.body' : key))
+  if (kind === 'habit' && base) {
+    if (!evidence.changed) changedLabels.push(t('cases.checking'))
+    else if (evidence.changed.size) changedLabels.push(t('cases.basis'))
+  }
   const candidateLabel = t('knowledge.reader.candidate')
   const baseLabel = t('knowledge.reader.previous')
   const clamp = (value: number) => Math.max(30, Math.min(70, Math.round(value)))
@@ -81,8 +92,10 @@ export function RevisionComparison({ kind, candidate, base }: {
         <header className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/60 px-4 py-2 text-sm">
           <Icon aria-hidden className="size-4" /><span className="mr-auto font-medium">{label}</span><SnapshotVersion revision={revision} />
         </header>
-        <div id={id} tabIndex={0} role="region" aria-label={label} className="min-h-0 flex-1 overflow-auto px-4 py-6 outline-offset-[-2px] focus-visible:outline-ring sm:px-8 sm:py-10">
-          <SnapshotBody kind={kind} revision={revision} other={other} />
+        <div id={id} data-case-scroll tabIndex={0} role="region" aria-label={label} className="min-h-0 flex-1 overflow-auto px-4 py-6 outline-offset-[-2px] focus-visible:outline-ring sm:px-8 sm:py-10">
+          <SnapshotBody kind={kind} revision={revision} other={other}>
+            {kind === 'habit' && <EvidenceSection evidence={evidence} side={side} />}
+          </SnapshotBody>
         </div>
       </section>
     )
@@ -93,8 +106,8 @@ export function RevisionComparison({ kind, candidate, base }: {
       <h1 className="sr-only">{t('knowledge.reader.pending')}</h1>
       <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-warning/25 bg-warning-soft px-4 py-2 text-sm text-warning">
         {base ? <><strong>{t('knowledge.reader.changes')}</strong>
-          <span>{changes.length ? changes.map(([field, key]) => t(field === 'statement' && kind === 'habit' ? 'knowledge.habit.body' : key)).join(t('knowledge.reader.separator')) : t('knowledge.reader.noChanges')}</span>
-          {!bodyChanged && changes.length > 0 && <span>{t('knowledge.reader.bodyUnchanged')}</span>}</> : t('knowledge.reader.firstPending')}
+          <span>{changedLabels.length ? changedLabels.join(t('knowledge.reader.separator')) : t('knowledge.reader.noChanges')}</span>
+          {!bodyChanged && (changes.length > 0 || Boolean(evidence.changed?.size)) && <span>{t('knowledge.reader.bodyUnchanged')}</span>}</> : t('knowledge.reader.firstPending')}
       </p>
       {base && <fieldset className="m-0 flex gap-1 border-0 border-b border-border bg-muted/40 px-3 py-2 min-[900px]:hidden">
         <legend className="sr-only">{t('knowledge.reader.selectPane')}</legend>

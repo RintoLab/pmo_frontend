@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { Archive } from 'lucide-react'
 import { listKnowledge, type Habit } from '@/api/knowledge'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
@@ -11,6 +11,7 @@ import { useT } from '@/i18n/context'
 import { AuditEvent, KnowledgeError, KnowledgeLoading } from './KnowledgeUI'
 import { LibraryFilterPanel, LibraryResults } from './LibraryFilters'
 import { useLibraryFilters } from './useLibraryFilters'
+import { SessionBoundary } from './cases/CaseUI'
 import { KnowledgeRecord } from './KnowledgeRecord'
 import { habitDisplaySummary } from './habitDisplayName'
 
@@ -80,5 +81,6 @@ function HabitList() {
 
 export function HabitsPage() {
   const { habitId } = useParams()
-  return habitId ? <KnowledgeRecord key={habitId} kind="habit" id={habitId} /> : <HabitList />
+  const { key } = useLocation()
+  return habitId ? <SessionBoundary><KnowledgeRecord key={key} kind="habit" id={habitId} /></SessionBoundary> : <HabitList />
 }

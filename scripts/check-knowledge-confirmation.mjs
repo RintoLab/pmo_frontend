@@ -37,12 +37,20 @@ const habitVersion = (id, content_seq, state, base = null, extra = {}) => ({
   ...revision(id, base, state), revision_id: id, body: 'Preserve the reasoning behind the decision.',
   content_seq, classification: classifications[state], subject: '', evidence: null, applies_to: null, ...extra,
 })
-const hBase = habitVersion('base', 2, 'current', null, { evidence: 'Original guidance', proposed_at: '2026-11-29T06:40:00.000000Z' })
-const hCandidate = habitVersion('candidate', 4, 'pending', 'base', { evidence: 'Updated guidance', applies_to: 'Desktop only', proposed_at: '2026-11-29T06:40:00.000300Z' })
-const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, reference: 'RECORD-LEVEL-ONLY',
-  current_revision_id: 'base', pending_revision_id: 'candidate', revisions: [hCandidate,
-    habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
-    habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
+const ids = {
+  h2: '00000000-0000-7000-8000-000000000001',
+  candidate: '00000000-0000-7000-8000-000000000002',
+  base: '00000000-0000-7000-8000-000000000003',
+  other: '00000000-0000-7000-8000-000000000004',
+  older: '00000000-0000-7000-8000-000000000005',
+  another: '00000000-0000-7000-8000-000000000006',
+}
+const hBase = habitVersion(ids.base, 2, 'current', null, { evidence: 'Original guidance', proposed_at: '2026-11-29T06:40:00.000000Z' })
+const hCandidate = habitVersion(ids.candidate, 4, 'pending', ids.base, { evidence: 'Updated guidance', applies_to: 'Desktop only', proposed_at: '2026-11-29T06:40:00.000300Z' })
+const activeHabit = { ...habit, id: ids.h2, archived_at: null, body: hBase.body, reference: 'RECORD-LEVEL-ONLY',
+  current_revision_id: ids.base, pending_revision_id: ids.candidate, revisions: [hCandidate,
+    habitVersion(ids.other, 3, 'rejected', ids.base, { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
+    habitVersion(ids.older, 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
 Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
 const secondLabel = { property_id: '00000000-0000-7000-8000-000000000011', position: 0, id: '22222222-2222-4222-8222-222222222222', name: 'area', value: 'review' }
 const unknownLabelId = '33333333-3333-4333-8333-333333333333'
@@ -149,6 +157,12 @@ const server = createServer(async (req, res) => {
       { id: 'disabled-agent', name: 'Disabled', source: 'multica', enabled: false },
       { id: 'human', name: 'Human', source: 'human', enabled: true },
     ] })
+    const evidence = /^\/api\/v1\/habits\/([^/]+)\/revisions\/([^/]+)\/cases$/.exec(path)
+    if (evidence) {
+      const [, habit_id, habit_revision_id] = evidence
+      const target = activeHabit.revisions.find(r => r.revision_id === habit_revision_id)
+      return send(200, { habit_id, habit_revision_id, base_revision_id: target.base_revision_id, items: [], next_cursor: null })
+    }
     const approval = /^\/api\/v1\/(facts|habits)\/([^/]+)\/revisions\/([^/]+)\/approval$/.exec(path)
     if (approval) {
       const [, type, id, revId] = approval
@@ -364,7 +378,7 @@ try {
 
   await page.goto(`${origin}/habits?archived=true`)
   await checkText(main(page), habit.body)
-  assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
+  assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills', 'Cases'])
   await addLabel(page, label)
   await checkText(main(page), habit.body)
   await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
@@ -413,7 +427,7 @@ try {
   // Fact's sharded projection and Habit's version list expose the same history rules.
   for (const [kind, path, expected] of [
     ['fact', '/facts?fact=parallel&view=history', ['B', 'J', 'A', 'H']],
-    ['habit', '/habits/h2?view=history', ['candidate', 'other', 'base', 'older']],
+    ['habit', `/habits/${ids.h2}?view=history`, [ids.candidate, ids.other, ids.base, ids.older]],
   ]) {
     const before = posts.length
     await page.goto(origin + path)
@@ -542,8 +556,8 @@ try {
   assert.equal(explorationPosts.length, 2)
 
   // Habit base is not the next revision in the history response.
-  await page.goto(`${origin}/habits/h2`)
-  await page.waitForURL('**/habits/h2?review=candidate')
+  await page.goto(`${origin}/habits/${ids.h2}`)
+  await page.waitForURL(`**/habits/${ids.h2}?review=${ids.candidate}`)
   await checkText(main(page), 'Main text is unchanged')
   await checkText(main(page).getByRole('region', { name: 'Candidate', exact: true }), 'Updated guidance')
   await checkText(main(page).getByRole('region', { name: 'Previous version', exact: true }), 'Original guidance')
@@ -563,7 +577,7 @@ try {
   await panel(page).getByText('Record materials', { exact: true }).click()
   await checkText(panel(page), 'RECORD-LEVEL-ONLY')
 
-  await other.goto(`${origin}/habits/h2?review=candidate`)
+  await other.goto(`${origin}/habits/${ids.h2}?review=${ids.candidate}`)
   await checkText(main(other), 'Updated guidance')
   await capture(other, 'habit-review-mobile')
   await toggleFor(other).click()
@@ -574,7 +588,7 @@ try {
   await main(page).getByRole('heading', { name: 'Current content', exact: true }).waitFor()
   await checkText(main(page), hBase.body)
   await capture(page, 'habit-view-desktop')
-  await page.goto(`${origin}/habits/h2?review=other`)
+  await page.goto(`${origin}/habits/${ids.h2}?review=${ids.other}`)
   await checkText(main(page), 'Rejected')
   await opener.click()
   await actors.selectOption('enabled-agent')
@@ -583,24 +597,24 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   assert.deepEqual(explorationPosts.at(-1).slice(0, 2), ['habit', activeHabit.id])
   assert.equal(explorationPosts.at(-1)[2].guidance, '  Explore the rejected historical version.  ')
-  assert.equal(activeHabit.pending_revision_id, 'candidate')
+  assert.equal(activeHabit.pending_revision_id, ids.candidate)
 
-  await page.goto(`${origin}/habits/h2?review=candidate`)
+  await page.goto(`${origin}/habits/${ids.h2}?review=${ids.candidate}`)
   await confirm(page, 'habit').click()
   await checkText(main(page), 'HTTP 401 · unauthorized')
-  assert.equal(activeHabit.current_revision_id, 'base')
+  assert.equal(activeHabit.current_revision_id, ids.base)
   assert.equal(await main(page).getByText('This version was confirmed.', { exact: true }).count(), 0)
   await confirm(page, 'habit').click()
   await checkText(main(page), 'This version was confirmed.')
-  assert.deepEqual(posts.at(-1), ['habit', 'h2', 'candidate', { expected_current_revision_id: 'base' }, 'confirm'])
-  assert.equal(activeHabit.current_revision_id, 'candidate')
-  activeHabit.revisions.unshift(habitVersion('another', 5, 'pending', 'candidate', { body: 'Proposed rewrite' }))
-  activeHabit.pending_revision_id = 'another'
-  await page.goto(`${origin}/habits/h2?review=another`)
+  assert.deepEqual(posts.at(-1), ['habit', ids.h2, ids.candidate, { expected_current_revision_id: ids.base }, 'confirm'])
+  assert.equal(activeHabit.current_revision_id, ids.candidate)
+  activeHabit.revisions.unshift(habitVersion(ids.another, 5, 'pending', ids.candidate, { body: 'Proposed rewrite' }))
+  activeHabit.pending_revision_id = ids.another
+  await page.goto(`${origin}/habits/${ids.h2}?review=${ids.another}`)
   await page.getByRole('button', { name: 'Reject this revision' }).click()
   await checkText(main(page), 'Rejected')
-  assert.deepEqual(posts.at(-1), ['habit', 'h2', 'another', {}, 'reject'])
-  assert.equal(activeHabit.current_revision_id, 'candidate')
+  assert.deepEqual(posts.at(-1), ['habit', ids.h2, ids.another, {}, 'reject'])
+  assert.equal(activeHabit.current_revision_id, ids.candidate)
   assert.equal(activeHabit.pending_revision_id, null)
   assert(requests.includes('GET /api/v1/facts/parallel/revisions/B/approval'))
   await page.goto(`${origin}/facts?label_id=invalid`)

@@ -9,7 +9,8 @@ import { useI18n } from '@/i18n/context'
 import { labelFilterPresentation, orderedLabels, selectedLabels } from '@/lib/labelFilterPresentation'
 import { cn } from '@/lib/utils'
 
-export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }: {
+export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode, limit = 50, emptyText, hideMode }: {
+  limit?: number; emptyText?: string; hideMode?: boolean
   candidates: RequirementLabel[]; ids: string[]; mode: 'any' | 'all'; onIds: (ids: string[]) => void; onMode: (mode: 'any' | 'all') => void
 }) {
   const { t, locale } = useI18n()
@@ -32,8 +33,8 @@ export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }:
     }
   }} aria-label={t('requirements.labels.title')} className="space-y-2 rounded-md border border-border bg-muted/40 p-2">
     <div className="flex items-center gap-1"><strong className="mr-auto text-xs">{t('requirements.labels.title')}</strong>
-      {ids.length > 1 && (['any', 'all'] as const).map(value => <button type="button" key={value} aria-pressed={mode === value} onClick={() => onMode(value)} className="rounded border border-border px-1 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground">{value.toUpperCase()}</button>)}
-      <Button ref={addButton} variant="ghost" size="sm" aria-label={t('requirements.labels.add')} aria-expanded={adding} disabled={ids.length >= 50 || !keys.size} onClick={() => adding ? closeDraft() : setAdding(true)}><Plus aria-hidden className="size-3.5" /></Button>
+      {!hideMode && ids.length > 1 && (['any', 'all'] as const).map(value => <button type="button" key={value} aria-pressed={mode === value} onClick={() => onMode(value)} className="rounded border border-border px-1 text-xs aria-pressed:bg-primary aria-pressed:text-primary-foreground">{value.toUpperCase()}</button>)}
+      <Button ref={addButton} variant="ghost" size="sm" aria-label={t('requirements.labels.add')} aria-expanded={adding} disabled={ids.length >= limit || !keys.size} onClick={() => adding ? closeDraft() : setAdding(true)}><Plus aria-hidden className="size-3.5" /></Button>
     </div>
     <ul className="space-y-1">{selected.map(row => {
       const { caption, colorClass } = labelFilterPresentation(row.name, row.value || t('requirements.labels.unavailable'))
@@ -41,7 +42,7 @@ export function RequirementLabelFilter({ candidates, ids, mode, onIds, onMode }:
         <span className={cn('min-w-0 break-words', row.name && 'uppercase')}>{caption}</span><button type="button" aria-label={t('requirements.labels.remove', { label: caption })} className="p-1" onClick={() => onIds(ids.filter(id => id !== row.id))}><X aria-hidden className="size-3" /></button>
       </li>
     })}</ul>
-    {!ids.length ? <p className="text-xs text-muted-foreground">{t('requirements.labels.unrestricted')}</p> : null}
+    {!ids.length ? <p className="text-xs text-muted-foreground">{emptyText ?? t('requirements.labels.unrestricted')}</p> : null}
     {adding ? <div className="space-y-1">
       <Select aria-label={t('requirements.labels.key')} value={propertyId} placeholder={t('requirements.labels.key')}
         options={Array.from(keys, ([value, name]) => ({

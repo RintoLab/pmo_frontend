@@ -50,7 +50,7 @@ export function AppShell() {
   }, [])
   const { t } = useI18n()
   const { pathname, search } = useLocation()
-  const librarySibling = /^\/(skills|facts)(\/|$)/i.test(pathname)
+  const librarySibling = /^\/(skills|facts|cases)(\/|$)/i.test(pathname)
   const draftBook = pathname.startsWith('/draft-books/')
   const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
@@ -60,7 +60,7 @@ export function AppShell() {
   const isRequirementList = pathname === '/'
   const isRequirementDetail = /^\/requirements\/[^/]+\/?$/.test(pathname)
   const factParams = pathname === '/facts' || pathname === '/facts/' ? new URLSearchParams(search) : null
-  const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
+  const isKnowledgeRecord = /^\/cases\/[^/]+/.test(pathname) || /^\/habits\/[^/]+\/?$/.test(pathname) ||
     Boolean(factParams?.get('fact'))
   const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
   const label = t(isRequirementList || isRequirementDetail ? 'requirements.title' : destination?.label
