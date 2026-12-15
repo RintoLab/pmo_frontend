@@ -297,7 +297,7 @@ export function ReaderSettings({
                 <X aria-hidden className="size-4" />
               </button>
             </div>
-            <TabsContent value={tab} key={tab} className="min-h-0 overflow-y-auto overscroll-contain px-1 pb-1 [@media(width<=640px)]:[&_input]:min-h-11">
+            <TabsContent value={tab} key={tab} className="min-h-0 overflow-y-auto overscroll-contain px-1 pb-1 [@media(width<=640px)]:[&_:is(input,button)]:min-h-11">
               <p className="mb-2 text-xs text-muted-foreground">{draftBook.hint}</p>
               {content}
             </TabsContent>

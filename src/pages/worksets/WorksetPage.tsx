@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { AppWindow, Archive, Check, ChevronDown, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, createWorksetDocument, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
@@ -61,6 +61,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
+  const bookActions = useRef<HTMLButtonElement>(null)
   const createDocumentButton = useRef<HTMLButtonElement>(null)
   const prototypeTrigger = useRef<HTMLButtonElement>(null)
   const currentRow = useRef<HTMLDivElement>(null)
@@ -117,7 +118,11 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       const container = contentRef.current
       const target = focus.target === 'read' ? container : container.querySelector<HTMLElement>(
         focus.target === 'title' ? 'input' : focus.target === 'input' ? 'textarea' : '[data-preview]')
-      target?.focus()
+      if (target && !target.closest('[inert]')) {
+        if (focus.target === 'read') container.scrollTop = 0
+        target.focus({ preventScroll: true })
+        if (target !== container) target.scrollIntoView({ block: 'nearest' })
+      }
     }
     setFocus(null)
   }, [focus, pathname, workbench?.mobilePanelOpen])
@@ -145,13 +150,21 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   }, [upload, pathname])
 
   const editingDocument = !!doc.editor
+  const panelOpen = workbench?.panelOpen
+  useLayoutEffect(() => {
+    if (!panelOpen) setActionsOpen(false)
+  }, [panelOpen])
   useLayoutEffect(() => {
     const row = currentRow.current
-    if (!workbench?.panelOpen || !row) return
+    if (!panelOpen) return
+    if (!row) {
+      bookActions.current?.scrollIntoView({ block: 'nearest' })
+      return
+    }
     row.scrollIntoView({ block: 'nearest' })
-    // Prioritize the action when a wrapped title fills the panel.
-    row.querySelector('button')?.scrollIntoView({ block: 'nearest' })
-  }, [selected?.id, documentId, doc.session.status, editingDocument, workbench?.panel, workbench?.panelOpen])
+    // A long title can fill the entire drawer. Keep the actions reachable first.
+    row.querySelector('[data-document-actions], button')?.scrollIntoView({ block: 'nearest' })
+  }, [selected?.id, documentId, doc.session.status, editingDocument, doc.conflict, doc.old, doc.writeError, workbench?.panel, panelOpen])
 
   useEffect(() => {
     if (createFocus && pathname !== createFocus.pathname && locationKey !== createFocus.fromKey) setCreateFocus(null)
@@ -193,12 +206,13 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         event.preventDefault()
         // The selected row may have scrolled the trigger out of the panel
         // while the dialog was open. Reveal only the returning control.
-        if (uploadPath) button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
         button.focus({ preventScroll: true })
         return
       }
     }
-    if (uploadPath) workbench?.focusPanelToggle()
+    event.preventDefault()
+    workbench?.focusPanelToggle()
   }
 
   async function toggleStatus() {
@@ -255,32 +269,51 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   }
 
   const pathTitle = prototypeId ? selected?.title ?? t('prototypes.title') : documentId ? currentDocument?.title ?? t('worksets.documentTitle') : t('worksets.overview')
-  const pathStatus = [doc.old && doc.shown ? t('worksets.oldVersion', { n: doc.shown.version }) : '', archived ? t('worksets.readOnly') : ''].filter(Boolean)
+  const pathStatus = [
+    doc.old && doc.shown && t('worksets.oldVersion', { n: doc.shown.version }),
+    archived && t('worksets.readOnlyTag'),
+    !panelOpen && editingDocument && (doc.conflict || doc.dirty) && t(doc.conflict ? 'worksets.conflict' : 'worksets.dirty'),
+  ].filter(Boolean).join(' · ')
+  function returnToActions(event: Event) {
+    event.preventDefault()
+    if (activePath.current !== pathname) return
+    if (bookActions.current?.getClientRects().length) bookActions.current.focus()
+    else workbench?.focusPanelToggle()
+  }
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: listBack },
       { label: workset.title, to: overviewPath, state: listState },
-    ]} current={[pathTitle, ...pathStatus].join(' · ')} />
+    ]} current={pathTitle} status={pathStatus} />
     {(onOverview || (doc.current && !doc.editor)) && <WorkbenchStatusEnd>
       <ReaderSettings value={settings} onChange={updateSettings}
         draftBook={{ hint: t('worksets.sharedReading'), onOpen: () => workbench?.dismissMobilePanel() }} />
     </WorkbenchStatusEnd>}
     {!workbench && <Link to={listBack}>{t('worksets.title')}</Link>}
     {query.error && <Alert variant="error">{query.error.summary} <Button className="focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>}
-    <WorkbenchPanel>
-      <nav aria-label={t('worksets.directory')} className="workset-context px-3 py-3">
-        <p className="px-2 pb-1 text-base font-semibold wrap-anywhere text-heading">{workset.title}</p>
-        <Badge variant={workset.status === 'completed' ? 'success' : 'accent'}>{t(`worksets.status.${workset.status}`)}</Badge>
+    <WorkbenchPanel foldedLabel={t(editingDocument ? 'worksets.editActions' : 'worksets.contents')}>
+      <nav aria-label={t('worksets.directory')} className="workset-context px-2 py-3">
+        <div className="mb-3 flex flex-wrap items-center gap-1.5 px-2">
+          <p className="text-base font-semibold wrap-anywhere text-heading">{workset.title}</p>
+          <Badge variant={workset.status === 'completed' ? 'success' : 'accent'}>{t(`worksets.status.${workset.status}`)}</Badge>
+        </div>
         {archived && <p role="status" className="px-2 py-1">{t('worksets.readOnly')}</p>}
         <NavLink end to={overviewPath} state={listState} className={directoryLink} onClick={onDirectorySelect}>
           <LayoutPanelTop aria-hidden />{t('worksets.overview')}
         </NavLink>
         {onOverview && <Popover open={actionsOpen} onOpenChange={setActionsOpen}>
-          <PopoverTrigger asChild><Button size="sm" className="max-[640px]:min-h-11">{t('worksets.actions')}</Button></PopoverTrigger>
-          <PopoverContent aria-label={t('worksets.actions')} className="flex max-h-[var(--radix-popover-content-available-height)] flex-col gap-2 overflow-auto wrap-anywhere"
+          <PopoverTrigger asChild>
+            <Button ref={bookActions} size="sm" className="my-1 w-full justify-between [@media(width<=640px)]:min-h-11">
+              {t('worksets.actions')}<ChevronDown aria-hidden />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent aria-label={t('worksets.actions')} collisionPadding={8}
+            className="flex max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-16px)] flex-col gap-2 overflow-auto overscroll-contain wrap-anywhere [&_button]:shrink-0 [@media(width<=640px)]:[&_button]:min-h-11 [@media(width<=640px)]:[&_button]:min-w-11"
             onInteractOutside={event => { if (event.target instanceof Element && event.target.closest('[data-slot="dropdown-menu-content"]')) event.preventDefault() }}>
-            <div>{workset.title} <ReferenceCopyMenu type="draft_book" id={workset.id} /></div>
-            <code className="select-text">{workset.id}</code>
+            <div className="flex items-start justify-between gap-2 font-semibold text-heading">
+              {workset.title}<ReferenceCopyMenu type="draft_book" id={workset.id} />
+            </div>
+            <code className="mb-1 border-b border-border pb-3 text-xs text-muted-foreground select-text">{workset.id}</code>
             {!archived && <>
               <Button disabled={busy} onClick={() => { setActionsOpen(false); void toggleStatus() }}>{workset.status === 'completed' ? <RotateCcw /> : <Check />}{t(workset.status === 'completed' ? 'worksets.reopen' : 'worksets.complete')}</Button>
               <Button disabled={busy} onClick={() => { setActionsOpen(false); setEditing(true) }}><Pencil />{t('worksets.edit')}</Button>
@@ -294,19 +327,20 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         </Popover>}
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2">
           <h2 className="font-sans text-xs text-muted-foreground">{t('worksets.documents')}</h2>
-          <Button ref={createDocumentButton} size="icon" variant="ghost" className="size-7 text-primary max-[640px]:size-11"
+          <Button ref={createDocumentButton} size="icon" variant="ghost" className="size-7 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
             aria-label={t('worksets.newDocument')} title={t(archived ? 'worksets.creationDisabled' : 'worksets.newDocument')}
             aria-describedby={archived ? readOnlyHint : undefined} disabled={archived}
             onClick={() => doc.prepareCreate(() => { setTitle(''); setError(''); setUnknownCreate(false); setCreating(true) })}><Plus aria-hidden className="size-4" /></Button>
         </div>
-        {workset.documents.map(item => <div key={item.id} ref={item.id === documentId ? currentRow : undefined}>
+        {workset.documents.map(item => <div key={item.id} ref={item.id === documentId ? currentRow : undefined}
+          className="rounded has-[a[aria-current=page]]:bg-primary-soft">
           <NavLink end to={`${worksetPath}/documents/${item.id}`} state={listState} className={directoryLink} onClick={onDirectorySelect}>
             <FileText aria-hidden /><span className="min-w-0 wrap-anywhere">{item.title}</span>
           </NavLink>
           {item.id === documentId && <DocumentActions doc={doc} archived={archived} />}
         </div>)}
         {documentId && !currentDocument && doc.session.status === 'error' && !doc.session.missing &&
-          <div>{t('worksets.documentTitle')} <Button onClick={doc.retry}>{t('common.retry')}</Button></div>}
+          <div>{t('worksets.documentTitle')} <Button className="[@media(width<=640px)]:min-h-11" onClick={doc.retry}>{t('common.retry')}</Button></div>}
         {workset.documents.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.noDocuments')}</p>}
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2">
           <h2 className="font-sans text-xs text-muted-foreground">{t('prototypes.title')}</h2>
@@ -335,8 +369,8 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
         : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
       : documentId ? <WorksetDocumentPanel key={documentId} doc={doc} headingRef={headingRef} contentRef={contentRef} />
-      : <section tabIndex={-1} aria-label={workset.title} className="min-h-0 min-w-0 flex-1 overflow-auto">
-        <h1 className="sr-only">{workset.title}</h1>
+      : <section tabIndex={-1} aria-label={workset.title} className="min-h-0 min-w-0 flex-1 overflow-auto has-[h1:focus]:outline-2 has-[h1:focus]:-outline-offset-2 has-[h1:focus]:outline-ring">
+        <h1 tabIndex={-1} className="sr-only">{workset.title}</h1>
         <ReadingSurface text={workset.description} empty={t('worksets.noDescription')} />
       </section>}
     <ConfirmDialog open={doc.confirmLeave} title={t('worksets.leave')} onCancel={doc.stay} onConfirm={doc.leave}>{t('worksets.leaveHint')}</ConfirmDialog>
@@ -357,7 +391,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
           openCreatedContent(`${worksetPath}/prototypes/${item.id}`, () => setUpload(null))
         }
       }} />}
-    <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
+    <Modal open={editing} onCloseAutoFocus={returnToActions} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => {
         if (archived) return
         try { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }
@@ -396,6 +430,6 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         <Button type="submit" variant="primary" loading={busy} disabled={unknownCreate || !validTitle(title)}>{t('common.create')}</Button>
       </form>
     </Modal>
-    <ConfirmDialog open={archiving} title={t('worksets.archive')} loading={busy} onCancel={() => setArchiving(false)} onConfirm={() => void archive()}>{t('worksets.archiveConfirm')}</ConfirmDialog>
+    <ConfirmDialog open={archiving} onCloseAutoFocus={returnToActions} title={t('worksets.archive')} loading={busy} onCancel={() => setArchiving(false)} onConfirm={() => void archive()}>{t('worksets.archiveConfirm')}</ConfirmDialog>
   </div>
 }

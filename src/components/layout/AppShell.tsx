@@ -55,14 +55,15 @@ export function AppShell() {
   const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
   // Keep the same Outlet parent across book routes so the directory and creation focus survive.
-  const isPrototype = /^\/worksets\/[^/]+\/prototypes\/[^/]+\/?$/.test(pathname)
+  const bookDetail = /^\/draft-books\/[^/]+\/?$/.test(pathname) ||
+    /^\/worksets\/[^/]+\/(documents|prototypes)\/[^/]+\/?$/.test(pathname)
   const isPlanning = pathname === '/planning'
   const isRequirementList = pathname === '/'
   const isRequirementDetail = /^\/requirements\/[^/]+\/?$/.test(pathname)
   const factParams = pathname === '/facts' || pathname === '/facts/' ? new URLSearchParams(search) : null
   const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
     Boolean(factParams?.get('fact'))
-  const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
+  const isFullBleed = bookDetail || isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
   const label = t(isRequirementList || isRequirementDetail ? 'requirements.title' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const narrow = useSyncExternalStore(subscribeToDrawerMedia, isDrawerViewport, () => false)
@@ -72,7 +73,9 @@ export function AppShell() {
   const desktopOpen = hasPanel && desktopPreference
   const mobileOpen = hasPanel && narrow && drawerPath === pathname
   const panelOpen = narrow ? mobileOpen : desktopOpen
-  const toggleLabel = t(panelOpen ? 'nav.context.hide' : 'nav.context.show')
+  const [panelLabel, setPanelLabel] = useState<string>()
+  const foldedLabel = bookDetail && !panelOpen ? panelLabel : undefined
+  const toggleLabel = foldedLabel ?? t(panelOpen ? 'nav.context.hide' : 'nav.context.show')
   const PanelIcon = panelOpen ? PanelLeftClose : PanelLeftOpen
   const panelToggle = useRef<HTMLButtonElement>(null)
   const topbar = useRef<HTMLElement>(null)
@@ -131,7 +134,7 @@ export function AppShell() {
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
             <WorkbenchContext value={{
-              panel, setHasPanel, panelOpen, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen,
+              panel, setHasPanel, setPanelLabel, panelOpen, desktopPanelOpen: desktopOpen, mobilePanelOpen: mobileOpen,
               focusPanelToggle: () => panelToggle.current?.focus({ preventScroll: true }),
               status, trail, chatActions, statusEnd, showPanel, showMobilePanel, dismissMobilePanel,
             }}>
@@ -157,14 +160,15 @@ export function AppShell() {
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                     <header ref={topbar} className="workbench-topbar flex shrink-0 items-center gap-0.5 bg-muted pr-2 pl-0.5 shadow-[inset_0_-1px_0_var(--border)]">
                       {hasPanel && <button ref={panelToggle} type="button" className="workbench-icon workbench-panel-toggle shrink-0"
+                        data-labelled={foldedLabel ? true : undefined}
                         aria-expanded={panelOpen} aria-controls="workbench-context" title={toggleLabel} aria-label={toggleLabel}
                         onClick={() => {
                           if (!narrow) setDesktopPreference(!desktopOpen)
                           else if (mobileOpen) dismissMobilePanel()
                           else showMobilePanel()
-                        }}><PanelIcon aria-hidden /></button>}
+                        }}><PanelIcon aria-hidden />{foldedLabel && <span>{foldedLabel}</span>}</button>}
                       <div className={cn('min-w-0 flex-1', !hasPanel && 'pl-1.5')}>
-                        <div ref={setTrail} className="workbench-location-slot" data-prototype-trail={isPrototype || undefined} />
+                        <div ref={setTrail} className="workbench-location-slot" data-book-trail={bookDetail || undefined} />
                         <div className="workbench-location-fallback"><WorkbenchTrail current={label} /></div>
                       </div>
                     </header>
@@ -175,11 +179,9 @@ export function AppShell() {
                           !panelOpen && 'hidden')}>
                         <div ref={setPanel} />
                       </aside>
-                      <main inert={mobileOpen} className={cn('min-h-0 min-w-0 flex-1', isFullBleed || isPrototype ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+                      <main inert={mobileOpen} className={cn('min-h-0 min-w-0 flex-1', isFullBleed ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
                         {isFullBleed || isWorksetList ? <Outlet /> : (
-                          <div className={isPrototype
-                            ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-auto'
-                            : cn('min-w-0 px-3 pt-4 sm:px-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
+                          <div className={cn('min-w-0 px-3 pt-4 sm:px-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
                             <Outlet />
                           </div>
                         )}

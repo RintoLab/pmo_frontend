@@ -23,7 +23,7 @@ const requirement = {
 const requirementFailure = 'Requirement update was rejected.'
 const worksetTitle = 'Quarterly planning workspace with a very long title for a narrow screen'
 const documentTitle = 'Review notes for week four and additional follow-up material'
-const worksetDocument = { id: 'notes', title: documentTitle, markdown: 'Example notes', version: 1, updated_at: '2026-11-30T12:00:00Z' }
+const worksetDocument = { id: 'notes', workset_id: 'quarter', title: documentTitle, markdown: 'Example notes', version: 1, inserted_at: '2026-11-30T12:00:00Z', updated_at: '2026-11-30T12:00:00Z' }
 const workset = { id: 'quarter', title: worksetTitle, status: 'open', description: 'Example workspace', documents: [worksetDocument] }
 const prototype = { id: 'demo', workset_id: workset.id, title: 'SMS login prototype', ready: true, entry_path: 'index.html', file_count: 1, byte_size: 120 }
 const previewUrl = 'https://preview.example.test/workbench-fixture/index.html'
@@ -257,7 +257,8 @@ try {
 
   // RINTO-170: the same topbar control owns the desktop column and narrow drawer.
   await page.setViewportSize({ width: 1440, height: 900 })
-  const toggle = topbar.getByRole('button', { name: /^(Show|Hide) context panel$/ })
+  const toggle = topbar.locator('button[aria-controls="workbench-context"]')
+  assert.equal(await toggle.getAttribute('aria-label'), 'Show context panel')
   const menu = page.getByRole('complementary', { name: 'Context panel' })
   const reader = page.locator('main')
   const book = reader.getByRole('link', { name: worksetTitle, exact: true })
@@ -294,7 +295,7 @@ try {
   assert.equal(new URL(page.url()).search, '?q=Quarterly')
   await book.click()
   await page.waitForURL('**/draft-books/quarter')
-  await toggle.and(topbar.getByRole('button', { expanded: false })).waitFor()
+  await toggle.and(topbar.getByRole('button', { name: 'Contents', expanded: false })).waitFor()
   await toggle.press('Enter')
   const directory = menu.getByRole('navigation', { name: 'Draft book contents' })
   const notesLink = directory.getByRole('link', { name: documentTitle, exact: true })
@@ -312,7 +313,9 @@ try {
   const directoryNode = await directory.elementHandle()
   await notesLink.click()
   await expectSelection(notesLink, documentTitle)
-  await reader.getByRole('heading', { name: documentTitle }).waitFor()
+  await reader.getByRole('region', { name: documentTitle }).getByText('Example notes').waitFor()
+  const hiddenTitle = reader.getByRole('heading', { name: documentTitle })
+  assert.ok((await bounds(hiddenTitle)).height <= 1)
   await shot('rinto-199-desktop-document')
   await toggle.press('Space')
   await menu.waitFor({ state: 'hidden' })
@@ -382,7 +385,7 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 900 })
   await parentWorkset.click()
-  await reader.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
+  await reader.getByRole('region', { name: worksetTitle }).getByText('Example workspace').waitFor()
   await listCrumb.click()
   assert.equal(await search.inputValue(), 'Quarterly')
 
@@ -408,7 +411,7 @@ try {
   assert.equal(await reader.getAttribute('inert'), null)
   await book.click()
   await page.waitForURL('**/draft-books/quarter')
-  await reader.getByRole('heading', { name: 'Overview', exact: true }).waitFor()
+  await reader.getByRole('region', { name: worksetTitle }).getByText('Example workspace').waitFor()
   await toggle.and(topbar.getByRole('button', { expanded: false })).waitFor()
   await toggle.press('Space')
   await notesLink.press('Enter')
@@ -475,7 +478,10 @@ try {
   await page.waitForURL('**/documents/new-notes?edit=true')
   await menu.waitFor({ state: 'hidden' })
   await reader.getByRole('heading', { name: 'Second document', exact: true }).and(page.locator(':focus')).waitFor()
+  await toggle.and(topbar.getByRole('button', { name: 'Edit actions', expanded: false })).waitFor()
   await shot('rinto-199-mobile-created-document-focus')
+  await page.keyboard.press('Tab')
+  await reader.getByLabel('Document title').and(page.locator(':focus')).waitFor()
 
   // Crossing into desktop mode must reveal even a row taller than the panel.
   const deepLink = `${origin}/worksets/quarter/prototypes/demo`

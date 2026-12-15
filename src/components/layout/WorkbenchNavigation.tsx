@@ -6,10 +6,16 @@ import { useT } from '@/i18n/context'
 
 export type WorkbenchAncestor = { label: string } & ({ to: To; state?: unknown } | { onSelect: () => void; disabled?: boolean } | { currentContext: true })
 
-export function WorkbenchPanel({ children }: { children: ReactNode }) {
+export function WorkbenchPanel({ children, foldedLabel }: { children: ReactNode; foldedLabel?: string }) {
   const workbench = useContext(WorkbenchContext)
   const panel = workbench?.panel
   const setHasPanel = workbench?.setHasPanel
+  const setPanelLabel = workbench?.setPanelLabel
+  useLayoutEffect(() => {
+    if (!foldedLabel || !setPanelLabel) return
+    setPanelLabel(foldedLabel)
+    return () => setPanelLabel(undefined)
+  }, [foldedLabel, setPanelLabel])
   // Only the current level supplies a menu. Its controls stay mounted while folded.
   useLayoutEffect(() => {
     if (!panel || !setHasPanel) return
@@ -51,7 +57,10 @@ export function WorkbenchTrail({ ancestors = [], current, onWorkspaceSelect, roo
 }
 
 /** Route-owned names, using the existing page data and navigation handlers. */
-export function WorkbenchLocation(props: TrailProps) {
+export function WorkbenchLocation({ status, ...props }: TrailProps & { status?: string }) {
   const workbench = useContext(WorkbenchContext)
-  return workbench?.trail ? createPortal(<WorkbenchTrail {...props} />, workbench.trail) : null
+  return workbench?.trail ? createPortal(<>
+    <WorkbenchTrail {...props} />
+    {status && <span role="status" className="workbench-trail-status">{status}</span>}
+  </>, workbench.trail) : null
 }

@@ -33,7 +33,7 @@ export function SketchbookDocument({ markdown }: { markdown: string }) {
   const origin = isolatedPreviewOrigin(config.sketchbookOrigin, window.location.origin)
   const active = index === null ? undefined : book.designs[index]
   return <>
-    <section aria-label={t('sketchbook.title')} className="flex flex-col gap-3">
+    <section aria-label={t('sketchbook.title')} className="mb-5 flex flex-col gap-3 font-sans text-[13px] [--doc-font-heading:var(--sans)] [--doc-heading-size:15px]">
       <h3 className="font-semibold">{t('sketchbook.title')}</h3>
       <div className="flex flex-wrap gap-2">
         {book.designs.map((design, i) => <Button key={i} size="sm" aria-pressed={index === i}
