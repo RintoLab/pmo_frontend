@@ -474,8 +474,25 @@ try {
   await reader.getByRole('heading', { name: 'Second document', exact: true }).and(page.locator(':focus')).waitFor()
   await shot('rinto-199-mobile-created-document-focus')
 
-  // A delayed directory can replace the original upload trigger before Esc.
+  // Crossing into desktop mode must reveal even a row taller than the panel.
   const deepLink = `${origin}/worksets/quarter/prototypes/demo`
+  const shortTitle = prototype.title
+  prototype.title = 'A'.repeat(250)
+  await page.goto(deepLink)
+  await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  await page.setViewportSize({ width: 740, height: 344 })
+  await menu.waitFor()
+  const rowRefresh = directory.getByRole('button', { name: /^Refresh preview:/ })
+  const panelBox = await bounds(menu)
+  const buttonBox = await bounds(rowRefresh)
+  assert.ok(buttonBox.y >= panelBox.y && buttonBox.y + buttonBox.height <= panelBox.y + panelBox.height)
+  const initialScroll = await menu.evaluate(el => el.scrollTop)
+  await rowRefresh.press('Enter')
+  await reader.frameLocator('iframe').getByRole('heading', { name: 'Mobile sign-in' }).waitFor()
+  assert.equal(await menu.evaluate(el => el.scrollTop), initialScroll)
+  prototype.title = shortTitle
+
+  // A delayed directory can replace the original upload trigger before Esc.
   await page.setViewportSize({ width: 641, height: 480 })
   let releaseList
   listGate = new Promise(resolve => { releaseList = resolve })
@@ -512,7 +529,8 @@ try {
       await createDialog.getByRole('button', { name: 'Save', exact: true }).press('Enter')
       await createDialog.waitFor({ state: 'hidden' })
       if (name !== 'index.html') {
-        await repair.and(page.locator(':focus')).waitFor()
+        await repair.and(page.locator(':focus-visible')).waitFor()
+        assert.equal(await repair.evaluate(el => getComputedStyle(el).outlineStyle), 'solid')
         assert.equal(previewGrants, beforeRepair)
       }
     }

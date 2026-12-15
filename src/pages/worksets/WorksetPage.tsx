@@ -75,10 +75,12 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     if (upload && upload.path !== pathname) setUpload(null)
   }, [upload, pathname])
 
-  useEffect(() => {
-    if (workbench?.panel && currentRow.current?.getClientRects().length) {
-      currentRow.current.scrollIntoView({ block: 'nearest' })
-    }
+  useLayoutEffect(() => {
+    const row = currentRow.current
+    if (!workbench?.panelOpen || !row) return
+    row.scrollIntoView({ block: 'nearest' })
+    // When a wrapped title exceeds the directory height, reveal its refresh control.
+    row.querySelector('button')?.scrollIntoView({ block: 'nearest' })
   }, [selected?.id, workbench?.panel, workbench?.panelOpen])
 
   useEffect(() => {
@@ -195,7 +197,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         <Button disabled={busy} onClick={() => archived ? void archive() : setArchiving(true)}>{archived ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(archived ? 'worksets.restore' : 'worksets.archive')}</Button>
       </div>
     </header>}
-    {query.error && <Alert variant="error">{query.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>}
+    {query.error && <Alert variant="error">{query.error.summary} <Button className="focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>}
     {archived ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
     <WorkbenchPanel>
       <nav aria-label={t('worksets.directory')} className="workset-context px-3 py-3">
