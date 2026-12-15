@@ -54,12 +54,35 @@ defmodule NotificationBrowserTest do
 
     out
     |> String.split("\n")
-    |> Enum.reject(&String.starts_with?(&1, "GITEA_COPY "))
+    |> Enum.reject(&String.starts_with?(&1, "COPIED "))
     |> Enum.join("\n")
     |> IO.write()
 
     out
   end
+
+  defp copied(phase, endpoint, receiver) do
+    origin_key = :inbound_webhook_origin
+    previous_origin = Application.fetch_env(:rinto_pmo_web, origin_key)
+    Application.put_env(:rinto_pmo_web, origin_key, endpoint)
+
+    on_exit(fn ->
+      case previous_origin do
+        {:ok, value} -> Application.put_env(:rinto_pmo_web, origin_key, value)
+        :error -> Application.delete_env(:rinto_pmo_web, origin_key)
+      end
+    end)
+
+    output = browser(phase, endpoint, receiver)
+    [_, encoded] = Regex.run(~r/^COPIED (.*)$/m, output)
+    for url <- Jason.decode!(encoded) do
+      {:ok, id} = Ecto.UUID.cast(Path.basename(url))
+      assert url == endpoint <> "/webhooks/" <> id
+      url
+    end
+  end
+
+  defp samples, do: Path.join(__DIR__, "agent-events.json") |> File.read!() |> Jason.decode!()
 
   @tag :agent_notification
   test "Agent notifications: accepted event survives no rule, success and rejection" do
@@ -99,11 +122,12 @@ defmodule NotificationBrowserTest do
     bot("Sandbox Bot")
     endpoint = listen(RintoPMOWeb.Endpoint, :agent_endpoint)
     auth = [authorization: "Bearer #{RintoPMO.Actors.configured_token()}"]
-    samples = Path.join(__DIR__, "agent-events.json") |> File.read!() |> Jason.decode!()
+    samples = samples()
+    [url] = copied("source", endpoint, endpoint)
 
     submit = fn event ->
       assert %{status: 202, body: %{"receipt_id" => id, "duplicate" => false}} =
-               Req.post!(endpoint <> "/webhook", json: event)
+               Req.post!(url, json: event, redirect: false)
 
       row = Repo.get!(RintoPMO.EventBus.Receipt, id)
       assert row.source == "external/multica"
@@ -121,7 +145,7 @@ defmodule NotificationBrowserTest do
     assert unmatched["processing"]["state"] == "no_match"
     assert unmatched["deliveries"] == []
     refute_received {:agent_card, _, _}
-    browser("agent-configure", endpoint, endpoint, %{no_match: unmatched["receipt_id"]})
+    browser("agent-configure", endpoint, endpoint, %{no_match: unmatched["receipt_id"], source: Path.basename(url)})
 
     receipts =
       for state <- ["succeeded", "failed"], into: %{} do
@@ -144,17 +168,6 @@ defmodule NotificationBrowserTest do
 
   test "named Gitea sources keep their copied URLs and route isolated samples by instance" do
     endpoint = listen(RintoPMOWeb.Endpoint, :gitea_endpoint)
-    origin_key = :inbound_webhook_origin
-    previous_origin = Application.fetch_env(:rinto_pmo_web, origin_key)
-    Application.put_env(:rinto_pmo_web, origin_key, endpoint)
-
-    on_exit(fn ->
-      case previous_origin do
-        {:ok, value} -> Application.put_env(:rinto_pmo_web, origin_key, value)
-        :error -> Application.delete_env(:rinto_pmo_web, origin_key)
-      end
-    end)
-
     parent = self()
 
     receiver =
@@ -167,13 +180,7 @@ defmodule NotificationBrowserTest do
         :gitea_receiver
       )
 
-    output = browser("gitea-configure", endpoint, receiver)
-    [_, copied] = Regex.run(~r/^GITEA_COPY (.*)$/m, output)
-    [a, b] = Jason.decode!(copied)
-
-    for url <- [a, b] do
-      assert String.starts_with?(url, endpoint <> "/webhooks/")
-    end
+    [a, b, c] = copied("gitea-configure", endpoint, receiver)
 
     sample =
       "apps/rinto_pmo_web/test/fixtures/gitea_workflow_run.json"
@@ -196,9 +203,11 @@ defmodule NotificationBrowserTest do
       for path <- paths, do: assert_receive({:gitea_delivery, ^path, ^type})
       refute_received {:gitea_delivery, _, _}
 
-      assert %{status: 202} = Req.post!(b, json: body, headers: headers)
-      Oban.drain_queue(queue: :default, with_recursion: true)
-      refute_received {:gitea_delivery, _, _}
+      for other <- [b, c] do
+        assert %{status: 202} = Req.post!(other, json: body, headers: headers, redirect: false)
+        Oban.drain_queue(queue: :default, with_recursion: true)
+        refute_received {:gitea_delivery, _, _}
+      end
     end
 
     browser("gitea-history", endpoint, receiver)
@@ -348,39 +357,34 @@ defmodule NotificationBrowserTest do
                }
              )
 
+    [url] = copied("source", endpoint, receiver)
     browser("configure", endpoint, receiver)
     assert {:ok, %{enabled: false}} = RintoPMO.PublishWebhooks.get_rule(old_id)
     assert_receive {:probe, _}
 
-    event = %{
-      source: "multica",
-      event_id: "ui-64",
-      type: "conversation.stage_completed",
-      payload: %{context: %{type: "issue", id: "fixture"}, agent_id: "test"}
-    }
-
-    assert %{status: 202, body: %{"receipt_id" => conversation}} =
-             Req.post!(endpoint <> "/webhook", json: event)
+    event = samples()["minimal"]
+    assert %{status: 202, body: %{"receipt_id" => agent}} =
+             Req.post!(url, json: event, redirect: false)
     Oban.drain_queue(queue: :default, with_recursion: true)
     assert_receive {:event, [key]}
     assert_receive {:card, "Bot A", a}
     assert_receive {:card, "Bot A", b}
     refute a == b
     bot("Bot B")
-    browser("retry", endpoint, receiver, %{conversation: conversation})
+    browser("retry", endpoint, receiver, %{agent: agent})
     Oban.drain_queue(queue: :default, with_recursion: true)
     assert_receive {:event, [^key]}
     refute_received {:card, _, _}
 
     assert %{status: 200, body: %{"duplicate" => true}} =
-             Req.post!(endpoint <> "/webhook", json: event)
+             Req.post!(url, json: event, redirect: false)
 
     assert %{success: 0} = Oban.drain_queue(queue: :default, with_recursion: true)
     browser("verify", endpoint, receiver)
     assert %{state: "ready", binding_version: 1} = Repo.get!(Bot, a_bot.id)
 
     assert %{status: 202} =
-             Req.post!(endpoint <> "/webhook", json: %{event | event_id: "after-output-removal"})
+             Req.post!(url, json: %{event | "event_id" => "after-output-removal"}, redirect: false)
 
     Oban.drain_queue(queue: :default, with_recursion: true)
     assert_receive {:card, "Bot A", _}
@@ -391,8 +395,8 @@ defmodule NotificationBrowserTest do
     Agent.update(failure, fn _ -> true end)
 
     assert %{status: 202, body: %{"receipt_id" => receipt}} =
-             Req.post!(endpoint <> "/webhook",
-               json: %{event | event_id: "pending-when-removing-bot"}
+             Req.post!(url, redirect: false,
+               json: %{event | "event_id" => "pending-when-removing-bot"}
              )
 
     assert %{success: 1} = Oban.drain_queue(queue: :default)
