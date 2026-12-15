@@ -18,7 +18,7 @@ export function PreviewRefresh({ title, busy, onRefresh }: {
   return <Popover open={showHint} onOpenChange={setShowHint}>
     <Anchor asChild>
       <Button size="icon" variant="ghost"
-        className="shrink-0 text-primary hover:bg-card/70 focus-visible:-outline-offset-2 aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(width<=640px)]:size-11"
+        className="shrink-0 text-primary hover:bg-card/70 focus-visible:outline-solid focus-visible:-outline-offset-2 aria-disabled:cursor-wait aria-disabled:opacity-60 [@media(width<=640px)]:size-11"
         aria-label={t('prototypes.refresh', { title })} aria-description={hint} aria-disabled={busy} aria-busy={busy}
         onFocus={event => setShowHint(event.currentTarget.matches(':focus-visible'))}
         onBlur={() => setShowHint(false)}
@@ -33,6 +33,7 @@ export function PreviewRefresh({ title, busy, onRefresh }: {
     </Anchor>
     <PopoverContent role="tooltip" side="top" align="end" collisionPadding={8}
       className="pointer-events-none max-w-[min(16rem,calc(100vw-1rem))] px-3 py-2 text-xs motion-reduce:animate-none"
+      onFocusOutside={event => event.preventDefault()}
       onOpenAutoFocus={event => event.preventDefault()} onCloseAutoFocus={event => event.preventDefault()}>
       {hint}
     </PopoverContent>
@@ -47,7 +48,7 @@ export function PrototypeActions({ selected, readOnlyHint, onUpload }: {
   const t = useT()
   const trigger = useRef<HTMLButtonElement>(null)
   const openingDialog = useRef(false)
-  if (readOnlyHint || !selected) return <Button size="icon" variant="ghost" className="size-7 text-primary [@media(width<=640px)]:size-11"
+  if (readOnlyHint || !selected) return <Button size="icon" variant="ghost" className="size-7 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
     aria-label={t('prototypes.new')} title={t(readOnlyHint ? 'worksets.creationDisabled' : 'prototypes.new')}
     aria-describedby={readOnlyHint} disabled={!!readOnlyHint} onClick={event => onUpload(event.currentTarget)}>
     <Plus aria-hidden className="size-4" />
@@ -61,7 +62,7 @@ export function PrototypeActions({ selected, readOnlyHint, onUpload }: {
 
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <Button ref={trigger} variant="ghost" className="gap-0 px-1 text-primary [@media(width<=640px)]:size-11"
+      <Button ref={trigger} variant="ghost" className="gap-0 px-1 text-primary focus-visible:outline-solid [@media(width<=640px)]:size-11"
         aria-label={t('prototypes.actions')} title={t('prototypes.actions')}>
         <Plus aria-hidden /><ChevronDown aria-hidden className="size-3" />
       </Button>
