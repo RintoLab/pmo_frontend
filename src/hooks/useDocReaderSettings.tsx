@@ -32,9 +32,11 @@ function persist(settings: DocReaderSettings) {
 }
 
 function loadSettings(): DocReaderSettings {
-  return parseStoredSettings(
-    localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY),
-  )
+  try {
+    return parseStoredSettings(localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY))
+  } catch {
+    return parseStoredSettings(null)
+  }
 }
 
 export function DocReaderSettingsProvider({ children }: { children: ReactNode }) {

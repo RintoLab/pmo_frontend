@@ -1,7 +1,42 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { readWorksetDraft, storeWorksetDraft } from './worksetDraft'
+import { createBookDrafts, readWorksetDraft, storeWorksetDraft } from './worksetDraft'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('keeps the latest failed input through same-book navigation, not a page reload', () => {
+  const values = new Map<string, string>()
+  let full = false
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem(key: string, value: string) {
+      if (full) throw new DOMException('Full', 'QuotaExceededError')
+      values.set(key, value)
+    },
+    removeItem(key: string) {
+      if (full) throw new Error('Disabled')
+      values.delete(key)
+    },
+  })
+  const book = createBookDrafts()
+  const a = { title: 'Before', markdown: 'A', base_version: 3 }
+  const b = { ...a, title: 'After', markdown: 'B'.repeat(4000), sourceVersion: 1 }
+  expect(book.write('one', a)).toBe(true)
+  full = true
+  expect(book.write('one', b)).toBe(false)
+  expect(book.hasUnsynced()).toBe(true)
+  expect(book.read('two').draft).toBeNull()
+  expect(book.read('one')).toEqual({ draft: b, unavailable: true })
+  expect(createBookDrafts().read('one').draft).toEqual(a)
+  const c = { ...b, markdown: 'C' }
+  book.write('one', c)
+  expect(book.read('one').draft).toEqual(c)
+  expect(book.write('one', null)).toBe(false)
+  expect(book.read('one').draft).toBeNull()
+  expect(book.hasUnsynced()).toBe(false)
+  full = false
+  expect(book.write('one', c)).toBe(true)
+  expect(createBookDrafts().read('one')).toEqual({ draft: c, unavailable: false })
+})
 
 it('preserves draft content and its original base version separately for each document', () => {
   const values = new Map<string, string>()
