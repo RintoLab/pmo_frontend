@@ -42,16 +42,18 @@ function ReceiptDetails({ report }: { report: ReceiptReport }) {
   const { t, locale } = useI18n()
   return (
     <section className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
-      <div role="status">
+      <div role="status" className="space-y-1">
         <p>{t('notifications.accepted')} · <time>{formatDateTime(report.accepted_at, locale)}</time></p>
-        <p className={small}>{t('notifications.receiptId')} · {report.receipt_id}</p>
+        <p className={small}>{t('notifications.receiptId')} · <code>{report.receipt_id}</code></p>
         <StatusDetails status={report.processing} />
       </div>
-      <EventEvidence identity={report} showReceipt={false} />
+      <div className="border-y border-border py-3">
+        <EventEvidence identity={report} showReceipt={false} />
+      </div>
       {report.deliveries.length > 0 && (
         <ul className="space-y-2">
           {report.deliveries.map((row) => (
-            <li key={row.delivery_id} className="rounded-md border border-border p-3">
+            <li key={row.delivery_id} className="space-y-1 rounded-md border border-border p-3">
               <p className={small}>
                 {row.channel === 'feishu' ? t('notifications.bot') : row.channel === 'webhook' ? t('notifications.hook') : row.channel}
                 {' · '}{row.target_id} · {t('notifications.attempts', { n: row.attempts })}
@@ -127,7 +129,7 @@ function ReceiptDialog({ close, opener }: { close: () => void; opener: HTMLEleme
     >
       <form onSubmit={(event) => { event.preventDefault(); void lookup() }}>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="min-w-40 flex-1">
+          <label className="min-w-40 flex-1 max-sm:basis-full">
             {t('notifications.receiptId')}
             <Input
               autoFocus

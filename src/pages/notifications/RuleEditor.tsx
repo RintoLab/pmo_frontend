@@ -42,19 +42,19 @@ function Choices({
     >
       <legend className="sr-only">{title}</legend>
       <div className="border-b border-border bg-muted p-3">
-        <div className="flex justify-between gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
           <strong>{title}</strong>
-          <span className={small}>{t('notifications.selected', { n: count })}</span>
+          <span className={`${small} whitespace-nowrap`}>{t('notifications.selected', { n: count })}</span>
         </div>
         <p className={small}>{hint}</p>
       </div>
       <div className="space-y-2 p-3">
-        {children}
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-destructive">
+          <p id={`${id}-error`} role="alert" className="text-destructive [overflow-wrap:anywhere]">
             {error}
           </p>
         )}
+        {children}
       </div>
     </fieldset>
   )
@@ -87,6 +87,7 @@ export function RuleEditor({
   const t = useT()
   const editing = !!rule
   const [original] = useState(() => rule ? draftFor(rule) : blankRule())
+  const saveButton = useRef<HTMLButtonElement>(null)
   const inFlight = useRef(false)
   const [confirm, setConfirm] = useState(false)
   const [draft, set] = useState(original)
@@ -127,14 +128,14 @@ export function RuleEditor({
   const validInputs = draft.events.every(e => options.some(o => eventKey(e) === eventKey(o)))
   const complete = inputsReady && validInputs && draft.targetIds.length > 0 && !split && !unavailable
   const pureOld = rule && !rule.active.length
-  const groups = new Map<string, { label: string; events: Selection[] }>()
+  const groups = new Map<string, { label: string; webhook: boolean; events: Selection[] }>()
   for (const option of options) {
     const key = eventScopeKey(option)
     const group = groups.get(key)
     if (group) group.events.push(option)
     else {
       const source = sources.find(s => s.id === option.sourceId)
-      groups.set(key, { label: source ? inboundSourceName(source, sources) : 'PMO', events: [option] })
+      groups.set(key, { label: source ? inboundSourceName(source, sources) : 'PMO', webhook: !!source, events: [option] })
     }
   }
   const busyReading = refreshing || bots.loading
@@ -151,7 +152,8 @@ export function RuleEditor({
         : first
       const control = field?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)') ?? field
       control?.focus()
-      control?.scrollIntoView({ block: 'nearest' })
+      // The validation message changes the group's height. Keep it and the focused choice together.
+      requestAnimationFrame(() => control?.scrollIntoView({ block: 'center' }))
       return
     }
     if (rule?.retired.length && !confirmed) {
@@ -195,11 +197,22 @@ export function RuleEditor({
       .map((id) => ({ id, name: id, kind: id.startsWith('binding:') ? 'bot' : 'webhook', ready: false })),
   ]
   const preview = (value: RuleInput) => (
-    <p className={`${small} [overflow-wrap:anywhere]`}>
-      {value.events.length ? value.events.map(e => [eventScope(e, sources, t), eventName(e, t)].join(' / ')).join(' · ') + ' → ' : t('notifications.noActive')}
-      {value.targetIds.map(id => choices.find(x => x.id === id)?.name ?? id).join(' · ') || '—'}
-      {' · '}{t(value.enabled ? 'notifications.enabled' : 'notifications.disabled')}
-    </p>
+    <div className="space-y-1 text-sm leading-relaxed [overflow-wrap:anywhere]">
+      {value.events.length > 0 && (
+        <ul className="space-y-0.5">
+          {value.events.map(e => (
+            <li key={eventKey(e)}>{eventScope(e, sources, t)} · {eventName(e, t)}</li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="min-w-0">
+          {value.events.length ? '→ ' : t('notifications.noActive')}
+          {value.targetIds.map(id => choices.find(x => x.id === id)?.name ?? id).join(' · ') || '—'}
+        </span>
+        <Status value={value.enabled ? 'enabled' : 'disabled'} />
+      </div>
+    </div>
   )
   return (
     <Modal
@@ -213,7 +226,7 @@ export function RuleEditor({
         e.preventDefault()
         opener?.focus()
       }}
-      footerClassName="shrink-0 flex-wrap items-center"
+      footerClassName="shrink-0 flex-wrap items-center max-h-[45dvh] overflow-y-auto"
       footer={
         <>
           {!ready && !refreshing && <p role="alert">{t('notifications.scopeUnknown')} <Button type="button" onClick={refresh}>{t('notifications.retryRead')}</Button></p>}
@@ -227,6 +240,7 @@ export function RuleEditor({
           </Button>
           <Button
             variant="primary"
+            ref={saveButton}
             loading={busy}
             disabled={!ready || busyReading || busy || confirm}
             type="submit"
@@ -246,9 +260,9 @@ export function RuleEditor({
           void submit()
         }}
       >
-        <fieldset disabled={busy || confirm} className="space-y-4">
+        <fieldset disabled={busy || confirm} className="min-w-0 space-y-4">
           {rule?.retired.length ? <>
-            <RetiredInputs rule={rule} />
+            <RetiredInputs rule={rule} context="editor" />
             {pureOld && preview({ ...original, targetIds: rule.targetIds })}
           </> : null}
           <div className="flex flex-wrap items-end gap-3">
@@ -284,15 +298,18 @@ export function RuleEditor({
               error={checked && !scopes.length ? t('notifications.requiredSources') : undefined}
             >
               {[...groups].map(([key, group]) => (
-                  <label key={key} className="flex items-center gap-2 py-1">
-                    <input type="checkbox" checked={scopes.includes(key)} onChange={(v) => {
+                  <label key={key} className="flex items-start gap-2 py-1.5">
+                    <input type="checkbox" className="mt-1 shrink-0" checked={scopes.includes(key)} onChange={(v) => {
                       if (v.target.checked) setScopes([...scopes, key])
                       else {
                         setScopes(scopes.filter((s) => s !== key))
                         set({ ...draft, events: draft.events.filter((e) => eventScopeKey(e) !== key) })
                       }
                     }} />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{group.label}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {group.label}
+                      {group.webhook && <span aria-hidden className={`${small} ml-2`}>Webhook</span>}
+                    </span>
                   </label>
               ))}
               {!sources.length && events.some((e) => e.source === giteaSource) && (
@@ -305,13 +322,22 @@ export function RuleEditor({
               title={t('notifications.chooseInputs')}
               count={selected.length}
               hint={t('notifications.inputsHint')}
-              error={checked && missingEvents ? groups.get(missingEvents)?.label + ' · ' + t('notifications.requiredInputs') : undefined}
             >
               {[...groups].filter(([key]) => scopes.includes(key)).map(([key, group]) => (
-                <fieldset key={key} data-scope={key} className="min-w-0 rounded-md border border-border px-2 pb-1">
+                <fieldset
+                  key={key}
+                  data-scope={key}
+                  aria-describedby={checked && key === missingEvents ? 'missing-event' : undefined}
+                  className="min-w-0 rounded-md border border-border px-2 pb-1 aria-[describedby]:border-destructive"
+                >
                   <legend className="max-w-full px-1 text-xs font-medium [overflow-wrap:anywhere]">
                     {group.label}
                   </legend>
+                  {checked && key === missingEvents && (
+                    <p id="missing-event" role="alert" className="py-1 text-destructive [overflow-wrap:anywhere]">
+                      {t('notifications.missingEvent', { name: group.label })}
+                    </p>
+                  )}
                   {group.events.map((e) => (
                     <label key={eventKey(e)} title={e.type} className="flex items-start gap-2 py-1.5">
                       <input
@@ -327,7 +353,10 @@ export function RuleEditor({
                           })
                         }
                       />
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{sourceName(e.source)} · {eventName(e, t)} <code className={small}>{e.type}</code></span>
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
+                        <span>{sourceName(e.source)} · {eventName(e, t)}</span>
+                        <code className={small}>{e.type}</code>
+                      </span>
                     </label>
                   ))}
                 </fieldset>
@@ -366,7 +395,7 @@ export function RuleEditor({
                             })
                           }
                         />
-                        <span className="break-all">{x.name}</span>
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{x.name}</span>
                         <Status value={x.ready ? 'ready' : 'unavailable'} />
                       </label>
                     ))}
@@ -379,26 +408,45 @@ export function RuleEditor({
             </Choices>
           </div>
           <div className="rounded-md border border-primary/25 bg-primary/5 p-3" aria-live="polite">
-            {t('notifications.rulePreview')}
-            {ready && validInputs && draft.events.length > 0 && !split && !unavailable ? preview(draft) : '—'}
+            <strong className="mb-1 block">{t('notifications.rulePreview')}</strong>
+            {ready && complete ? preview(draft) : '—'}
           </div>
         </fieldset>
       </form>
       {confirm && rule && (
-        <Modal open title={t('notifications.confirmReplace')} className={modalClass}
+        <Modal
+          open
+          title={t('notifications.confirmReplace')}
+          className={modalClass}
+          headerClassName="pr-12"
+          bodyClassName="space-y-4"
+          footerClassName="shrink-0 flex-wrap"
           onClose={() => setConfirm(false)}
-          footer={<>
-            <Button autoFocus onClick={() => setConfirm(false)}>{t('notifications.backToEdit')}</Button>
-            <Button variant="primary" disabled={!ready || busyReading || !complete}
-              onClick={() => void submit(true)}>{t('notifications.confirmRemove')}</Button>
-          </>}>
-          <strong>{t('notifications.beforeReplace')}</strong>
-          {preview({ ...original, targetIds: rule.targetIds })}
-          <strong>{t('notifications.removeInputs')}</strong>
-          <RetiredInputs rule={rule} />
-          <strong>{t('notifications.afterReplace')}</strong>
-          {preview(draft)}
-          <p>{t('notifications.replaceEffect')}</p>
+          onCloseAutoFocus={event => {
+            event.preventDefault()
+            saveButton.current?.focus({ preventScroll: true })
+          }}
+          footer={
+            <>
+              <Button autoFocus onClick={() => setConfirm(false)}>{t('notifications.backToEdit')}</Button>
+              <Button variant="primary" disabled={!ready || busyReading || !complete}
+                onClick={() => void submit(true)}>{t('notifications.confirmRemove')}</Button>
+            </>
+          }
+        >
+          <section className="space-y-1">
+            <strong>{t('notifications.beforeReplace')}</strong>
+            {preview({ ...original, targetIds: rule.targetIds })}
+          </section>
+          <section className="space-y-1">
+            <strong>{t('notifications.removeInputs')}</strong>
+            <RetiredInputs rule={rule} context="removal" />
+          </section>
+          <section className="space-y-1">
+            <strong>{t('notifications.afterReplace')}</strong>
+            {preview(draft)}
+          </section>
+          <p className={small}>{t('notifications.replaceEffect')}</p>
         </Modal>
       )}
     </Modal>

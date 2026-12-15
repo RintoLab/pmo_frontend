@@ -1,6 +1,7 @@
 // UI interaction contract, not proof of server-side delivery. After pnpm build:
 // SCREENSHOT_DIR=... node scripts/check-notification-settings.mjs
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -500,7 +501,25 @@ try {
     if (i === 1) {
       await scope(sources[1]).check()
       assert(await target.isDisabled())
+      // A missing event must be identified inside the right group, even on a narrow screen.
+      await page.setViewportSize({ width: 320, height: 844 })
+      await button('保存规则', dialog).click()
+      const group = dialog.getByRole('group', { name: sources[1], exact: true })
+      const issue = group.getByRole('alert')
+      assert((await issue.innerText()).includes(sources[1]))
+      const firstChoice = group.getByRole('checkbox').first()
+      await firstChoice.and(page.locator(':focus')).waitFor()
+      assert(await issue.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        const body = el.closest('[data-slot="dialog-body"]').getBoundingClientRect()
+        return box.top >= body.top && box.bottom <= body.bottom && el.scrollWidth <= el.clientWidth
+      }))
+      await shot('mobile-missing-event')
+      await page.keyboard.press('Space')
+      assert(await firstChoice.isChecked())
+      await page.keyboard.press('Space')
       await workflowChoice(sources[1], gitea[0].zh).check()
+      await page.setViewportSize({ width: 1440, height: 1000 })
     }
     await dialog.getByRole('checkbox', { name: /运维群/ }).check()
     if (i === 1) await dialog.getByRole('checkbox', { name: /工单系统/ }).check()
@@ -522,9 +541,10 @@ try {
   await target.check()
   const writes = ruleWrites
   await button('保存规则', dialog).click()
-  await button('返回编辑').waitFor()
+  await button('返回编辑').and(page.locator(':focus')).waitFor()
   await page.keyboard.press('Escape')
   await button('返回编辑').waitFor({ state: 'hidden' })
+  await button('保存规则', dialog).and(page.locator(':focus')).waitFor()
   assert.equal(ruleWrites, writes)
   assert(await target.isChecked())
   await button('保存规则', dialog).click()
@@ -534,6 +554,28 @@ try {
   const replaced = rules.find(r => r.id === 'legacy')
   assert.deepEqual(replaced.inputs, [{ source_id: inbound[0].id, type: gitea[0].type }])
   assert.equal(replaced.enabled, false)
+
+  // A replacement on A must not relabel the original delivery on B.
+  const prior = management.history.triggers[0]
+  const b = inbound[1]
+  const previous = {
+    ...prior, rule_id: replaced.id, inbound_webhook_id: b.id, inbound_webhook_name: b.name,
+    event_id: createHash('sha256').update(`${b.id}:${prior.original_event_id}`).digest('hex'),
+    deliveries: prior.deliveries.map(d => ({ ...d, rule_id: replaced.id })),
+  }
+  await page.route('**/notifications/rules/legacy/history?*', route =>
+    route.fulfill({ json: { triggers: [previous], offset: 0 } }), { times: 1 })
+  await button('查看发送历史 ›', main.getByRole('article', { name: '旧规则' })).click()
+  await main.locator('section').getByText(`${sources[0]} · Gitea · ${gitea[0].zh}`, { exact: true }).waitFor()
+  const record = main.locator('details')
+  await record.locator('summary').click()
+  await record.getByText(`${b.name} · ${b.id}`, { exact: true }).waitFor()
+  for (const value of [previous.event_id, previous.original_event_id, previous.receipt_id, previous.deliveries[0].version_id])
+    await record.getByText(value, { exact: true }).waitFor()
+  assert(!(await record.innerText()).includes(sources[0]))
+  await shot('current-a-history-b')
+  await button('← 返回通知规则').click()
+  assert.equal(ruleWrites, writes + 1)
   // A mixed rule must not lose its explicit selection when the legacy input
   // references the same type. PATCH must not perform a full replacement.
   const mixed = {
@@ -561,6 +603,7 @@ try {
   const before = ruleWrites
   await button('保存规则', dialog).click()
   await button('返回编辑').click()
+  await button('保存规则', dialog).and(page.locator(':focus')).waitFor()
   assert.equal(ruleWrites, before)
   assert.equal(await name.inputValue(), '混合通知改名')
   await button('保存规则', dialog).click()
@@ -605,6 +648,13 @@ try {
     assert(await workflowChoice(sources[1], gitea[0][language]).isChecked())
     assert(!(await workflowChoice(sources[1], gitea[1][language]).isChecked()))
     await shot(`gitea-editor-${language}`)
+    await page.setViewportSize({ width: 320, height: 844 })
+    const body = dialog.locator('[data-slot="dialog-body"]')
+    await workflowChoice(sources[0], gitea[1][language]).scrollIntoViewIfNeeded()
+    assert(await body.evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert(await dialog.locator('[data-slot="dialog-footer"]').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight))
+    await shot(`mobile-gitea-editor-${language}`)
+    await page.setViewportSize({ width: 1440, height: 1000 })
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     if (language === 'zh') {

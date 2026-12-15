@@ -91,6 +91,7 @@ export function NotificationsPage() {
     (saved === 'source' && sources.error)
   const invalidRules = ['unsupported_rule_format', 'invalid_fields', 'invalid_event_identity'].includes(rules.error)
   const scopeWarning = (readable && (!catalogReady || rules.data?.some(r => !safe(r)))) || invalidRules
+  const currentHistory = history && rules.data?.find(r => r.id === history.id)
   const original = editor && editor !== 'new' ? editor : undefined
   const current = original && rules.data?.find(r => r.id === original.id)
   const changed = !!original && (!current || ruleSnapshot(original) !== ruleSnapshot(current))
@@ -169,7 +170,8 @@ export function NotificationsPage() {
       {history && (
         <History
           key={history.id}
-          rule={rules.data?.find((r) => r.id === history.id) ?? history}
+          rule={currentHistory ?? history}
+          scopeKnown={catalogReady && !!currentHistory && safe(currentHistory)}
           targets={targets.data ?? []}
           sources={sources.data ?? []}
           targetsKnown={!!targets.data && !targets.loading && !targets.error}
