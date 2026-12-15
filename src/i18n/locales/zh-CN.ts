@@ -800,6 +800,7 @@ export default {
   'notifications.agentNotification': "Agent 通知",
   'notifications.splitRule': "需求事件仅支持 Webhook。请将飞书 Bot 通知拆分到另一条规则。",
   'notifications.noReadyBot': "暂无就绪的飞书 Bot。请前往「管理输出目标」完成绑定。",
+  'notifications.reselectInput': "所选来源或事件已不可用。请取消失效的选择，再核对规则。",
   'notifications.reselectTarget': "目标不可用或绑定已变更。请取消失效的选择，重新选择就绪的目标。",
   'notifications.saveFailed': "保存失败（{code}）。请检查规则和所选目标后重试。",
   'notifications.lookupReceipt': "按回执 ID 查询",

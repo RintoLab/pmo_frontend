@@ -45,6 +45,44 @@ export function ruleOptions(catalog: EventKey[], sources: InboundSource[]) {
   return options.filter(isSelection)
 }
 
+// Keep a display identity for a selected scope even if it vanishes on refresh.
+// Only current options can authorize a write; a name never identifies a source.
+export function scopeSnapshot(source: InboundSource | undefined) {
+  return source ? `${source.name} · ${source.id}` : 'PMO'
+}
+
+export function draftGroups(
+  options: Selection[],
+  sources: InboundSource[],
+  scopes: ReadonlyMap<string, string>,
+  selected: Selection[],
+) {
+  const groups = new Map<string, { label: string; source?: InboundSource; missing: boolean; events: Selection[] }>()
+  const allowed = new Set(options.map(eventKey))
+  for (const option of options) {
+    const key = eventScopeKey(option)
+    const group = groups.get(key)
+    if (group) group.events.push(option)
+    else {
+      const source = sources.find(s => s.id === option.sourceId)
+      groups.set(key, {
+        label: source ? inboundSourceName(source, sources) : 'PMO',
+        source, missing: false, events: [option],
+      })
+    }
+  }
+  for (const [key, label] of scopes) {
+    if (!groups.has(key)) groups.set(key, { label, missing: true, events: [] })
+  }
+  const invalid = new Set<string>()
+  for (const event of selected) {
+    if (allowed.has(eventKey(event))) continue
+    invalid.add(eventKey(event))
+    groups.get(eventScopeKey(event))?.events.push(event)
+  }
+  return { groups, invalid }
+}
+
 export function capabilitiesKnown(catalog: EventKey[], source: InboundSource) {
   return validCapabilities(source.events) &&
     validCapabilities(catalog.filter(e => e.source === giteaSource || e.source === 'external/multica').map(e => e.type))

@@ -1,5 +1,5 @@
 import { LegacyPublicationError } from './legacyPublication'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
@@ -9,9 +9,9 @@ import { ReadState } from './shared'
 import { notifications } from '@/api/notifications'
 import { feishuNotify, notifyErrorCode } from '@/api/feishuNotify'
 import { writeUncertain } from '@/api/notificationRules'
-import type { Selection, Rule } from '@/types/notifications'
+import type { Rule } from '@/types/notifications'
 import { RetiredInputs } from './Rules'
-import { blankRule, draftFor, sourceName, eventKey, eventName, eventScope, eventScopeKey, inboundSourceName, giteaSource, needsSplitRule, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
+import { blankRule, draftFor, sourceName, eventKey, eventName, eventScope, eventScopeKey, draftGroups, scopeSnapshot, giteaSource, needsSplitRule, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
 import { modalClass, small, Status } from './shared'
 
 function Choices({
@@ -91,9 +91,23 @@ export function RuleEditor({
   const inFlight = useRef(false)
   const [confirm, setConfirm] = useState(false)
   const [draft, set] = useState(original)
-  const [scopes, setScopes] = useState(() => [...new Set(original.events.map(eventScopeKey))])
-  const missingEvents = scopes.find((scope) => !draft.events.some((event) => eventScopeKey(event) === scope))
-  const inputsReady = scopes.length > 0 && !missingEvents
+  const [scopes, setScopes] = useState(() =>
+    new Map(original.events.map(e => [eventScopeKey(e), scopeSnapshot(sources.find(source => source.id === e.sourceId))])),
+  )
+  const options = ruleOptions(events, sources)
+  const { groups, invalid } = draftGroups(options, sources, scopes, draft.events)
+  const missingScope = [...scopes.keys()].find(key => groups.get(key)?.missing)
+  const missingEvents = [...scopes.keys()].find(key => !draft.events.some(e => eventScopeKey(e) === key))
+  const invalidEvent = invalid.values().next().value
+  const invalidInput = missingScope ?? invalidEvent
+  const correction = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (ready && invalidInput) {
+      correction.current?.focus({ preventScroll: true })
+      correction.current?.scrollIntoView({ block: 'center' })
+    }
+  }, [ready, invalidInput])
+  const inputsReady = scopes.size > 0 && !missingEvents && !invalidInput
   const [checked, validate] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -118,34 +132,28 @@ export function RuleEditor({
   const outputs = available.filter((x) => draft.targetIds.includes(x.id))
   const unavailable = draft.targetIds.some((id) => !outputs.some((x) => x.id === id && x.ready))
   const split = needsSplitRule(draft.events, outputs)
-  const saveError = unavailable ? t('notifications.reselectTarget') : error
+  const saveError = ready && invalidInput ? t('notifications.reselectInput')
+    : unavailable ? t('notifications.reselectTarget') : error
   const noBot = !bots.loading && !bots.error && !available.some((x) => x.kind === 'bot' && x.ready)
   const guard = (next: () => void) => {
-    const dirty = draft !== original || scopes.length !== new Set(original.events.map(eventScopeKey)).size
+    const dirty = draft !== original || scopes.size !== new Set(original.events.map(eventScopeKey)).size
     if (!inFlight.current && (!dirty || window.confirm(t('notifications.discard')))) next()
   }
-  const options = ruleOptions(events, sources)
-  const validInputs = draft.events.every(e => options.some(o => eventKey(e) === eventKey(o)))
-  const complete = inputsReady && validInputs && draft.targetIds.length > 0 && !split && !unavailable
+  const complete = inputsReady && draft.targetIds.length > 0 && !split && !unavailable
   const pureOld = rule && !rule.active.length
-  const groups = new Map<string, { label: string; webhook: boolean; events: Selection[] }>()
-  for (const option of options) {
-    const key = eventScopeKey(option)
-    const group = groups.get(key)
-    if (group) group.events.push(option)
-    else {
-      const source = sources.find(s => s.id === option.sourceId)
-      groups.set(key, { label: source ? inboundSourceName(source, sources) : 'PMO', webhook: !!source, events: [option] })
-    }
-  }
   const busyReading = refreshing || bots.loading
 
   async function submit(confirmed = false) {
     if (inFlight.current || !ready || busyReading) return
     validate(true)
     if (!draft.name.trim() || !complete) {
-      const id = !draft.name.trim() ? 'rule-name' : !scopes.length ? 'sources'
-        : !inputsReady || !validInputs ? 'inputs' : 'outputs'
+      if (draft.name.trim() && invalidInput) {
+        correction.current?.focus()
+        correction.current?.scrollIntoView({ block: 'center' })
+        return
+      }
+      const id = !draft.name.trim() ? 'rule-name' : !scopes.size ? 'sources'
+        : !inputsReady ? 'inputs' : 'outputs'
       const first = document.getElementById(id)
       const field = missingEvents && id === 'inputs'
         ? Array.from(document.querySelectorAll<HTMLElement>('[data-scope]')).find(el => el.dataset.scope === missingEvents)
@@ -293,22 +301,33 @@ export function RuleEditor({
             </p>
           )}
           <div className="space-y-3">
-            <Choices id="sources" title={t('notifications.chooseSources')} count={scopes.length}
+            <Choices id="sources" title={t('notifications.chooseSources')} count={scopes.size}
               hint={t('notifications.sourcesHint')}
-              error={checked && !scopes.length ? t('notifications.requiredSources') : undefined}
+              error={checked && !scopes.size ? t('notifications.requiredSources') : undefined}
             >
               {[...groups].map(([key, group]) => (
                   <label key={key} className="flex items-start gap-2 py-1.5">
-                    <input type="checkbox" className="mt-1 shrink-0" checked={scopes.includes(key)} onChange={(v) => {
-                      if (v.target.checked) setScopes([...scopes, key])
-                      else {
-                        setScopes(scopes.filter((s) => s !== key))
-                        set({ ...draft, events: draft.events.filter((e) => eventScopeKey(e) !== key) })
-                      }
-                    }} />
+                    <input
+                      type="checkbox"
+                      className="mt-1 shrink-0"
+                      ref={key === missingScope ? correction : undefined}
+                      aria-invalid={group.missing}
+                      aria-describedby={group.missing && saveError ? 'rule-save-error' : undefined}
+                      checked={scopes.has(key)}
+                      onChange={v => {
+                        const next = new Map(scopes)
+                        if (v.target.checked) next.set(key, scopeSnapshot(group.source))
+                        else {
+                          next.delete(key)
+                          set({ ...draft, events: draft.events.filter(e => eventScopeKey(e) !== key) })
+                        }
+                        setScopes(next)
+                      }}
+                    />
                     <span className="min-w-0 [overflow-wrap:anywhere]">
+                      {group.missing && <strong className="text-destructive">{t('notifications.sourceUnavailable')} · </strong>}
                       {group.label}
-                      {group.webhook && <span aria-hidden className={`${small} ml-2`}>Webhook</span>}
+                      {group.source && <span aria-hidden className={`${small} ml-2`}>Webhook</span>}
                     </span>
                   </label>
               ))}
@@ -318,15 +337,16 @@ export function RuleEditor({
             </Choices>
             <Choices
               id="inputs"
-              disabled={!scopes.length}
+              disabled={!scopes.size}
               title={t('notifications.chooseInputs')}
               count={selected.length}
               hint={t('notifications.inputsHint')}
             >
-              {[...groups].filter(([key]) => scopes.includes(key)).map(([key, group]) => (
+              {[...groups].filter(([key]) => scopes.has(key)).map(([key, group]) => (
                 <fieldset
                   key={key}
                   data-scope={key}
+                  disabled={group.missing}
                   aria-describedby={checked && key === missingEvents ? 'missing-event' : undefined}
                   className="min-w-0 rounded-md border border-border px-2 pb-1 aria-[describedby]:border-destructive"
                 >
@@ -343,6 +363,8 @@ export function RuleEditor({
                       <input
                         type="checkbox"
                         className="mt-0.5 shrink-0"
+                        ref={!missingScope && eventKey(e) === invalidEvent ? correction : undefined}
+                        aria-invalid={invalid.has(eventKey(e))}
                         checked={selected.includes(eventKey(e))}
                         onChange={(v) =>
                           set({
@@ -354,6 +376,7 @@ export function RuleEditor({
                         }
                       />
                       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
+                        {invalid.has(eventKey(e)) && <strong className="text-destructive">{t('notifications.unavailable')}</strong>}
                         <span>{sourceName(e.source)} · {eventName(e, t)}</span>
                         <code className={small}>{e.type}</code>
                       </span>
