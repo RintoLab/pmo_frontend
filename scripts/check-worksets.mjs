@@ -65,6 +65,7 @@ try {
   let failAppend = false
   let unsafe = false
   let holdPreview
+  let archiveRead
   const writes = []
   const draftId = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
   const draftUri = `rinto://draft_book/${draftId}`
@@ -129,7 +130,13 @@ try {
       workset = { ...workset, ...body }
       return reply({ ...workset, documents: documentIndex() })
     }
-    if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d') return reply({ ...workset, documents: documentIndex() })
+    if (path === `/worksets/${draftId}` && method === 'GET') {
+      if (archiveRead) {
+        await archiveRead
+        return route.fulfill({ status: 503, json: { error: 'fixture_error', message: 'Book read unavailable' } })
+      }
+      return reply({ ...workset, documents: documentIndex() })
+    }
     if (path === '/worksets/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d/documents' && method === 'POST') {
       assert.equal(workset.archived_at, null)
       const item = { ...body, id: document ? 'document-2' : 'document-1', workset_id: workset.id, version: 1, inserted_at: now, updated_at: now }
@@ -371,9 +378,53 @@ try {
   if (process.env.WORKSET_SCREENSHOTS) await page.screenshot({ path: '/tmp/rinto-workset-detail.png', fullPage: true })
 
   await overview.click()
+  // A confirmed DELETE must override the cached writable book, even when
+  // its follow-up read stalls or fails. Exercise both kinds of prototype.
+  prototypes.push({ ...prototypes[0], id: 'missing', title: 'Missing entry', entry_path: 'start.htm', ready: false })
+  await page.reload()
+  const missing = directory.getByRole('link', { name: 'Missing entry' })
+  await missing.click()
+  await page.getByRole('button', { name: 'Add files', exact: true }).waitFor()
+  await actions.waitFor()
+  await overview.click()
+  const beforeArchive = writes.length
+  const checkArchived = async () => {
+    await demo.click()
+    await frame.getByRole('heading', { name: 'Prototype content' }).waitFor()
+    assert(await newPrototype.isDisabled())
+    assert.equal(await actions.count(), 0)
+    const grants = countGrants()
+    await refresh.click()
+    await frame.getByRole('heading', { name: 'Prototype content' }).waitFor()
+    assert.equal(countGrants(), grants + 1)
+    await missing.click()
+    await page.getByText(/Restore the draft book before adding files/).waitFor()
+    assert(await newPrototype.isDisabled())
+    assert.equal(await actions.count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Add files', exact: true }).count(), 0)
+    assert.equal(await page.locator('iframe').count(), 0)
+    await overview.click()
+    assert(await newPrototype.isDisabled())
+    const posts = writes.slice(beforeArchive).filter(write => write.method === 'POST')
+    assert.equal(posts.filter(write => write.path.endsWith('/prototypes')).length, 0)
+    assert.equal(posts.filter(write => write.path.endsWith('/files')).length, 0)
+  }
+  let releaseRead
+  archiveRead = new Promise(resolve => { releaseRead = resolve })
   await page.getByRole('button', { name: 'Archive draft book', exact: true }).click()
+  const readStarted = page.waitForRequest(req => req.method() === 'GET' && req.url().endsWith(`/worksets/${draftId}`))
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm', exact: true }).click()
+  await readStarted
   await page.getByText('This draft book is archived.', { exact: false }).waitFor()
+  await checkArchived()
+  releaseRead()
+  archiveRead = null
+  await page.getByText(/Book read unavailable/).waitFor()
+  await checkArchived()
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await page.getByText(/Book read unavailable/).waitFor({ state: 'hidden' })
+  await page.getByText('This draft book is archived.', { exact: false }).waitFor()
+  await checkArchived()
   for (const add of [newDoc, newPrototype]) {
     assert.ok(await add.isDisabled())
     assert.equal(await add.getAttribute('title'), 'Restore this draft book to add content.')
@@ -424,6 +475,10 @@ try {
   await page.locator('header').getByRole('button', { name: 'Edit', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Reopen draft book', exact: true }).waitFor()
   assert.equal(workset.status, 'completed')
+  assert(await newPrototype.isEnabled())
+  await missing.click()
+  await actions.waitFor()
+  await page.getByRole('button', { name: 'Add files', exact: true }).waitFor()
   // The prototype view can create a separate document directly from the same directory.
   await demo.click()
   await frame.getByRole('heading', { name: 'Prototype content' }).waitFor()

@@ -43,7 +43,10 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const navigate = useNavigate()
   const { key: locationKey, pathname, state: listState } = useLocation()
   const listBack = workbenchListReturn('/worksets', listState)
-  const query = useAsync(async (signal) => (await getWorkset(worksetId, signal)).data, [worksetId])
+  const query = useAsync(async signal => {
+    const { archived_at, ...book } = (await getWorkset(worksetId, signal)).data
+    return { ...book, archived: !!archived_at }
+  }, [worksetId])
   const [editing, setEditing] = useState(false)
   const [creating, setCreating] = useState(false)
   const [archiving, setArchiving] = useState(false)
@@ -100,7 +103,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   }
 
   async function toggleStatus() {
-    if (!workset || busy || workset.archived_at) return
+    if (!workset || busy || workset.archived) return
     setBusy(true)
     try {
       await updateWorkset(worksetId, { status: workset.status === 'completed' ? 'open' : 'completed' })
@@ -110,10 +113,15 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   }
 
   async function archive() {
+    if (!workset || busy) return
     setBusy(true)
     try {
-      if (workset?.archived_at) await restoreWorkset(worksetId)
-      else await archiveWorkset(worksetId)
+      const nextArchived = !workset.archived
+      if (nextArchived) await archiveWorkset(worksetId)
+      else await restoreWorkset(worksetId)
+      // DELETE returns 204. Cache the confirmed access state before reload,
+      // which retains the previous book while pending or on failure.
+      query.updateData(book => ({ ...book, archived: nextArchived }))
       setArchiving(false)
       await query.reload()
     } catch (err) {
@@ -132,7 +140,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const overviewPath = `/draft-books/${encodeURIComponent(worksetId)}`
   const worksetPath = `/worksets/${worksetId}`
   const currentDocument = workset.documents.find((document) => document.id === documentId)
-  const archived = !!workset.archived_at
+  const { archived } = workset
   const onOverview = !documentId && !prototypeId
   const directoryLink = 'workbench-filter border-s-2 font-medium aria-[current=page]:border-s-primary'
   const onDirectorySelect = (event: MouseEvent) => {
@@ -160,11 +168,11 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         <code className="break-all text-xs text-muted-foreground">{workset.id}</code>
       </div>
       <div className="flex flex-wrap gap-2">
-        {!workset.archived_at ? <><Button variant={workset.status === 'open' ? 'primary' : 'secondary'} disabled={busy} onClick={() => void toggleStatus()}>{workset.status === 'completed' ? <RotateCcw className="size-4" /> : <Check className="size-4" />}{t(workset.status === 'completed' ? 'worksets.reopen' : 'worksets.complete')}</Button><Button disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button></> : null}
-        <Button disabled={busy} onClick={() => workset.archived_at ? void archive() : setArchiving(true)}>{workset.archived_at ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(workset.archived_at ? 'worksets.restore' : 'worksets.archive')}</Button>
+        {!archived ? <><Button variant={workset.status === 'open' ? 'primary' : 'secondary'} disabled={busy} onClick={() => void toggleStatus()}>{workset.status === 'completed' ? <RotateCcw className="size-4" /> : <Check className="size-4" />}{t(workset.status === 'completed' ? 'worksets.reopen' : 'worksets.complete')}</Button><Button disabled={busy} onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button></> : null}
+        <Button disabled={busy} onClick={() => archived ? void archive() : setArchiving(true)}>{archived ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(archived ? 'worksets.restore' : 'worksets.archive')}</Button>
       </div>
     </header>}
-    {query.error ? <Alert variant="error">{query.error.summary}</Alert> : null}
+    {query.error && <Alert variant="error">{query.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>}
     {archived ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
     <WorkbenchPanel>
       <nav aria-label={t('worksets.directory')} className="workset-context px-3 py-3">
@@ -209,7 +217,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       : prototypes.status === 'loading' ? <Spinner /> : prototypes.error
         ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
         : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
-      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={!!workset.archived_at} headingRef={headingRef} onSaved={query.reload} />
+      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} onSaved={query.reload} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
     {!archived && upload?.path === pathname && (!upload.target || upload.target.id === selected?.id) && <PrototypeUpload
       book={worksetId} saved={upload.target} onClose={() => setUpload(null)}
