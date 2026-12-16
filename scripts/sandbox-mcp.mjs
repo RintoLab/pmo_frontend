@@ -11,7 +11,7 @@ export async function sandboxRpc(endpoint, token, method, params = {}) {
       'Content-Type': 'application/json',
       'Mcp-Protocol-Version': version,
       'Mcp-Method': method,
-      ...(params.name ? { 'Mcp-Name': params.name } : {}),
+      ...(params.name || params.uri ? { 'Mcp-Name': params.name || params.uri } : {}),
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: randomUUID(), method, params: {
       ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {} },

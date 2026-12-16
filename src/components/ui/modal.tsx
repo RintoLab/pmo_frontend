@@ -33,6 +33,7 @@ export function Modal({
   className,
   headerClassName,
   bodyClassName,
+  bodyLabel,
   footerClassName,
 }: {
   open: boolean
@@ -59,6 +60,8 @@ export function Modal({
   className?: string
   headerClassName?: string
   bodyClassName?: string
+  /** Opt into a named, keyboard-scrollable body even without interactive children. */
+  bodyLabel?: string
   footerClassName?: string
 }) {
   return (
@@ -102,7 +105,9 @@ export function Modal({
           </DialogTitle>
           {headerExtra}
         </DialogHeader>
-        <DialogBody className={bodyClassName}>{children}</DialogBody>
+        <DialogBody className={bodyClassName} {...(bodyLabel && { role: 'region', 'aria-label': bodyLabel, tabIndex: 0 })}>
+          {children}
+        </DialogBody>
         {footer ? <DialogFooter className={footerClassName}>{footer}</DialogFooter> : null}
         {workbenchFlash ? <ModalFlashViewport /> : null}
       </DialogContent>

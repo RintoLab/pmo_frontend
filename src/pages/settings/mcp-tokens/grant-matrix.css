@@ -1,0 +1,166 @@
+/* Only opt in the token dialogs. Modal's default max-width changes at 640px,
+   whereas the permission matrix needs all four columns from 621px. */
+.mcp-token-dialog {
+  max-width: 840px;
+  font-size: 13px;
+  line-height: 1.55;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* Keep absolutely positioned accessible descriptions inside the scroller.
+   Otherwise they can enlarge the outer layer and scroll the whole card away. */
+.mcp-token-dialog [data-slot='dialog-body'] {
+  position: relative;
+  min-height: 0;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.mcp-token-dialog [data-slot='dialog-body']:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.grant-row summary { scroll-margin-block: 64px 6px; }
+:is(.mcp-token-dialog, .mcp-token-page) summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+  padding-block: 12px;
+  color: var(--accent);
+}
+:is(.mcp-token-dialog, .mcp-token-page) summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.grant-cell { min-height: 36px; }
+@media (max-width: 620px) {
+  .mcp-token-dialog [data-slot='dialog-body'] { padding-inline: 12px; scrollbar-gutter: auto; }
+  .mcp-token-dialog [data-slot='dialog-footer'] { padding: 8px 12px; }
+}
+.mcp-token-dialog [data-slot='dialog-footer'] { flex-wrap: wrap; }
+/* Contrast against the dialog, not the button fill. The shared button sets
+   outline width and color on focus but leaves the style at none. */
+.mcp-token-dialog [data-slot='button']:focus-visible {
+  outline: 2px solid var(--color-card-foreground);
+  outline-offset: 2px;
+  /* Show the outline immediately, even on buttons with light text. */
+  transition-property: color, background-color, border-color;
+}
+:is(.mcp-token-dialog, .mcp-token-page) [data-slot='button'] {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 480px) {
+  .mcp-token-dialog { max-height: calc(100dvh - 32px); }
+  .mcp-token-dialog [data-slot='dialog-header'],
+  .mcp-token-dialog [data-slot='dialog-footer'] { padding-block: 6px; }
+}
+
+.grant-matrix {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.grant-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr));
+  align-items: center;
+  text-align: center;
+  column-gap: 4px;
+}
+
+.grant-grid > :first-child { text-align: start; }
+.grant-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+  border-radius: 6px 6px 0 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.grant-row { padding: 4px 12px; }
+.grant-row + .grant-row { border-top: 1px solid var(--border); }
+.grant-row:focus-within { box-shadow: inset 3px 0 var(--accent); }
+.grant-column { display: none; }
+.grant-cell { display: grid; justify-items: center; align-items: center; }
+.grant-partial { font-size: 12px; line-height: 16px; font-weight: 600; }
+@media (min-width: 621px) {
+  .grant-grid:has(.grant-partial) > :not(:has(.grant-partial)) { padding-bottom: 16px; }
+}
+
+.grant-switch {
+  display: grid;
+  place-items: center;
+  min-width: 48px;
+  min-height: 44px;
+  cursor: pointer;
+  border-radius: 6px;
+  /* Leave room for the sticky header on keyboard / difference navigation. */
+  scroll-margin-block: 64px 6px;
+}
+.grant-switch:disabled { cursor: not-allowed; }
+.grant-switch:enabled:hover { background: var(--bg-elevated); }
+.grant-switch:focus { outline: 2px solid currentColor; outline-offset: -2px; }
+
+.grant-track {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 11px;
+  background: light-dark(#68717f, #a1aab8);
+  color: light-dark(white, #15181e);
+  font: bold 16px/1 sans-serif;
+  pointer-events: none;
+}
+.grant-track::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.grant-track:is([data-state='existing'], [data-state='adding']) { flex-direction: row-reverse; }
+.grant-track[data-state='existing'] { background: light-dark(#315fb5, #8eb9ff); }
+.grant-track[data-state='adding'] { background: light-dark(#007557, #61d8b1); }
+.grant-track[data-state='removing'] { background: light-dark(#ae450b, #ffa875); padding-right: 5px; }
+
+@media (forced-colors: active) {
+  .mcp-token-dialog [data-slot='button']:focus-visible { outline-color: CanvasText; }
+  .grant-track[data-state] {
+    forced-color-adjust: none;
+    color: Canvas;
+    background: CanvasText;
+  }
+  .grant-switch:focus { outline-color: Highlight; }
+  .grant-row:focus-within { outline: 1px solid Highlight; outline-offset: -1px; }
+}
+
+@media (max-width: 620px) {
+  .grant-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
+  .grant-head { display: none; }
+  .grant-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 2px;
+  }
+  .grant-grid h4 { grid-column: 1 / -1; padding-block: 5px; }
+  .grant-cell {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .grant-column { display: block; font-size: 12px; line-height: 1.4; }
+  .grant-switch { scroll-margin-block-start: 104px; }
+}

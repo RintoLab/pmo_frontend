@@ -1,7 +1,6 @@
 import { Copy } from 'lucide-react'
-import { Component, createRef, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
-import { mcpTokens, type McpTokenCatalog } from '@/api/mcpTokens'
+import { Component, createRef, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { mcpTokens } from '@/api/mcpTokens'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -10,6 +9,10 @@ import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { CapabilityPicker } from './CapabilityPicker'
 import { useCapabilitySelection } from './useCapabilitySelection'
+import { useCopy } from './copy'
+import { Risk } from './Review'
+import { project, sameKeys, selection } from './permissions'
+import { actorFor, denied, readSnapshot, sameDirectory, sameSubject, timeout, type Snapshot } from './snapshot'
 import type { tokenActors } from './tokenActors'
 import { tokenError } from './tokenError'
 
@@ -72,18 +75,27 @@ class ActorOptions extends Component<OptionsProps> {
   }
 }
 
-export function IssueTokenDialog({ catalog, actorInfo, loadingProfiles, close, restoreFocus, refreshList }: {
+export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, restoreFocus, unauthorized }: {
   loadingProfiles: boolean
-  catalog: McpTokenCatalog
+  data: Snapshot
   actorInfo: ReturnType<typeof tokenActors>
   close: () => void
   restoreFocus: (event: Event) => void
-  refreshList: () => void
+  unauthorized: () => void
 }) {
   const t = useT()
+  const { copy } = useCopy()
   const formId = useId()
   const [actor, setActor] = useState('')
-  const { selected, onSetChecked } = useCapabilitySelection([])
+  const { changes, editor } = useCapabilitySelection()
+  const selected = selection([], data.cells, changes)
+  const value = project([], selected, data.cells)
+  const [stage, setStage] = useState<'edit' | 'review' | 'discard'>('edit')
+  const cancel = useRef<HTMLButtonElement>(null)
+  const issueButton = useRef<HTMLButtonElement>(null)
+  const returning = useRef(false)
+  const subject = actorFor(data, actor)
+  const catalog = data.catalog
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ReturnType<typeof tokenError> | null>(null)
   // Only this mounted dialog owns the plaintext. Do not pass it to the list,
@@ -98,50 +110,69 @@ export function IssueTokenDialog({ catalog, actorInfo, loadingProfiles, close, r
   for (const entry of catalog.actors) nameCounts.set(entry.name, (nameCounts.get(entry.name) ?? 0) + 1)
   const actorGroups = (['human', 'agent'] as const).map((kind) => ({
     kind,
-    entries: catalog.actors.filter((entry) => entry.kind === kind),
+    entries: catalog.actors.filter(entry => entry.kind === kind && actorFor(data, entry.id)),
   }))
 
-  useEffect(() => {
-    // A document restored from the back/forward cache must not reopen the reveal.
-    const onPageHide = () => {
-      request.current?.abort()
-      flushSync(close)
-    }
-    window.addEventListener('pagehide', onPageHide)
-    return () => {
-      window.removeEventListener('pagehide', onPageHide)
-      request.current?.abort()
-    }
-  }, [close])
+  // McpTokensPage unmounts every dialog synchronously on pagehide, including bfcache.
+  useEffect(() => () => request.current?.abort(), [])
 
   useEffect(() => {
     if (secret !== null) revealHeading.current?.focus()
   }, [secret])
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!actor || request.current || secret !== null || error === 'mcpTokens.issueUncertain') return
+  useEffect(() => {
+    if (stage !== 'edit') {
+      cancel.current?.closest('[role="dialog"]')?.querySelector('[data-slot="dialog-body"]')?.scrollTo(0, 0)
+      returning.current = true
+      cancel.current?.focus()
+    } else if (returning.current) {
+      returning.current = false
+      if (issueButton.current && !issueButton.current.disabled) issueButton.current.focus()
+      else firstField.current?.focus()
+    }
+  }, [stage])
+
+  function back() {
+    if (request.current) return
+    if (secret || error) return close()
+    if (stage !== 'edit') return setStage('edit')
+    if (actor || changes.size) return setStage('discard')
+    close()
+  }
+
+  async function submit() {
+    if (!subject || stage !== 'review' || request.current || secret || error) return
     const controller = new AbortController()
     request.current = controller
     setPending(true)
-    setError(null)
+    let sent = false
     try {
-      const result = await mcpTokens.issue({ actor_id: actor, capability_keys: [...selected] }, controller.signal)
+      const fresh = await readSnapshot(controller.signal)
+      if (!sameDirectory(data, fresh) || !sameSubject(data, fresh, actor)) throw new Error('Review expired')
       if (controller.signal.aborted) return
+      sent = true
+      const result = await mcpTokens.issue({ actor_id: actor, capability_keys: selected,
+        catalog_version: catalog.catalog_version }, timeout(controller.signal))
+      if (controller.signal.aborted) return
+      const issued = result.credential
+      // A write restriction prevents a later replacement, not a verified initial reveal.
+      if (issued.actor.id !== actor || issued.actor.name !== subject.name || fresh.byId.has(issued.id) ||
+          issued.status !== 'active' || issued.unknown_capability_keys.length ||
+          (issued.write_block !== null && issued.write_block !== 'restricted') ||
+          issued.retired_capability_keys.length || issued.grant_revision !== '1' ||
+          !sameKeys(issued.capability_keys, selected)) throw new Error('Unexpected issuance receipt')
       setSecret(result.token)
-      refreshList()
     } catch (cause) {
       if (controller.signal.aborted) return
-      const message = tokenError(cause, 'issue')
-      setError(message)
-      if (message === 'mcpTokens.issueUncertain') refreshList()
+      if (denied(cause)) unauthorized()
+      else setError(sent ? tokenError(cause, 'issue') : 'mcpTokens.readFailed')
     } finally {
       request.current = null
       if (!controller.signal.aborted) setPending(false)
     }
   }
 
-  const copy = async () => {
+  const copySecret = async () => {
     if (secret === null) return
     try {
       await navigator.clipboard.writeText(secret)
@@ -154,30 +185,34 @@ export function IssueTokenDialog({ catalog, actorInfo, loadingProfiles, close, r
   }
 
   return (
-    <Modal open wide hideClose title={t(secret === null ? 'mcpTokens.issue' : 'mcpTokens.reveal')}
+    <Modal open wide hideClose bodyLabel={t('mcpTokens.grants')} className="mcp-token-dialog" title={t(secret === null ? 'mcpTokens.issue' : 'mcpTokens.reveal')}
       headerExtra={<DialogDescription>{t(secret === null ? 'mcpTokens.issueHelp' : 'mcpTokens.revealHelp')}</DialogDescription>}
-      onClose={() => { if (!request.current) close() }} onCloseAutoFocus={restoreFocus}
+      onClose={back} onCloseAutoFocus={restoreFocus}
       onOpenAutoFocus={(event) => { event.preventDefault(); firstField.current?.focus() }}
       footer={secret === null ? (
         <>
-          <span className="mr-auto self-center text-xs text-muted-foreground" aria-live="polite">
-            {t('mcpTokens.selectedCount', { count: selected.size })}
-          </span>
-          <Button onClick={close} disabled={pending}>{t(error === 'mcpTokens.issueUncertain' ? 'common.close' : 'common.cancel')}</Button>
-          <Button type="submit" form={formId} variant="primary" loading={pending}
-            disabled={!actor || error === 'mcpTokens.issueUncertain'}>{t('mcpTokens.issue')}</Button>
+          <Button ref={cancel} onClick={back} disabled={pending}>{t(error ? 'common.close' : 'common.cancel')}</Button>
+          {!error && (stage === 'discard' ? <Button variant="danger" onClick={close}>{copy('放弃更改','Discard changes')}</Button> :
+            stage === 'review' ? <Button aria-describedby="grant-risks" variant="primary" loading={pending} onClick={submit}>
+              {copy('确认签发','Confirm issuance')}</Button> :
+              <Button ref={issueButton} variant="primary" disabled={!subject} onClick={() => setStage('review')}>{t('mcpTokens.issue')}</Button>)}
         </>
       ) : (
         <>
           <Button onClick={close}>{t('common.close')}</Button>
-          <Button variant="primary" onClick={copy}><Copy aria-hidden="true" />{t('mcpTokens.copy')}</Button>
+          <Button variant="primary" onClick={copySecret}><Copy aria-hidden="true" />{t('mcpTokens.copy')}</Button>
         </>
       )}
     >
-      {secret === null ? (
-        <form id={formId} onSubmit={submit}>
-          <fieldset disabled={pending} className="min-w-0 space-y-4">
-            {error && <Alert variant="error">{t(error)}</Alert>}
+      {secret === null ? error ? <Alert variant="error">{t(error)}</Alert> :
+        stage === 'discard' ? <p>{copy('确定放弃未保存更改？','Discard unsaved changes?')}</p> :
+        stage === 'review' ? <>
+          <Risk items={[{ value }]} />
+          <p className="my-3 font-semibold">{subject?.name} · <code>{actor}</code></p>
+          {!selected.length && <p>{t('mcpTokens.noGrants')}</p>}
+          <CapabilityPicker value={value} review />
+        </> : (
+          <div className="min-w-0 space-y-4">
             <fieldset className="min-w-0">
               <legend className="mb-1.5 font-semibold">{t('mcpTokens.actor')}</legend>
               <ActorOptions loadingProfiles={loadingProfiles}>
@@ -187,7 +222,7 @@ export function IssueTokenDialog({ catalog, actorInfo, loadingProfiles, close, r
                       const name = (nameCounts.get(entry.name) ?? 0) > 1 ? `${entry.name} (${entry.id})` : entry.name
                       const { avatar, description } = actorInfo(entry.id)
                       return (
-                        <label key={entry.id} className="flex cursor-pointer items-start gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+                        <label key={entry.id} className="flex min-h-11 cursor-pointer items-start gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
                           <input type="radio" name="actor" required value={entry.id} checked={actor === entry.id}
                             className="mt-1.5 size-4 shrink-0 accent-primary"
                             ref={entry === (actorGroups[0].entries[0] ?? actorGroups[1].entries[0]) ? firstField : undefined}
@@ -206,9 +241,8 @@ export function IssueTokenDialog({ catalog, actorInfo, loadingProfiles, close, r
                 ))}
               </ActorOptions>
             </fieldset>
-            <CapabilityPicker catalog={catalog} selected={selected} onSetChecked={onSetChecked} />
-          </fieldset>
-        </form>
+            <CapabilityPicker value={value} editor={editor} />
+          </div>
       ) : (
         <div className="space-y-2">
           <h3 ref={revealHeading} tabIndex={-1} className="font-sans text-sm font-semibold outline-none">
