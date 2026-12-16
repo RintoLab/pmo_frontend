@@ -8,6 +8,7 @@ import { preview } from 'vite'
 import { chromium } from 'playwright-core'
 import { approved, protocolName, retired } from '../src/pages/settings/mcp-tokens/permissions.ts'
 import { sandboxRpc } from './sandbox-mcp.mjs'
+import { checkSessions } from './check-mcp-sessions.mjs'
 
 const { MCP_TEST_BACKEND: backend, SCREENSHOT_DIR: shots } = process.env
 const bearer = backend ? process.env.MCP_TEST_WEB_BEARER : 'fixture'
@@ -61,6 +62,7 @@ async function fixture(route, suffix) {
   const send = (json, status = 200) => route.fulfill({ json, status, headers: { 'Cache-Control': 'no-store' } })
   const refuse = (status, error) => send({ error, message: 'The requested resource was not found.', details: {} }, status)
   if (suffix === '/catalog') return send(directory)
+  if (method === 'GET' && scenario === 'readRefused' && writes.length === 2) return refuse(409,'grant_conflict')
   if (method === 'GET') return send({ tokens: rows, complete: true, catalog_version: directory.catalog_version })
   if (method === 'POST') {
     if (scenario === 'lostIssue') return route.abort()
@@ -87,6 +89,7 @@ async function fixture(route, suffix) {
   if (row === rows[1]) {
     if (scenario === 'framework') return refuse(404,'not_found')
     if (scenario === 'html') return route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' })
+    if (scenario === 'badJson') return route.fulfill({ status: 409, contentType:'application/json', body:'{' })
     if (scenario === 'malformed') return send({ error: 'grant_conflict' },409)
     if (scenario === 'mismatch') return refuse(404,'grant_conflict')
     if (scenario === 'invalid200') return send({ credential: {} })
@@ -120,6 +123,7 @@ try {
   const logs = []
   page.on('console', msg => logs.push(msg.text()))
   await page.addInitScript(() => {
+    if (location.protocol !== 'http:') return
     localStorage.setItem('pmo-locale', 'zh-CN')
     Object.defineProperty(navigator,'clipboard',{ value: { writeText: () => Promise.reject(new Error('denied')) } })
   })
@@ -144,8 +148,14 @@ try {
     events.push(req.method() + suffix)
     if (req.method() !== 'GET') writes.push({ method: req.method(), id: suffix.slice(1), body: req.postDataJSON() })
     if (!backend) return fixture(route,suffix)
-    if (scenario === 'revokeSecond' && req.method() === 'PATCH' && writes.length === 2)
-      await web('DELETE',suffix,null,bearer,204)
+    if (req.method() === 'PATCH' && writes.length === 2) {
+      if (scenario === 'revokeSecond') await web('DELETE',suffix,null,bearer,204)
+      if (scenario === 'lost') {
+        const committed = await route.fetch({ maxRedirects: 0, maxRetries: 0 })
+        assert.equal(committed.status(),200)
+        return route.abort()
+      }
+    }
     return route.continue()
   })
   const dialog = page.getByRole('dialog')
@@ -188,11 +198,14 @@ try {
     assert.ok(active, 'Seed an eligible synthetic agent')
     // Exact legacy subsets are fixture inputs, not options on the new UI.
     const tokens = new Map()
-    for (const key of [show, bind, 'tool:document-reply_annotation']) {
-      const issued = await web('POST','',{ actor_id: active.id, capability_keys: [key], catalog_version: catalog.catalog_version },bearer,201)
+    const issue = async capability_keys => {
+      const issued = await web('POST','',{ actor_id: active.id, capability_keys, catalog_version: catalog.catalog_version },bearer,201)
       tokens.set(issued.credential.id,issued.token)
       secrets.push(issued.token)
+      return issued
     }
+    const read = async id => (await web('GET','')).tokens.find(t => t.id === id)
+    for (const key of [show, bind, 'tool:document-reply_annotation']) await issue([key])
     rows = (await web('GET','')).tokens
     const target = rows.find(x => x.capability_keys.includes(show))
     assert.equal((await web('PATCH','/' + target.id,{ capability_keys: [] },bearer,409)).error,'grant_blocked')
@@ -201,7 +214,11 @@ try {
     scenario = 'revokeSecond'
     await open()
     await batch()
+    const refusal = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/' + rows[1].id))
     await click('确认补全')
+    const refused = await refusal
+    assert.equal(refused.status(),409)
+    assert.equal((await refused.json()).error,'grant_target_unavailable')
     await dialog.getByText(/未保存/).waitFor()
     await button('关闭',dialog).waitFor()
     assert.deepEqual(writes.map(w => w.id), rows.map(r => r.id))
@@ -213,6 +230,54 @@ try {
     await close()
     await absent()
     console.log('PASS isolated conditional PATCH, target revocation, exact MCP discovery and dispatch')
+    scenario = 'lost'
+    const partials = []
+    for (const key of [show,bind,show]) partials.push((await issue([key])).credential)
+    rows = (await web('GET','')).tokens
+    const queue = rows.filter(r => partials.some(p => p.id === r.id))
+    await open()
+    await batch()
+    await click('确认补全')
+    await dialog.getByText('结果未确认',{exact:true}).waitFor()
+    await dialog.getByText('未执行',{exact:true}).waitFor()
+    assert.deepEqual(writes.map(w => w.id),queue.slice(0,2).map(t => t.id))
+    assert.equal((await read(queue[1].id)).grant_revision,'2')
+    assert.deepEqual(await read(queue[2].id),queue[2])
+    await close()
+    console.log('PASS response lost after real commit; no replay or subsequent write')
+    scenario = ''
+    if (process.env.MCP_TEST_NODE_A) {
+      const save = async action => {
+        await click(action)
+        await dialog.getByText('已核实',{exact:true}).waitFor()
+        await close()
+      }
+      await checkSessions({
+        backend,bearer,issue,read,sibling:queue[2],
+        async complete(id) {
+          await open()
+          await edit(id)
+          await click('再次保存并补全本枚')
+          await save('确认补全')
+          assert.equal(writes.length,1)
+          assert.equal(writes[0].body.capability_keys.length,9)
+        },
+        async clear(id) {
+          await edit(id)
+          await toggle('文档 · 读').click()
+          await click('保存')
+          await save('确认保存')
+          assert.deepEqual(writes.at(-1).body.capability_keys,[])
+        },
+        async revoke(id) {
+          await row(id).getByRole('button',{name:/^撤销/}).click()
+          await click('撤销')
+          await dialog.waitFor({ state:'hidden' })
+          assert.equal((await read(id)).status,'revoked')
+        },
+      })
+    } else console.log('SKIP paired session checks: missing MCP_TEST_NODE_A')
+    await absent()
   } else {
     profiles = wait()
     await open()
@@ -290,6 +355,20 @@ try {
     assert.equal(rows[1].status,'active')
     await close()
 
+    // Leaving the page never schedules the next credential, even if the in-flight write committed.
+    rows = initial()
+    scenario = 'slow'
+    await open()
+    await batch()
+    profiles = wait()
+    const sent = page.waitForRequest(req => req.method() === 'PATCH')
+    await click('确认补全')
+    await sent
+    await page.goto('about:blank')
+    resolveSlow()
+    await page.goto(origin + '/settings/mcp-tokens')
+    await row(rows[0].id).waitFor()
+    assert.equal(writes.length,1)
     scenario = 'lostIssue'
     await open()
     await button('签发 Token').click()
@@ -303,7 +382,7 @@ try {
     await close()
 
     for (const scenarioName of ['ok','grant_target_unavailable','grant_conflict','grant_blocked','invalid_completion',
-      'catalog_changed','completion_disabled','framework','html','mismatch','malformed','invalid200','service','lost','drift','slow','lostAuth']) {
+      'catalog_changed','completion_disabled','framework','html','mismatch','malformed','badJson','readRefused','invalid200','service','lost','drift','slow','lostAuth']) {
       rows = initial()
       scenario = scenarioName
       await open()
@@ -388,9 +467,9 @@ try {
     assert.ok(await button('补全所有 Agent 权限').isDisabled())
     assert.ok(await row(rows[0].id).getByRole('button',{ name: /^撤销/ }).isEnabled())
     await absent()
-    console.log('PASS issue, revoke, reversible edits, explicit completion, eligibility and serial stop/continue paths')
   }
   assert.deepEqual(errors,[])
+  if (!backend) console.log('PASS issue, revoke, reversible edits, explicit completion, eligibility and serial stop/continue paths')
 } finally {
   await browser?.close()
   await server.close()
