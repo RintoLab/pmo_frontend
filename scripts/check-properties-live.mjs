@@ -6,13 +6,13 @@ import { preview } from 'vite'
 import { sandboxRpc } from './sandbox-mcp.mjs'
 
 const {
-  API_PROXY_TARGET: backend, RINTO268_ACTOR: actor, RINTO268_MCP: documentToken,
+  API_PROXY_TARGET: backend, RINTO268_ACTOR: actor, RINTO268_MCP: documentToken, RINTO297_SHOW: detailToken,
   RINTO268_WRITE: writer, RINTO268_PROPERTY_READ: propertyReader, RINTO268_LABEL_READ: labelReader,
 } = process.env
 assert.equal(process.env.RINTO268_ISOLATED_DB, 'yes', 'Confirm disposable backend, migrated schema, project, SHA and generation first')
 assert.match(backend ?? '', /^http:\/\/127\.0\.0\.1:\d+$/)
 assert.equal(process.env.RINTO268_CTYPE, 'en_US.utf8', 'Check the actual database LC_CTYPE before running the Unicode collision case')
-const credentials = [actor, documentToken, writer, propertyReader, labelReader]
+const credentials = [actor, documentToken, detailToken, writer, propertyReader, labelReader]
 assert.ok(credentials.every(Boolean) && new Set(credentials).size === credentials.length, 'Separate sandbox credentials required')
 const suffix = randomUUID()
 const name = `platform-${suffix}`
@@ -36,13 +36,17 @@ async function call(token, tool, args, expectError = false) {
   return response.result.structuredContent ?? JSON.parse(response.result.content[0].text)
 }
 for (const [token, tools] of [
-  [documentToken, ['document-bind_label', 'document-list_labels', 'document-unbind_label']],
+  [documentToken, ['document-bind_label', 'document-unbind_label']], [detailToken, ['document-show']],
   [writer, ['property-write']], [propertyReader, ['property-list']], [labelReader, ['label-list']],
 ]) {
   const response = await sandboxRpc(`${backend}/mcp`, token, 'tools/list')
   assert.deepEqual(response.result?.tools.map(tool => tool.name).sort(), tools)
 }
 const { id: document_id } = await rest('/documents', { title: name, kind: 'general' })
+for (const name of ['document-list_labels', 'document-list_label_candidates', 'document-show']) {
+  const result = await sandboxRpc(`${backend}/mcp`, documentToken, 'tools/call', { name, arguments: { document_id } })
+  assert.ok(result.error && !result.result, name + ' must not dispatch')
+}
 function mcp(action, label_id) {
   return call(documentToken, 'document-' + action, label_id ? { document_id, label_id } : { document_id })
 }
@@ -53,13 +57,13 @@ async function verifyQueries(key, queryName) {
   assert.deepEqual((await call(propertyReader, 'property-list', { name: queryName })).properties, properties)
   const labels = await request('/labels?' + new URLSearchParams(filter))
   assert.deepEqual(labels, [{ ...key.options[0], name: key.name }])
-  assert.deepEqual(await call(labelReader, 'label-list', filter), labels)
+  assert.deepEqual(await call(labelReader, 'label-list', filter), { [key.name]: { web: key.options[0].id } })
 }
 async function verify(ids) {
   const rows = await rest(`/documents/${document_id}/labels`)
-  const { labels } = await mcp('list_labels')
+  const { labels } = await call(detailToken, 'document-show', { document_id })
   assert.deepEqual(rows.map(row => row.id), ids)
-  assert.deepEqual(labels.map(row => row.id), ids)
+  assert.deepEqual(labels, rows)
 }
 const server = await preview({ configFile: false, preview: {
   host: '127.0.0.1', port: 0, proxy: { '/api': { target: backend, changeOrigin: true } },
@@ -159,10 +163,21 @@ try {
   await verify([web.id])
   await mcp('bind_label', ios.id); await mcp('bind_label', ios.id)
   await verify([ios.id, web.id])
+  const candidate = async () => (await rest('/documents/label-candidates')).some(l => l.id === ios.id)
+  const secondDoc = await rest('/documents', { title: name + '-second', kind: 'general' })
+  const other = { document_id: secondDoc.id, label_id: ios.id }
+  await call(documentToken, 'document-bind_label', other)
+  assert.equal(await candidate(), true)
   await edit(); await check('ios').and(first.locator(':checked')).waitFor()
   await toggle('web'); await close(); await verify([ios.id])
   assert.equal((await mcp('unbind_label', ios.id)).unbound, true)
+  assert.equal((await mcp('unbind_label', ios.id)).unbound, false)
   await verify([])
+  assert.equal(await candidate(), true)
+  await call(documentToken, 'document-unbind_label', other)
+  assert.equal(await candidate(), false)
+  assert.deepEqual(await call(labelReader, 'label-list', { k: name + '-winner', v: 'ios' }),
+    { [name + '-winner']: { ios: ios.id } })
   await edit(); await toggle('ios'); await verify([ios.id])
   const { id: requirementId } = await rest('/requirements', { title: name })
   await first.goto(`${origin}/requirements/${requirementId}`)
