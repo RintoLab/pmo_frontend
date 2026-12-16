@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core'
 import { approved, protocolName, retired } from '../src/pages/settings/mcp-tokens/permissions.ts'
 import { sandboxRpc } from './sandbox-mcp.mjs'
 import { checkTokenUi } from './check-mcp-token-ui.mjs'
+import { checkTokenKeyboard } from './check-mcp-token-keyboard.mjs'
 import { checkSessions } from './check-mcp-sessions.mjs'
 
 const { MCP_TEST_BACKEND: backend, SCREENSHOT_DIR: shots } = process.env
@@ -395,6 +396,13 @@ try {
     await click('取消')
     assert.equal(writes.length,0)
     rows = initial()
+    await checkTokenKeyboard({ page, dialog, open, shot, row, writes, reset: () => {
+      rows = initial()
+      scenario = 'lost'
+      return rows
+    } })
+    rows = initial()
+    scenario = ''
     await checkTokenUi({ page, dialog, open, shot, rows, row, writes })
     await row(rows[0].id).getByText('查看权限',{ exact:true }).click()
     await row(rows[0].id).getByRole('button',{ name:/查看差异/ }).first().click()

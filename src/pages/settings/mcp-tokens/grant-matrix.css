@@ -7,7 +7,19 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.mcp-token-dialog [data-slot='dialog-body'] { min-height: 0; scrollbar-gutter: stable; }
+/* Keep absolutely positioned accessible descriptions inside the scroller.
+   Otherwise they can enlarge the outer layer and scroll the whole card away. */
+.mcp-token-dialog [data-slot='dialog-body'] {
+  position: relative;
+  min-height: 0;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.mcp-token-dialog [data-slot='dialog-body']:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.grant-row summary { scroll-margin-block: 64px 6px; }
 :is(.mcp-token-dialog, .mcp-token-page) summary {
   display: list-item;
   width: fit-content;

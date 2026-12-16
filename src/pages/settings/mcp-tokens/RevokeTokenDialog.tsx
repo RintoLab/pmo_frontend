@@ -56,7 +56,7 @@ export function RevokeTokenDialog({ credential, avatar, close, restoreFocus, ref
   }
 
   return (
-    <Modal open wide hideClose className="mcp-token-dialog" title={t('mcpTokens.revokeTitle')}
+    <Modal open wide hideClose bodyLabel={t('mcpTokens.grants')} className="mcp-token-dialog" title={t('mcpTokens.revokeTitle')}
       headerExtra={<DialogDescription>{t('mcpTokens.revokeHelp')}</DialogDescription>}
       onClose={() => { if (!request.current) close() }} onCloseAutoFocus={restoreFocus}
       onOpenAutoFocus={(event) => { event.preventDefault(); cancel.current?.focus() }}

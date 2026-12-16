@@ -73,7 +73,7 @@ function ReviewScope({ rows }: { rows: Row[] }) {
 export function CapabilityPicker({ value, editor, review = false }: {
   value: Projection; editor?: Editor; review?: boolean
 }) {
-  const { copy, label, action } = useCopy()
+  const { copy, label, action, actionName } = useCopy()
   const t = useT()
   const query = editor?.search.trim().toLowerCase()
   const target = useRef<HTMLButtonElement>(null)
@@ -92,7 +92,7 @@ export function CapabilityPicker({ value, editor, review = false }: {
 
   const rows = resources.flatMap(resource => {
     const cells = value.rows.filter(row => row.resource === resource)
-    if (query && ![resource, label(resource), ...cells.flatMap(c => [label(c.operation), ...c.capability_keys.map(action)])]
+    if (query && ![resource, label(resource), ...cells.flatMap(c => [label(c.operation), ...c.capability_keys.map(actionName)])]
       .some(text => text.toLowerCase().includes(query))) return []
     const controls = operations.map(op => {
       const row = cells.find(c => c.operation === op)

@@ -93,8 +93,14 @@ export function EditTokenDialog({ data, edit, close, refresh, unauthorized, rest
   const title = review?.mode === 'batch' ? copy('补全所有 Agent 权限','Complete all agent permissions') :
     review?.mode === 'single' ? copy('再次保存并补全本枚','Save again and complete this credential') :
     review ? t('mcpTokens.matrix.heading') : t('mcpTokens.edit')
-  return <Modal open wide hideClose title={title} onClose={back} onCloseAutoFocus={restoreFocus}
+  return <Modal open wide hideClose bodyLabel={t('mcpTokens.grants')} title={title} onClose={back} onCloseAutoFocus={restoreFocus}
     className="mcp-token-dialog"
+    onOpenAutoFocus={event => {
+      if (!edit) {
+        event.preventDefault()
+        cancel.current?.focus()
+      }
+    }}
     footer={stage === 'discard' ? <>
       <Button ref={cancel} onClick={back}>{copy('继续编辑','Keep editing')}</Button>
       <Button variant="danger" onClick={close}>{copy('放弃更改','Discard changes')}</Button>

@@ -185,7 +185,7 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
   }
 
   return (
-    <Modal open wide hideClose className="mcp-token-dialog" title={t(secret === null ? 'mcpTokens.issue' : 'mcpTokens.reveal')}
+    <Modal open wide hideClose bodyLabel={t('mcpTokens.grants')} className="mcp-token-dialog" title={t(secret === null ? 'mcpTokens.issue' : 'mcpTokens.reveal')}
       headerExtra={<DialogDescription>{t(secret === null ? 'mcpTokens.issueHelp' : 'mcpTokens.revealHelp')}</DialogDescription>}
       onClose={back} onCloseAutoFocus={restoreFocus}
       onOpenAutoFocus={(event) => { event.preventDefault(); firstField.current?.focus() }}

@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict'
+
+// Synthetic credentials only. Drive native tab order and scrolling, not scrollTop assignments.
+export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes, reset }) {
+  const initialSize = page.viewportSize()
+  const press = key => page.keyboard.press(key)
+  const body = dialog.locator('[data-slot=dialog-body]')
+  const focused = async locator => {
+    if (await locator.evaluate(el => el === document.activeElement)) return
+    await page.waitForFunction(el => el === document.activeElement, await locator.elementHandle(), { timeout: 2000 })
+  }
+  const visibleFocus = async step => {
+    const problem = await dialog.evaluate(root => {
+      const el = document.activeElement
+      if (!root.contains(el)) return 'escaped dialog'
+      const rect = el.getBoundingClientRect()
+      const card = root.getBoundingClientRect()
+      if (card.top < 0 || card.bottom > innerHeight) return 'card outside viewport'
+      const content = root.querySelector('[data-slot=dialog-body]')
+      const area = content.getBoundingClientRect()
+      if (content.contains(el) && el !== content && (rect.top < area.top - 1 || rect.bottom > area.bottom + 1)) return 'clipped control'
+      const center = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      if (!el.contains(center)) return `covered ${el.tagName} by ${center?.className}`
+      const header = el.closest('.grant-matrix')?.querySelector('.grant-head')
+      if (header?.offsetHeight && rect.top < header.getBoundingClientRect().bottom + 2) return 'under sticky header'
+      return null
+    })
+    assert.equal(problem, null, `${step}: ${problem}`)
+  }
+  const scroll = async (key, atEnd) => {
+    await press(key)
+    await page.waitForFunction(([el, end]) => end ? el.scrollTop + el.clientHeight >= el.scrollHeight - 1 : el.scrollTop === 0,
+      [await body.elementHandle(), atEnd], { timeout: 2000 })
+    await visibleFocus(key)
+  }
+  for (const locale of ['zh-CN','en-US']) {
+    const zh = locale === 'zh-CN'
+    const button = (name, root = dialog) => root.getByRole('button',{name,exact:true})
+    const cancel = button(zh ? '取消' : 'Cancel')
+    const single = button(zh ? '再次保存并补全本枚' : 'Save again and complete this credential')
+    const batch = button(zh ? '补全所有 Agent 权限' : 'Complete all agent permissions',page)
+    const edit = first => first.getByRole('button',{name:/^编辑|^Edit grants/}).click()
+    const inspectBody = async (step, start = cancel) => {
+      await focused(start)
+      for (let i = 0; i <= await body.locator('summary').count(); i++) await press('Shift+Tab')
+      await focused(body)
+      assert.ok(await body.evaluate(el => el.scrollHeight > el.clientHeight), step + ' must overflow')
+      await scroll('Home',false)
+      await press('PageDown')
+      await page.waitForFunction(el => el.scrollTop > 0, await body.elementHandle(), {timeout:2000})
+      await scroll('End',true)
+      await shot(`${locale}-keyboard-${step}`)
+      await scroll('Home',false)
+      for (let i = 0; i <= await body.locator('summary').count(); i++) await press('Tab')
+      await focused(start)
+    }
+    await page.evaluate(locale => localStorage.setItem('pmo-locale',locale),locale)
+    const rows = reset()
+    await open()
+    const first = row(rows[0].id)
+    for (const [width,height] of [[667,375],[320,568]]) {
+      await page.setViewportSize({ width,height })
+      await first.getByRole('button',{ name:/^撤销|^Revoke/ }).click()
+      await focused(cancel)
+      await press('Tab')
+      await focused(button(zh ? '撤销' : 'Revoke'))
+      for (const key of ['End','PageDown','Home']) {
+        await press(key)
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        await visibleFocus('revoke ' + key)
+        assert.equal(await dialog.evaluate(el => el.parentElement.scrollHeight - el.parentElement.clientHeight),0)
+        if (key === 'End' && width === 667) await shot(locale + '-revoke-end')
+      }
+      await press('Shift+Tab')
+      await inspectBody('revoke-' + width)
+      await press('Escape')
+      await dialog.waitFor({state:'hidden'})
+      assert.equal(writes.length,0)
+    }
+    for (const [width,height] of [[621,375],[667,375],[1100,810]]) {
+      await page.setViewportSize({width,height})
+      await edit(first)
+      await focused(body)
+      await press('Tab')
+      await focused(dialog.getByRole('searchbox'))
+      const controls = body.locator('[role=switch],summary')
+      const total = await controls.count()
+      assert.equal(total,43)
+      for (const reverse of [false,true]) {
+        for (let i = 0; i < total; i++) {
+          await press(reverse ? 'Shift+Tab' : 'Tab')
+          const target = controls.nth(reverse ? total - 1 - i : i)
+          assert.ok(await target.evaluate(el => el === document.activeElement))
+          await visibleFocus(`${locale} ${width} ${reverse ? 'back' : 'forward'} ${i}`)
+          if (reverse && await target.evaluate(el => el.tagName === 'SUMMARY')) {
+            if (width === 667 && i === 4) await shot(locale + '-reverse-summary')
+            await press('Enter')
+            await visibleFocus('expanded summary')
+            await press('Enter')
+          }
+        }
+        if (!reverse) { await press('Tab'); await focused(cancel) }
+      }
+      await press('Escape')
+      await dialog.waitFor({state:'hidden'})
+    }
+    await page.setViewportSize({width:320,height:568})
+    await edit(first)
+    await single.click()
+    await inspectBody('single')
+    await press('Escape')
+    await focused(single)
+    await dialog.getByRole('switch').nth(1).click()
+    await button(zh ? '保存' : 'Save').click()
+    await inspectBody('replace')
+    await press('Escape')
+    await press('Escape')
+    await button(zh ? '放弃更改' : 'Discard changes').click()
+    await batch.click()
+    await inspectBody('batch')
+    assert.equal(writes.length,0)
+    await press('Tab')
+    await press('Enter')
+    await dialog.getByText(zh ? '结果未确认' : 'Unconfirmed',{exact:true}).waitFor()
+    await inspectBody('results',button(zh ? '关闭' : 'Close'))
+    assert.equal(writes.length,2)
+    await press('Escape')
+
+    // A detail-only grant is not the content dependency of reference resolution.
+    const reference = zh ? '引用解析 · 读' : 'Reference resolution · Read'
+    const dependencies = zh ? /文档和块另需取正文.*提案差异或快照.*批注及回复.*地址权限不能替代.*不支持需求或草稿本/ :
+      /Documents and blocks require the content tool.*diff or snapshot.*annotations and replies.*URI grants cannot replace.*Requirements and draft books are not supported/
+    const sample = reset()[0]
+    sample.capability_keys = ['tool:document-show','tool:reference-resolve']
+    await open()
+    await batch.click()
+    const section = dialog.locator('section').filter({hasText:sample.id})
+    await section.locator('summary').click()
+    assert.match(await section.innerText(),dependencies)
+    await press('Escape')
+    await page.setViewportSize({width:667,height:375})
+    const issue = zh ? '签发 Token' : 'Issue token'
+    await button(issue,page).click()
+    await dialog.getByRole('radio').first().click()
+    await dialog.getByRole('switch',{name:reference,exact:true}).click()
+    await button(issue).click()
+    assert.match(await dialog.innerText(),dependencies)
+    assert.equal(await body.locator('h4').count(),1)
+    await press('Escape')
+    for (const cell of (await dialog.getByRole('switch').all()).slice(0,7)) await cell.click()
+    await button(issue).click()
+    await inspectBody('issue')
+    assert.equal(writes.length,0)
+    await press('Escape')
+    await press('Escape')
+    await button(zh ? '放弃更改' : 'Discard changes').click()
+  }
+  await page.setViewportSize(initialSize)
+  await page.evaluate(() => localStorage.setItem('pmo-locale','zh-CN'))
+}
