@@ -1,0 +1,125 @@
+/* Only opt in the token dialogs. Modal's default max-width changes at 640px,
+   whereas the permission matrix needs all four columns from 621px. */
+.mcp-token-dialog {
+  max-width: 840px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-token-dialog [data-slot='dialog-body'] { min-height: 0; }
+.mcp-token-dialog [data-slot='dialog-footer'] { flex-wrap: wrap; }
+:is(.mcp-token-dialog, .mcp-token-page) [data-slot='button'] {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 480px) {
+  .mcp-token-dialog { max-height: calc(100dvh - 32px); }
+  .mcp-token-dialog [data-slot='dialog-header'],
+  .mcp-token-dialog [data-slot='dialog-footer'] { padding-block: 6px; }
+}
+
+.grant-matrix {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.grant-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr));
+  align-items: center;
+  text-align: center;
+  column-gap: 4px;
+}
+
+.grant-grid > :first-child { text-align: start; }
+.grant-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 12px;
+  background: var(--bg-elevated);
+  border-radius: 6px 6px 0 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.grant-row { padding: 4px 12px; }
+.grant-row + .grant-row { border-top: 1px solid var(--border); }
+.grant-row:focus-within { box-shadow: inset 3px 0 var(--accent); }
+.grant-column { display: none; }
+.grant-cell { display: grid; justify-items: center; align-items: center; }
+.grant-partial { font-size: 12px; line-height: 16px; font-weight: 600; }
+@media (min-width: 621px) {
+  .grant-grid:has(.grant-partial) > :not(:has(.grant-partial)) { padding-bottom: 16px; }
+}
+
+.grant-switch {
+  display: grid;
+  place-items: center;
+  min-width: 48px;
+  min-height: 44px;
+  cursor: pointer;
+  border-radius: 6px;
+  /* Leave room for the sticky header on keyboard / difference navigation. */
+  scroll-margin-block: 64px 6px;
+}
+.grant-switch:disabled { cursor: not-allowed; }
+.grant-switch:enabled:hover { background: var(--bg-elevated); }
+.grant-switch:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
+.grant-track {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 11px;
+  background: light-dark(#68717f, #a1aab8);
+  color: light-dark(white, #15181e);
+  font: bold 16px/1 sans-serif;
+  pointer-events: none;
+}
+.grant-track::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.grant-track:is([data-state='existing'], [data-state='adding']) { flex-direction: row-reverse; }
+.grant-track[data-state='existing'] { background: light-dark(#315fb5, #8eb9ff); }
+.grant-track[data-state='adding'] { background: light-dark(#007557, #61d8b1); }
+.grant-track[data-state='removing'] { background: light-dark(#ae450b, #ffa875); padding-right: 5px; }
+
+@media (forced-colors: active) {
+  .grant-track[data-state] {
+    forced-color-adjust: none;
+    color: Canvas;
+    background: CanvasText;
+  }
+  .grant-switch:focus-visible { outline-color: Highlight; }
+}
+
+@media (max-width: 620px) {
+  .grant-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
+  .grant-head { display: none; }
+  .grant-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 2px;
+  }
+  .grant-grid h4 { grid-column: 1 / -1; padding-block: 5px; }
+  .grant-cell {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .grant-column { display: block; font-size: 12px; line-height: 1.4; }
+  .grant-switch { scroll-margin-block-start: 92px; }
+}
