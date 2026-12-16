@@ -406,10 +406,12 @@ try {
     await checkTokenUi({ page, dialog, open, shot, rows, row, writes })
     await row(rows[0].id).getByText('查看权限',{ exact:true }).click()
     await row(rows[0].id).getByRole('button',{ name:/查看差异/ }).first().click()
-    await shot('edit')
+    // Difference navigation refreshes the snapshot before mounting the editor.
+    // Wait for its actual focus target even when screenshots are disabled.
     const read = toggle('文档 · 读')
+    await read.and(dialog.locator(':focus')).waitFor({ state:'visible' })
     assert.equal(await dialog.getByRole('switch').count(),31)
-    assert.equal(await read.evaluate(el => document.activeElement === el), true, 'Difference entry focuses its cell')
+    await shot('edit')
     await read.press('Space')
     await read.press('Enter')
     assert.ok(await button('保存',dialog).isDisabled())
