@@ -129,7 +129,7 @@ try {
     Object.defineProperty(navigator,'clipboard',{ value: { writeText: () => Promise.reject(new Error('denied')) } })
   })
   await page.routeWebSocket('**/socket/**', () => {})
-  await page.route('**/*', async route => {
+  const intercept = async route => {
     const req = route.request(), url = new URL(req.url())
     if (url.origin !== origin) return route.abort()
     if (url.pathname === '/config.json') return route.fulfill({ json: { apiToken: bearer, resourceLinkAllowedHosts: [] } })
@@ -158,7 +158,8 @@ try {
       }
     }
     return route.continue()
-  })
+  }
+  await page.route('**/*',intercept)
   const dialog = page.getByRole('dialog')
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const click = name => button(name,dialog).click()
@@ -278,6 +279,49 @@ try {
         },
       })
     } else console.log('SKIP paired session checks: missing MCP_TEST_NODE_A')
+
+    // Two actual tabs both pass preflight at R=1. Hold completion at the transport
+    // boundary while the other tab saves a different scope, then release it.
+    const { credential } = await issue([show])
+    const id = credential.id
+    await open()
+    await edit(id)
+    await click('再次保存并补全本枚')
+    const other = await context.newPage()
+    other.setDefaultTimeout(6000)
+    other.on('pageerror', e => errors.push(e.name))
+    await other.routeWebSocket('**/socket/**', () => {})
+    await other.route('**/*',intercept)
+    await other.goto(origin + '/settings/mcp-tokens')
+    const entry = other.getByRole('listitem').filter({has: other.getByText(id,{exact:true})})
+    await entry.getByRole('button',{name:/^编辑/}).click()
+    const review = other.getByRole('dialog')
+    await review.getByRole('switch',{name:'标签 · 读',exact:true}).click()
+    await button('保存',review).click()
+    const url = origin + path + '/' + id
+    const held = Promise.withResolvers()
+    await page.route(url,route => { held.resolve(route) },{ times:1 })
+    const pending = page.waitForRequest(r => r.url() === url && r.method() === 'PATCH')
+    await click('确认补全')
+    await pending
+    const blocked = await held.promise
+    try {
+      await button('确认保存',review).click()
+      await review.getByText('已核实',{exact:true}).waitFor()
+    } finally {
+      await blocked.fallback()
+    }
+    await dialog.getByText(/未保存/).waitFor()
+    const rejected = await blocked.request().response()
+    assert.equal(rejected.status(),409)
+    assert.equal((await rejected.json()).error,'grant_conflict')
+    assert.deepEqual(writes.map(w => [w.id,w.body.grant_revision,w.body.intent]),[[id,'1','replace'],[id,'1','complete']])
+    const winner = await read(id)
+    assert.equal(winner.grant_revision,'2')
+    assert.deepEqual(winner.capability_keys.toSorted(),[show,'tool:label-list'])
+    await close()
+    await other.close()
+    console.log('PASS two tabs: stale completion cannot overwrite a verified ordinary edit')
     await absent()
   } else {
     profiles = wait()
