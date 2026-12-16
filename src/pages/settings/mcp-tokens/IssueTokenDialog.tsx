@@ -1,6 +1,5 @@
 import { Copy } from 'lucide-react'
 import { Component, createRef, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
 import { mcpTokens } from '@/api/mcpTokens'
 import { InlineMarkdown } from '@/components/docs/InlineMarkdown'
 import { Alert } from '@/components/ui/alert'
@@ -13,7 +12,7 @@ import { useCapabilitySelection } from './useCapabilitySelection'
 import { useCopy } from './copy'
 import { Risk } from './Review'
 import { project, sameKeys, selection } from './permissions'
-import { actorFor, denied, editBlock, readSnapshot, sameDirectory, sameSubject, timeout, type Snapshot } from './snapshot'
+import { actorFor, denied, readSnapshot, sameDirectory, sameSubject, timeout, type Snapshot } from './snapshot'
 import type { tokenActors } from './tokenActors'
 import { tokenError } from './tokenError'
 
@@ -112,18 +111,8 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
     entries: catalog.actors.filter(entry => entry.kind === kind && actorFor(data, entry.id)),
   }))
 
-  useEffect(() => {
-    // A document restored from the back/forward cache must not reopen the reveal.
-    const onPageHide = () => {
-      request.current?.abort()
-      flushSync(close)
-    }
-    window.addEventListener('pagehide', onPageHide)
-    return () => {
-      window.removeEventListener('pagehide', onPageHide)
-      request.current?.abort()
-    }
-  }, [close])
+  // McpTokensPage unmounts every dialog synchronously on pagehide, including bfcache.
+  useEffect(() => () => request.current?.abort(), [])
 
   useEffect(() => {
     if (secret !== null) revealHeading.current?.focus()
@@ -156,7 +145,10 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
         catalog_version: catalog.catalog_version }, timeout(controller.signal))
       if (controller.signal.aborted) return
       const issued = result.credential
-      if (issued.actor.id !== actor || fresh.byId.has(issued.id) || editBlock(fresh, issued) ||
+      // A write restriction prevents a later replacement, not a verified initial reveal.
+      if (issued.actor.id !== actor || issued.actor.name !== subject.name || fresh.byId.has(issued.id) ||
+          issued.status !== 'active' || issued.unknown_capability_keys.length ||
+          (issued.write_block !== null && issued.write_block !== 'restricted') ||
           issued.retired_capability_keys.length || issued.grant_revision !== '1' ||
           !sameKeys(issued.capability_keys, selected)) throw new Error('Unexpected issuance receipt')
       setSecret(result.token)

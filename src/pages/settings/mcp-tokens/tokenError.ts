@@ -13,8 +13,9 @@ export function tokenError(error: unknown, operation: 'read' | 'issue' | 'revoke
     if (status === 422) {
       if (code === 'ineligible_actor') return 'mcpTokens.actorInvalid'
       if (code === 'invalid_capability_keys') return 'mcpTokens.grantsInvalid'
-      return 'mcpTokens.issueInvalid'
+      if (code === 'invalid_mcp_token_request') return 'mcpTokens.issueInvalid'
     }
+    if (status === 409 && code === 'catalog_changed') return 'mcpTokens.grantsInvalid'
     // A transport or response failure can follow a committed write.
     return 'mcpTokens.issueUncertain'
   }

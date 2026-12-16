@@ -26,6 +26,21 @@ type Dialog =
   | { kind: 'edit'; data: Snapshot; token: McpCredential; focus?: string }
   | { kind: 'revoke'; data: Snapshot | null; token: McpCredential }
 
+// A collapsed list must not pre-render a full matrix for every historical credential.
+function Scope({ data, token, locate }: {
+  data: Snapshot | null
+  token: McpCredential
+  locate?: (id: string, button: HTMLButtonElement) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const { copy } = useCopy()
+  return <details className="mt-2" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary className="w-fit cursor-pointer">{copy('查看权限','View permissions')}</summary>
+    {open && (data ? <CapabilityPicker value={project(token.capability_keys, token.capability_keys, data.cells)}
+      locate={locate} /> : <p>{token.capability_keys.join(' · ')}</p>)}
+  </details>
+}
+
 export function McpTokensPage() {
   const t = useT()
   const { copy, label } = useCopy()
@@ -145,17 +160,12 @@ export function McpTokensPage() {
                 opener.current = button
                 show({ kind: 'edit', data, token })
               } : null
-              const value = data && project(token.capability_keys, token.capability_keys, data.cells)
               return <li key={token.id} className="flex flex-wrap items-start gap-3 p-4 [overflow-wrap:anywhere]">
                 <div className="min-w-0 flex-1 basis-64">
                   <TokenDetails credential={token} avatar={actorInfo(token.actor.id).avatar} />
                   {reason && reason !== token.write_block && reason !== token.status && <p>{label(reason)}</p>}
                   <History token={token} />
-                  <details className="mt-2">
-                    <summary className="w-fit cursor-pointer">{copy('查看权限','View permissions')}</summary>
-                    {value ? <CapabilityPicker value={value} locate={edit && !busy ? (id, button) => openFresh(button, token, id) : undefined} /> :
-                      <p>{token.capability_keys.join(' · ')}</p>}
-                  </details>
+                  <Scope data={data} token={token} locate={edit && !busy ? (id, button) => openFresh(button, token, id) : undefined} />
                 </div>
                 {edit && <Button disabled={busy} aria-label={t('mcpTokens.editLabel', { actor: token.actor.name, id: token.id })}
                   onClick={e => edit(e.currentTarget)}>{t('mcpTokens.edit')}</Button>}
