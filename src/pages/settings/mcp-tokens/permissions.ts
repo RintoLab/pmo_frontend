@@ -1,0 +1,123 @@
+// Independent allowlist for r8.1. Validate the server's cells before displaying
+// their meaning; never infer membership from a protocol name or description.
+export const resources = ['document', 'annotation', 'requirement', 'draft_book', 'fact', 'habit', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const operations = ['read', 'write', 'bind', 'special'] as const
+export type Resource = typeof resources[number]
+export type Operation = typeof operations[number]
+export interface Cell {
+  resource: Resource
+  operation: Operation
+  capability_keys: readonly string[]
+}
+
+export const approved = [
+  { resource: 'document', operation: 'read', capability_keys: ['tool:document-list', 'tool:document-show', 'tool:document-get_content', 'tool:document-list_proposals', 'tool:document-get_proposal', 'tool:document-list_backlinks', 'resource_template:rinto://document/{id}', 'resource_template:rinto://block/{id}', 'resource_template:rinto://proposal/{id}'] },
+  { resource: 'document', operation: 'write', capability_keys: ['tool:document-create', 'tool:document-update_content'] },
+  { resource: 'document', operation: 'bind', capability_keys: ['tool:document-bind_label', 'tool:document-unbind_label'] },
+  { resource: 'document', operation: 'special', capability_keys: ['tool:document-classify', 'tool:document-pin_proposal'] },
+  { resource: 'annotation', operation: 'read', capability_keys: ['tool:document-list_annotations', 'tool:document-get_annotation', 'resource_template:rinto://annotation/{id}'] },
+  { resource: 'annotation', operation: 'write', capability_keys: ['tool:document-create_annotation', 'tool:document-reply_annotation'] },
+  { resource: 'requirement', operation: 'read', capability_keys: ['tool:requirement_list', 'resource_template:rinto://requirement/{id}'] },
+  { resource: 'requirement', operation: 'write', capability_keys: ['tool:requirement_create', 'tool:requirement_update'] },
+  { resource: 'requirement', operation: 'special', capability_keys: ['tool:requirement_transition', 'tool:requirement_set_estimate', 'tool:requirement-schedule', 'tool:bind_requirement_issue'] },
+  { resource: 'draft_book', operation: 'read', capability_keys: ['tool:draft_book-list', 'resource_template:rinto://draft_book/{id}', 'tool:draft_book-show_document'] },
+  { resource: 'draft_book', operation: 'write', capability_keys: ['tool:draft_book-create', 'tool:draft_book-update', 'tool:draft_book-document_create', 'tool:draft_book-document_update', 'tool:draft_book-prototype_create', 'tool:draft_book-prototype_append_files'] },
+  { resource: 'draft_book', operation: 'special', capability_keys: ['tool:draft_book-archive', 'tool:draft_book-restore'] },
+  { resource: 'fact', operation: 'read', capability_keys: ['tool:fact-list', 'tool:fact-show', 'tool:fact-list_candidates', 'resource_template:rinto://fact/{id}'] },
+  { resource: 'fact', operation: 'write', capability_keys: ['tool:fact-register', 'tool:fact-propose_correction'] },
+  { resource: 'fact', operation: 'bind', capability_keys: ['tool:fact-bind_label', 'tool:fact-unbind_label'] },
+  { resource: 'fact', operation: 'special', capability_keys: ['tool:fact-confirm', 'tool:fact-reject'] },
+  { resource: 'habit', operation: 'read', capability_keys: ['tool:habit-list', 'tool:habit-show', 'tool:habit-list_candidates', 'resource_template:rinto://habit/{id}'] },
+  { resource: 'habit', operation: 'write', capability_keys: ['tool:habit-register', 'tool:habit-propose_correction'] },
+  { resource: 'habit', operation: 'bind', capability_keys: ['tool:habit-bind_label', 'tool:habit-unbind_label'] },
+  { resource: 'habit', operation: 'special', capability_keys: ['tool:habit-confirm', 'tool:habit-reject'] },
+  { resource: 'skill', operation: 'read', capability_keys: ['tool:skill-list', 'tool:skill-show', 'resource_template:rinto://skill/{id}', 'prompt:prepare_skill'] },
+  { resource: 'skill', operation: 'write', capability_keys: ['tool:skill-create'] },
+  { resource: 'skill', operation: 'bind', capability_keys: ['tool:skill-bind_label', 'tool:skill-unbind_label'] },
+  { resource: 'skill', operation: 'special', capability_keys: ['tool:skill-export'] },
+  { resource: 'label', operation: 'read', capability_keys: ['tool:label-list'] },
+  { resource: 'property', operation: 'read', capability_keys: ['tool:property-list'] },
+  { resource: 'property', operation: 'write', capability_keys: ['tool:property-write'] },
+  { resource: 'attachment', operation: 'read', capability_keys: ['tool:attachment_download_url'] },
+  { resource: 'attachment', operation: 'write', capability_keys: ['tool:attachment-prepare_upload'] },
+  { resource: 'reference', operation: 'read', capability_keys: ['tool:reference-resolve'] },
+  { resource: 'planning', operation: 'read', capability_keys: ['tool:planning-calibration', 'prompt:planning-estimate_requirement'] },
+] as const satisfies readonly Cell[]
+
+export type Action = typeof approved[number]['capability_keys'][number]
+export const retired = ['tool:document-list_labels', 'tool:document-list_label_candidates'] as const
+export const knownKeys = new Set<string>(approved.flatMap(c => [...c.capability_keys]))
+
+const protocolNames: Partial<Record<Action, string>> = {
+  'tool:attachment_download_url': 'attachment-get_download_url',
+  'tool:bind_requirement_issue': 'requirement-bind_multica_issue',
+  'tool:requirement_list': 'requirement-list',
+  'tool:requirement_create': 'requirement-create',
+  'tool:requirement_update': 'requirement-update',
+  'tool:requirement_transition': 'requirement-transition',
+  'tool:requirement_set_estimate': 'requirement-set_estimate',
+  'prompt:prepare_skill': 'skill-prepare',
+  'prompt:planning-estimate_requirement': 'requirement-estimate',
+}
+
+export function isAction(key: string): key is Action {
+  return knownKeys.has(key)
+}
+
+export function protocolName(key: Action) {
+  return protocolNames[key] ?? key.slice(key.indexOf(':') + 1)
+}
+
+export function sameKeys(a: readonly string[], b: readonly string[]) {
+  const expected = new Set(a)
+  return a.length === b.length && expected.size === a.length && new Set(b).size === b.length && b.every(k => expected.has(k))
+}
+
+export function cellId(cell: Pick<Cell, 'resource' | 'operation'>) {
+  return cell.resource + ':' + cell.operation
+}
+
+export function selection(base: readonly string[], cells: readonly Cell[], changed: ReadonlySet<string>) {
+  const keys = new Set(base)
+  for (const cell of cells) {
+    if (!changed.has(cellId(cell))) continue
+    const close = cell.capability_keys.some(k => keys.has(k))
+    for (const k of cell.capability_keys) {
+      if (close) keys.delete(k)
+      else keys.add(k)
+    }
+  }
+  return [...keys]
+}
+
+export function complete(base: readonly string[], cells: readonly Cell[]) {
+  const keys = new Set(base)
+  for (const { capability_keys } of cells) {
+    if (capability_keys.some(k => keys.has(k))) {
+      for (const k of capability_keys) keys.add(k)
+    }
+  }
+  return [...keys]
+}
+
+export function project(base: readonly string[], target: readonly string[], cells: readonly Cell[]) {
+  const held = new Set(base)
+  const next = new Set(target)
+  const rows = cells.map(cell => {
+    const original = cell.capability_keys.filter(k => held.has(k))
+    const missing = cell.capability_keys.filter(k => !held.has(k))
+    const current = cell.capability_keys.filter(k => next.has(k))
+    return {
+      ...cell, id: cellId(cell), original, current, missing,
+      partial: original.length > 0 && missing.length > 0,
+      added: missing.filter(k => next.has(k)), removed: original.filter(k => !next.has(k)),
+    }
+  })
+  const create = 'tool:requirement_create'
+  return {
+    rows, unclassified: base.filter(k => !knownKeys.has(k)),
+    createRisk: !next.has(create) ? null : held.has(create) ? 'retained' : 'added',
+    changed: !sameKeys(base, target),
+  }
+}
+export type Projection = ReturnType<typeof project>

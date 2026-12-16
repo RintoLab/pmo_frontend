@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import { Badge } from '@/components/ui/badge'
-import { useI18n, useT } from '@/i18n/context'
+import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import type { McpCredential } from '@/api/mcpTokens'
 
@@ -9,19 +9,6 @@ const statusView = {
   actor_unavailable: { label: 'mcpTokens.actorUnavailable', variant: 'warning' },
   revoked: { label: 'mcpTokens.revoked', variant: 'muted' },
 } as const
-
-export function CapabilityKeys({ keys }: { keys: readonly string[] }) {
-  const t = useT()
-  return keys.length ? (
-    <ul className="flex flex-wrap gap-1.5">
-      {keys.map((key) => (
-        <li key={key} className="min-w-0 max-w-full rounded-sm bg-muted px-1.5 py-0.5">
-          <code className="[overflow-wrap:anywhere]">{key}</code>
-        </li>
-      ))}
-    </ul>
-  ) : <span className="text-muted-foreground">{t('mcpTokens.noGrants')}</span>
-}
 
 export interface TokenDetailsProps {
   credential: McpCredential

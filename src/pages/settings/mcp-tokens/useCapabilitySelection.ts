@@ -1,16 +1,15 @@
 import { useState } from 'react'
 
-export function useCapabilitySelection(initialKeys: readonly string[]) {
-  const [selected, setSelected] = useState(() => new Set(initialKeys))
-  function onSetChecked(keys: readonly string[], checked: boolean) {
-    setSelected(current => {
-      const next = new Set(current)
-      for (const key of keys) {
-        if (checked) next.add(key)
-        else next.delete(key)
-      }
+// Track only reversible cell intentions; the opening set remains immutable.
+export function useCapabilitySelection() {
+  const [changes, setChanges] = useState(new Set<string>())
+  const [search, filter] = useState('')
+  function toggle(id: string) {
+    setChanges(prev => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
       return next
     })
   }
-  return { selected, onSetChecked }
+  return { changes, editor: { toggle, search, filter } }
 }

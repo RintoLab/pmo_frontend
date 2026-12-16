@@ -1,163 +1,116 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
-import { useT } from '@/i18n/context'
-import type { McpCapability, McpTokenCatalog } from '@/api/mcpTokens'
+import type { McpCredential } from '@/api/mcpTokens'
+import { useCopy } from './copy'
+import { operations, resources, type Projection } from './permissions'
 
-type PickerSelection = {
-  selected: ReadonlySet<string>
-  onSetChecked: (keys: readonly string[], checked: boolean) => void
+type Row = Projection['rows'][number]
+type Editor = { toggle: (id: string) => void; focus?: string; search: string; filter: (text: string) => void }
+
+function Toggle({ row, editor }: { row: Row; editor: Editor }) {
+  const { copy, label, action } = useCopy()
+  const id = useId()
+  const button = useRef<HTMLButtonElement>(null)
+  const on = !!row.current.length
+  const add = row.added.length > 0
+  const remove = row.removed.length > 0
+  const highlight = editor.focus === row.id
+  useEffect(() => {
+    if (highlight) {
+      button.current?.focus({ preventScroll: true })
+      button.current?.scrollIntoView({ block: 'center' })
+    }
+  }, [highlight])
+  return <div className="min-w-0 text-center">
+    <button type="button" ref={button} role="switch" aria-checked={on}
+      aria-label={label(row.resource) + ' · ' + label(row.operation)} aria-describedby={id}
+      onClick={() => editor.toggle(row.id)}
+      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-ring">
+      <span aria-hidden className={'relative inline-flex h-[22px] w-10 items-center rounded-full px-1 font-bold text-white outline-1 outline-transparent dark:outline-white ' +
+        (add ? 'bg-[#007557]' : remove ? 'bg-[#AE450B] justify-end' : on ? 'bg-[#315FB5]' : 'bg-[#68717F]')}>
+        {add ? '＋' : remove ? '−' : ''}
+        <span className={'absolute size-4 rounded-full bg-white forced-colors:bg-[ButtonText] ' + (on ? 'right-[3px]' : 'left-[3px]')} />
+      </span>
+    </button>
+    <div id={id} className="text-xs">
+      <span className="sr-only">{add ? copy('本次允许','Adding') : remove ? copy('本次不允许','Removing') :
+        on ? copy('原有','Original') : copy('原无','Not held')}</span>
+      {row.partial && <strong>{copy('部分 · 差 ','Partial · missing ')}{row.missing.length}{copy(' 项','')}</strong>}
+      <span className="sr-only">{row.capability_keys.map(action).join('; ')}</span>
+    </div>
+  </div>
 }
 
-function groupTools(tools: readonly McpCapability[]) {
-  const groups = new Map<string | null, McpCapability[]>()
-  for (const tool of tools) {
-    const separator = tool.name.indexOf('-')
-    const scope = separator > 0 && separator < tool.name.length - 1 ? tool.name.slice(0, separator) : null
-    const group = groups.get(scope)
-    if (group) group.push(tool)
-    else groups.set(scope, [tool])
-  }
-  return groups
+export function History({ token }: { token: McpCredential }) {
+  const { copy, label } = useCopy()
+  return <>
+    {token.write_block && <p>{label(token.write_block)}</p>}
+    {!!token.retired_capability_keys.length && <p className="text-muted-foreground">
+      {!token.capability_keys.length && !token.unknown_capability_keys.length &&
+        copy('无可用业务权限，','No usable permissions. ')}
+      {copy('原文档标签查询已移除：','Retired document label queries: ')}
+      {token.retired_capability_keys.map(key => key === 'tool:document-list_labels' ? copy('单篇绑定','Direct labels') :
+        key === 'tool:document-list_label_candidates' ? copy('文档库候选','Library candidates') : key).join(' · ')}
+    </p>}
+    {!!token.unknown_capability_keys.length && <p>{copy('未知历史：','Unknown history: ')}{token.unknown_capability_keys.join(', ')}</p>}
+  </>
 }
 
-function ScopeHeading({ scope, entries, visibleCount, selected, onSetChecked }: PickerSelection & {
-  scope: string | null
-  entries: readonly McpCapability[]
-  visibleCount: number
+export function CapabilityPicker({ value, editor, locate, review = false }: {
+  value: Projection; editor?: Editor; locate?: (cell: string, button: HTMLButtonElement) => void; review?: boolean
 }) {
-  const t = useT()
-  const countId = useId()
-  if (scope === null) {
-    return <h4 className="bg-muted/50 px-3 py-2 font-sans text-[13px] font-medium">{t('mcpTokens.ungroupedTools')}</h4>
-  }
-
-  const total = entries.length
-  const count = entries.filter(({ key }) => selected.has(key)).length
-  const checked = count === total
-  return (
-    <h4 className="font-sans text-[13px] font-medium">
-      <label className="flex cursor-pointer flex-wrap items-center gap-x-2.5 gap-y-1 bg-muted/50 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
-        <input type="checkbox" checked={checked}
-          ref={(node) => { if (node) node.indeterminate = count > 0 && !checked }}
-          onChange={(event) => onSetChecked(entries.map(({ key }) => key), event.target.checked)}
-          aria-label={t('mcpTokens.selectToolScope', { scope, total })} aria-describedby={countId}
-          className="size-4 shrink-0 accent-primary" />
-        <code className="min-w-0 font-semibold [overflow-wrap:anywhere]">{scope}</code>
-        <span id={countId} className="ms-auto text-xs font-normal text-muted-foreground">
-          {visibleCount < total
-            ? t('mcpTokens.filteredToolScopeCount', { visible: visibleCount, count, total })
-            : t('mcpTokens.toolScopeCount', { count, total })}
-        </span>
-      </label>
-    </h4>
-  )
-}
-
-function CapabilityList({ entries, scope, selected, onSetChecked }: PickerSelection & {
-  entries: readonly McpCapability[]
-  scope?: string | null
-}) {
-  const t = useT()
-  const listId = useId()
-  return (
-    <ul className="divide-y divide-border">
-      {entries.map((item, index) => {
-        const descriptionId = item.description || item.aliases.length > 0 ? `${listId}-${index}` : undefined
-        return (
-          <li key={item.key}>
-            <label className={`flex cursor-pointer items-start gap-2.5 pe-3 py-2.5 hover:bg-muted/50 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring ${scope === undefined ? 'ps-3' : 'ps-9'}`}>
-              <input type="checkbox" checked={selected.has(item.key)} onChange={(event) => onSetChecked([item.key], event.target.checked)}
-                aria-label={item.name} aria-describedby={descriptionId}
-                className="mt-0.5 size-4 shrink-0 accent-primary" />
-              <span className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
-                <code className="block font-semibold">{scope == null ? item.name : item.name.slice(scope.length + 1)}</code>
-                {descriptionId && (
-                  <span id={descriptionId} className="block text-muted-foreground">
-                    {item.description && <span className="block">{item.description}</span>}
-                    {item.aliases.length > 0 && (
-                      <span className="block text-xs">
-                        {t('mcpTokens.aliases')} <code>{item.aliases.join(', ')}</code>
-                      </span>
-                    )}
-                  </span>
-                )}
-              </span>
-            </label>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
-export function CapabilityPicker({ catalog, selected, onSetChecked }: PickerSelection & { catalog: McpTokenCatalog }) {
-  const t = useT()
-  const [query, setQuery] = useState('')
-  const search = query.trim().toLowerCase()
-  const groups = ([
-    { title: 'mcpTokens.tools', entries: catalog.tools },
-    { title: 'mcpTokens.prompts', entries: catalog.prompts },
-    { title: 'mcpTokens.resources', entries: catalog.resources },
-    { title: 'mcpTokens.resourceTemplates', entries: catalog.resource_templates },
-  ] as const).map(({ title, entries }) => ({
-    title,
-    total: entries.length,
-    visible: entries.filter(({ name, key, description, aliases }) =>
-      [name, key, description, ...aliases].some((text) => text.toLowerCase().includes(search)),
-    ),
-  }))
-  const visibleKeys = groups.flatMap(({ visible }) => visible.map(({ key }) => key))
-  const visibleToolKeys = new Set(groups[0].visible.map(({ key }) => key))
-  const toolScopes = Array.from(groupTools(catalog.tools), ([scope, entries]) => ({
-    scope,
-    entries,
-    visible: entries.filter(({ key }) => visibleToolKeys.has(key)),
-  })).filter(({ visible }) => visible.length > 0)
-  return (
-    <fieldset className="min-w-0 space-y-3">
-      <legend className="font-semibold">{t('mcpTokens.grants')}</legend>
-      <p className="text-muted-foreground">{t('mcpTokens.grantsHelp')}</p>
-      <label className="block">
-        <span className="sr-only">{t('mcpTokens.search')}</span>
-        <Input type="search" placeholder={t('mcpTokens.search')} value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }} />
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={visibleKeys.every((key) => selected.has(key))}
-          onClick={() => onSetChecked(visibleKeys, true)}>
-          {t(search ? 'mcpTokens.selectMatches' : 'mcpTokens.selectAll')}
-        </Button>
-        <Button size="sm" disabled={!visibleKeys.some((key) => selected.has(key))}
-          onClick={() => onSetChecked(visibleKeys, false)}>
-          {t(search ? 'mcpTokens.unselectMatches' : 'mcpTokens.unselectAll')}
-        </Button>
-      </div>
-      {groups.map(({ title, total, visible }) => (
-        <section key={title} className="overflow-hidden rounded-md border border-border">
-          <h3 className="flex items-center gap-2 bg-muted px-3 py-2 font-sans text-[13px] font-medium">
-            {t(title)} <Badge>{total}</Badge>
-          </h3>
-          {visible.length > 0 ? (
-            title === 'mcpTokens.tools' ? (
-              <div className="divide-y divide-border border-t border-border">
-                {toolScopes.map(({ scope, entries, visible: matches }) => (
-                  <div key={scope === null ? 'ungrouped' : `scope:${scope}`} className="divide-y divide-border">
-                    <ScopeHeading scope={scope} entries={entries} visibleCount={matches.length} selected={selected} onSetChecked={onSetChecked} />
-                    <CapabilityList entries={matches} scope={scope} selected={selected} onSetChecked={onSetChecked} />
-                  </div>
-                ))}
-              </div>
-            ) : <CapabilityList entries={visible} selected={selected} onSetChecked={onSetChecked} />
-          ) : (
-            <p className="px-3 py-2.5 text-muted-foreground">
-              {t(total === 0 ? 'mcpTokens.emptyDirectory' : 'mcpTokens.noMatches')}
-            </p>
-          )}
-        </section>
-      ))}
-    </fieldset>
-  )
+  const { copy, label, action } = useCopy()
+  const query = editor?.search.trim().toLowerCase()
+  const rows = resources.filter(resource => !query ||
+    [resource, label(resource), ...value.rows.filter(c => c.resource === resource)
+      .flatMap(c => [label(c.operation), ...c.capability_keys.map(action)])]
+      .some(text => text.toLowerCase().includes(query)))
+  return <div className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
+    {editor && <>
+      <input className="w-full rounded-md border bg-background p-2" type="search" value={editor.search}
+        placeholder={copy('搜索资源或操作','Search resources or actions')} aria-label={copy('搜索资源或操作','Search resources or actions')}
+        onChange={e => editor.filter(e.target.value)} />
+      <p className="text-xs">{copy('蓝：原有 · 灰：原无 · 绿＋：本次允许 · 橙−：本次不允许。部分格关闭后拨回只恢复原范围。','Blue: original · Gray: off · Green ＋: adding · Orange −: removing. Toggle back to restore a partial grant.')}</p>
+    </>}
+    {!!value.unclassified.length && <p>{copy('未归类，原样保留：','Unclassified, retained: ')}{value.unclassified.join(', ')}</p>}
+    {!rows.length && <p>{copy('没有匹配资源','No matching resources')}</p>}
+    <div className="sticky top-0 z-10 grid grid-cols-[1.2fr_repeat(4,minmax(0,1fr))] bg-card py-2 text-center text-xs font-semibold max-[620px]:hidden">
+      <span />{operations.map(op => <span key={op}>{label(op)}</span>)}
+    </div>
+    {rows.map(resource => {
+      const cells = value.rows.filter(c => c.resource === resource)
+      return <section key={resource} className="border-t py-2">
+        <div className="grid grid-cols-2 items-center gap-1 text-center min-[621px]:grid-cols-[1.2fr_repeat(4,minmax(0,1fr))]">
+          <h4 className="col-span-2 text-left font-semibold min-[621px]:col-span-1">{label(resource)}</h4>
+          {operations.map(op => {
+            const row = cells.find(c => c.operation === op)
+            return <div key={op}>
+              <div className="text-xs min-[621px]:hidden">{label(op)}</div>
+              {!row ? '—' : editor ? <Toggle row={row} editor={editor} /> :
+                row.partial && !row.removed.length && !row.added.length ? copy('部分','Partial') :
+                row.added.length ? copy('＋允许','＋Allow') : row.removed.length ? copy('−收回','−Remove') :
+                row.current.length ? copy('允许','Allowed') : copy('未授予','Not granted')}
+            </div>
+          })}
+        </div>
+        {cells.map(row => {
+          const groups: [string, readonly string[]][] = editor ? [
+            [copy('原有','Original'), row.original], [copy('未授予','Missing'), row.missing],
+          ] : [
+            [copy('新增','Adding'), row.added], [copy('移除','Removing'), row.removed],
+            [review ? copy('保持原样','Retained') : copy('已有','Held'), row.original.filter(k => row.current.includes(k))],
+            [copy('缺少','Missing'), row.partial && !review ? row.missing : []],
+          ]
+          if (!groups.some(([, keys]) => keys.length)) return null
+          return <div key={row.id} className="mt-1 text-xs leading-relaxed">
+            <strong>{label(row.operation)}</strong>
+            {locate && row.partial && <Button className="ml-2" onClick={e => locate(row.id, e.currentTarget)}>
+              {copy('查看差异','View differences')} · {copy('差 ','Missing ')}{row.missing.length}{copy(' 项','')}
+            </Button>}
+            {groups.map(([title, keys]) => !!keys.length && <p key={title}>{title}: {keys.map(action).join(' · ')}</p>)}
+          </div>
+        })}
+      </section>
+    })}
+  </div>
 }
