@@ -71,6 +71,14 @@ describe('trusted webpage MCP credentials', () => {
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
 
+  it.each([401, 403])('handles %i without waiting for an error body', async status => {
+    const response = json({}, status)
+    const parse = vi.spyOn(response, 'json')
+    serve(response)
+    await expect(mcpTokens.catalog()).rejects.toMatchObject({ status })
+    expect(parse).not.toHaveBeenCalled()
+  })
+
   it('does not replay POST after a lost response', async () => {
     const fetcher = vi.fn().mockRejectedValue(new TypeError('fetch failed'))
     vi.stubGlobal('fetch', fetcher)

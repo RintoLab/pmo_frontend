@@ -112,8 +112,14 @@ export async function readData(signal: AbortSignal) {
       if (denied(error)) throw error
       return null
     }),
-    mcpTokens.list(bounded),
+    // Only an authorization failure may short-circuit the pair. A failed list
+    // must not hide a later catalog denial (and vice versa).
+    mcpTokens.list(bounded).catch((error: unknown) => {
+      if (denied(error)) throw error
+      return { error }
+    }),
   ])
+  if ('error' in list) throw list.error
   return { list, data: catalog && snapshot(catalog, list) }
 }
 

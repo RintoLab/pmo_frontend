@@ -57,7 +57,6 @@ function Scope({ data, token, locate }: {
 export function McpTokensPage() {
   const t = useT()
   const { copy, label } = useCopy()
-  const records = useAsync(readData)
   const profiles = useAsync(async signal => {
     const { data } = await listActors(signal)
     return data.filter(profile => typeof profile?.id === 'string' &&
@@ -75,15 +74,25 @@ export function McpTokensPage() {
   const activeId = useRef<string | undefined>(undefined)
   const refresh = useRef<HTMLButtonElement>(null)
   const request = useRef<AbortController | null>(null)
-  const reload = records.reload
-  const close = useCallback(() => { show(null) }, [])
-  const closeAndReload = useCallback(() => { show(null); void reload() }, [reload])
   const unauthorized = () => {
     show(null)
     lock(true)
     setFilter('')
     setNotice('')
   }
+  // A reconciliation read can run while the revoke dialog still owns its
+  // original snapshot. Clear that dialog too, unless this read was superseded.
+  const records = useAsync(async signal => {
+    try {
+      return await readData(signal)
+    } catch (error) {
+      if (!signal.aborted && denied(error)) unauthorized()
+      throw error
+    }
+  })
+  const reload = records.reload
+  const close = useCallback(() => { show(null) }, [])
+  const closeAndReload = useCallback(() => { show(null); void reload() }, [reload])
   useEffect(() => {
     const hide = () => {
       request.current?.abort()

@@ -61,6 +61,11 @@ function invalid(status: number): never {
 async function request(suffix: string, status: number, options: RequestOptions): Promise<unknown> {
   const res = await apiResponse(root + suffix, { ...options, cache: 'no-store', redirect: 'error' })
   const json = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json'
+  if (res.status === 401 || res.status === 403) {
+    // The status is sufficient. Don't leave credentials visible while a body stalls.
+    const code = res.status === 401 ? 'unauthorized' : 'forbidden'
+    throw new ApiError({ status: res.status, code, message: translate(getActiveLocale(), 'mcpTokens.unauthorized') })
+  }
   if (!res.ok) {
     // Do not put a response body, message, details, or an arbitrary server string into an exception.
     const body: unknown = json ? await res.json().catch(() => null) : null

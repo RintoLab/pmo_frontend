@@ -46,7 +46,7 @@ const initial = () => [
   make(agent, [bind], { write_block: 'unknown_key', unknown_capability_keys: ['tool:old'] }),
   make(agent, []), make(agent, [show], { status: 'actor_unavailable' }),
 ]
-let rows = initial(), scenario = '', profiles, resolveSlow
+let rows = initial(), scenario = '', profiles, resolveSlow, catalogGate
 const events = [], writes = [], errors = [], secrets = []
 const wait = () => new Promise(resolve => { resolveSlow = resolve })
 async function web(method, suffix, body, token = bearer, status = 200) {
@@ -62,6 +62,21 @@ async function fixture(route, suffix) {
   const req = route.request(), method = req.method()
   const send = (json, status = 200) => route.fulfill({ json, status, headers: { 'Cache-Control': 'no-store' } })
   const refuse = (status, error) => send({ error, message: 'The requested resource was not found.', details: {} }, status)
+  if (method === 'GET' && writes.length) {
+    if (scenario === 'revokeDenied') return refuse(401,'unauthorized')
+    if (scenario === 'listFailed' || scenario === 'lateDenial') {
+      if (!suffix) return refuse(503,'mcp_token_store_unavailable')
+      if (scenario === 'lateDenial') {
+        await catalogGate.promise
+        return refuse(401,'unauthorized')
+      }
+    }
+    if (scenario === 'fastDenial') {
+      if (!suffix) return refuse(403,'forbidden')
+      await catalogGate.promise
+      return refuse(401,'unauthorized')
+    }
+  }
   if (suffix === '/catalog') return send(directory)
   if (method === 'GET' && scenario === 'readRefused' && writes.length === 2) return refuse(409,'grant_conflict')
   if (method === 'GET') return send({ tokens: rows, complete: true, catalog_version: directory.catalog_version })
@@ -77,6 +92,7 @@ async function fixture(route, suffix) {
   const row = rows.find(r => '/' + r.id === suffix)
   assert.ok(row)
   if (method === 'DELETE') {
+    if (scenario === 'revokeDenied') return route.abort()
     row.status = 'revoked'
     row.revoked_at = new Date().toISOString()
     return route.fulfill({ status: 204 })
@@ -437,6 +453,55 @@ try {
     await page.goto(origin + '/settings/mcp-tokens')
     await row(rows[0].id).waitFor()
     assert.equal(writes.length,1)
+    // The list and catalog race on reconciliation. A current denial always wins;
+    // a 503 by itself is an uncertain write, never a loss of authorization.
+    for (const fault of ['listFailed','lateDenial','fastDenial','revokeDenied']) {
+      rows = initial()
+      scenario = fault
+      await open()
+      if (fault === 'revokeDenied') {
+        await row(rows[0].id).getByRole('button',{ name:/^撤销/ }).click()
+        await click('撤销')
+      } else {
+        await batch()
+        catalogGate = Promise.withResolvers()
+        const failed = page.waitForResponse(r => r.url() === origin + path && r.status() >= 400)
+        await click('确认补全')
+        const response = await failed
+        if (fault === 'lateDenial') {
+          await response.finished()
+          await page.evaluate(() => new Promise(requestAnimationFrame))
+          catalogGate.resolve()
+        }
+      }
+      if (fault === 'listFailed') {
+        await dialog.getByText('结果未确认',{exact:true}).waitFor()
+        assert.equal(writes.length,1)
+        await close()
+        continue
+      }
+      await page.getByText(/需要有效的 PMO 网页凭据/).waitFor()
+      assert.equal(await dialog.count(),0)
+      assert.equal(await page.getByRole('listitem').filter({hasText:'Twin'}).count(),0)
+      const content = await page.locator('body').innerText()
+      assert.ok(rows.every(t => !content.includes(t.id)))
+      assert.doesNotMatch(content,/Twin|结果未确认|文档 · 读/)
+      assert.ok(await button('签发 Token').isDisabled())
+      assert.ok(await button('补全所有 Agent 权限').isDisabled())
+      scenario = ''
+      await button('刷新清单与目录').click()
+      await row(rows[0].id).waitFor()
+      if (fault === 'fastDenial') {
+        // A delayed sibling of an already denied read must not lock the new snapshot.
+        const stale = page.waitForResponse(r => r.url().endsWith(path + '/catalog') && r.status() === 401)
+        catalogGate.resolve()
+        await stale
+        await page.evaluate(() => new Promise(requestAnimationFrame))
+        assert.ok(await row(rows[0].id).isVisible())
+      }
+      assert.equal(await dialog.count(),0)
+      assert.deepEqual(writes.map(w => w.method),[fault === 'revokeDenied' ? 'DELETE' : 'PATCH'])
+    }
     scenario = 'lostIssue'
     await open()
     await button('签发 Token').click()
