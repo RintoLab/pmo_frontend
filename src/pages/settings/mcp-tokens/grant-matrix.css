@@ -38,6 +38,14 @@
   .mcp-token-dialog [data-slot='dialog-footer'] { padding: 8px 12px; }
 }
 .mcp-token-dialog [data-slot='dialog-footer'] { flex-wrap: wrap; }
+/* Contrast against the dialog, not the button fill. The shared button sets
+   outline width and color on focus but leaves the style at none. */
+.mcp-token-dialog [data-slot='button']:focus-visible {
+  outline: 2px solid var(--color-card-foreground);
+  outline-offset: 2px;
+  /* Show the outline immediately, even on buttons with light text. */
+  transition-property: color, background-color, border-color;
+}
 :is(.mcp-token-dialog, .mcp-token-page) [data-slot='button'] {
   min-height: 44px;
   white-space: normal;
@@ -130,6 +138,7 @@
 .grant-track[data-state='removing'] { background: light-dark(#ae450b, #ffa875); padding-right: 5px; }
 
 @media (forced-colors: active) {
+  .mcp-token-dialog [data-slot='button']:focus-visible { outline-color: CanvasText; }
   .grant-track[data-state] {
     forced-color-adjust: none;
     color: Canvas;

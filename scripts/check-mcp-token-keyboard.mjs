@@ -16,6 +16,17 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
       const rect = el.getBoundingClientRect()
       const card = root.getBoundingClientRect()
       if (card.top < 0 || card.bottom > innerHeight) return 'card outside viewport'
+      const footer = el.closest('[data-slot=dialog-footer]')
+      if (footer) {
+        const style = getComputedStyle(el)
+        const width = parseFloat(style.outlineWidth)
+        if (!el.matches(':focus-visible') || style.outlineStyle !== 'solid' || width < 2 ||
+          style.outlineColor === 'rgba(0, 0, 0, 0)') return 'missing keyboard outline'
+        const bounds = footer.getBoundingClientRect()
+        const space = Math.min(rect.left - bounds.left, bounds.right - rect.right,
+          rect.top - bounds.top, bounds.bottom - rect.bottom)
+        if (space < width + parseFloat(style.outlineOffset)) return 'clipped keyboard outline'
+      }
       const content = root.querySelector('[data-slot=dialog-body]')
       const area = content.getBoundingClientRect()
       if (content.contains(el) && el !== content && (rect.top < area.top - 1 || rect.bottom > area.bottom + 1)) return 'clipped control'
@@ -40,6 +51,18 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
     const single = button(zh ? '再次保存并补全本枚' : 'Save again and complete this credential')
     const batch = button(zh ? '补全所有 Agent 权限' : 'Complete all agent permissions',page)
     const edit = first => first.getByRole('button',{name:/^编辑|^Edit grants/}).click()
+    const checkActions = async (step, action, back = cancel) => {
+      await focused(back)
+      await visibleFocus(step + ' cancel')
+      await shot(`${locale}-${step}-cancel`)
+      await press('Tab')
+      await focused(action)
+      await visibleFocus(step + ' confirm')
+      await shot(`${locale}-${step}-confirm`)
+      await press('Shift+Tab')
+      await focused(back)
+      await visibleFocus(step + ' back')
+    }
     const inspectBody = async (step, start = cancel) => {
       await focused(start)
       for (let i = 0; i <= await body.locator('summary').count(); i++) await press('Shift+Tab')
@@ -53,6 +76,7 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
       await scroll('Home',false)
       for (let i = 0; i <= await body.locator('summary').count(); i++) await press('Tab')
       await focused(start)
+      await visibleFocus(step + ' footer')
     }
     await page.evaluate(locale => localStorage.setItem('pmo-locale',locale),locale)
     const rows = reset()
@@ -73,6 +97,13 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
       }
       await press('Shift+Tab')
       await inspectBody('revoke-' + width)
+      if (width === 667) {
+        const revoke = button(zh ? '撤销' : 'Revoke')
+        await checkActions('revoke', revoke)
+        await page.emulateMedia({ forcedColors: 'active' })
+        await checkActions('revoke-forced', revoke)
+        await page.emulateMedia({ forcedColors: 'none' })
+      }
       await press('Escape')
       await dialog.waitFor({state:'hidden'})
       assert.equal(writes.length,0)
@@ -108,16 +139,27 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
     await edit(first)
     await single.click()
     await inspectBody('single')
+    const complete = button(zh ? '确认补全' : 'Confirm completion')
+    await checkActions('single', complete)
     await press('Escape')
     await focused(single)
     await dialog.getByRole('switch').nth(1).click()
     await button(zh ? '保存' : 'Save').click()
     await inspectBody('replace')
+    await checkActions('replace', button(zh ? '确认保存' : 'Confirm changes'))
     await press('Escape')
     await press('Escape')
-    await button(zh ? '放弃更改' : 'Discard changes').click()
+    const discard = button(zh ? '放弃更改' : 'Discard changes')
+    await checkActions('discard', discard, button(zh ? '继续编辑' : 'Keep editing'))
+    await discard.click()
     await batch.click()
     await inspectBody('batch')
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+    await checkActions('batch-dark', complete)
+    await page.emulateMedia({ forcedColors: 'active' })
+    await checkActions('batch-forced', complete)
+    await page.emulateMedia({ forcedColors: 'none' })
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
     assert.equal(writes.length,0)
     await press('Tab')
     await press('Enter')
@@ -150,6 +192,7 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
     for (const cell of (await dialog.getByRole('switch').all()).slice(0,7)) await cell.click()
     await button(issue).click()
     await inspectBody('issue')
+    await checkActions('issue', button(zh ? '确认签发' : 'Confirm issuance'))
     assert.equal(writes.length,0)
     await press('Escape')
     await press('Escape')
