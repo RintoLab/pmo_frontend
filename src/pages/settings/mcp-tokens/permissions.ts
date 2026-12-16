@@ -56,6 +56,16 @@ const protocolNames: Partial<Record<Action, string>> = {
   'tool:requirement_update': 'requirement-update',
   'tool:requirement_transition': 'requirement-transition',
   'tool:requirement_set_estimate': 'requirement-set_estimate',
+  // The URI identifies the template key, not its published MCP name.
+  'resource_template:rinto://requirement/{id}': 'Requirement',
+  'resource_template:rinto://draft_book/{id}': 'Draft book',
+  'resource_template:rinto://document/{id}': 'Document',
+  'resource_template:rinto://block/{id}': 'Block',
+  'resource_template:rinto://annotation/{id}': 'Annotation',
+  'resource_template:rinto://proposal/{id}': 'Proposal',
+  'resource_template:rinto://fact/{id}': 'Fact',
+  'resource_template:rinto://habit/{id}': 'Habit',
+  'resource_template:rinto://skill/{id}': 'Skill',
   'prompt:prepare_skill': 'skill-prepare',
   'prompt:planning-estimate_requirement': 'requirement-estimate',
 }

@@ -80,13 +80,15 @@ export async function checkSessions({ backend, bearer, issue, read, complete, cl
     const id = credential.id
     const modern = (method,params) => sandboxRpc(endpoint,token,method,params)
     const legacy = await initialize(endpoint,token,withBlock)
+    // FastestMCP maps resource-unavailable to different JSON-RPC codes by protocol.
+    const unavailable = rpc => rpc === modern ? -31000 : -32002
     const verifySibling = async () => assert.deepEqual(await read(sibling.id),sibling)
     for (const rpc of [legacy,modern]) {
       assert.deepEqual(await names(rpc),['document-show'])
       assert.deepEqual((await show(rpc)).labels,[])
       if (withBlock || rpc === modern) {
         assert.deepEqual(await templates(rpc),withBlock ? ['rinto://block/{id}'] : [])
-        assert.equal((await resource(rpc,documentUri)).error.code,-32002)
+        assert.equal((await resource(rpc,documentUri)).error.code,unavailable(rpc))
         if (withBlock) assert.ok(!('labels' in await value(rpc,blockUri)))
       }
     }
@@ -131,7 +133,7 @@ export async function checkSessions({ backend, bearer, issue, read, complete, cl
     }
     for (const rpc of [reader,modern]) {
       assert.deepEqual(await templates(rpc),[])
-      for (const uri of [documentUri,blockUri]) assert.equal((await resource(rpc,uri)).error.code,-32002)
+      for (const uri of [documentUri,blockUri]) assert.equal((await resource(rpc,uri)).error.code,unavailable(rpc))
     }
     await verifySibling()
     await revoke(id)
