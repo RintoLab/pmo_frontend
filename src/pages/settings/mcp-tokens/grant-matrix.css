@@ -2,10 +2,29 @@
    whereas the permission matrix needs all four columns from 621px. */
 .mcp-token-dialog {
   max-width: 840px;
+  font-size: 13px;
+  line-height: 1.55;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.mcp-token-dialog [data-slot='dialog-body'] { min-height: 0; }
+.mcp-token-dialog [data-slot='dialog-body'] { min-height: 0; scrollbar-gutter: stable; }
+:is(.mcp-token-dialog, .mcp-token-page) summary {
+  display: list-item;
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+  padding-block: 12px;
+  color: var(--accent);
+}
+:is(.mcp-token-dialog, .mcp-token-page) summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.grant-cell { min-height: 36px; }
+@media (max-width: 620px) {
+  .mcp-token-dialog [data-slot='dialog-body'] { padding-inline: 12px; scrollbar-gutter: auto; }
+  .mcp-token-dialog [data-slot='dialog-footer'] { padding: 8px 12px; }
+}
 .mcp-token-dialog [data-slot='dialog-footer'] { flex-wrap: wrap; }
 :is(.mcp-token-dialog, .mcp-token-page) [data-slot='button'] {
   min-height: 44px;
@@ -70,7 +89,7 @@
 }
 .grant-switch:disabled { cursor: not-allowed; }
 .grant-switch:enabled:hover { background: var(--bg-elevated); }
-.grant-switch:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.grant-switch:focus { outline: 2px solid currentColor; outline-offset: -2px; }
 
 .grant-track {
   display: flex;
@@ -104,7 +123,8 @@
     color: Canvas;
     background: CanvasText;
   }
-  .grant-switch:focus-visible { outline-color: Highlight; }
+  .grant-switch:focus { outline-color: Highlight; }
+  .grant-row:focus-within { outline: 1px solid Highlight; outline-offset: -1px; }
 }
 
 @media (max-width: 620px) {
@@ -121,5 +141,5 @@
     row-gap: 0;
   }
   .grant-column { display: block; font-size: 12px; line-height: 1.4; }
-  .grant-switch { scroll-margin-block-start: 92px; }
+  .grant-switch { scroll-margin-block-start: 104px; }
 }

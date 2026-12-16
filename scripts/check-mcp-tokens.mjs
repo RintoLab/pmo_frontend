@@ -8,6 +8,7 @@ import { preview } from 'vite'
 import { chromium } from 'playwright-core'
 import { approved, protocolName, retired } from '../src/pages/settings/mcp-tokens/permissions.ts'
 import { sandboxRpc } from './sandbox-mcp.mjs'
+import { checkTokenUi } from './check-mcp-token-ui.mjs'
 import { checkSessions } from './check-mcp-sessions.mjs'
 
 const { MCP_TEST_BACKEND: backend, SCREENSHOT_DIR: shots } = process.env
@@ -124,7 +125,7 @@ try {
   page.on('console', msg => logs.push(msg.text()))
   await page.addInitScript(() => {
     if (location.protocol !== 'http:') return
-    localStorage.setItem('pmo-locale', 'zh-CN')
+    if (!localStorage.getItem('pmo-locale')) localStorage.setItem('pmo-locale', 'zh-CN')
     Object.defineProperty(navigator,'clipboard',{ value: { writeText: () => Promise.reject(new Error('denied')) } })
   })
   await page.routeWebSocket('**/socket/**', () => {})
@@ -172,9 +173,9 @@ try {
     await button('补全所有 Agent 权限').click()
     await dialog.waitFor()
   }
-  const shot = async name => {
+  const shot = async (name, scope = dialog) => {
     if (shots) {
-      await dialog.waitFor()
+      await scope.waitFor()
       await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))))
       await page.screenshot({ path: join(shots, name + '.png'), animations: 'disabled', mask: [page.locator('textarea')] })
     }
@@ -295,6 +296,10 @@ try {
     assert.equal(await choice.isChecked(),true, 'Late avatar/profile moved the pressed target')
     await dialog.locator('img[src="/avatar.svg"]').first().waitFor()
     await click('签发 Token')
+    await click('取消')
+    assert.ok(await button('签发 Token',dialog).evaluate(el => document.activeElement === el))
+    assert.ok(await choice.isChecked())
+    await click('签发 Token')
     assert.equal(writes.length,0)
     await click('确认签发')
     await dialog.locator('textarea').waitFor()
@@ -304,6 +309,7 @@ try {
     await close()
     await absent()
     await row(rows[0].id).getByRole('button',{ name: /^撤销/ }).click()
+    assert.ok(await button('取消',dialog).evaluate(el => document.activeElement === el))
     await click('取消')
     assert.equal(writes.length,1)
     await row(rows[0].id).getByRole('button',{ name: /^撤销/ }).click()
@@ -311,7 +317,25 @@ try {
     await dialog.waitFor({ state: 'hidden' })
     assert.equal(writes[1].method,'DELETE')
     rows = initial()
+    // A retained creation capability on a second credential shares one warning
+    // with a newly added one; a content-only credential differs from a detail-only one.
+    rows[1].capability_keys.push('tool:requirement_create','tool:requirement_update')
+    rows.push(make(agent,['tool:document-get_content']))
     await open()
+    await batch()
+    assert.equal(await dialog.getByText(/首个子需求/).count(),1)
+    const risk = dialog.locator('#grant-risks')
+    assert.ok((await risk.innerText()).includes('新增创建 ' + rows[0].id))
+    assert.ok((await risk.innerText()).includes('保留创建 ' + rows[1].id))
+    const docNew = id => dialog.locator('section').filter({ hasText: id }).locator('p').filter({ hasText: /新增：/ }).first().innerText()
+    assert.match(await docNew(rows[0].id), /各作者工作稿/)
+    assert.doesNotMatch(await docNew(rows[0].id), /详情与版本索引/)
+    assert.match(await docNew(rows.at(-1).id), /详情与版本索引/)
+    assert.doesNotMatch(await docNew(rows.at(-1).id), /各作者工作稿/)
+    await click('取消')
+    assert.equal(writes.length,0)
+    rows = initial()
+    await checkTokenUi({ page, dialog, open, shot, rows, row, writes })
     await row(rows[0].id).getByText('查看权限',{ exact:true }).click()
     await row(rows[0].id).getByRole('button',{ name:/查看差异/ }).first().click()
     await shot('edit')

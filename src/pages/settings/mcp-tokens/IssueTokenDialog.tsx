@@ -92,6 +92,8 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
   const value = project([], selected, data.cells)
   const [stage, setStage] = useState<'edit' | 'review' | 'discard'>('edit')
   const cancel = useRef<HTMLButtonElement>(null)
+  const issueButton = useRef<HTMLButtonElement>(null)
+  const returning = useRef(false)
   const subject = actorFor(data, actor)
   const catalog = data.catalog
   const [pending, setPending] = useState(false)
@@ -119,7 +121,15 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
   }, [secret])
 
   useEffect(() => {
-    if (stage !== 'edit') cancel.current?.focus()
+    if (stage !== 'edit') {
+      cancel.current?.closest('[role="dialog"]')?.querySelector('[data-slot="dialog-body"]')?.scrollTo(0, 0)
+      returning.current = true
+      cancel.current?.focus()
+    } else if (returning.current) {
+      returning.current = false
+      if (issueButton.current && !issueButton.current.disabled) issueButton.current.focus()
+      else firstField.current?.focus()
+    }
   }, [stage])
 
   function back() {
@@ -175,7 +185,7 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
   }
 
   return (
-    <Modal open wide hideClose className="max-w-[900px] sm:max-w-[900px]" title={t(secret === null ? 'mcpTokens.issue' : 'mcpTokens.reveal')}
+    <Modal open wide hideClose className="mcp-token-dialog" title={t(secret === null ? 'mcpTokens.issue' : 'mcpTokens.reveal')}
       headerExtra={<DialogDescription>{t(secret === null ? 'mcpTokens.issueHelp' : 'mcpTokens.revealHelp')}</DialogDescription>}
       onClose={back} onCloseAutoFocus={restoreFocus}
       onOpenAutoFocus={(event) => { event.preventDefault(); firstField.current?.focus() }}
@@ -185,7 +195,7 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
           {!error && (stage === 'discard' ? <Button variant="danger" onClick={close}>{copy('放弃更改','Discard changes')}</Button> :
             stage === 'review' ? <Button aria-describedby="grant-risks" variant="primary" loading={pending} onClick={submit}>
               {copy('确认签发','Confirm issuance')}</Button> :
-              <Button variant="primary" disabled={!subject} onClick={() => setStage('review')}>{t('mcpTokens.issue')}</Button>)}
+              <Button ref={issueButton} variant="primary" disabled={!subject} onClick={() => setStage('review')}>{t('mcpTokens.issue')}</Button>)}
         </>
       ) : (
         <>
@@ -198,7 +208,7 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
         stage === 'discard' ? <p>{copy('确定放弃未保存更改？','Discard unsaved changes?')}</p> :
         stage === 'review' ? <>
           <Risk items={[{ value }]} />
-          <p>{subject?.name} · {actor}</p>
+          <p className="my-3 font-semibold">{subject?.name} · <code>{actor}</code></p>
           {!selected.length && <p>{t('mcpTokens.noGrants')}</p>}
           <CapabilityPicker value={value} review />
         </> : (
@@ -212,7 +222,7 @@ export function IssueTokenDialog({ data, actorInfo, loadingProfiles, close, rest
                       const name = (nameCounts.get(entry.name) ?? 0) > 1 ? `${entry.name} (${entry.id})` : entry.name
                       const { avatar, description } = actorInfo(entry.id)
                       return (
-                        <label key={entry.id} className="flex cursor-pointer items-start gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
+                        <label key={entry.id} className="flex min-h-11 cursor-pointer items-start gap-2 px-3 py-2 hover:bg-muted has-checked:bg-primary-soft focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
                           <input type="radio" name="actor" required value={entry.id} checked={actor === entry.id}
                             className="mt-1.5 size-4 shrink-0 accent-primary"
                             ref={entry === (actorGroups[0].entries[0] ?? actorGroups[1].entries[0]) ? firstField : undefined}

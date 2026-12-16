@@ -65,7 +65,7 @@ interface MatrixRow {
   id: string
   name: string
   /** One slot per column in display order; null is unavailable, not unchecked. */
-  controls: readonly (GrantControl | null)[]
+  controls: readonly (GrantControl | string | null)[]
   detail?: ReactNode
 }
 
@@ -91,7 +91,9 @@ export function GrantMatrix({ columns, rows }: {
               return (
                 <div key={name} className="grant-cell">
                   <span aria-hidden="true" className="grant-column">{name}</span>
-                  {control ? <GrantSwitch label={label} control={control} /> : (
+                  {typeof control === 'string' ? (
+                    <span className="text-xs"><span className="sr-only">{label} · </span>{control}</span>
+                  ) : control ? <GrantSwitch label={label} control={control} /> : (
                     <span className="text-muted-foreground">
                       <span aria-hidden="true">—</span>
                       <span className="sr-only">{label} · {t('mcpTokens.matrix.none')}</span>

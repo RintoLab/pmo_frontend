@@ -1,45 +1,12 @@
-import { useEffect, useId, useRef } from 'react'
-import { Button } from '@/components/ui/button'
+import { useEffect, useRef } from 'react'
+import { useT } from '@/i18n/context'
 import type { McpCredential } from '@/api/mcpTokens'
 import { useCopy } from './copy'
+import { GrantLegend, GrantMatrix } from './GrantMatrix'
 import { operations, resources, type Projection } from './permissions'
 
 type Row = Projection['rows'][number]
 type Editor = { toggle: (id: string) => void; focus?: string; search: string; filter: (text: string) => void }
-
-function Toggle({ row, editor }: { row: Row; editor: Editor }) {
-  const { copy, label, action } = useCopy()
-  const id = useId()
-  const button = useRef<HTMLButtonElement>(null)
-  const on = !!row.current.length
-  const add = row.added.length > 0
-  const remove = row.removed.length > 0
-  const highlight = editor.focus === row.id
-  useEffect(() => {
-    if (highlight) {
-      button.current?.focus({ preventScroll: true })
-      button.current?.scrollIntoView({ block: 'center' })
-    }
-  }, [highlight])
-  return <div className="min-w-0 text-center">
-    <button type="button" ref={button} role="switch" aria-checked={on}
-      aria-label={label(row.resource) + ' · ' + label(row.operation)} aria-describedby={id}
-      onClick={() => editor.toggle(row.id)}
-      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-ring">
-      <span aria-hidden className={'relative inline-flex h-[22px] w-10 items-center rounded-full px-1 font-bold text-white outline-1 outline-transparent dark:outline-white ' +
-        (add ? 'bg-[#007557]' : remove ? 'bg-[#AE450B] justify-end' : on ? 'bg-[#315FB5]' : 'bg-[#68717F]')}>
-        {add ? '＋' : remove ? '−' : ''}
-        <span className={'absolute size-4 rounded-full bg-white forced-colors:bg-[ButtonText] ' + (on ? 'right-[3px]' : 'left-[3px]')} />
-      </span>
-    </button>
-    <div id={id} className="text-xs">
-      <span className="sr-only">{add ? copy('本次允许','Adding') : remove ? copy('本次不允许','Removing') :
-        on ? copy('原有','Original') : copy('原无','Not held')}</span>
-      {row.partial && <strong>{copy('部分 · 差 ','Partial · missing ')}{row.missing.length}{copy(' 项','')}</strong>}
-      <span className="sr-only">{row.capability_keys.map(action).join('; ')}</span>
-    </div>
-  </div>
-}
 
 export function History({ token }: { token: McpCredential }) {
   const { copy, label } = useCopy()
@@ -56,61 +23,104 @@ export function History({ token }: { token: McpCredential }) {
   </>
 }
 
-export function CapabilityPicker({ value, editor, locate, review = false }: {
-  value: Projection; editor?: Editor; locate?: (cell: string, button: HTMLButtonElement) => void; review?: boolean
+function ScopeDetails({ cells, editing }: { cells: Row[]; editing: boolean }) {
+  const { copy, label, action } = useCopy()
+  const t = useT()
+  const ordinary = cells.filter(row => !row.partial)
+  return <div className="text-xs leading-relaxed">
+    {cells.filter(row => row.partial).map(row => (
+      <div key={row.id} className="mb-2 rounded bg-muted px-3 py-2">
+        <strong>{label(row.operation)} · {row.removed.length ? t('mcpTokens.matrix.removing') :
+          editing ? t('mcpTokens.matrix.gap', { count: row.missing.length }) : t('mcpTokens.matrix.partial')}</strong>
+        <p>{copy('原有：','Held: ')}{row.original.map(action).join(' · ')}</p>
+        <p>{copy('缺少：','Missing: ')}{row.missing.map(action).join(' · ')}</p>
+      </div>
+    ))}
+    {editing && ordinary.length > 0 ? (
+      <details>
+        <summary>{t('mcpTokens.matrix.scope')}<span className="sr-only"> · {label(ordinary[0].resource)}</span></summary>
+        {ordinary.map(row => <p key={row.id} className="mb-1"><strong>{label(row.operation)}</strong> · {row.capability_keys.map(action).join(' · ')}</p>)}
+      </details>
+    ) : ordinary.filter(row => row.current.length).map(row => (
+      <p key={row.id} className="mb-1"><strong>{label(row.operation)}</strong> · {row.current.map(action).join(' · ')}</p>
+    ))}
+  </div>
+}
+
+// Confirmation is a complete diff, not another editable or search-limited grid.
+function ReviewScope({ rows }: { rows: Row[] }) {
+  const { copy, label, action } = useCopy()
+  const t = useT()
+  const diff = rows.filter(row => row.added.length || row.removed.length)
+  const kept = rows.filter(row => row.current.length && !row.added.length && !row.removed.length)
+  const name = (row: Row) => `${label(row.resource)} · ${label(row.operation)}`
+  return <>
+    {diff.map(row => (
+      <div key={row.id} className="space-y-1 border-t border-border py-2">
+        <h4 className="font-sans text-[13px] font-semibold">{name(row)}</h4>
+        {!!row.added.length && <p><strong className="text-success">＋ {copy('新增：','Adding: ')}</strong>{row.added.map(action).join(' · ')}</p>}
+        {!!row.removed.length && <p><strong className="text-destructive">− {copy('移除：','Removing: ')}</strong>{row.removed.map(action).join(' · ')}</p>}
+        {row.partial && !!row.added.length && <p>{copy('原有：','Held: ')}{row.original.map(action).join(' · ')}</p>}
+      </div>
+    ))}
+    {kept.length > 0 && <details open={kept.some(row => row.partial)}>
+      <summary>{t('mcpTokens.matrix.retained')}</summary>
+      {kept.map(row => <p key={row.id} className="pb-1"><strong>{name(row)}{row.partial && ` · ${t('mcpTokens.matrix.partial')}`}</strong> · {row.current.map(action).join(' · ')}</p>)}
+    </details>}
+  </>
+}
+
+export function CapabilityPicker({ value, editor, review = false }: {
+  value: Projection; editor?: Editor; review?: boolean
 }) {
   const { copy, label, action } = useCopy()
+  const t = useT()
   const query = editor?.search.trim().toLowerCase()
-  const rows = resources.filter(resource => !query ||
-    [resource, label(resource), ...value.rows.filter(c => c.resource === resource)
-      .flatMap(c => [label(c.operation), ...c.capability_keys.map(action)])]
-      .some(text => text.toLowerCase().includes(query)))
-  return <div className="min-w-0 space-y-2 [overflow-wrap:anywhere]">
+  const target = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const button = target.current
+    if (!button) return
+    button.focus({ preventScroll: true })
+    // Scroll the row as well as the button on compact layouts where labels stack.
+    const grid = button.closest('.grant-grid')
+    const body = button.closest('[data-slot=dialog-body]')
+    if (grid && body && grid.clientHeight <= body.clientHeight) grid.scrollIntoView({ block: 'nearest' })
+    button.scrollIntoView({ block: 'nearest' })
+  }, [])
+  const retained = value.unclassified.length > 0 && <p>{copy('未归类，原样保留：','Unclassified, retained: ')}{value.unclassified.join(', ')}</p>
+  if (review) return <div className="text-[13px] leading-relaxed">{retained}<ReviewScope rows={value.rows} /></div>
+
+  const rows = resources.flatMap(resource => {
+    const cells = value.rows.filter(row => row.resource === resource)
+    if (query && ![resource, label(resource), ...cells.flatMap(c => [label(c.operation), ...c.capability_keys.map(action)])]
+      .some(text => text.toLowerCase().includes(query))) return []
+    const controls = operations.map(op => {
+      const row = cells.find(c => c.operation === op)
+      if (!row) return null
+      if (!editor) return row.partial ? t('mcpTokens.matrix.partial') :
+        row.current.length ? copy('允许','Allowed') : copy('未授予','Not granted')
+      return {
+        checked: !!row.current.length,
+        changed: !!(row.added.length || row.removed.length),
+        partial: row.partial,
+        description: row.partial
+          ? `${copy('原有：','Held: ')}${row.original.map(action).join('; ')}. ${copy('缺少：','Missing: ')}${row.missing.map(action).join('; ')}`
+          : row.capability_keys.map(action).join('; '),
+        onToggle: () => editor.toggle(row.id),
+        ref: editor.focus === row.id ? target : undefined,
+      }
+    })
+    return [{ id: resource, name: label(resource), controls, detail: <ScopeDetails cells={cells} editing={!!editor} /> }]
+  })
+  return <div className="mt-3 min-w-0 space-y-3 [overflow-wrap:anywhere]">
     {editor && <>
-      <input className="w-full rounded-md border bg-background p-2" type="search" value={editor.search}
-        placeholder={copy('搜索资源或操作','Search resources or actions')} aria-label={copy('搜索资源或操作','Search resources or actions')}
+      <input className="min-h-11 w-full rounded-md border border-input bg-background px-3" type="search" value={editor.search}
+        placeholder={t('mcpTokens.search')} aria-label={t('mcpTokens.search')}
         onChange={e => editor.filter(e.target.value)} />
-      <p className="text-xs">{copy('蓝：原有 · 灰：原无 · 绿＋：本次允许 · 橙−：本次不允许。部分格关闭后拨回只恢复原范围。','Blue: original · Gray: off · Green ＋: adding · Orange −: removing. Toggle back to restore a partial grant.')}</p>
+      <GrantLegend />
+      <p className="text-xs text-muted-foreground">{t('mcpTokens.grantsHelp')}</p>
     </>}
-    {!!value.unclassified.length && <p>{copy('未归类，原样保留：','Unclassified, retained: ')}{value.unclassified.join(', ')}</p>}
-    {!rows.length && <p>{copy('没有匹配资源','No matching resources')}</p>}
-    <div className="sticky top-0 z-10 grid grid-cols-[1.2fr_repeat(4,minmax(0,1fr))] bg-card py-2 text-center text-xs font-semibold max-[620px]:hidden">
-      <span />{operations.map(op => <span key={op}>{label(op)}</span>)}
-    </div>
-    {rows.map(resource => {
-      const cells = value.rows.filter(c => c.resource === resource)
-      return <section key={resource} className="border-t py-2">
-        <div className="grid grid-cols-2 items-center gap-1 text-center min-[621px]:grid-cols-[1.2fr_repeat(4,minmax(0,1fr))]">
-          <h4 className="col-span-2 text-left font-semibold min-[621px]:col-span-1">{label(resource)}</h4>
-          {operations.map(op => {
-            const row = cells.find(c => c.operation === op)
-            return <div key={op}>
-              <div className="text-xs min-[621px]:hidden">{label(op)}</div>
-              {!row ? '—' : editor ? <Toggle row={row} editor={editor} /> :
-                row.partial && !row.removed.length && !row.added.length ? copy('部分','Partial') :
-                row.added.length ? copy('＋允许','＋Allow') : row.removed.length ? copy('−收回','−Remove') :
-                row.current.length ? copy('允许','Allowed') : copy('未授予','Not granted')}
-            </div>
-          })}
-        </div>
-        {cells.map(row => {
-          const groups: [string, readonly string[]][] = editor ? [
-            [copy('原有','Original'), row.original], [copy('未授予','Missing'), row.missing],
-          ] : [
-            [copy('新增','Adding'), row.added], [copy('移除','Removing'), row.removed],
-            [review ? copy('保持原样','Retained') : copy('已有','Held'), row.original.filter(k => row.current.includes(k))],
-            [copy('缺少','Missing'), row.partial && !review ? row.missing : []],
-          ]
-          if (!groups.some(([, keys]) => keys.length)) return null
-          return <div key={row.id} className="mt-1 text-xs leading-relaxed">
-            <strong>{label(row.operation)}</strong>
-            {locate && row.partial && <Button className="ml-2" onClick={e => locate(row.id, e.currentTarget)}>
-              {copy('查看差异','View differences')} · {copy('差 ','Missing ')}{row.missing.length}{copy(' 项','')}
-            </Button>}
-            {groups.map(([title, keys]) => !!keys.length && <p key={title}>{title}: {keys.map(action).join(' · ')}</p>)}
-          </div>
-        })}
-      </section>
-    })}
+    {retained}
+    {!rows.length ? <p role="status">{t('mcpTokens.noMatches')}</p> : <GrantMatrix columns={operations.map(label)} rows={rows} />}
   </div>
 }

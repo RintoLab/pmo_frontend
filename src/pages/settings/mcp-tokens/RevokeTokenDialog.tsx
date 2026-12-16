@@ -56,7 +56,7 @@ export function RevokeTokenDialog({ credential, avatar, close, restoreFocus, ref
   }
 
   return (
-    <Modal open hideClose title={t('mcpTokens.revokeTitle')}
+    <Modal open wide hideClose className="mcp-token-dialog" title={t('mcpTokens.revokeTitle')}
       headerExtra={<DialogDescription>{t('mcpTokens.revokeHelp')}</DialogDescription>}
       onClose={() => { if (!request.current) close() }} onCloseAutoFocus={restoreFocus}
       onOpenAutoFocus={(event) => { event.preventDefault(); cancel.current?.focus() }}
@@ -75,7 +75,7 @@ export function RevokeTokenDialog({ credential, avatar, close, restoreFocus, ref
             <p className="font-semibold">{t('mcpTokens.grants')}</p>
             <History token={credential} />
             {data ? <CapabilityPicker value={project(credential.capability_keys, credential.capability_keys, data.cells)} /> :
-              <p className="[overflow-wrap:anywhere]">{credential.capability_keys.join(' · ')}</p>}
+              <p>{t('mcpTokens.matrix.noScope')}</p>}
           </div>
         </div>
       </div>

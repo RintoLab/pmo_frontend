@@ -33,12 +33,25 @@ function Scope({ data, token, locate }: {
   locate?: (id: string, button: HTMLButtonElement) => void
 }) {
   const [open, setOpen] = useState(false)
-  const { copy } = useCopy()
-  return <details className="mt-2" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary className="w-fit cursor-pointer">{copy('查看权限','View permissions')}</summary>
-    {open && (data ? <CapabilityPicker value={project(token.capability_keys, token.capability_keys, data.cells)}
-      locate={locate} /> : <p>{token.capability_keys.join(' · ')}</p>)}
-  </details>
+  const t = useT()
+  const { copy, label } = useCopy()
+  const value = data && project(token.capability_keys, token.capability_keys, data.cells)
+  if (!value) return <p className="text-muted-foreground">{t('mcpTokens.matrix.noScope')}</p>
+  if (!token.capability_keys.length) return token.retired_capability_keys.length || token.unknown_capability_keys.length
+    ? null : <p className="text-muted-foreground">{t('mcpTokens.matrix.empty')}</p>
+  return <div>
+    {locate && value.rows.filter(cell => cell.partial).map(cell => (
+      <div key={cell.id} className="flex flex-wrap items-center gap-x-2">
+        <span>{label(cell.resource)} · {label(cell.operation)} · {t('mcpTokens.matrix.gap', { count: cell.missing.length })}</span>
+        <Button variant="ghost" className="text-primary" aria-label={`${t('mcpTokens.matrix.diff')} · ${label(cell.resource)} · ${label(cell.operation)} · ${token.id}`}
+          onClick={e => locate(cell.id, e.currentTarget)}>{t('mcpTokens.matrix.diff')}</Button>
+      </div>
+    ))}
+    <details onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary className="w-fit" aria-label={`${copy('查看权限','View permissions')} · ${token.id}`}>{copy('查看权限','View permissions')}</summary>
+      {open && <CapabilityPicker value={value} />}
+    </details>
+  </div>
 }
 
 export function McpTokensPage() {
@@ -59,6 +72,7 @@ export function McpTokensPage() {
   const [locked, lock] = useState(false)
   const [filter, setFilter] = useState('')
   const opener = useRef<HTMLButtonElement | null>(null)
+  const activeId = useRef<string | undefined>(undefined)
   const refresh = useRef<HTMLButtonElement>(null)
   const request = useRef<AbortController | null>(null)
   const reload = records.reload
@@ -88,8 +102,12 @@ export function McpTokensPage() {
   }, [reload])
   const restoreFocus = (event: Event) => {
     event.preventDefault()
-    const target = opener.current?.isConnected && !opener.current.disabled ? opener.current : refresh.current
+    const source = opener.current
+    const edit = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-edit-token]'))
+      .find(button => button.dataset.editToken === activeId.current && !button.disabled)
+    const target = source?.isConnected && !source.disabled && source.getClientRects().length ? source : edit ?? refresh.current
     target?.focus()
+    activeId.current = undefined
   }
   const snapshot = records.status === 'success' && !locked ? records.data : null
   const data = snapshot?.data ?? null
@@ -99,6 +117,7 @@ export function McpTokensPage() {
   async function openFresh(button: HTMLButtonElement, token?: McpCredential, focus?: string) {
     if (!data || request.current || dialog) return
     opener.current = button
+    activeId.current = token?.id
     const controller = new AbortController()
     request.current = controller
     setBusy(true)
@@ -119,9 +138,12 @@ export function McpTokensPage() {
     }
   }
 
+  const matches = snapshot?.list.tokens.filter(row =>
+    [row.actor.name, row.id, row.actor.id].some(v => v.toLowerCase().includes(filter.trim().toLowerCase()))) ?? []
+
   return (
-    <div className="min-w-0 space-y-5 text-[13px]">
-      <PageHeader title={t('mcpTokens.title')} description={t('mcpTokens.intro')} actions={(
+    <div className="mcp-token-page min-w-0 space-y-5 text-[13px]">
+      <PageHeader title={t('mcpTokens.title')} fullWidthDescription description={t('mcpTokens.intro')} actions={(
         <>
           <Button ref={refresh} aria-disabled={loading} aria-busy={loading} onClick={() => {
             if (loading) return
@@ -149,31 +171,40 @@ export function McpTokensPage() {
           !data.catalog.completion_enabled && <Alert>{label('disabled')}</Alert>}
         {data && !data.catalog.actors.length && <Alert>{t('mcpTokens.noActors')}</Alert>}
         <section className="space-y-3" aria-labelledby="mcp-token-list-heading">
+          <p className="text-muted-foreground">{t('mcpTokens.matrix.note')}</p>
           <h2 id="mcp-token-list-heading" className="font-sans text-sm font-semibold">{t('mcpTokens.list')}</h2>
-          <input className="w-full max-w-md rounded-md border p-2" type="search"
+          <input className="min-h-11 w-full max-w-md rounded-md border border-input bg-background px-3" type="search"
             aria-label={copy('筛选凭据','Filter credentials')} placeholder={copy('姓名或公开 ID','Name or public ID')}
             value={filter} onChange={e => setFilter(e.target.value)} />
-          {snapshot.list.tokens.length ? <ul className="divide-y divide-border rounded-md border border-border bg-card">
-            {snapshot.list.tokens.filter(row => [row.actor.name,row.id,row.actor.id].some(v => v.toLowerCase().includes(filter.trim().toLowerCase()))).map(token => {
+          {snapshot.list.tokens.length && !matches.length ? <p role="status">{t('mcpTokens.matrix.noneFound')}</p> :
+            snapshot.list.tokens.length ? <ul className="divide-y divide-border rounded-md border border-border bg-card">
+            {matches.map(token => {
               const reason = data && editBlock(data, token)
+              const subject = data && actorFor(data, token.actor.id)
               const edit = data && !reason ? (button: HTMLButtonElement) => {
                 opener.current = button
+                activeId.current = token.id
                 show({ kind: 'edit', data, token })
               } : null
               return <li key={token.id} className="flex flex-wrap items-start gap-3 p-4 [overflow-wrap:anywhere]">
-                <div className="min-w-0 flex-1 basis-64">
+                <div className="min-w-0 flex-1 basis-64 space-y-1">
+                  {subject && <p className="text-xs text-muted-foreground">
+                    {t(subject.kind === 'human' ? 'mcpTokens.humanGroup' : 'mcpTokens.agentGroup')}
+                  </p>}
                   <TokenDetails credential={token} avatar={actorInfo(token.actor.id).avatar} />
                   {reason && reason !== token.write_block && reason !== token.status && <p>{label(reason)}</p>}
                   <History token={token} />
-                  <Scope data={data} token={token} locate={edit && !busy ? (id, button) => openFresh(button, token, id) : undefined} />
                 </div>
-                {edit && <Button disabled={busy} aria-label={t('mcpTokens.editLabel', { actor: token.actor.name, id: token.id })}
+                {edit && <Button data-edit-token={token.id} disabled={busy} aria-label={t('mcpTokens.editLabel', { actor: token.actor.name, id: token.id })}
                   onClick={e => edit(e.currentTarget)}>{t('mcpTokens.edit')}</Button>}
                 {token.status !== 'revoked' && <Button disabled={busy} variant="ghost" className="text-destructive"
                   aria-label={t('mcpTokens.revokeLabel', { actor: token.actor.name, id: token.id })}
                   onClick={e => { opener.current = e.currentTarget; show({ kind: 'revoke', token, data }) }}>
                   {t('mcpTokens.revoke')}
                 </Button>}
+                <div className="min-w-0 basis-full">
+                  <Scope data={data} token={token} locate={edit ? (id, button) => openFresh(button, token, id) : undefined} />
+                </div>
               </li>
             })}
           </ul> : <EmptyState title={t('mcpTokens.emptyList')} description={t('mcpTokens.emptyListHelp')} />}
