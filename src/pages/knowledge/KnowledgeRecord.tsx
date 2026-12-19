@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { BookOpen, Check, Folder, GitCompareArrows, History, X } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { confirmRevision, getKnowledge, getRevisionSnapshot, rejectRevision, type FactClassification, type KnowledgeKind, type RevisionSnapshot } from '@/api/knowledge'
@@ -12,7 +12,10 @@ import { Button } from '@/components/ui/button'
 import { useAsync } from '@/hooks/useAsync'
 import type { MessageKey } from '@/i18n'
 import { useT } from '@/i18n/context'
+import { buildCaseReturnState } from '@/lib/cases/returnLocation'
+import { CaseContextSlot } from './CaseContextSlot'
 import { habitBreadcrumbName } from './habitDisplayName'
+import { useKnowledgeCaseContext } from './useKnowledgeCaseContext'
 import { AuditEvent, Disclosure, KnowledgeError, KnowledgeLoading, RecordChanges, RecordLabels, RecordSection, RecordText, SourceDetails, TimeStamp } from './KnowledgeUI'
 import { ResourceExploration } from './ResourceExploration'
 import { RevisionComparison, SnapshotBody, SnapshotVersion } from './RevisionReader'
@@ -25,6 +28,7 @@ const factStatuses = { current: 'current_confirmed', pending: 'current_pending',
 
 export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string }) {
   const t = useT()
+  const { pathname, search } = useLocation()
   const [params] = useSearchParams()
   const review = params.get('review')
   const evidence = kind === 'fact' ? params.get('evidence') : null
@@ -64,6 +68,11 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
     snapshot.data.compared === allowComparison ? snapshot.data : null
   const live = shown?.revision
   const archived = Boolean(live?.archived_at || data?.detail.archived_at)
+  const parentUnauthorized = query.status === 'error' && (query.error.status === 401 || query.error.status === 403)
+  const caseContext = useKnowledgeCaseContext(kind, id, { archived, parentUnauthorized })
+  const showCaseContext = query.status === 'success' && query.data.detail.id === id &&
+    !redirectToPending && caseContext.targetKey === `${kind}:${id}`
+  const caseReturnState = buildCaseReturnState(pathname, search, label || typeLabel)
   const livePending = live ? live.pending_revision_id : pending
   const liveCurrent = live ? live.current_revision_id : current
   const currentChanged = pin === null && !history && live && selected !== liveCurrent
@@ -177,6 +186,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
             <ViewLinks current={pin !== null && liveCurrent ? currentLink : undefined} pending={livePending && livePending !== selected && !archived ? revisionLink(livePending) : undefined} />
           </ReadingPage>
         ))}
+        {showCaseContext && <CaseContextSlot context={caseContext} returnState={caseReturnState} />}
       </div>
     </>
   )
