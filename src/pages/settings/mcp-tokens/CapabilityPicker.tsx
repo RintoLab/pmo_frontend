@@ -24,13 +24,13 @@ export function History({ token }: { token: McpCredential }) {
 }
 
 function ScopeDetails({ cells, editing }: { cells: Row[]; editing: boolean }) {
-  const { copy, label, action } = useCopy()
+  const { copy, label, operationLabel, action } = useCopy()
   const t = useT()
   const ordinary = cells.filter(row => !row.partial)
   return <div className="text-xs leading-relaxed">
     {cells.filter(row => row.partial).map(row => (
       <div key={row.id} className="mb-2 rounded bg-muted px-3 py-2">
-        <strong>{label(row.operation)} · {row.removed.length ? t('mcpTokens.matrix.removing') :
+        <strong>{operationLabel(row.resource, row.operation)} · {row.removed.length ? t('mcpTokens.matrix.removing') :
           editing ? t('mcpTokens.matrix.gap', { count: row.missing.length }) : t('mcpTokens.matrix.partial')}</strong>
         <p>{copy('原有：','Held: ')}{row.original.map(action).join(' · ')}</p>
         <p>{copy('缺少：','Missing: ')}{row.missing.map(action).join(' · ')}</p>
@@ -39,21 +39,21 @@ function ScopeDetails({ cells, editing }: { cells: Row[]; editing: boolean }) {
     {editing && ordinary.length > 0 ? (
       <details>
         <summary>{t('mcpTokens.matrix.scope')}<span className="sr-only"> · {label(ordinary[0].resource)}</span></summary>
-        {ordinary.map(row => <p key={row.id} className="mb-1"><strong>{label(row.operation)}</strong> · {row.capability_keys.map(action).join(' · ')}</p>)}
+        {ordinary.map(row => <p key={row.id} className="mb-1"><strong>{operationLabel(row.resource, row.operation)}</strong> · {row.capability_keys.map(action).join(' · ')}</p>)}
       </details>
     ) : ordinary.filter(row => row.current.length).map(row => (
-      <p key={row.id} className="mb-1"><strong>{label(row.operation)}</strong> · {row.current.map(action).join(' · ')}</p>
+      <p key={row.id} className="mb-1"><strong>{operationLabel(row.resource, row.operation)}</strong> · {row.current.map(action).join(' · ')}</p>
     ))}
   </div>
 }
 
 // Confirmation is a complete diff, not another editable or search-limited grid.
 function ReviewScope({ rows }: { rows: Row[] }) {
-  const { copy, label, action } = useCopy()
+  const { copy, label, operationLabel, action } = useCopy()
   const t = useT()
   const diff = rows.filter(row => row.added.length || row.removed.length)
   const kept = rows.filter(row => row.current.length && !row.added.length && !row.removed.length)
-  const name = (row: Row) => `${label(row.resource)} · ${label(row.operation)}`
+  const name = (row: Row) => `${label(row.resource)} · ${operationLabel(row.resource, row.operation)}`
   return <>
     {diff.map(row => (
       <div key={row.id} className="space-y-1 border-t border-border py-2">
@@ -73,7 +73,7 @@ function ReviewScope({ rows }: { rows: Row[] }) {
 export function CapabilityPicker({ value, editor, review = false }: {
   value: Projection; editor?: Editor; review?: boolean
 }) {
-  const { copy, label, action, actionName } = useCopy()
+  const { copy, label, operationLabel, action, actionName } = useCopy()
   const t = useT()
   const query = editor?.search.trim().toLowerCase()
   const target = useRef<HTMLButtonElement>(null)
@@ -92,7 +92,7 @@ export function CapabilityPicker({ value, editor, review = false }: {
 
   const rows = resources.flatMap(resource => {
     const cells = value.rows.filter(row => row.resource === resource)
-    if (query && ![resource, label(resource), ...cells.flatMap(c => [label(c.operation), ...c.capability_keys.map(actionName)])]
+    if (query && ![resource, label(resource), ...cells.flatMap(c => [operationLabel(resource, c.operation), ...c.capability_keys.map(actionName)])]
       .some(text => text.toLowerCase().includes(query))) return []
     const controls = operations.map(op => {
       const row = cells.find(c => c.operation === op)
@@ -110,7 +110,9 @@ export function CapabilityPicker({ value, editor, review = false }: {
         ref: editor.focus === row.id ? target : undefined,
       }
     })
-    return [{ id: resource, name: label(resource), controls, detail: <ScopeDetails cells={cells} editing={!!editor} /> }]
+    return [{ id: resource, name: label(resource), controls,
+      cellLabels: resource === 'case' ? operations.map(op => operationLabel(resource, op)) : undefined,
+      detail: <ScopeDetails cells={cells} editing={!!editor} /> }]
   })
   return <div className="mt-3 min-w-0 space-y-3 [overflow-wrap:anywhere]">
     {editor && <>

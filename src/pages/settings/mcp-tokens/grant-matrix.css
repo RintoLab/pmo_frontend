@@ -91,6 +91,7 @@
 .grant-row + .grant-row { border-top: 1px solid var(--border); }
 .grant-row:focus-within { box-shadow: inset 3px 0 var(--accent); }
 .grant-column { display: none; }
+.grant-column[data-explicit='true'] { display: block; font-size: 12px; }
 .grant-cell { display: grid; justify-items: center; align-items: center; }
 .grant-partial { font-size: 12px; line-height: 16px; font-weight: 600; }
 @media (min-width: 621px) {

@@ -34,7 +34,7 @@ function Scope({ data, token, locate }: {
 }) {
   const [open, setOpen] = useState(false)
   const t = useT()
-  const { copy, label } = useCopy()
+  const { copy, label, operationLabel } = useCopy()
   const value = data && project(token.capability_keys, token.capability_keys, data.cells)
   if (!value) return <p className="text-muted-foreground">{t('mcpTokens.matrix.noScope')}</p>
   if (!token.capability_keys.length) return token.retired_capability_keys.length || token.unknown_capability_keys.length
@@ -42,8 +42,8 @@ function Scope({ data, token, locate }: {
   return <div>
     {locate && value.rows.filter(cell => cell.partial).map(cell => (
       <div key={cell.id} className="flex flex-wrap items-center gap-x-2">
-        <span>{label(cell.resource)} · {label(cell.operation)} · {t('mcpTokens.matrix.gap', { count: cell.missing.length })}</span>
-        <Button variant="ghost" className="text-primary" aria-label={`${t('mcpTokens.matrix.diff')} · ${label(cell.resource)} · ${label(cell.operation)} · ${token.id}`}
+        <span>{label(cell.resource)} · {operationLabel(cell.resource, cell.operation)} · {t('mcpTokens.matrix.gap', { count: cell.missing.length })}</span>
+        <Button variant="ghost" className="text-primary" aria-label={`${t('mcpTokens.matrix.diff')} · ${label(cell.resource)} · ${operationLabel(cell.resource, cell.operation)} · ${token.id}`}
           onClick={e => locate(cell.id, e.currentTarget)}>{t('mcpTokens.matrix.diff')}</Button>
       </div>
     ))}

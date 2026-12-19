@@ -52,6 +52,15 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     assert.equal(await dialog.locator('.grant-cell').count(), 52)
     assert.equal(await read.getAttribute('aria-checked'), 'true')
     assert.match(await read.evaluate(el => document.getElementById(el.getAttribute('aria-describedby')).textContent), /部分|subset/)
+    const cases = dialog.locator('.grant-row').filter({ has: page.getByRole('heading', { name: zh ? '案例' : 'Cases', exact: true }) })
+    assert.equal(await cases.getByRole('switch').count(), 3)
+    for (const op of ['read', 'write', 'bind_label']) {
+      assert.equal(await cases.getByRole('switch', { name: (zh ? '案例' : 'Cases') + ' · ' + op, exact: true }).count(), 1)
+      assert.ok(await cases.locator('.grant-grid').getByText(op, { exact: true }).isVisible())
+    }
+    await search.fill('bind_label')
+    assert.equal(await switches.count(), 3)
+    await search.fill('')
     for (let i = 0; i < 34; i++) {
       const cell = switches.nth(i)
       const original = await cell.getAttribute('aria-checked')
@@ -98,6 +107,11 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     await search.fill('')
     for (const width of [667, ...Array.from({ length: 21 }, (_, i) => 640 - i), 390, 320]) {
       await page.setViewportSize({ width, height: width === 667 ? 375 : 800 })
+      assert.equal(await cases.locator('.grant-column:visible').count(), width <= 620 ? 4 : 3)
+      if ([621, 390].includes(width)) {
+        await cases.scrollIntoViewIfNeeded()
+        await shot(locale + '-cases-' + width)
+      }
       await read.focus()
       await read.evaluate(el => el.scrollIntoView({ block: 'nearest' }))
       await inspect(dialog, locale + ' edit ' + width)

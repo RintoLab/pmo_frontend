@@ -66,6 +66,7 @@ interface MatrixRow {
   name: string
   /** One slot per column in display order; null is unavailable, not unchecked. */
   controls: readonly (GrantControl | string | null)[]
+  cellLabels?: readonly string[]
   detail?: ReactNode
 }
 
@@ -87,10 +88,11 @@ export function GrantMatrix({ columns, rows }: {
             <h4 className="font-sans text-[13px] font-semibold">{row.name}</h4>
             {columns.map((name, index) => {
               const control = row.controls[index]
-              const label = `${row.name} · ${name}`
+              const cellName = row.cellLabels?.[index] ?? name
+              const label = `${row.name} · ${cellName}`
               return (
                 <div key={name} className="grant-cell">
-                  <span aria-hidden="true" className="grant-column">{name}</span>
+                  <span aria-hidden="true" className="grant-column" data-explicit={Boolean(row.cellLabels && control !== null)}>{cellName}</span>
                   {typeof control === 'string' ? (
                     <span className="text-xs"><span className="sr-only">{label} · </span>{control}</span>
                   ) : control ? <GrantSwitch label={label} control={control} /> : (
