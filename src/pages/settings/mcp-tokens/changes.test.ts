@@ -3,13 +3,13 @@ import { ApiError } from '@/api/errors'
 import type { McpCredential, McpTokenCatalog, McpTokenChange } from '@/api/mcpTokens'
 import { execute, preview, type Outcome, type Review } from './changes'
 import { approved, isAction, knownKeys, protocolName, retired } from './permissions'
-import { snapshot, validateCatalog, type Snapshot } from './snapshot'
+import { editBlock, snapshot, validateCatalog, type Snapshot } from './snapshot'
 
 function fixtures() {
   const actor = { id: 'agent', name: 'Twin', kind: 'agent' as const }
   const human = { ...actor, id: 'human', kind: 'human' as const }
   const catalog: McpTokenCatalog = {
-    catalog_version: 'v', mapping_version: 'r8.1', completion_enabled: true,
+    catalog_version: 'v', mapping_version: 'r8.2', completion_enabled: true,
     actors: [actor, human], tools: [], prompts: [], resources: [], resource_templates: [],
     cells: approved.map(cell => ({ ...cell, capability_keys: [...cell.capability_keys] })),
   }
@@ -72,7 +72,25 @@ it('rejects changed cell identity, duplicates, family and protocol mismatches', 
     (c: McpTokenCatalog) => { c.tools.push(c.tools[0]) },
     (c: McpTokenCatalog) => { c.tools[0].name = 'wrong' },
     (c: McpTokenCatalog) => { c.prompts[0].kind = 'tool' },
-    (c: McpTokenCatalog) => { c.mapping_version = 'r8.2' },
+    (c: McpTokenCatalog) => { c.mapping_version = 'r8.1' },
+    (c: McpTokenCatalog) => {
+      c.tools.push({ key: 'tool:reference-resolve', kind: 'tool', name: 'reference-resolve', description: '', aliases: [] })
+    },
+    (c: McpTokenCatalog) => {
+      c.tools.find(t => t.key === 'tool:link-convert')!.aliases = ['reference-resolve']
+    },
+    (c: McpTokenCatalog) => {
+      const refCell = c.cells.find(cell => cell.resource === 'reference')!
+      refCell.operation = 'read'
+    },
+    (c: McpTokenCatalog) => {
+      // Published tool:link-convert without its reference/special cell must be rejected.
+      c.cells = c.cells.filter(cell => cell.resource !== 'reference')
+    },
+    (c: McpTokenCatalog) => {
+      // Unpublished tool:link-convert with a lingering reference/special cell must be rejected.
+      c.tools = c.tools.filter(t => t.key !== 'tool:link-convert')
+    },
   ]) {
     const catalog = structuredClone(data.catalog)
     breakIt(catalog)
@@ -80,6 +98,114 @@ it('rejects changed cell identity, duplicates, family and protocol mismatches', 
   }
   expect(snapshot(data.catalog, { ...data.list, complete: false })).toBeNull()
   expect(snapshot(data.catalog, { ...data.list, catalog_version: 'stale' })).toBeNull()
+})
+
+it('accepts non-conflicting aliases, accepts unpublished link-convert subset, and restores projection on republication', () => {
+  const { data } = fixtures()
+
+  // Non-conflicting, non-retired aliases are tolerated by validateCatalog (empty aliases is a backend publication contract).
+  const withAlias = structuredClone(data.catalog)
+  withAlias.tools.find(t => t.key === 'tool:link-convert')!.aliases = ['custom-legacy-note']
+  expect(validateCatalog(withAlias)?.cells).toHaveLength(31)
+
+  // Emergency unpublish: remove tool:link-convert from both tools and cells -> valid 30-cell subset.
+  const unpublished = structuredClone(data.catalog)
+  unpublished.catalog_version = 'v-unpublished'
+  unpublished.tools = unpublished.tools.filter(t => t.key !== 'tool:link-convert')
+  unpublished.cells = unpublished.cells.filter(cell => cell.resource !== 'reference')
+  const validated = validateCatalog(unpublished)
+  expect(validated).not.toBeNull()
+  expect(validated!.cells).toHaveLength(30)
+  expect(validated!.directory.has('tool:link-convert')).toBe(false)
+  expect(validated!.cells.some(c => c.resource === 'reference')).toBe(false)
+
+  const baseToken = data.list.tokens[0]
+  const projectedUnknown: McpCredential = {
+    ...baseToken, id: 'held-new', capability_keys: ['tool:document-show'],
+    unknown_capability_keys: ['tool:link-convert'], write_block: 'unknown_key',
+  }
+  const defensiveUnprojected: McpCredential = {
+    ...baseToken, id: 'defensive-new', capability_keys: ['tool:document-show', 'tool:link-convert'],
+    unknown_capability_keys: [], write_block: null,
+  }
+  const healthy: McpCredential = {
+    ...baseToken, id: 'healthy', capability_keys: ['tool:document-show'],
+    unknown_capability_keys: [], write_block: null,
+  }
+  const suspended = snapshot(unpublished, {
+    tokens: [projectedUnknown, defensiveUnprojected, healthy],
+    catalog_version: 'v-unpublished', complete: true,
+  })!
+  expect(suspended).not.toBeNull()
+  expect(suspended.byId.has('held-new')).toBe(true)
+  expect(editBlock(suspended, projectedUnknown)).toBe('unknown_key')
+  expect(editBlock(suspended, defensiveUnprojected)).toBe('unknown_key')
+  expect(editBlock(suspended, healthy)).toBeNull()
+  const suspendedPreview = preview(suspended)
+  expect(suspendedPreview.changes.map(c => c.token.id)).toEqual(['healthy'])
+  expect(suspendedPreview.skipped).toEqual([
+    { token: projectedUnknown, reason: 'unknown_key' },
+    { token: defensiveUnprojected, reason: 'unknown_key' },
+  ])
+
+  // Republishing with a fresh generation restores 31 cells and normal editability.
+  const republished = structuredClone(data.catalog)
+  republished.catalog_version = 'v-republished'
+  const restoredToken: McpCredential = {
+    ...baseToken, id: 'held-new', capability_keys: ['tool:document-show', 'tool:link-convert'],
+    unknown_capability_keys: [], write_block: null,
+  }
+  const restored = snapshot(republished, {
+    tokens: [restoredToken], catalog_version: 'v-republished', complete: true,
+  })!
+  expect(restored.cells).toHaveLength(31)
+  expect(editBlock(restored, restoredToken)).toBeNull()
+})
+
+it('handles retired tool:reference-resolve combinations without blocking edits or auto-granting link-convert', async () => {
+  const { data } = fixtures()
+  const refRetired = 'tool:reference-resolve'
+  const make = (id: string, capability_keys: string[], retired_capability_keys: string[]): McpCredential => ({
+    ...data.list.tokens[0], id, capability_keys, retired_capability_keys,
+    unknown_capability_keys: [], write_block: null,
+  })
+  const tokens: McpCredential[] = [
+    make('only-r', [], [refRetired]),
+    make('x-plus-r', ['tool:document-bind_label'], [refRetired]),
+    make('x-r-n', ['tool:document-bind_label', 'tool:link-convert'], [refRetired]),
+    make('only-n', ['tool:link-convert'], []),
+    make('mixed-all', ['tool:document-bind_label'], [...retired]),
+    make('unknown-retired', [], ['tool:not-in-retired-list']),
+  ]
+  const snap = snapshot(data.catalog, { tokens, catalog_version: data.catalog.catalog_version, complete: true })!
+  for (const id of ['only-r', 'x-plus-r', 'x-r-n', 'only-n', 'mixed-all']) {
+    expect(editBlock(snap, snap.byId.get(id)!)).toBeNull()
+  }
+  expect(editBlock(snap, snap.byId.get('unknown-retired')!)).toBe('unknown_key')
+
+  const plan = preview(snap)
+  expect(plan.changes.map(c => c.token.id)).toEqual(['x-plus-r', 'x-r-n', 'mixed-all'])
+  expect(plan.changes.find(c => c.token.id === 'x-plus-r')!.target).toEqual(['tool:document-bind_label', 'tool:document-unbind_label'])
+  expect(plan.changes.find(c => c.token.id === 'mixed-all')!.target).toEqual(['tool:document-bind_label', 'tool:document-unbind_label'])
+  expect(plan.changes.find(c => c.token.id === 'x-r-n')!.target).toEqual(['tool:document-bind_label', 'tool:link-convert', 'tool:document-unbind_label'])
+  for (const change of plan.changes) {
+    expect(change.target).not.toContain(refRetired)
+  }
+
+  const live = structuredClone(snap)
+  const outcomes = new Map<string, Outcome>()
+  const patch = vi.fn(async (id: string, change: McpTokenChange) => {
+    const target = live.byId.get(id)!
+    target.capability_keys = [...change.capability_keys]
+    target.grant_revision = String(BigInt(target.grant_revision) + 1n)
+    target.baseline = 'next-' + id
+    return structuredClone(target)
+  })
+  await execute({ data: snap, mode: 'batch', ...plan }, new AbortController().signal, () => false,
+    (id, state) => outcomes.set(id, state), { read: vi.fn(async () => live), patch })
+  expect([...outcomes.values()].map(o => o.state)).toEqual(['verified', 'verified', 'verified'])
+  expect(live.byId.get('x-plus-r')!.retired_capability_keys).toEqual([refRetired])
+  expect(live.byId.get('mixed-all')!.retired_capability_keys).toEqual([...retired])
 })
 
 it('keeps history out of all targets, scopes by public ID and checks each new revision', async () => {

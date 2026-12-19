@@ -168,17 +168,30 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
     assert.equal(writes.length,2)
     await press('Escape')
 
-    // A detail-only grant is not the content dependency of reference resolution.
-    const reference = zh ? '引用解析 · 读' : 'Reference resolution · Read'
-    const dependencies = zh ? /文档和块另需取正文.*提案差异或快照.*批注及回复.*地址权限不能替代.*不支持需求或草稿本/ :
-      /Documents and blocks require the content tool.*diff or snapshot.*annotations and replies.*URI grants cannot replace.*Requirements and draft books are not supported/
+    // Pure link conversion is an independent special action with no target read prerequisites.
+    const reference = zh ? '链接转换 · 特殊操作' : 'Link conversion · Special actions'
+    const conversionCopy = zh
+      ? /六类内部 URI 与稳定网页链接格式互转.*草稿本.*需求.*文档.*块.*批注.*提案.*不读标题.*不核验存在或归属.*目标读写权限/
+      : /Convert internal URIs and stable web links across six types.*draft books.*requirements.*documents.*blocks.*annotations.*proposals.*without reading titles.*checking existence or ownership.*target read\/write access/
+    const obsolete = zh
+      ? /不支持需求或草稿本|地址权限不能替代|文档和块另需取正文/
+      : /Requirements and draft books are not supported|URI grants cannot replace|Documents and blocks require the content tool/
+    const retiredLabel = zh ? /原文档标签查询已移除：单篇绑定/ : /Retired document label queries: Direct labels/
+    const retiredReference = zh
+      ? /原引用解析已退役（tool:reference-resolve），不能授予链接转换/
+      : /Retired reference resolution \(tool:reference-resolve\); does not grant link conversion/
     const sample = reset()[0]
-    sample.capability_keys = ['tool:document-show','tool:reference-resolve']
+    sample.capability_keys = ['tool:document-show','tool:link-convert']
+    sample.retired_capability_keys = ['tool:document-list_labels','tool:reference-resolve']
     await open()
     await batch.click()
     const section = dialog.locator('section').filter({hasText:sample.id})
     await section.locator('summary').click()
-    assert.match(await section.innerText(),dependencies)
+    const sectionText = await section.innerText()
+    assert.match(sectionText,conversionCopy)
+    assert.doesNotMatch(sectionText,obsolete)
+    assert.match(sectionText,retiredLabel)
+    assert.match(sectionText,retiredReference)
     await press('Escape')
     await page.setViewportSize({width:667,height:375})
     const issue = zh ? '签发 Token' : 'Issue token'
@@ -186,7 +199,9 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
     await dialog.getByRole('radio').first().click()
     await dialog.getByRole('switch',{name:reference,exact:true}).click()
     await button(issue).click()
-    assert.match(await dialog.innerText(),dependencies)
+    const issueText = await dialog.innerText()
+    assert.match(issueText,conversionCopy)
+    assert.doesNotMatch(issueText,obsolete)
     assert.equal(await body.locator('h4').count(),1)
     await press('Escape')
     for (const cell of (await dialog.getByRole('switch').all()).slice(0,7)) await cell.click()
