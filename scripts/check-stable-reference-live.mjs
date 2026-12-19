@@ -238,7 +238,7 @@ try {
     await refused(401)
     await page.unroute('**/config.json')
   }
-  await api(`/documents/${doc.id}/revisions`, { base_revision_id: latest_revision.id, block_ops: [{ op: 'delete', block_id: block }] })
+  await rawApi('PUT', `/documents/${doc.id}/content`, { base_revision_id: latest_revision.id, block_ops: [{ op: 'delete', block_id: block }] })
   await refused(404)
   // Pure link conversion still returns the exact 4-field pair after block deletion.
   assert.deepEqual(await convertViaMcp(converterToken, `rinto://block/${block}`), convertedByType.get('block'))
