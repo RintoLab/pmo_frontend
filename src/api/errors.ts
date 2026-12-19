@@ -51,6 +51,15 @@ const ERROR_CODE_MESSAGE_KEYS: Record<string, MessageKey> = {
   decomposition_in_flight: 'error.code.decomposition_in_flight',
   no_chunks: 'error.code.no_chunks',
   task_before_chunk: 'error.code.task_before_chunk',
+  bad_request: 'error.code.bad_request',
+  case_seq_conflict: 'error.code.case_seq_conflict',
+  case_delete_contended: 'error.code.case_delete_contended',
+  case_link_conflict: 'error.code.case_link_conflict',
+  request_id_conflict: 'error.code.request_id_conflict',
+  case_payload_too_large: 'error.code.case_payload_too_large',
+  case_self_link: 'error.code.case_self_link',
+  knowledge_archived_read_only: 'error.code.knowledge_archived_read_only',
+  case_result_too_large: 'error.code.case_result_too_large',
 }
 
 function t(key: MessageKey, params?: Record<string, string | number>): string {
@@ -130,11 +139,42 @@ const FIELD_LABEL_KEYS: Record<string, MessageKey> = {
   label: 'error.field.label',
   icon: 'error.field.icon',
   prompt: 'error.field.prompt',
+  conditions: 'error.field.conditions',
+  options: 'error.field.options',
+  decision: 'error.field.decision',
+  rationale: 'error.field.rationale',
+  decided_by: 'error.field.decided_by',
+  sources: 'error.field.sources',
+  correction_note: 'error.field.correction_note',
+  expected_seq: 'error.field.expected_seq',
+  request_id: 'error.field.request_id',
+  q: 'error.field.q',
+  cursor: 'error.field.cursor',
+  fields: 'error.field.fields',
+  mode: 'error.field.mode',
+  people: 'error.field.people',
+  basis: 'error.field.basis',
+  source_index: 'error.field.source_index',
+  note: 'error.field.note',
+  locator: 'error.field.locator',
+  version: 'error.field.version',
 }
 
 function fieldLabel(field: string): string {
-  const key = FIELD_LABEL_KEYS[field]
-  return key ? t(key) : field
+  const direct = FIELD_LABEL_KEYS[field]
+  if (direct) return t(direct)
+  if (!field.includes('.')) return field
+  const segments = field.split('.')
+  return segments
+    .map((segment, index) => {
+      if (/^\d+$/.test(segment)) return `#${Number(segment) + 1}`
+      if (segment === 'label' && segments[index - 2] === 'people') {
+        return t('error.field.decider_label')
+      }
+      const key = FIELD_LABEL_KEYS[segment]
+      return key ? t(key) : segment
+    })
+    .join(' / ')
 }
 
 export function mapErrorCode(code: string | undefined, fallback: string): string {
