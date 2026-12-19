@@ -8,7 +8,7 @@ const credential = { id: '01a27d9a-b39e-7b80-9051-b9fe68c53e37',
   baseline: 'b', grant_revision: '1', retired_capability_keys: [], unknown_capability_keys: [], write_block: null, actor, status: 'active', issued_at: '2026-12-03T00:00:00Z', revoked_at: null, capability_keys: [] }
 const input = { actor_id: actor.id, capability_keys: [], catalog_version: 'v' }
 const patch = { ...input, intent: 'replace' as const, grant_revision: '1', baseline: 'b' }
-const meta = { mapping_version: 'r8.1', catalog_version: 'v', completion_enabled: false, cells: [] }
+const meta = { mapping_version: 'r8.2', catalog_version: 'v', completion_enabled: false, cells: [] }
 const json = (value: unknown, status = 200) => Response.json(value, { status })
 function serve(response: Response) {
   const fetcher = vi.fn().mockResolvedValueOnce(response)

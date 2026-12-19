@@ -69,6 +69,24 @@ const actions: Record<Action, [string, string]> = {
   'tool:skill-bind_label': ['绑定技能标签', 'Bind skill labels'],
   'tool:skill-unbind_label': ['解绑技能标签', 'Unbind skill labels'],
   'tool:skill-export': ['导出完整技能文件', 'Export full skill files'],
+  'tool:case-list': ['列举和筛选案例摘要', 'List and filter case summaries'],
+  'tool:case-search': ['按关键词检索案例摘要（不含来源私聊）', 'Search case summaries by literal keyword (excluding sources)'],
+  'tool:case-show': ['案例详情、历次勘误痕迹与直接标签页', 'Case details, edit history, and direct label pages'],
+  'resource_template:rinto://case/{id}': ['案例地址：详情与前 20 个直接标签 ID（不含详情工具分页）', 'Case URI: details and first 20 direct label IDs (does not grant case-show)'],
+  'tool:case-context': ['按知识读取相关案例摘要（需对应知识读权；短文本可能已是完整结论，不含案例详情权）', 'Read related case summaries for a fact or habit (requires matching knowledge read; short summaries may already state the full decision; does not grant case-show)'],
+  'tool:case-links': ['反查案例关联边元数据（需案例与目标读权，不返回对端正文）', 'List case link metadata (requires case and target read; no peer body)'],
+  'tool:case-register': ['登记新案例（不含初始关联或标签）', 'Register a new case (without initial links or labels)'],
+  'tool:case-update': ['原地勘误任意案例并留痕（不限原登记人，不含待删操作）', 'Correct any case in place with edit trace (not limited to creator; no pending-delete changes)'],
+  'tool:case-void': ['将任意案例标为待删除（不限原登记人，不触发删除）', 'Mark any case as pending delete (not limited to creator; does not delete)'],
+  'tool:case-unvoid': ['取消任意案例的待删除标记（不限原标记者，不含删除权）', 'Clear pending-delete mark on any case (not limited to original marker; no delete permission)'],
+  'tool:case-link_fact': ['建立案例与事实关联（需事实读权）', 'Link a case to a fact (requires fact read)'],
+  'tool:case-unlink_fact': ['解除案例与事实关联（需事实读权）', 'Unlink a case from a fact (requires fact read)'],
+  'tool:case-link_habit': ['建立案例与习惯关联（需习惯读权）', 'Link a case to a habit (requires habit read)'],
+  'tool:case-unlink_habit': ['解除案例与习惯关联（需习惯读权）', 'Unlink a case from a habit (requires habit read)'],
+  'tool:case-link_case': ['建立案例间补充或替代关联（需案例读权）', 'Link one case to another as supplements or replaces (requires case read)'],
+  'tool:case-unlink_case': ['解除案例间关联（需案例读权）', 'Unlink two cases (requires case read)'],
+  'tool:case-bind_label': ['绑定案例标签（不授目录读权）', 'Bind case labels (does not grant label directory read)'],
+  'tool:case-unbind_label': ['解绑案例标签（不授目录读权）', 'Unbind case labels (does not grant label directory read)'],
   'tool:label-list': ['全局标签目录（含未绑定选项）', 'Global label directory including unused options'],
   'tool:property-list': ['属性定义、版本、选项与顺序', 'Definitions, versions, options and order'],
   'tool:property-write': ['创建、改名、追加选项或调序（影响已有引用显示）', 'Create, rename, add or reorder options; affects existing references'],
@@ -87,6 +105,7 @@ const labels: Record<string, [string, string]> = {
   fact: ['事实', 'Facts'],
   habit: ['习惯', 'Habits'],
   skill: ['技能', 'Skills'],
+  case: ['案例', 'Cases'],
   label: ['标签', 'Labels'],
   property: ['属性', 'Properties'],
   attachment: ['附件', 'Attachments'],
@@ -125,11 +144,16 @@ export function useCopy() {
   const index = locale === 'zh-CN' ? 0 : 1
   const copy = (zh: string, en: string) => index ? en : zh
   const label = (key: string) => labels[key]?.[index] ?? key
+  const operationLabel = (resource: string, operation: string) => {
+    if (resource === 'case' && operation === 'bind') return 'bind_label'
+    if (resource === 'case' && (operation === 'read' || operation === 'write')) return operation
+    return label(operation)
+  }
   // Search the action itself, not the resources mentioned in its prerequisites.
   const actionName = (key: string) => isAction(key) ? actions[key][index] : key
   const action = (key: string) => key !== 'tool:reference-resolve' ? actionName(key) : actionName(key) + copy(
     '。文档和块另需取正文（仅详情不够），提案需读取提案差异或快照，批注需读取批注及回复。地址权限不能替代这些工具；不支持需求或草稿本。',
     '. Documents and blocks require the content tool, not just details. Proposals require the diff or snapshot tool; annotations require the annotations and replies tool. URI grants cannot replace these tools. Requirements and draft books are not supported.',
   )
-  return { copy, label, action, actionName }
+  return { copy, label, operationLabel, action, actionName }
 }

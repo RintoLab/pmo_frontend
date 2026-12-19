@@ -1,6 +1,6 @@
-// Independent allowlist for r8.1. Validate the server's cells before displaying
+// Independent allowlist for r8.2. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
-export const resources = ['document', 'annotation', 'requirement', 'draft_book', 'fact', 'habit', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const resources = ['document', 'annotation', 'requirement', 'draft_book', 'fact', 'habit', 'skill', 'case', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -35,6 +35,9 @@ export const approved = [
   { resource: 'skill', operation: 'write', capability_keys: ['tool:skill-create'] },
   { resource: 'skill', operation: 'bind', capability_keys: ['tool:skill-bind_label', 'tool:skill-unbind_label'] },
   { resource: 'skill', operation: 'special', capability_keys: ['tool:skill-export'] },
+  { resource: 'case', operation: 'read', capability_keys: ['tool:case-list', 'tool:case-search', 'tool:case-show', 'tool:case-context', 'tool:case-links', 'resource_template:rinto://case/{id}'] },
+  { resource: 'case', operation: 'write', capability_keys: ['tool:case-register', 'tool:case-update', 'tool:case-void', 'tool:case-unvoid', 'tool:case-link_fact', 'tool:case-unlink_fact', 'tool:case-link_habit', 'tool:case-unlink_habit', 'tool:case-link_case', 'tool:case-unlink_case'] },
+  { resource: 'case', operation: 'bind', capability_keys: ['tool:case-bind_label', 'tool:case-unbind_label'] },
   { resource: 'label', operation: 'read', capability_keys: ['tool:label-list'] },
   { resource: 'property', operation: 'read', capability_keys: ['tool:property-list'] },
   { resource: 'property', operation: 'write', capability_keys: ['tool:property-write'] },
@@ -66,6 +69,7 @@ const protocolNames: Partial<Record<Action, string>> = {
   'resource_template:rinto://fact/{id}': 'Fact',
   'resource_template:rinto://habit/{id}': 'Habit',
   'resource_template:rinto://skill/{id}': 'Skill',
+  'resource_template:rinto://case/{id}': 'Case',
   'prompt:prepare_skill': 'skill-prepare',
   'prompt:planning-estimate_requirement': 'requirement-estimate',
 }
@@ -124,9 +128,17 @@ export function project(base: readonly string[], target: readonly string[], cell
     }
   })
   const create = 'tool:requirement_create'
+  const caseWriteRow = rows.find(row => row.resource === 'case' && row.operation === 'write')
+  const caseWriteRisk = !caseWriteRow || !caseWriteRow.current.length
+    ? null
+    : caseWriteRow.added.length > 0
+      ? 'added'
+      : 'retained'
   return {
     rows, unclassified: base.filter(k => !knownKeys.has(k)),
     createRisk: !next.has(create) ? null : held.has(create) ? 'retained' : 'added',
+    caseWriteRisk,
+    caseContextRisk: next.has('tool:case-context'),
     changed: !sameKeys(base, target),
   }
 }

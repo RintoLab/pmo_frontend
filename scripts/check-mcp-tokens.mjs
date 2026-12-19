@@ -22,7 +22,7 @@ const path = '/api/v1/mcp-tokens'
 const actor = kind => ({ id: randomUUID(), name: 'Twin', kind })
 const agent = actor('agent'), owner = actor('human')
 const directory = {
-  actors: [owner, agent], cells: approved, catalog_version: 'v1', mapping_version: 'r8.1',
+  actors: [owner, agent], cells: approved, catalog_version: 'v1', mapping_version: 'r8.2',
   completion_enabled: true, tools: [], prompts: [], resources: [], resource_templates: [],
 }
 for (const { capability_keys } of approved) {
@@ -212,7 +212,7 @@ try {
   if (backend) {
     const catalog = await web('GET','/catalog')
     assert.equal((await web('GET','')).tokens.length, 0)
-    assert.ok(catalog.completion_enabled && catalog.mapping_version === 'r8.1')
+    assert.ok(catalog.completion_enabled && catalog.mapping_version === 'r8.2')
     const active = catalog.actors.find(a => a.kind === 'agent')
     assert.ok(active, 'Seed an eligible synthetic agent')
     // Exact legacy subsets are fixture inputs, not options on the new UI.
@@ -410,7 +410,7 @@ try {
     // Wait for its actual focus target even when screenshots are disabled.
     const read = toggle('文档 · 读')
     await read.and(dialog.locator(':focus')).waitFor({ state:'visible' })
-    assert.equal(await dialog.getByRole('switch').count(),31)
+    assert.equal(await dialog.getByRole('switch').count(),34)
     await shot('edit')
     await read.press('Space')
     await read.press('Enter')

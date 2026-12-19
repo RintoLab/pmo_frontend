@@ -1,25 +1,41 @@
 import { useState } from 'react'
+import { getCase } from '@/api/cases'
 import { getDocument } from '@/api/documents'
 import { ApiError } from '@/api/errors'
 import { boundLabels, invalidCatalogueResponse, labelCatalogue, setBound, type Label, type LabelTarget } from '@/api/labels'
 import { getRequirementById } from '@/api/requirements'
 import { useAsync } from '@/hooks/useAsync'
+import { invalidateCaseLabels } from '@/hooks/useCaseInvalidation'
 import { labelsChanged, useLabelRevision } from '@/hooks/useLabelRevision'
 import { isOpenRequirement } from '@/types/requirementLifecycle'
 
 type Phase = 'saving' | 'saved' | 'failed' | 'checking' | 'unknown' | 'unavailable'
 export type Change = { label: Label; selected: boolean; phase: Phase; verifyResource?: boolean; refreshDirectory?: boolean }
-type Access = 'editable' | 'readonly' | 'denied'
+export type LabelTargetAccess = 'editable' | 'readonly' | 'denied'
 
-async function access(target: LabelTarget, signal: AbortSignal): Promise<Access> {
-  if (target.kind === 'documents') {
-    const { data } = await getDocument(target.id, signal)
-    if (data?.id !== target.id) invalidCatalogueResponse()
-    return data.requirement_id === null && data.archived_at === null ? 'editable' : 'denied'
+export async function verifyLabelTargetAccess(target: LabelTarget, signal: AbortSignal): Promise<LabelTargetAccess> {
+  switch (target.kind) {
+    case 'documents': {
+      const { data } = await getDocument(target.id, signal)
+      if (data?.id !== target.id) invalidCatalogueResponse()
+      return data.requirement_id === null && data.archived_at === null ? 'editable' : 'denied'
+    }
+    case 'cases': {
+      const data = await getCase(target.id, signal)
+      if (data?.id !== target.id) invalidCatalogueResponse()
+      // Cases have no archived state and pending_delete does not freeze label edits.
+      return 'editable'
+    }
+    case 'requirements': {
+      const { data } = await getRequirementById(target.id, signal)
+      if (data?.id !== target.id) invalidCatalogueResponse()
+      return data.archived_at === null && isOpenRequirement(data.status) ? 'editable' : 'readonly'
+    }
+    default: {
+      const exhaustive: never = target.kind
+      throw new Error(`Unsupported label target kind: ${String(exhaustive)}`)
+    }
   }
-  const { data } = await getRequirementById(target.id, signal)
-  if (data?.id !== target.id) invalidCatalogueResponse()
-  return data.archived_at === null && isOpenRequirement(data.status) ? 'editable' : 'readonly'
 }
 
 function sameDefinition(a: Label, b: Label | undefined) {
@@ -42,7 +58,7 @@ function forbidden(err: unknown) {
 // The parent is keyed by resource, not dialog visibility. Do not abort a write on close.
 export function useLabelBindings(target: LabelTarget, editable: boolean) {
   const [open, showEditor] = useState(false)
-  const [permission, setPermission] = useState<Access>('editable')
+  const [permission, setPermission] = useState<LabelTargetAccess>('editable')
   const [changes, setChanges] = useState<Record<string, Change>>({})
   const revision = useLabelRevision()
   // A failed authorization cannot be cleared by simply closing and reopening the modal.
@@ -104,6 +120,8 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
     mark(change, 'saved', current ?? undefined)
     // Invalidate reads even if this editor unmounted during the request.
     labelsChanged()
+    // Binding or unbinding a Case label increments the Case's seq on the server.
+    if (target.kind === 'cases') invalidateCaseLabels(target.id)
   }
 
   async function check(change: Change) {
@@ -114,7 +132,7 @@ export function useLabelBindings(target: LabelTarget, editable: boolean) {
       if (change.verifyResource) {
         // A missing resource takes precedence over a missing label. Never read
         // document bindings after it was archived or attached to a requirement.
-        const [resource, directory] = await Promise.allSettled([access(target, signal), labelCatalogue(signal)])
+        const [resource, directory] = await Promise.allSettled([verifyLabelTargetAccess(target, signal), labelCatalogue(signal)])
         if (resource.status === 'rejected') {
           if (resource.reason instanceof ApiError && resource.reason.status === 404) return setPermission('denied')
           throw resource.reason

@@ -12,7 +12,7 @@ export interface Snapshot {
 }
 
 export function validateCatalog(catalog: McpTokenCatalog): Pick<Snapshot, 'cells' | 'directory'> | null {
-  if (catalog.mapping_version !== 'r8.1') return null
+  if (catalog.mapping_version !== 'r8.2') return null
   const directory = new Set<string>()
   const identities = new Set<string>()
   const expected = new Map<string, string>()

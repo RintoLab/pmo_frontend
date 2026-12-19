@@ -110,7 +110,7 @@ function Editor(props: Props) {
           <p key={rows[0].property_id} className="uppercase">{rows[0].name}: {rows.map(row => row.value).join(', ')}</p>)
         : <p>{t('labels.empty')}</p>}
       {writable ? <Button ref={trigger} size="sm" onClick={() => { setSearch(''); setOpen(true) }}>{t('labels.edit')}</Button>
-        : bindings.data && !bindings.error && <p className="text-muted-foreground">{t(props.kind === 'documents' ? 'labels.history' : 'labels.closed')}</p>}
+        : bindings.data && !bindings.error && <p className="text-muted-foreground">{t(props.kind === 'documents' ? 'labels.history' : props.kind === 'cases' ? 'labels.caseUnavailable' : 'labels.closed')}</p>}
       {!open && writable && feedback}
     </>}
     <Modal open={open} className="[overflow-wrap:anywhere]" title={t('labels.target', { title: props.title })} onClose={() => setOpen(false)}
@@ -118,7 +118,7 @@ function Editor(props: Props) {
       footer={<Button onClick={() => setOpen(false)}>{t('common.close')}</Button>}>
       {denied ? <p role="alert">{t('labels.denied')}</p>
         : bindings.error ? <p role="alert">{bindings.error.summary} <Button onClick={bindings.reload}>{t('common.retry')}</Button></p>
-        : !writable ? <p>{t(props.kind === 'documents' ? 'labels.history' : 'labels.closed')}</p>
+        : !writable ? <p>{t(props.kind === 'documents' ? 'labels.history' : props.kind === 'cases' ? 'labels.caseUnavailable' : 'labels.closed')}</p>
         : <div className="space-y-3">
           <p>{t('labels.instant')}</p>
           <Input type="search" aria-label={t('labels.search')} placeholder={t('labels.search')} value={search}

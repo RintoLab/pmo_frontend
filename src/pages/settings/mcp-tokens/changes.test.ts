@@ -9,7 +9,7 @@ function fixtures() {
   const actor = { id: 'agent', name: 'Twin', kind: 'agent' as const }
   const human = { ...actor, id: 'human', kind: 'human' as const }
   const catalog: McpTokenCatalog = {
-    catalog_version: 'v', mapping_version: 'r8.1', completion_enabled: true,
+    catalog_version: 'v', mapping_version: 'r8.2', completion_enabled: true,
     actors: [actor, human], tools: [], prompts: [], resources: [], resource_templates: [],
     cells: approved.map(cell => ({ ...cell, capability_keys: [...cell.capability_keys] })),
   }
@@ -55,12 +55,12 @@ it('accepts published template names independently of their URI keys and rejects
   catalog.resource_templates = [
     ['requirement', 'Requirement'], ['draft_book', 'Draft book'], ['document', 'Document'],
     ['block', 'Block'], ['annotation', 'Annotation'], ['proposal', 'Proposal'],
-    ['fact', 'Fact'], ['habit', 'Habit'], ['skill', 'Skill'],
+    ['fact', 'Fact'], ['habit', 'Habit'], ['skill', 'Skill'], ['case', 'Case'],
   ].map(([type, name]) => ({
     kind: 'resource_template', key: `resource_template:rinto://${type}/{id}`, name, aliases: [], description: '',
   }))
   expect(validateCatalog(catalog)?.cells).toEqual(approved)
-  catalog.resource_templates[1].name = 'rinto://draft_book/{id}'
+  catalog.resource_templates[9].name = 'rinto://case/{id}'
   expect(validateCatalog(catalog)).toBeNull()
 })
 
@@ -72,7 +72,8 @@ it('rejects changed cell identity, duplicates, family and protocol mismatches', 
     (c: McpTokenCatalog) => { c.tools.push(c.tools[0]) },
     (c: McpTokenCatalog) => { c.tools[0].name = 'wrong' },
     (c: McpTokenCatalog) => { c.prompts[0].kind = 'tool' },
-    (c: McpTokenCatalog) => { c.mapping_version = 'r8.2' },
+    (c: McpTokenCatalog) => { c.mapping_version = 'r8.1' },
+    (c: McpTokenCatalog) => { c.mapping_version = 'r8.3' },
   ]) {
     const catalog = structuredClone(data.catalog)
     breakIt(catalog)

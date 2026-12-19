@@ -4,7 +4,7 @@ import { getActiveLocale, translate } from '@/i18n'
 
 export type Option = { id: string; property_id: string; value: string; position: number }
 export type Label = Option & { name: string }
-export type LabelTarget = { kind: 'requirements' | 'documents'; id: string }
+export type LabelTarget = { kind: 'requirements' | 'documents' | 'cases'; id: string }
 
 export function isId(value: unknown): value is string {
   return typeof value === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
