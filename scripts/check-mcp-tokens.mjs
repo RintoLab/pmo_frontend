@@ -22,7 +22,7 @@ const path = '/api/v1/mcp-tokens'
 const actor = kind => ({ id: randomUUID(), name: 'Twin', kind })
 const agent = actor('agent'), owner = actor('human')
 const directory = {
-  actors: [owner, agent], cells: approved, catalog_version: 'v1', mapping_version: 'r8.1',
+  actors: [owner, agent], cells: approved, catalog_version: 'v1', mapping_version: 'r8.2',
   completion_enabled: true, tools: [], prompts: [], resources: [], resource_templates: [],
 }
 for (const { capability_keys } of approved) {
@@ -212,7 +212,7 @@ try {
   if (backend) {
     const catalog = await web('GET','/catalog')
     assert.equal((await web('GET','')).tokens.length, 0)
-    assert.ok(catalog.completion_enabled && catalog.mapping_version === 'r8.1')
+    assert.ok(catalog.completion_enabled && catalog.mapping_version === 'r8.2')
     const active = catalog.actors.find(a => a.kind === 'agent')
     assert.ok(active, 'Seed an eligible synthetic agent')
     // Exact legacy subsets are fixture inputs, not options on the new UI.
@@ -243,9 +243,13 @@ try {
     assert.deepEqual(writes.map(w => w.id), rows.map(r => r.id))
     assert.equal(await dialog.getByText('已核实',{ exact: true }).count(),2)
     const rpc = (method,params) => sandboxRpc(backend + '/mcp',tokens.get(target.id),method,params)
-    assert.ok((await rpc('tools/list')).result.tools.some(t => t.name === 'document-list'))
+    const discoveredNames = (await rpc('tools/list')).result.tools.map(t => t.name)
+    assert.ok(discoveredNames.includes('document-list'))
+    assert.ok(!discoveredNames.includes('reference-resolve') && !discoveredNames.includes('link-convert'))
     assert.ok(!(await rpc('tools/call',{ name: 'document-list',arguments: {} })).result.isError)
     assert.ok((await rpc('tools/call',{ name: 'document-list_labels',arguments: {} })).error)
+    assert.ok((await rpc('tools/call',{ name: 'reference-resolve',arguments: { input: 'rinto://draft_book/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c15' } })).error)
+    assert.ok((await rpc('tools/call',{ name: 'link-convert',arguments: { input: 'rinto://draft_book/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c15' } })).error)
     await close()
     await absent()
     console.log('PASS isolated conditional PATCH, target revocation, exact MCP discovery and dispatch')
@@ -603,13 +607,75 @@ try {
     await edit(rows[0].id)
     assert.equal(await button('再次保存并补全本枚',dialog).count(),0)
     await click('取消')
-    directory.completion_enabled = true
-    directory.mapping_version = 'unsupported'
+    // Retired tool:reference-resolve renders separately from label history and allows explicit link-convert toggle without dropping history.
+    rows = initial()
+    const refOnly = make(agent, [], { retired_capability_keys: ['tool:reference-resolve'] })
+    const refWithActive = make(agent, [bind], { retired_capability_keys: ['tool:reference-resolve'] })
+    rows.push(refOnly, refWithActive)
     await open()
-    assert.ok(await button('签发 Token').isDisabled())
-    assert.ok(await button('补全所有 Agent 权限').isDisabled())
-    assert.ok(await row(rows[0].id).getByRole('button',{ name: /^撤销/ }).isEnabled())
-    await absent()
+    const refOnlyText = await row(refOnly.id).innerText()
+    assert.match(refOnlyText, /无可用业务权限，原引用解析已退役（tool:reference-resolve），不能授予链接转换/)
+    assert.doesNotMatch(refOnlyText, /原文档标签查询已移除/)
+    const mixedHistoryText = await row(rows[4].id).innerText()
+    assert.match(mixedHistoryText, /无可用业务权限，原文档标签查询已移除：单篇绑定 · 文档库候选/)
+    assert.match(mixedHistoryText, /原引用解析已退役（tool:reference-resolve），不能授予链接转换/)
+    await edit(refWithActive.id)
+    const linkToggle = toggle('链接转换 · 特殊操作')
+    assert.equal(await linkToggle.getAttribute('aria-checked'), 'false')
+    await linkToggle.click()
+    await click('保存')
+    await click('确认保存')
+    await dialog.getByText('已核实',{ exact: true }).waitFor()
+    assert.deepEqual(writes.at(-1).body.capability_keys.toSorted(), [bind, 'tool:link-convert'].toSorted())
+    assert.deepEqual(refWithActive.retired_capability_keys, ['tool:reference-resolve'])
+    await close()
+    await edit(refWithActive.id)
+    await toggle('链接转换 · 特殊操作').click()
+    await click('保存')
+    await click('确认保存')
+    await dialog.getByText('已核实',{ exact: true }).waitFor()
+    assert.deepEqual(writes.at(-1).body.capability_keys, [bind])
+    assert.deepEqual(refWithActive.retired_capability_keys, ['tool:reference-resolve'])
+    await close()
+
+    // Emergency unpublish of tool:link-convert yields a valid 30-cell subset: credentials holding it
+    // stay visible with unknown_key (not editable, revocable), and recover on republication.
+    const savedTools = directory.tools
+    const savedCells = directory.cells
+    const savedVersion = directory.catalog_version
+    const heldNew = make(agent, [show], { unknown_capability_keys: ['tool:link-convert'], write_block: 'unknown_key' })
+    rows = [rows[0], heldNew]
+    directory.tools = savedTools.filter(t => t.key !== 'tool:link-convert')
+    directory.cells = savedCells.filter(c => c.resource !== 'reference')
+    directory.catalog_version = 'v2-unpublished'
+    await open()
+    const suspendedText = await row(heldNew.id).innerText()
+    assert.match(suspendedText, /含未知历史，不能安全修改/)
+    assert.match(suspendedText, /未知历史：tool:link-convert/)
+    assert.equal(await row(heldNew.id).locator('[data-edit-token]').count(), 0)
+    assert.ok(await row(heldNew.id).getByRole('button',{ name: /^撤销/ }).isEnabled())
+    assert.equal(await row(rows[0].id).locator('[data-edit-token]').count(), 1)
+    directory.tools = savedTools
+    directory.cells = savedCells
+    directory.catalog_version = 'v3-republished'
+    heldNew.capability_keys = [show, 'tool:link-convert']
+    heldNew.unknown_capability_keys = []
+    heldNew.write_block = null
+    await open()
+    assert.equal(await row(heldNew.id).locator('[data-edit-token]').count(), 1)
+    directory.catalog_version = savedVersion
+
+    rows = initial()
+    directory.completion_enabled = true
+    for (const staleVersion of ['r8.1', 'unsupported']) {
+      directory.mapping_version = staleVersion
+      await open()
+      assert.ok(await button('签发 Token').isDisabled())
+      assert.ok(await button('补全所有 Agent 权限').isDisabled())
+      assert.ok(await row(rows[0].id).getByRole('button',{ name: /^撤销/ }).isEnabled())
+      await absent()
+    }
+    directory.mapping_version = 'r8.2'
   }
   assert.deepEqual(errors,[])
   if (!backend) console.log('PASS issue, revoke, reversible edits, explicit completion, eligibility and serial stop/continue paths')
