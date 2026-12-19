@@ -8,17 +8,37 @@ import { operations, resources, type Projection } from './permissions'
 type Row = Projection['rows'][number]
 type Editor = { toggle: (id: string) => void; focus?: string; search: string; filter: (text: string) => void }
 
+const retiredLabelKeys = new Set(['tool:document-list_labels', 'tool:document-list_label_candidates'])
+
 export function History({ token }: { token: McpCredential }) {
   const { copy, label } = useCopy()
+  const labelHistory = token.retired_capability_keys.filter(key => retiredLabelKeys.has(key))
+  const referenceRetired = token.retired_capability_keys.includes('tool:reference-resolve')
+  const otherRetired = token.retired_capability_keys.filter(key => !retiredLabelKeys.has(key) && key !== 'tool:reference-resolve')
+  const noUsable = !token.capability_keys.length && !token.unknown_capability_keys.length
+    ? copy('无可用业务权限，', 'No usable permissions. ') : ''
+  const retiredLines: string[] = []
+  if (labelHistory.length) {
+    retiredLines.push(
+      copy('原文档标签查询已移除：', 'Retired document label queries: ') +
+      labelHistory.map(key => key === 'tool:document-list_labels' ? copy('单篇绑定', 'Direct labels') :
+        copy('文档库候选', 'Library candidates')).join(' · '),
+    )
+  }
+  if (referenceRetired) {
+    retiredLines.push(copy(
+      '原引用解析已退役（tool:reference-resolve），不能授予链接转换。',
+      'Retired reference resolution (tool:reference-resolve); does not grant link conversion.',
+    ))
+  }
+  if (otherRetired.length) {
+    retiredLines.push(copy('已退役历史权限：', 'Retired historical grants: ') + otherRetired.join(' · '))
+  }
   return <>
     {token.write_block && <p>{label(token.write_block)}</p>}
-    {!!token.retired_capability_keys.length && <p className="text-muted-foreground">
-      {!token.capability_keys.length && !token.unknown_capability_keys.length &&
-        copy('无可用业务权限，','No usable permissions. ')}
-      {copy('原文档标签查询已移除：','Retired document label queries: ')}
-      {token.retired_capability_keys.map(key => key === 'tool:document-list_labels' ? copy('单篇绑定','Direct labels') :
-        key === 'tool:document-list_label_candidates' ? copy('文档库候选','Library candidates') : key).join(' · ')}
-    </p>}
+    {retiredLines.map((line, i) => (
+      <p key={i} className="text-muted-foreground">{i === 0 ? noUsable : ''}{line}</p>
+    ))}
     {!!token.unknown_capability_keys.length && <p>{copy('未知历史：','Unknown history: ')}{token.unknown_capability_keys.join(', ')}</p>}
   </>
 }

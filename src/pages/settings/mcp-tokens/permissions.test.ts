@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { approved, cellId, complete, knownKeys, operations, project, sameKeys, selection } from './permissions'
+import { approved, cellId, complete, knownKeys, operations, project, protocolName, retired, sameKeys, selection } from './permissions'
 
-describe('R8 permission sets', () => {
+describe('R8.2 permission sets', () => {
   it('covers the approved directory once', () => {
     expect(knownKeys.size).toBe(75)
     expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(75)
     expect(approved).toHaveLength(31)
-    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([35, 19, 8, 13])
+    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([11, 9, 4, 7])
+    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([34, 19, 8, 14])
+    expect(retired).toEqual(['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve'])
+    expect(knownKeys.has('tool:link-convert')).toBe(true)
+    expect(knownKeys.has('tool:reference-resolve')).toBe(false)
+    expect(approved.find(c => c.resource === 'reference')).toEqual({
+      resource: 'reference',
+      operation: 'special',
+      capability_keys: ['tool:link-convert'],
+    })
+    expect(protocolName('tool:link-convert')).toBe('link-convert')
+    expect(complete(['tool:document-show'], approved)).not.toContain('tool:link-convert')
+    expect(complete([], approved)).toEqual([])
     expect(sameKeys(['a', 'b'], ['a', 'a'])).toBe(false)
     expect(sameKeys(['a', 'b'], ['a', 'c'])).toBe(false)
   })

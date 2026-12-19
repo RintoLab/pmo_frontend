@@ -1,4 +1,4 @@
-// Independent allowlist for r8.1. Validate the server's cells before displaying
+// Independent allowlist for r8.2. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
 export const resources = ['document', 'annotation', 'requirement', 'draft_book', 'fact', 'habit', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
@@ -40,12 +40,12 @@ export const approved = [
   { resource: 'property', operation: 'write', capability_keys: ['tool:property-write'] },
   { resource: 'attachment', operation: 'read', capability_keys: ['tool:attachment_download_url'] },
   { resource: 'attachment', operation: 'write', capability_keys: ['tool:attachment-prepare_upload'] },
-  { resource: 'reference', operation: 'read', capability_keys: ['tool:reference-resolve'] },
+  { resource: 'reference', operation: 'special', capability_keys: ['tool:link-convert'] },
   { resource: 'planning', operation: 'read', capability_keys: ['tool:planning-calibration', 'prompt:planning-estimate_requirement'] },
 ] as const satisfies readonly Cell[]
 
 export type Action = typeof approved[number]['capability_keys'][number]
-export const retired = ['tool:document-list_labels', 'tool:document-list_label_candidates'] as const
+export const retired = ['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve'] as const
 export const knownKeys = new Set<string>(approved.flatMap(c => [...c.capability_keys]))
 
 const protocolNames: Partial<Record<Action, string>> = {

@@ -74,7 +74,7 @@ const actions: Record<Action, [string, string]> = {
   'tool:property-write': ['创建、改名、追加选项或调序（影响已有引用显示）', 'Create, rename, add or reorder options; affects existing references'],
   'tool:attachment_download_url': ['获取临时下载地址（须保密）', 'Get private temporary download links'],
   'tool:attachment-prepare_upload': ['准备上传（不含绑定）', 'Prepare uploads without binding'],
-  'tool:reference-resolve': ['解析引用的标识、标题与链接', 'Resolve IDs, titles and links'],
+  'tool:link-convert': ['六类内部 URI 与稳定网页链接格式互转', 'Convert internal URIs and stable web links across six types'],
   'tool:planning-calibration': ['历史估时校准汇总', 'Historical calibration summary'],
   'prompt:planning-estimate_requirement': ['需求估算指南', 'Requirement estimation guide'],
 }
@@ -90,7 +90,7 @@ const labels: Record<string, [string, string]> = {
   label: ['标签', 'Labels'],
   property: ['属性', 'Properties'],
   attachment: ['附件', 'Attachments'],
-  reference: ['引用解析', 'Reference resolution'],
+  reference: ['链接转换', 'Link conversion'],
   planning: ['计划分析', 'Planning analysis'],
   read: ['读', 'Read'],
   write: ['写', 'Write'],
@@ -125,11 +125,11 @@ export function useCopy() {
   const index = locale === 'zh-CN' ? 0 : 1
   const copy = (zh: string, en: string) => index ? en : zh
   const label = (key: string) => labels[key]?.[index] ?? key
-  // Search the action itself, not the resources mentioned in its prerequisites.
+  // Search the action itself, not the resource types named in its scope note.
   const actionName = (key: string) => isAction(key) ? actions[key][index] : key
-  const action = (key: string) => key !== 'tool:reference-resolve' ? actionName(key) : actionName(key) + copy(
-    '。文档和块另需取正文（仅详情不够），提案需读取提案差异或快照，批注需读取批注及回复。地址权限不能替代这些工具；不支持需求或草稿本。',
-    '. Documents and blocks require the content tool, not just details. Proposals require the diff or snapshot tool; annotations require the annotations and replies tool. URI grants cannot replace these tools. Requirements and draft books are not supported.',
+  const action = (key: string) => key !== 'tool:link-convert' ? actionName(key) : actionName(key) + copy(
+    '。覆盖草稿本、需求、文档、块、批注和提案；仅按地址与站点配置转换，不读标题、不核验存在或归属，也不附带目标读写权限。',
+    '. Covers draft books, requirements, documents, blocks, annotations and proposals; converts by address and configured origin only, without reading titles, checking existence or ownership, or granting target read/write access.',
   )
   return { copy, label, action, actionName }
 }
