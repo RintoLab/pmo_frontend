@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { CaseDetail, CaseLinkTargetKind, PeerItem } from '@/api/cases'
 import { ResourceLabels } from '@/components/labels/ResourceLabels'
@@ -6,6 +6,7 @@ import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/i18n/context'
 import { LibraryPanel } from '../knowledge/LibraryPanel'
+import { CaseDeleteDialog } from './CaseDeleteDialog'
 import { CaseForm } from './CaseForm'
 import { CaseBody, EditTrace, More, panel, Peer, Pending } from './CaseViews'
 import { LinkPicker } from './LinkPicker'
@@ -47,8 +48,14 @@ function CaseDetailShell({ caseId }: { caseId: string }) {
   const t = useT()
   const [editing, setEditing] = useState<CaseDetail | null>(null)
   const [saved, setSaved] = useState<boolean>()
-  const page = useCaseDetail(caseId, { pauseFocusRevalidate: !!editing })
+  const [confirming, setConfirming] = useState(false)
+  const page = useCaseDetail(caseId, { pauseFocusRevalidate: !!editing || confirming })
   const { detail, edits, feedback, returnTarget } = page
+  const reload = page.reload
+  useEffect(() => {
+    // A no-op may mean another client already made the requested change.
+    if (feedback && 'changed' in feedback && !feedback.changed) void reload()
+  }, [feedback, reload])
   const back = returnTarget.label ?? t('common.backToList')
   return <div className="mx-auto max-w-4xl space-y-4 [overflow-wrap:anywhere]">
     <LibraryPanel />
@@ -93,6 +100,7 @@ function CaseDetailShell({ caseId }: { caseId: string }) {
           <h2>{t('cases.links')}</h2>
           {(['fact', 'habit', 'case'] as const).map(type => <Relations key={type} type={type} page={page} />)}
         </section>
+        <CaseDeleteDialog id={caseId} seq={detail.seq} disabled={page.mutating} refresh={page.reload} onConfirming={setConfirming} />
         {editing && <CaseForm initial={editing} onClose={() => { setEditing(null); void page.reload() }} onSaved={(_, changed) => {
           setEditing(null)
           setSaved(changed)

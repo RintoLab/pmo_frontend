@@ -13,7 +13,7 @@ import { useAsync } from '@/hooks/useAsync'
 import type { MessageKey } from '@/i18n'
 import { useT } from '@/i18n/context'
 import { buildCaseReturnState } from '@/lib/cases/returnLocation'
-import { CaseContextSlot } from './CaseContextSlot'
+import { CaseContextSection } from './CaseContextSection'
 import { habitBreadcrumbName } from './habitDisplayName'
 import { useKnowledgeCaseContext } from './useKnowledgeCaseContext'
 import { AuditEvent, Disclosure, KnowledgeError, KnowledgeLoading, RecordChanges, RecordLabels, RecordSection, RecordText, SourceDetails, TimeStamp } from './KnowledgeUI'
@@ -186,7 +186,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
             <ViewLinks current={pin !== null && liveCurrent ? currentLink : undefined} pending={livePending && livePending !== selected && !archived ? revisionLink(livePending) : undefined} />
           </ReadingPage>
         ))}
-        {showCaseContext && <CaseContextSlot context={caseContext} returnState={caseReturnState} />}
+        {showCaseContext && <CaseContextSection key={caseContext.targetKey} context={caseContext} returnState={caseReturnState} />}
       </div>
     </>
   )

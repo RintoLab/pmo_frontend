@@ -364,7 +364,7 @@ try {
 
   await page.goto(`${origin}/habits?archived=true`)
   await checkText(main(page), habit.body)
-  assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
+  assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Cases', 'Skills'])
   await addLabel(page, label)
   await checkText(main(page), habit.body)
   await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()

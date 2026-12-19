@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,9 @@ import { CASE_LIST_MAX_LABELS, useCaseList } from './useCaseList'
 export function CasesPage() {
   const t = useT()
   const navigate = useNavigate()
-  const { pathname, search } = useLocation()
+  const { pathname, search, state } = useLocation()
+  const title = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => { if (state?.deleted) title.current?.focus() }, [state])
   const list = useCaseList()
   const { filters, labels } = list
   const [registering, setRegistering] = useState(false)
@@ -21,9 +23,10 @@ export function CasesPage() {
     <LibraryPanel />
     <WorkbenchLocation current={t('cases.case')} />
     <header className="flex flex-wrap items-center justify-between gap-2">
-      <h1 tabIndex={-1}>{t('cases.case')}</h1>
+      <h1 ref={title} tabIndex={-1}>{t('cases.case')}</h1>
       <Button variant="primary" onClick={() => setRegistering(true)}>{t('cases.register')}</Button>
     </header>
+    {state?.deleted && <p role="status">{t('cases.deleted')}</p>}
     <section className={panel}>
       <div className="flex flex-wrap items-center gap-2">
         <form role="search" key={search} className="flex min-w-0 flex-1 basis-56 gap-2" onSubmit={event => {
@@ -42,9 +45,11 @@ export function CasesPage() {
         {list.hasActiveFilters && <Button onClick={list.clearFilters}>{t('cases.clear')}</Button>}
       </div>
       <details>
-        <summary className="cursor-pointer">{t('labels.title')} · {filters.labelIds.length}/{CASE_LIST_MAX_LABELS}
+        <summary className="cursor-pointer select-none">{t('labels.title')} · {filters.labelIds.length}/{CASE_LIST_MAX_LABELS}
           {filters.labelIds.length > 0 && ` · ${t(filters.labelMatch === 'all' ? 'cases.every' : 'cases.any')}`}
         </summary>
+        {!labels && <p role="status">{t('common.loading')}</p>}
+        {labels?.length === 0 && <p>{t('cases.none')}</p>}
         <div className="mt-2 flex max-h-56 flex-wrap items-center gap-3 overflow-auto">
           <select className={selectClass} disabled={!filters.labelIds.length} aria-label={t('cases.match')} value={filters.labelMatch}
             onChange={e => list.setLabelMatch(e.target.value === 'any' ? 'any' : 'all')}>

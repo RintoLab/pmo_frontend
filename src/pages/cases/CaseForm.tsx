@@ -78,11 +78,11 @@ export function CaseForm({ initial, onClose, onSaved }: {
       {error && <span className="text-destructive" id={props['aria-describedby']}>{t(errorLabel(error))}</span>}
     </div>
   }
-  function choice<T extends string>(path: string, label: string, value: T, choices: readonly T[], change: (value: T) => void) {
+  function choice<T extends CaseSourceKind | 'human' | 'agent' | 'joint'>(path: string, label: string, value: T, choices: readonly T[], change: (value: T) => void) {
     const error = fieldErrors[path]?.[0]
     return <label className="flex flex-wrap items-center gap-2">{label}
       <select className={selectClass} value={value} aria-invalid={!!error} onChange={e => change(e.target.value as T)}>
-        {choices.map(key => <option key={key} value={key}>{t(`cases.${key as CaseSourceKind | 'human' | 'agent' | 'joint'}`)}</option>)}
+        {choices.map(key => <option key={key} value={key}>{t(`cases.${key}`)}</option>)}
       </select>
       {error && <span className="text-destructive">{t(errorLabel(error))}</span>}
     </label>
@@ -90,8 +90,8 @@ export function CaseForm({ initial, onClose, onSaved }: {
   const setDeciders = (patch: Partial<typeof deciders>) => setDraft({ ...draft, decided_by: { ...deciders, ...patch } })
   const setSources = (next: ReturnType<typeof removeSourceAt>) => setDraft({ ...draft, sources: next.sources, decided_by: { ...deciders, basis: next.basis } })
   const submit = async () => {
-    const result = await form.submit()
-    if (result.ok && result.caseId) onSaved(result.caseId, result.changed)
+    const result = partial ? { ...await form.retryFailedLinks(), changed: undefined } : await form.submit()
+    if (body.current && result.ok && result.caseId) onSaved(result.caseId, result.changed)
   }
   return <Modal open wide title={t(initial ? 'cases.correct' : 'cases.register')} hideClose={submitting}
     className="[overflow-wrap:anywhere]" footerClassName="flex-wrap items-center" onClose={() => { if (!submitting) onClose() }}
