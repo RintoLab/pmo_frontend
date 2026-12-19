@@ -50,7 +50,7 @@ export function AppShell() {
   }, [])
   const { t } = useI18n()
   const { pathname, search } = useLocation()
-  const librarySibling = /^\/(skills|facts)(\/|$)/i.test(pathname)
+  const librarySibling = /^\/(skills|facts|cases)(\/|$)/i.test(pathname)
   const draftBook = pathname.startsWith('/draft-books/')
   const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
   const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
