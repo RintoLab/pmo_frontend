@@ -135,6 +135,8 @@ export class CaseListController {
 
   start(): void {
     if (this.unsubscribeInvalidation) return
+    // StrictMode replays setup after cleanup on the same controller.
+    this.disposed = false
     this.unsubscribeInvalidation = subscribeCaseInvalidation(() => {
       if (this.disposed) return
       const nextVersion = getCaseListInvalidationVersion()
@@ -352,7 +354,6 @@ export function useCaseList(): UseCaseListResult {
     controller.start()
     return () => {
       controller.dispose()
-      controllerRef.current = null
     }
   }, [controller])
 

@@ -205,6 +205,7 @@ export class LinkTargetPickerController {
   }
 
   subscribe = (listener: () => void): (() => void) => {
+    this.disposed = false
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
@@ -221,6 +222,8 @@ export class LinkTargetPickerController {
   dispose(): void {
     this.disposed = true
     this.abort?.abort()
+    // A replayed mount must restart the aborted request.
+    this.state = { ...this.state, status: 'idle', loadingMore: false }
     this.listeners.clear()
   }
 

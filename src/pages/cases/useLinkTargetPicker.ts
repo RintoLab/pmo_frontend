@@ -23,11 +23,11 @@ export function useLinkTargetPicker(
     controllerRef.current = new LinkTargetPickerController(initialKind, context)
   }
   const controller = controllerRef.current
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState)
 
   useEffect(() => {
     return () => {
       controller.dispose()
-      controllerRef.current = null
     }
   }, [controller])
 
@@ -47,8 +47,6 @@ export function useLinkTargetPicker(
       void controller.load()
     }
   }, [controller, active])
-
-  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState)
 
   const setTargetKind = useCallback((kind: CaseLinkTargetKind) => controller.setTargetKind(kind), [controller])
   const setQuery = useCallback((q: string) => controller.setQuery(q), [controller])

@@ -31,7 +31,6 @@ export function useKnowledgeCaseContext(
     controller.start()
     return () => {
       controller.dispose()
-      controllerRef.current = null
     }
   }, [controller])
 

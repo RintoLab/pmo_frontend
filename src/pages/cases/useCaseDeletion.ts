@@ -96,6 +96,7 @@ export class CaseDeletionController {
   }
 
   subscribe = (listener: () => void): (() => void) => {
+    this.disposed = false
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
@@ -288,7 +289,6 @@ export function useCaseDeletion(
   useEffect(() => {
     return () => {
       controller.dispose()
-      controllerRef.current = null
     }
   }, [controller])
 

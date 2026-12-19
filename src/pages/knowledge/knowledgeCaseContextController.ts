@@ -131,6 +131,8 @@ export class KnowledgeCaseContextController {
 
   start(): void {
     if (this.unsubscribeInvalidation) return
+    // StrictMode replays setup after cleanup on the same controller.
+    this.disposed = false
     this.unsubscribeInvalidation = subscribeCaseInvalidation(() => {
       if (this.disposed) return
       const nextVersion = getKnowledgeCaseContextInvalidationVersion(
