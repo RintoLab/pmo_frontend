@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ChevronDown,
@@ -236,6 +236,15 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
 
   const { settings, updateSettings } = useDocReaderSettings()
   const [mode, setMode] = useState<Mode>(linkedRevisionId ? 'history' : 'read')
+  const editorGuard = useRef<(() => boolean) | null>(null)
+  // Links, programmatic search navigation and history POP all go through the data router.
+  useBlocker(() => editorGuard.current?.() === false)
+  function canLeave() {
+    if (editorGuard.current?.() === false) return false
+    // A local mode switch may also remove an edit query param. Confirm only once.
+    editorGuard.current = null
+    return true
+  }
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(linkedRevisionId)
   const [discussionScope, setDiscussionScope] = useState<{ blockId?: string | null; proposal?: DocumentProposal } | null>(null)
   const [proposalComposerOpen, setProposalComposerOpen] = useState(false)
@@ -305,7 +314,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       setHistoryDisplay('snapshot')
       setMode('history')
     } else if (deepLinkBlockId || deepLinkAnnotationId) setMode('read')
-  }, [locationKey, deepLinkBlockId, deepLinkAnnotationId, linkedRevisionId])
+    else if (!linkedEdit) setMode(previous => previous === 'edit' ? 'read' : previous)
+  }, [locationKey, deepLinkBlockId, deepLinkAnnotationId, linkedRevisionId, linkedEdit])
   const orderedBlockIds = useMemo(() => blocks.map((b) => b.id), [blocks])
 
   useEffect(() => {
@@ -1268,7 +1278,6 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const statusText = projection?.scope === 'native' ? t(nativeStatusKey(projection))
     : doc.status ? t(`docs.status.${doc.status}`) : t('pub.readOnly')
   const canReview = !isDemo && !!projection && (projection.publish_mode !== 'direct' || !!counts?.pending || !!counts?.proposals)
-  const canLeave = () => mode !== 'edit' || window.confirm(t('docReview.discardConfirm'))
   const selectedRevisionIndex = selectedRevisionSummary
     ? revisions.findIndex((revision) => revision.id === selectedRevisionSummary.id)
     : -1
@@ -1590,8 +1599,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       </div>
 
       {mode === 'edit' && !isDemo ? (
-        <DocumentContentEditor docId={docId} refreshDocument={reloadReview} document={projection} refreshing={docQuery.status === 'loading'}
-          onClose={() => { setMode('read'); if (linkedEdit) navigate(pagePath, { replace: true, state: listState }) }}
+        <DocumentContentEditor key={locationKey} leaveGuard={editorGuard} docId={docId} refreshDocument={reloadReview} document={projection} refreshing={docQuery.status === 'loading'}
+          onClose={() => { editorGuard.current = null; setMode('read'); if (linkedEdit) navigate(pagePath, { replace: true, state: listState }) }}
           onSaved={async (result) => {
             flash.success(result.outcome === 'unchanged' ? t('pub.unchanged') : result.outcome === 'published'
               ? t('docReview.draftSaved') + ' · ' + result.revision.id

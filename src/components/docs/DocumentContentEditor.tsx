@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useImperativeHandle, useState, type Ref } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { getCurrentActor } from '@/api/actors'
 import { getMyEditingBaseline, writeDocumentContent } from '@/api/documentContent'
@@ -18,6 +18,7 @@ type EditorProps = {
   docId: string
   document: DocumentProjection | null
   refreshing?: boolean
+  leaveGuard?: Ref<() => boolean>
   refreshDocument?: () => Promise<unknown>
   onClose: () => void
   onSaved: (result: ScopedContentUpdateResult) => Promise<unknown>
@@ -49,7 +50,7 @@ export function DocumentContentEditor(props: EditorProps) {
   </section>
 }
 
-function EditForm({ docId, document, refreshing, session, onSaved, onReload, onClose }: EditorProps & {
+function EditForm({ docId, document, refreshing, leaveGuard, session, onSaved, onReload, onClose }: EditorProps & {
   session: NonNullable<ReturnType<typeof editingSession>>
   onReload: () => Promise<unknown>
 }) {
@@ -67,6 +68,9 @@ function EditForm({ docId, document, refreshing, session, onSaved, onReload, onC
   const stale = issue?.stale || !document || document.archived_at != null || !matchesDocument(document, read)
   const empty = read.scope === 'requirement' ? !title.trim() || blocks.some(b => !b.content.trim())
     : !title.trim() && !blocks.some(b => b.content.trim())
+
+  const canLeave = () => !busy && (!changed || window.confirm(t('docReview.discardConfirm')))
+  useImperativeHandle(leaveGuard, () => canLeave)
 
   useEffect(() => {
     if (!changed) return
@@ -161,7 +165,7 @@ function EditForm({ docId, document, refreshing, session, onSaved, onReload, onC
         {t(formal ? 'docReview.saveCopy' : 'docReview.publishDraft')}
       </Button>
       <Button type="button" variant="ghost" disabled={busy} onClick={() => {
-        if (!changed || window.confirm(t('docReview.discardConfirm'))) onClose()
+        if (canLeave()) onClose()
       }}>{t('common.cancel')}</Button>
     </div>
   </form>

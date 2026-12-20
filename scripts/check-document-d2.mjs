@@ -88,6 +88,9 @@ try {
     if (path === '/documents/doc/revisions') return reply([doc.latest_revision, old])
     if (path === '/documents/doc/revisions/h0') return reply(old)
     if (path.startsWith('/documents/doc/revisions/')) return reply(doc.latest_revision)
+    if (path === '/documents/two') return reply({ ...native, id: 'two', latest_revision: { ...base, document_id: 'two', title: 'Other' } })
+    if (path === '/documents/two/revisions') return reply([{ ...base, document_id: 'two' }])
+    if (path === '/documents/two/revisions/h1') return reply({ ...base, document_id: 'two' })
     if (path === '/documents/two/proposals') return route.fulfill({ json: { data: [], meta: { proposal_count: 0, pending_count: 0 } } })
     if (path === '/documents/doc/proposals') return route.fulfill({ json: { data: proposals, meta: { ...context, proposal_count: proposals.length,
       pending_count: copies.reduce((n, item) => n + item.pending.length, 0) } } })
@@ -97,6 +100,8 @@ try {
       return reply({ ...context, working_copies: params.get('actor_id') === 'me' ? [mine] : copies })
     }
     if (path === '/search') {
+      if (params.get('q') === 'another' && params.get('type') === 'document') return route.fulfill({ json: {
+        index_status: 'ready', data: [{ uri: 'rinto://document/two', title: 'Other', document_id: 'two', revision_id: 'h1' }] } })
       if (params.get('q') === 'down') return route.fulfill({ status: 503, json: { code: 'search_unavailable' } })
       if (params.get('type') === 'block' && params.get('scope') === 'native') return route.fulfill({ json: { index_status: 'incomplete',
         data: [{ uri: 'rinto://block/b', title: 'Exact hit', document_id: doc.id, revision_id: 'h0', block_id: 'b', start_byte: 3, end_byte: 7 }] } })
@@ -135,6 +140,54 @@ try {
   await page.locator('[data-block-id=t] h1').waitFor()
   assert.equal(await page.locator('[data-block-id=t] h1').count(), 1)
   assert.equal(await page.locator('[data-block-id=b] h1').count(), 1)
+  // Cancel and confirm a router navigation without ever replaying a local edit.
+  const guard = async (destination, discard) => {
+    if (destination !== 'back') {
+      await page.keyboard.press('Control+k')
+      await dialog.locator('select').selectOption(destination === 'history' ? 'block' : 'document')
+      await dialog.getByRole('combobox', { name: /Enter keywords/ }).fill(destination)
+      await dialog.locator('#global-results [role=option]').waitFor()
+    }
+    const decision = page.waitForEvent('dialog').then(async d => {
+      assert.equal(d.type(), 'confirm')
+      assert.match(d.message(), /Discard unsaved local edits/)
+      if (discard) await d.accept()
+      else await d.dismiss()
+    })
+    const act = destination === 'back' ? page.evaluate(() => history.back()) : dialog.getByRole('combobox', { name: /Enter keywords/ }).press('Enter')
+    await Promise.all([decision, act])
+    await dialog.waitFor({ state: 'hidden' })
+    if (!discard) {
+      await page.waitForURL(origin + '/documents/doc')
+      assert.equal(await page.locator('#edit-b').inputValue(), 'Keep this paragraph')
+    } else await editor.waitFor({ state: 'hidden' })
+  }
+  for (const destination of ['history', 'another', 'back']) {
+    await go(); await button('Global search').click()
+    await dialog.locator('select').selectOption('block')
+    await dialog.getByRole('combobox', { name: /Enter keywords/ }).fill('history')
+    await dialog.locator('#global-results [role=option]').waitFor()
+    await dialog.getByRole('combobox', { name: /Enter keywords/ }).press('Enter')
+    await page.locator('[aria-current=location] mark').waitFor()
+    await button('Read').click()
+    await page.waitForURL(origin + '/documents/doc')
+    await button('Edit content').click()
+    await page.locator('#edit-b').fill('Keep this paragraph')
+    const before = writes.length
+    await guard(destination, false)
+    fail = 409
+    await button('Publish new revision').click()
+    await page.getByRole('alert').first().waitFor()
+    await guard(destination, false)
+    assert.equal(await button('Publish new revision').isDisabled(), true)
+    if (destination === 'back') await shot('cancel-back-after-409')
+    await guard(destination, true)
+    if (destination === 'another') await page.waitForURL('**/documents/two?revision=h1')
+    else await page.locator('[aria-current=location] mark').filter({ hasText: '🙂' }).waitFor()
+    assert.equal(writes.length, before + 1)
+    assert.equal(writes.at(-1).path, '/documents/doc/content')
+    assert.ok(!(await page.locator('body').innerText()).includes('Keep this paragraph'))
+  }
   for (const status of [422, 409, 503]) {
     fail = status
     await edit(); await editor.fill('Not lost')
