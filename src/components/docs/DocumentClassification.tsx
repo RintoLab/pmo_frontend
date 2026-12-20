@@ -2,9 +2,9 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, GitBranch, Tags } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { requirementPrecondition } from '@/lib/documentPolicy'
+import { requirementMetadataPrecondition } from '@/lib/documentPolicy'
 import { contentFormat, projectionOf } from './documentProjection'
-import { transferDocument, updateDocumentMetadata } from '@/api/documents'
+import { transferDocument, updateRequirementDocumentKind } from '@/api/documents'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem } from '@/components/ui/dropdown-menu'
 import { useFlash } from '@/components/ui/flashContext'
 import { useI18n } from '@/i18n/context'
@@ -19,8 +19,8 @@ export function DocumentClassification({ document, readOnly = false, onUpdated }
   const flash = useFlash()
   const saving = useRef(false)
   const [busy, setBusy] = useState(false)
-  const head = requirementPrecondition(document)
   const projection = projectionOf(document)
+  const head = projection && requirementMetadataPrecondition(projection)
   const kind = document.kind ?? 'general'
   const label = t(`docs.kind.${kind}`)
 
@@ -29,9 +29,10 @@ export function DocumentClassification({ document, readOnly = false, onUpdated }
     saving.current = true
     setBusy(true)
     try {
-      await updateDocumentMetadata(document.id, { ...head, kind: value as DocumentKind })
+      await updateRequirementDocumentKind(document.id, { ...head, kind: value as DocumentKind })
       await onUpdated()
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) await onUpdated()
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
     } finally {
       saving.current = false
@@ -46,8 +47,7 @@ export function DocumentClassification({ document, readOnly = false, onUpdated }
     saving.current = true
     setBusy(true)
     try {
-      await transferDocument(document.id, { ...head, expected_mode: projection.publish_mode,
-        expected_status: document.status, requirement_id: null })
+      await transferDocument(document.id, { ...head, requirement_id: null })
       await onUpdated()
     } catch (err) {
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
@@ -62,7 +62,7 @@ export function DocumentClassification({ document, readOnly = false, onUpdated }
   }
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu key={JSON.stringify([head, kind])}>
         <DropdownMenuTrigger asChild>
           <button type="button" aria-label={t('docs.classification.edit')} title={t('docs.classification.edit')} disabled={busy} aria-busy={busy}
             className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-sm border border-border bg-card px-2 font-medium text-muted-foreground hover:text-heading focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait disabled:opacity-50">

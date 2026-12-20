@@ -1485,7 +1485,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
               {projection?.scope === 'native' ? <NativeDocumentControls doc={projection} reload={reloadReview}
                 disabled={readOnly || activePage !== 'read' || docQuery.status !== 'success'} />
                 : (isDemo || projection?.scope === 'requirement') && <DocumentClassification document={doc}
-                  readOnly={isDemo || readOnly || activePage !== 'read'} onUpdated={reloadReview} />}
+                  readOnly={isDemo || readOnly || activePage !== 'read' || docQuery.status !== 'success'} onUpdated={reloadReview} />}
               {projection && <p className="w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {t('pub.creator')}: {actorIndex.get(projection.creator_id ?? '')?.name ?? projection.creator_id ?? '—'}<br />
                 {t('pub.updatedBy')}: {actorIndex.get(projection.last_updated_by_id ?? '')?.name ?? projection.last_updated_by_id ?? '—'}

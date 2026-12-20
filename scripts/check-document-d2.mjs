@@ -50,6 +50,13 @@ try {
       writes.push({ path, input })
       if (path === '/documents/preview_blocks') return reply({ blocks: [{ ...base.blocks[0], content: input.title }, { ...base.blocks[1], content: input.markdown }] })
       if (path === '/documents') return reply(doc, 201)
+      if (request.method() === 'PATCH' && path === '/documents/doc') {
+        if (!input.kind || input.expected_status !== doc.status || input.expected_mode !== doc.publish_mode ||
+            input.expected_requirement_id !== doc.requirement_id || input.scope_binding_id !== doc.scope_binding_id ||
+            input.base_revision_id !== doc.latest_revision.id) return route.fulfill({ status: 409, json: { error: 'stale_document' } })
+        doc = { ...doc, kind: input.kind }
+        return reply(doc)
+      }
       if (path === '/documents/doc/content') {
         if (fail) return route.fulfill({ status: fail, json: { error: fail === 409 ? 'stale_document' : 'rejected' } })
         if (input.intent === 'proposal_only' && doc.content_format === 'legacy') return reply({
@@ -188,6 +195,35 @@ try {
     assert.equal(writes.at(-1).path, '/documents/doc/content')
     assert.ok(!(await page.locator('body').innerText()).includes('Keep this paragraph'))
   }
+  const menu = button('Edit document type')
+  for (const [status, publish_mode] of [['draft', 'direct'], ['formal', 'manual']]) {
+    doc = { ...requirement, kind: 'general', status, publish_mode,
+      ...(status === 'formal' ? { content_format: 'blocks_v2', latest_revision: base } : {}) }
+    await go()
+    await button('Expand document info').click()
+    await menu.click()
+    await page.getByRole('menuitemradio', { name: 'Tasks' }).click()
+    await menu.filter({ hasText: 'Tasks' }).waitFor()
+    assert.deepEqual(writes.at(-1).input, { ...expectedHead(doc), expected_requirement_id: 'req',
+      expected_status: status, expected_mode: publish_mode, kind: 'task' })
+    await page.reload()
+    await button('Expand document info').click()
+    await menu.filter({ hasText: 'Tasks' }).waitFor()
+    await shot('kind-' + status)
+    if (status === 'draft') {
+      await menu.click()
+      const count = writes.length
+      const adopted = { ...doc, status: 'formal', publish_mode: 'manual' }
+      doc = adopted
+      await page.getByRole('menuitemradio', { name: 'Plan', exact: true }).click()
+      await button('Edit document type').filter({ hasText: 'Tasks' }).waitFor()
+      await page.getByText('Formal', { exact: true }).filter({ visible: true }).first().waitFor()
+      assert.equal(writes.length, count + 1)
+      assert.equal(writes.at(-1).input.expected_status, 'draft')
+      assert.deepEqual(doc, adopted)
+    }
+  }
+  doc = native
   for (const status of [422, 409, 503]) {
     fail = status
     await edit(); await editor.fill('Not lost')
