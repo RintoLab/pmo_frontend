@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { previewPublication, publishPreview } from '@/api/proposals'
+import { confirmPublication, documentWriteFailure, invalidDocumentResponse, publicationEntry } from '@/lib/documentPolicy'
+import { previewPlan, publishedVersion, type Remaining } from './publicationReceipt'
+import { SavedWorkingCopies } from './SavedWorkingCopies'
+import type { ContentContext, PublicationEntry, PublicationPreview, PublicationResult } from '@/types/documentPolicy'
 import { ApiError } from '@/api/errors'
 import { ProposalDiff } from '@/components/docs/ProposalDiff'
 import { Alert } from '@/components/ui/alert'
@@ -9,10 +14,10 @@ import { Spinner } from '@/components/ui/spinner'
 import { useT } from '@/i18n/context'
 import { conflictsInSelection } from '@/lib/documentReview'
 import type { Actor } from '@/types/api'
-import type { DocBlock, ProposalCommitInput, ReviewProposal } from '@/types/docs'
+import type { Annotation, DocBlock, ReviewProposal } from '@/types/docs'
 
 export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, loading, error, archived, actors, blocks,
-  initialProposalId, onCommit, onRefresh, onDiscuss, onSelectionChange }: {
+  initialProposalId, context, counts, annotations, generation, onCommit, onRefresh, onDiscuss, onSelectionChange }: {
   docId: string
   proposals: ReviewProposal[]
   visibleRevision: string
@@ -23,17 +28,28 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
   actors: ReadonlyMap<string, Actor>
   blocks: DocBlock[]
   initialProposalId: string | null
-  onCommit: (input: ProposalCommitInput) => Promise<void>
+  context: ContentContext | null
+  counts: { proposals: number; pending: number } | null
+  annotations: Annotation[]
+  generation: unknown
+  onCommit: (result: PublicationResult) => Promise<void>
   onRefresh: () => Promise<unknown>
   onDiscuss: (proposal: ReviewProposal) => void
   onSelectionChange: (ids: string[]) => void
 }) {
   const t = useT()
-  const [selection, setSelection] = useState<{ base: string; ids: string[] }>({ base, ids: [] })
+  const identity = JSON.stringify([docId, context?.scope, context?.scope_binding_id, context?.publish_mode, base])
+  const [selection, setSelection] = useState({ identity, ids: [] as string[] })
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ type: 'warning' | 'error'; message: string } | null>(null)
-  const validBase = !!base && base === visibleRevision
-  const lostChoices = selection.ids.length > 0 && (selection.base !== base ||
+  const [threads, setThreads] = useState<string[]>([])
+  const [preview, setPreview] = useState<{ entry: PublicationEntry; receipt: PublicationPreview; plan: NonNullable<ReturnType<typeof previewPlan>>; generation: unknown } | null>(null)
+  const [receipt, setReceipt] = useState<ReturnType<typeof publishedVersion>>(null)
+  const [uncertain, setUncertain] = useState(false)
+  const validBase = !!context && !!counts && !!base && base === visibleRevision
+  const readOnly = archived || context?.publish_mode !== 'manual' || uncertain
+  const eligible = annotations.filter(a => a.document_id === docId && a.confirmed_at === null)
+  const lostChoices = selection.ids.length > 0 && (selection.identity !== identity ||
     selection.ids.some((id) => !proposals.some((p) => p.id === id)))
   const active = !lostChoices ? selection.ids : []
   const selected = new Set(active)
@@ -41,22 +57,53 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
 
   useEffect(() => {
     if (busy || loading || selection.ids.length === 0 || !lostChoices) return
-    setSelection({ base, ids: [] })
+    setSelection({ identity, ids: [] })
     onSelectionChange([])
     setNotice({ type: 'warning', message: t('docReview.reselect') })
-  }, [base, busy, loading, lostChoices, selection.ids.length, onSelectionChange, t])
+  }, [identity, busy, loading, lostChoices, selection.ids.length, onSelectionChange, t])
+
+  const entry = validBase && !readOnly && threads.every(id => eligible.some(a => a.id === id))
+    ? publicationEntry(context, active, threads) : null
+  const confirmation = entry && preview && preview.generation === generation
+    ? confirmPublication(preview.entry, entry, preview.receipt) : null
+
+  // Do not keep a preview alive across a refresh, even if the same proposal IDs reappear.
+  useEffect(() => {
+    if (loading || error || readOnly || preview && preview.generation !== generation) {
+      setPreview(null)
+      setThreads([])
+    }
+  }, [loading, error, readOnly, preview, generation])
 
   async function publish() {
-    if (!validBase || !active.length || conflicts.size || busy || loading || error || archived) return
+    if (!entry || conflicts.size || busy || loading || error || readOnly) return
     setBusy(true)
     setNotice(null)
     try {
-      await onCommit({ base_revision_id: base, proposal_ids: [...active] })
-      setSelection({ base, ids: [] })
+      if (!confirmation) {
+        const result = await previewPublication(docId, entry)
+        const plan = previewPlan(docId, entry, result)
+        if (!plan || !confirmPublication(entry, entry, result)) throw invalidDocumentResponse()
+        setReceipt(null)
+        setPreview({ entry, plan, receipt: result, generation })
+        return
+      }
+      const result = await publishPreview(docId, confirmation)
+      const published = publishedVersion(docId, entry, result)
+      if (!published) throw invalidDocumentResponse()
+      setPreview(null)
+      setThreads([])
+      setReceipt(published)
+      await onCommit(result)
+      setSelection({ identity, ids: [] })
       onSelectionChange([])
     } catch (err) {
-      if (err instanceof ApiError && ['proposal_expired', 'stale_document'].includes(err.code)) {
-        setSelection({ base, ids: [] })
+      setPreview(null)
+      if (confirmation && documentWriteFailure(err) === 'unknown') {
+        setUncertain(true)
+        setNotice({ type: 'warning', message: t('pub.unknown') })
+      } else if (documentWriteFailure(err) === 'refresh') {
+        setSelection({ identity, ids: [] })
         onSelectionChange([])
         setNotice({ type: 'warning', message: t('docReview.reselect') })
         await onRefresh()
@@ -68,18 +115,48 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
     }
   }
 
-  return <section className="isolate min-h-0 flex-1 overflow-y-auto bg-background" aria-label={t('proposal.review.title')}>
+  return <section className="isolate min-h-0 min-w-0 flex-1 overflow-y-auto bg-background" aria-label={t('proposal.review.title')}>
     <div className="mx-auto max-w-3xl px-4 py-5 sm:p-7">
       <h1 className="mb-2 font-serif text-2xl font-semibold">{t('proposal.review.title')}</h1>
-      <p className="mb-4 text-sm text-muted-foreground">{t('docReview.publishHint')}</p>
+      <p className="mb-4 text-sm text-muted-foreground">{t(readOnly ? 'pub.readOnly' : counts?.pending && !counts.proposals ? 'pub.untouched' : 'docReview.publishHint')}</p>
+      <p className="text-sm [overflow-wrap:anywhere]">{base} · {counts ? <>{t('proposal.bar.changes', { n: counts.proposals })} · {t('pub.pending', { n: counts.pending })}</> : t('docs.changes.unknown')}</p>
+      {validBase && <SavedWorkingCopies context={context} actors={actors} readOnly={readOnly} generation={generation} />}
       <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-2 border-y border-border bg-background py-2">
-        <Button variant="secondary" size="sm" disabled={loading || busy} onClick={() => void onRefresh()}>{t('docReview.refresh')}</Button>
-        <Button variant="primary" size="sm" loading={busy} disabled={!validBase || !active.length || !!conflicts.size || loading || !!error || archived}
-          onClick={() => void publish()}>{t('docReview.publish', { n: active.length })}</Button>
+        <Button variant="secondary" size="sm" disabled={loading || busy} onClick={() => { setPreview(null); setUncertain(false); void onRefresh() }}>{t('docReview.refresh')}</Button>
+        {!readOnly && <Button variant="primary" size="sm" loading={busy} disabled={!entry || !!conflicts.size || loading || !!error}
+          onClick={() => void publish()}>{confirmation ? t('docReview.publish', { n: active.length }) : t('pub.preview')}</Button>}
       </div>
+      {confirmation && preview && <section className="my-3 space-y-3 rounded-lg border border-primary/40 p-3 text-sm [overflow-wrap:anywhere]" aria-live="polite">
+        <h2 className="font-semibold">{t('pub.planned')} · {base}</h2>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(['before', 'after'] as const).map(side => <div key={side} className={side === 'before' ? 'rounded bg-muted p-3' : 'rounded bg-primary-soft p-3'}>
+            <p className="mb-2 text-xs text-muted-foreground">{t(`docReview.${side}`)}</p>
+            <strong>{preview.plan[side].title || t('pub.untitled')}</strong>
+            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap">{preview.plan[side].markdown}</pre>
+          </div>)}
+        </div>
+        {confirmation.expected_selection.map(item => <div key={item.proposal_id}>
+          <p className="text-xs text-muted-foreground">{actors.get(item.actor_id)?.name ?? item.actor_id} · {item.working_copy_id} v{item.working_copy_version} · {item.diff.operation}</p>
+          <pre className="whitespace-pre-wrap">{String(item.diff.before ?? '—')} → {String(item.diff.after ?? '—')}</pre>
+        </div>)}
+        <RemainingWork rows={preview.plan.remaining} actors={actors} />
+      </section>}
+      {receipt && <section role="status" className="my-3 rounded border p-3 text-sm [overflow-wrap:anywhere]">
+        <strong>{t('docReview.published')}</strong> · {receipt.previous_revision_id} → {receipt.current_revision_id} · {actors.get(receipt.creator_id)?.name ?? receipt.creator_id}
+        <p>{t('proposal.bar.changes', { n: receipt.accepted.length })} · {receipt.accepted.join(', ')}</p>
+        <RemainingWork rows={receipt.remaining} actors={actors} />
+      </section>}
       {notice && <Alert variant={notice.type}>{notice.message}</Alert>}
       {error && <Alert variant="error">{error}</Alert>}
-      {archived && <p className="text-sm text-muted-foreground">{t('docs.reader.archived')}</p>}
+      {!readOnly && eligible.length > 0 && <details className="my-3 text-sm">
+        <summary className="cursor-pointer">{t('pub.confirmThreads')} ({threads.length})</summary>
+        {eligible.map(a => <label key={a.id} className="flex gap-2 py-2 [overflow-wrap:anywhere]">
+          <input type="checkbox" checked={threads.includes(a.id)} disabled={busy || loading} onChange={e => {
+            setPreview(null)
+            setThreads(e.target.checked ? [...threads, a.id] : threads.filter(id => id !== a.id))
+          }} />{a.body}
+        </label>)}
+      </details>}
       {!validBase && !loading && !error && <Alert variant="warning">{t('docReview.refreshBase')}</Alert>}
       {conflicts.size > 0 && <Alert variant="warning">{t('docReview.conflicts')}</Alert>}
       {loading && proposals.length === 0 && <Spinner />}
@@ -88,7 +165,7 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
           {t('docReview.openSnapshot')}
         </Link></p>
       )}
-      {!loading && !error && validBase && proposals.length === 0 && <EmptyState title={t('docReview.noChanges')} />}
+      {!loading && !error && validBase && !counts.pending && counts.proposals === 0 && proposals.length === 0 && <EmptyState title={t('docReview.noChanges')} />}
       {validBase && <ul className="divide-y divide-border">
         {proposals.map((proposal) => {
           const name = actors.get(proposal.actor_id)?.name ?? proposal.actor_id.slice(0, 8)
@@ -97,10 +174,11 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
           return <li key={proposal.id} className="py-3">
             <label className="flex min-h-8 cursor-pointer items-center gap-2 text-sm font-medium">
               <input type="checkbox" className="size-4 accent-primary" checked={selected.has(proposal.id)}
-                disabled={busy || loading || !!error || archived}
+                disabled={busy || loading || !!error || readOnly}
                 onChange={(event) => {
+                  setPreview(null)
                   const ids = event.target.checked ? [...active, proposal.id] : active.filter((id) => id !== proposal.id)
-                  setSelection({ base, ids })
+                  setSelection({ identity, ids })
                   onSelectionChange(ids)
                 }} />
               <span>{name} · {label}{blockNumber > 0 && ` · ${t('proposal.block', { n: blockNumber })}`}</span>
@@ -124,4 +202,14 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
       </ul>}
     </div>
   </section>
+}
+
+function RemainingWork({ rows, actors }: { rows: Remaining[]; actors: ReadonlyMap<string, Actor> }) {
+  const t = useT()
+  return <div className="mt-2 border-t pt-2">
+    <strong>{t(rows.length ? 'pub.remaining' : 'pub.noRemaining')}</strong>
+    {rows.map(item => <p key={item.actor_id}>
+      {actors.get(item.actor_id)?.name ?? item.actor_id} · {t('proposal.bar.changes', { n: item.proposal_count })} · {t('pub.pending', { n: item.pending_count })}
+    </p>)}
+  </div>
 }

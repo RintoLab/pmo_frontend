@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { getDocument } from '@/api/documents'
-import { getProposal, pinProposal } from '@/api/proposals'
+import { getProposal, pinScopedProposal } from '@/api/proposals'
 import { listActors } from '@/api/actors'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { ProposalDiff } from '@/components/docs/ProposalDiff'
@@ -13,6 +13,8 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { projectionOf } from '@/components/docs/documentProjection'
+import { scopePrecondition } from '@/lib/documentPolicy'
 import { documentTitle } from '@/types/docs'
 
 export function ProposalReferencePage() {
@@ -24,6 +26,8 @@ export function ProposalReferencePage() {
   const doc = useAsync(async (signal) => (await getDocument(docId, signal)).data, [docId])
   const actors = useAsync(async (signal) => (await listActors(signal)).data, [])
   const proposal = query.data?.id === proposalId && query.data.document_id === docId ? query.data : null
+  const projection = doc.status === 'success' ? projectionOf(doc.data) : null
+  const scope = projection && scopePrecondition(projection)
   if (!query.error && !proposal) return <div className="m-auto"><Spinner /></div>
   return <section className="min-h-0 flex-1 overflow-y-auto bg-background">
     <WorkbenchLocation ancestors={[
@@ -37,7 +41,11 @@ export function ProposalReferencePage() {
       </Alert> : proposal && <>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="font-serif font-semibold">{t('proposal.reference.title')}</h1>
-          <ReferenceCopyMenu type="proposal" id={proposal.id} beforeCopy={() => pinProposal(docId, proposal.id)} />
+          {proposal.captured_at ? <ReferenceCopyMenu type="proposal" id={proposal.id} />
+            : projection?.id === docId && scope && !projection.archived_at && projection.publish_mode === 'manual' &&
+              projection.latest_revision.id === proposal.base_revision_id &&
+              <ReferenceCopyMenu type="proposal" id={proposal.id}
+                beforeCopy={() => pinScopedProposal(docId, proposal.id, { ...scope, base_revision_id: proposal.base_revision_id })} />}
         </div>
         <p className="text-sm text-muted-foreground">
           {actors.data?.find((actor) => actor.id === proposal.actor_id)?.name ?? proposal.actor_id.slice(0, 8)}

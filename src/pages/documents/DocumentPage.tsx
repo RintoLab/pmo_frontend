@@ -34,7 +34,7 @@ import {
   listRevisions,
 } from '@/api/documents'
 import { ApiError } from '@/api/errors'
-import { commitProposalSelection, getProposal, listProposals } from '@/api/proposals'
+import { getProposal, listScopedProposals } from '@/api/proposals'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
@@ -64,6 +64,9 @@ import {
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import { BlockReviewPreview } from '@/components/docs/BlockReviewPreview'
 import { DiscussionSnapshot, ProposalDiscussionComposer } from '@/components/docs/DiscussionTarget'
+import { NativeDocumentControls } from '@/components/docs/NativeDocumentControls'
+import { matchesDocument, projectionOf, proposalCounts } from '@/components/docs/documentProjection'
+import { RevisionLocation } from '@/components/docs/RevisionLocation'
 import { DocumentContentEditor } from '@/components/docs/DocumentContentEditor'
 import { DocumentReviewPanel } from '@/components/docs/DocumentReviewPanel'
 import { SelectionActionMenu, type SelectionAction } from '@/components/docs/SelectionActionMenu'
@@ -113,8 +116,6 @@ import type {
   AnnotationKind,
   AnnotationTarget,
   DocumentProposal,
-  ProposalCommitInput,
-  ReviewProposal,
 } from '@/types/docs'
 import {
   documentBlocks,
@@ -161,6 +162,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const annotationRailId = useId()
   const navigate = useNavigate()
   const linkedRevisionId = reviewMode ? null : searchParams.get('revision')
+  const linkedBlock = linkedRevisionId ? searchParams.get('block') : null
   const linkedProposalDiscussion = searchParams.get('discussion')
   const deepLinkBlockId = reviewMode || linkedRevisionId ? null : searchParams.get('block')
   const deepLinkAnnotationId = reviewMode ? null : searchParams.get('annotation')
@@ -198,8 +200,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const proposalsQuery = useAsync(
     async (signal) =>
       isDemo
-        ? { data: [] as ReviewProposal[], meta: { current_revision_id: '' } }
-        : await listProposals(docId, signal),
+        ? null
+        : await listScopedProposals(docId, undefined, signal),
     [docId, isDemo],
   )
   const reloadAnnotationList = annotationsQuery.reload
@@ -279,7 +281,15 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   }, [docId, isDemo])
 
   const doc = docQuery.data
-  const title = doc ? documentTitle(doc) : ''
+  const projection = doc?.id === docId && !docQuery.error ? projectionOf(doc) : null
+  const readOnly = !isDemo && (!projection || !!projection.archived_at || projection.publish_mode === 'read_only')
+  const title = !doc ? '' : projection?.scope === 'native' ? doc.latest_revision.title || t('pub.untitled') : documentTitle(doc)
+  const titleBlock = doc?.latest_revision.blocks?.find(b => 'role' in b && b.role === 'title')
+  const titleBlockId = titleBlock && 'block_id' in titleBlock && typeof titleBlock.block_id === 'string' ? titleBlock.block_id : null
+  const linkedEdit = searchParams.get('edit') === 'me'
+  useEffect(() => {
+    if (linkedEdit && !readOnly && !isDemo) setMode('edit')
+  }, [linkedEdit, readOnly, isDemo])
   const blocks = useMemo(() => (doc ? documentBlocks(doc) : []), [doc])
   const tocHeadings = useMemo(() => documentTocHeadings(blocks), [blocks])
   const headingIdsByBlock = useMemo(
@@ -405,10 +415,17 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
 
   const currentRevisionId = doc?.latest_revision.id ?? ''
   const proposalReviewRevisionId = proposalsQuery.data?.meta.current_revision_id ?? ''
+  const meta = proposalsQuery.data?.meta
+  const reviewContext = useMemo(() => {
+    if (!projection || !meta || proposalsQuery.error) return null
+    const row = { document_id: docId, ...meta }
+    return matchesDocument(projection, row) ? row : null
+  }, [projection, docId, meta, proposalsQuery.error])
+  const counts = reviewContext && meta ? proposalCounts(meta) : null
   const liveProposals = useMemo(() => {
-    if (doc?.status !== 'formal' || proposalsQuery.error || proposalReviewRevisionId !== currentRevisionId) return []
+    if (!reviewContext || proposalReviewRevisionId !== currentRevisionId) return []
     return (proposalsQuery.data?.data ?? []).filter((p) => p.document_id === docId && p.base_revision_id === currentRevisionId)
-  }, [docId, doc?.status, currentRevisionId, proposalReviewRevisionId, proposalsQuery.data, proposalsQuery.error])
+  }, [docId, reviewContext, currentRevisionId, proposalReviewRevisionId, proposalsQuery.data])
   const proposalsByBlock = useMemo(() => proposalsAtBlocks(blocks, liveProposals), [blocks, liveProposals])
   const activeProposals = useMemo(() => new Set(liveProposals.map((p) => p.id)), [liveProposals])
   const isHistorical = useCallback((ann: Annotation) => !isDemo && discussionIsHistorical(ann, currentRevisionId, activeProposals),
@@ -445,7 +462,10 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const selectedRevisionQuery = useAsync(
     async (signal) =>
       selectedRevisionSummary
-        ? (await getRevision(docId, selectedRevisionSummary.id, signal)).data
+        ? await getRevision(docId, selectedRevisionSummary.id, signal).then(({ data }) => {
+            if (data.id !== selectedRevisionSummary.id || data.document_id !== docId) throw new Error(t('docReview.missingRevision'))
+            return data
+          })
         : null,
     [docId, selectedRevisionSummary?.id],
   )
@@ -746,7 +766,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         const draft = drafts[0]
         const source = blocks.find((block) => block.id === draft.block_id)?.content
         const raw = sel.toString()
-        const selection = drafts.length === 1 && source ? selectionForQuote(source, raw) : undefined
+        const rangeBytes = drafts.length === 1 && source ? selectionForQuote(source, raw) : undefined
+        const selection = rangeBytes ? { ...rangeBytes, quote: raw } : undefined
         selectionTargetRef.current = { revision_id: currentRevisionId, block_id: draft.block_id, selection }
         // 批注锚点会折叠空白；复制保留原始换行，并避开菜单持焦/高亮重绘导致的选区丢失。
         selectedTextRef.current = sel.toString()
@@ -879,7 +900,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     const deepLinkKey = `${locationKey}:${docId}:${deepLinkAnnotationId}`
     if (handledAnnotationDeepLinkRef.current === deepLinkKey) return
     const annotation = annotationById.get(deepLinkAnnotationId)
-    if (annotation?.document_id !== docId) return
+    if (annotation?.document_id !== docId || (linkedRevisionId && annotation.revision_id !== linkedRevisionId)) return
 
     handledAnnotationDeepLinkRef.current = deepLinkKey
     if (chatPanel.current?.showList() !== false) setTopicPanelOpen(false)
@@ -921,6 +942,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   }, [
     annotationById,
     deepLinkAnnotationId,
+    linkedRevisionId,
     docId,
     focusAnnotation,
     isHistorical,
@@ -1212,12 +1234,6 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     setTopicPanelOpen(true)
   }
 
-  async function handleCommitProposals(input: ProposalCommitInput) {
-    const { meta } = await commitProposalSelection(docId, input)
-    flash.success(t('proposal.review.success', { n: meta.accepted_proposal_ids.length }))
-    await reloadReview()
-  }
-
   if (docQuery.status === 'loading' && !doc) {
     return (
       <div className="flex min-h-0 w-full flex-1 items-center justify-center">
@@ -1227,7 +1243,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     )
   }
 
-  if ((docQuery.error && !doc) || !doc) {
+  if ((docQuery.error && mode !== 'edit') || !doc || doc.id !== docId) {
     return (
       <div className="mx-auto w-full max-w-[1360px] px-5 pt-7">
         {!isDemo && <WorkbenchLocation ancestors={[{ label: t('nav.documents'), to: listBack }]} current={docId} />}
@@ -1249,6 +1265,10 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     unconfirmedAnnotationsQuery.data?.length ??
     annotations.filter((annotation) => annotation.confirmed_at === null).length
   const archived = isDocumentArchived(doc)
+  const statusText = projection?.scope === 'native' ? t(projection.locked ? 'pub.locked' : 'pub.unlocked')
+    : doc.status ? t(`docs.status.${doc.status}`) : t('pub.readOnly')
+  const canReview = !isDemo && !!projection && (projection.publish_mode !== 'direct' || !!counts?.pending || !!counts?.proposals)
+  const canLeave = () => mode !== 'edit' || window.confirm(t('docReview.discardConfirm'))
   const selectedRevisionIndex = selectedRevisionSummary
     ? revisions.findIndex((revision) => revision.id === selectedRevisionSummary.id)
     : -1
@@ -1278,12 +1298,14 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     : { label: t('nav.documents'), to: listBack }
 
   function returnToRead() {
+    if (!canLeave()) return
     setMode('read')
     dismissMobilePanel?.()
-    if (reviewMode || linkedRevisionId) navigate(pagePath, { state: listState })
+    if (reviewMode || linkedRevisionId || linkedEdit) navigate(pagePath, { state: listState })
   }
 
   function openAllDiscussions() {
+    if (!canLeave()) return
     setDiscussionScope(null)
     setProposalComposerOpen(false)
     setShowAnnMarks(true)
@@ -1318,12 +1340,12 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       <button type="button" className="min-h-8 text-primary underline" onClick={openAllDiscussions}>{t('docReview.allDiscussions')}</button>
     </div>}
     {selectedDiscussion?.proposal_id && <DiscussionSnapshot docId={docId} annotation={selectedDiscussion} />}
-    {discussionScope?.proposal && !proposalComposerOpen && (
+    {!readOnly && discussionScope?.proposal && !proposalComposerOpen && (
       <button type="button" className="min-h-8 text-sm text-primary underline" onClick={() => setProposalComposerOpen(true)}>
         {t('docReview.discussChange')}
       </button>
     )}
-    {proposalComposerOpen && discussionScope?.proposal && (
+    {!readOnly && proposalComposerOpen && discussionScope?.proposal && (
       <ProposalDiscussionComposer key={discussionScope.proposal.id} proposal={discussionScope.proposal}
         onCreate={handleDiscussionCreate} onClose={() => setProposalComposerOpen(false)} />
     )}
@@ -1362,10 +1384,10 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                 onHoverAnnotation={(ann) =>
                   setHoveredAnnotationId(ann?.id ?? null)
                 }
-                onCreateDocLevel={discussionScope?.proposal || mode !== 'read' ? undefined : handleDiscussionCreate}
-                onConfirm={(annotation) => void handleConfirm(annotation)}
-                onUnconfirm={setUnconfirmAnnotationTarget}
-                onReply={handleReply}
+                onCreateDocLevel={readOnly || discussionScope?.proposal || mode !== 'read' ? undefined : handleDiscussionCreate}
+                onConfirm={readOnly ? undefined : (annotation) => void handleConfirm(annotation)}
+                onUnconfirm={readOnly ? undefined : setUnconfirmAnnotationTarget}
+                onReply={readOnly ? undefined : handleReply}
                 onOpenChat={(annotation) =>
                   handleNewConversation([
                     {
@@ -1375,8 +1397,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                     },
                   ])
                 }
-                onDeleteReply={handleDeleteReply}
-                onDelete={setDeleteAnnotationTarget}
+                onDeleteReply={readOnly ? undefined : handleDeleteReply}
+                onDelete={readOnly ? undefined : setDeleteAnnotationTarget}
                 busyId={busyId}
                 onRequestReview={discussionScope || mode !== 'read' ? undefined : () => { void handleNewConversation([], { shortcutLabel: '通读文档' }) }}
                 className="h-full"
@@ -1393,7 +1415,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
             <button type="button" aria-current={activePage === 'read' ? 'page' : undefined} className={pageNavClass} onClick={returnToRead}>
               {t('docReview.read')}
             </button>
-            {!isDemo && !archived && doc.status !== 'applied' && (activePage === 'read' || activePage === 'edit') && (
+            {!isDemo && !readOnly && (activePage === 'read' || activePage === 'edit') && (
               <button type="button" aria-current={activePage === 'edit' ? 'page' : undefined} className={pageNavClass}
                 onClick={() => { setMode('edit'); dismissMobilePanel?.() }}>
                 {t('docReview.edit')}
@@ -1409,6 +1431,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                 aria-label={t('docs.reader.revisions', { n: revisions.length })}
                 className={pageNavClass}
                 onClick={() => {
+                  if (!canLeave()) return
                   setMode('history')
                   setHistoryDisplay('snapshot')
                   dismissMobilePanel?.()
@@ -1417,20 +1440,21 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                 <DocumentInfoCount label={t('docs.info.revisions')} count={revisions.length} />
               </button>
             )}
-            {!isDemo && doc.status === 'formal' && (
+            {canReview && (
               <button type="button" aria-current={reviewMode ? 'page' : undefined} className={pageNavClass}
                 onClick={() => {
                   dismissMobilePanel?.()
-                  if (!reviewMode) openProposalReview()
+                  if (!reviewMode && canLeave()) openProposalReview()
                 }}>
-                <DocumentInfoCount label={t('docs.info.changes')} count={liveProposals.length} />
+                <DocumentInfoCount label={counts ? t('docs.info.changes') : t('docs.changes.unknown')} count={counts?.proposals} />
+                {!!counts?.pending && <Badge variant="warning">{t('pub.pending', { n: counts.pending })}</Badge>}
               </button>
             )}
           </nav>
           <DocumentInfo key={docId} toggleRef={infoHeaderRef}>
             <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-1.5 pb-2">
               {isDemo && <Badge variant="accent">{t('demo.ann.badge')}</Badge>}
-              {requirementPrecondition(doc) && doc.status === 'draft' && !isDemo && !archived ? (
+              {requirementPrecondition(doc) && doc.status === 'draft' && !isDemo && !readOnly && activePage === 'read' ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button ref={draftTriggerRef} type="button" disabled={formalizeBusy}
@@ -1445,15 +1469,22 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : (
-                <Badge variant={doc.status === 'formal' ? 'accent' : 'muted'}>
-                  {t(`docs.status.${doc.status}`)}
+                <Badge variant={projection?.publish_mode === 'manual' ? 'accent' : 'muted'}>
+                  {statusText}
                 </Badge>
               )}
-              <DocumentClassification document={doc} readOnly={isDemo} onUpdated={docQuery.reload} />
+              {projection?.scope === 'native' ? <NativeDocumentControls doc={projection} reload={reloadReview}
+                disabled={readOnly || activePage !== 'read' || docQuery.status !== 'success'} />
+                : (isDemo || projection?.scope === 'requirement') && <DocumentClassification document={doc}
+                  readOnly={isDemo || readOnly || activePage !== 'read'} onUpdated={reloadReview} />}
+              {projection && <p className="w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {t('pub.creator')}: {actorIndex.get(projection.creator_id ?? '')?.name ?? projection.creator_id ?? '—'}<br />
+                {t('pub.updatedBy')}: {actorIndex.get(projection.last_updated_by_id ?? '')?.name ?? projection.last_updated_by_id ?? '—'}
+              </p>}
               {archived && <Badge variant="muted">{t('docs.reader.archived')}</Badge>}
             </div>
-            {!isDemo && doc.requirement_id === null && doc.archived_at === null &&
-              <ResourceLabels kind="documents" id={doc.id} title={title} editable={activePage === 'read'} />}
+            {!isDemo && projection?.scope === 'native' &&
+              <ResourceLabels kind="documents" id={doc.id} title={title} editable={!readOnly && activePage === 'read'} />}
             <div className="py-1">
               {!isDemo && <BacklinksDialog documentId={docId} />}
               {unconfirmedCount > 0 && (
@@ -1466,7 +1497,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                   <DocumentRequirement document={doc} />
                 </div>
               )}
-              {!reviewMode && mode === 'read' && !isDemo && !archived && doc.status === 'formal' && requirementPrecondition(doc) && (
+              {!reviewMode && mode === 'read' && !isDemo && !readOnly && doc.status === 'formal' && requirementPrecondition(doc) && (
                 <button type="button" disabled={fileBusy} aria-haspopup="dialog" title={t('docs.file.hint')}
                   className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={() => setFileTarget(requirementPrecondition(doc))}>
                   <PackageCheck className="size-3.5 shrink-0" aria-hidden />
@@ -1485,7 +1516,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         ...(reviewMode ? [{ label: title, to: pagePath, state: listState }] : []),
       ]} current={reviewMode ? t('proposal.review.title') : title} />
       {!isDemo && <WorkbenchStatus>
-        {t(`docs.status.${doc.status}`)} · {revisionName(mode === 'history' ? selectedRevisionSummary?.id ?? currentRevisionId : currentRevisionId)}
+        {statusText} · {revisionName(mode === 'history' ? selectedRevisionId ?? selectedRevisionSummary?.id ?? '' : currentRevisionId)}
       </WorkbenchStatus>}
       {(!reviewMode || isDemo) && (
         <WorkbenchStatusEnd>
@@ -1496,11 +1527,13 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
       {reviewMode && !isDemo ? (
         <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
-          <DocumentReviewPanel docId={docId} proposals={liveProposals} base={proposalReviewRevisionId}
+          <DocumentReviewPanel docId={docId}
+            proposals={liveProposals} base={proposalReviewRevisionId}
             visibleRevision={currentRevisionId} loading={proposalsQuery.status === 'loading' || docQuery.status === 'loading'}
             error={proposalsQuery.error?.summary ?? docQuery.error?.summary ?? null}
-            archived={archived || doc.status !== 'formal'} actors={actorIndex} blocks={blocks} initialProposalId={reviewProposalId}
-            onCommit={handleCommitProposals} onRefresh={reloadReview} onSelectionChange={setReviewTopicProposalIds}
+            context={reviewContext} counts={counts} generation={proposalsQuery.data} annotations={annotationsQuery.status === 'success' ? annotations : []}
+            archived={readOnly} actors={actorIndex} blocks={blocks.filter(b => b.id !== titleBlockId)} initialProposalId={reviewProposalId}
+            onCommit={reloadReview} onRefresh={reloadReview} onSelectionChange={setReviewTopicProposalIds}
             onDiscuss={(proposal) => showDiscussions(undefined, proposal)} />
           {discussionRail}
         </div>
@@ -1557,9 +1590,12 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       </div>
 
       {mode === 'edit' && !isDemo ? (
-        <DocumentContentEditor docId={docId} formal={doc.status === 'formal'} onClose={() => setMode('read')}
+        <DocumentContentEditor docId={docId} refreshDocument={reloadReview} document={projection} refreshing={docQuery.status === 'loading'}
+          onClose={() => { setMode('read'); if (linkedEdit) navigate(pagePath, { replace: true, state: listState }) }}
           onSaved={async (result) => {
-            flash.success(t(result.outcome === 'published' ? 'docReview.draftSaved' : 'docReview.copySaved'))
+            flash.success(result.outcome === 'unchanged' ? t('pub.unchanged') : result.outcome === 'published'
+              ? t('docReview.draftSaved') + ' · ' + result.revision.id
+              : result.working_copy.id ? t('docReview.copySaved') + ' · v' + result.working_copy.version : t('pub.cleared'))
             await reloadReview()
           }} />
       ) : mode === 'history' ? (
@@ -1750,21 +1786,31 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                         )}
                         style={readerStyle}
                       >
-                        <h2 className="mb-9 font-serif text-[1.75rem] font-bold text-heading">
-                          {selectedRevisionQuery.data.title}
-                        </h2>
+                        {linkedRevisionId === selectedRevisionQuery.data.id && linkedBlock && !selectedRevisionBlocks.some(b => b.id === linkedBlock) &&
+                          <Alert variant="warning">{t('reference.target.blockUnavailable')}</Alert>}
+                        {linkedRevisionId === selectedRevisionQuery.data.id && deepLinkAnnotationId && annotationsQuery.status !== 'loading' &&
+                          (annotationsQuery.error || annotationById.get(deepLinkAnnotationId)?.revision_id !== linkedRevisionId) &&
+                          <Alert variant="warning">{t('reference.target.annotationUnavailable')}</Alert>}
+                        {!selectedRevisionQuery.data.blocks.some(b => 'role' in b && b.role === 'title') &&
+                          <h2 className="mb-9 font-serif text-[1.75rem] font-bold text-heading">
+                            {selectedRevisionQuery.data.title || t('pub.untitled')}
+                          </h2>}
                         {selectedRevisionBlocks.length > 0 ? (
                           selectedRevisionBlocks.map((block) => (
                             <div key={block.id} data-block-id={block.id} ref={(el) => {
                               if (el && selectedDiscussion?.revision_id === selectedRevisionQuery.data?.id &&
                                   selectedDiscussion?.block_id === block.id) el.scrollIntoView({ block: 'center' })
                             }}>
+                              {linkedRevisionId === selectedRevisionQuery.data?.id && block.id === linkedBlock &&
+                                <RevisionLocation revision={linkedRevisionId} block={block} />}
                               <TextHighlight marks={selectedDiscussion?.revision_id === selectedRevisionQuery.data?.id &&
                                 selectedDiscussion?.block_id === block.id && selectedDiscussion.selected_text ? [{
                                   needle: selectedDiscussion.selected_text, annotationId: selectedDiscussion.id,
                                   className: annotationMarkClass('comment', 'focus'),
                                 }] : []} contentKey={`${selectedRevisionQuery.data?.id}:${block.id}:${selectedDiscussion?.id}`}>
-                                <BlockView block={block} />
+                                {selectedRevisionQuery.data?.blocks.some(b => 'role' in b && b.role === 'title' && 'block_id' in b && b.block_id === block.id)
+                                  ? <h2 className="mb-9 font-serif text-[1.75rem] font-bold text-heading">{block.content || t('pub.untitled')}</h2>
+                                  : <BlockView block={block} />}
                               </TextHighlight>
                             </div>
                           ))
@@ -1895,14 +1941,14 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                 ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
             }}
           >
-            {proposalsQuery.error && doc.status === 'formal' && <Alert variant="warning">
+            {proposalsQuery.error && canReview && <Alert variant="warning">
               {proposalsQuery.error.summary}{' '}
               <button type="button" className="underline" onClick={() => void reloadReview()}>{t('docReview.refresh')}</button>
             </Alert>}
             {linkedProposalDiscussion && snapshotDiscussionQuery.error && <Alert variant="warning">
               {snapshotDiscussionQuery.error.code === 'proposal_expired' ? t('docReview.expiredLink') : snapshotDiscussionQuery.error.summary}
             </Alert>}
-            {!isDemo && <h1 className="mb-5 font-serif text-[1.85rem] font-medium text-heading">{title}</h1>}
+            {!isDemo && !titleBlockId && <h1 className="mb-5 font-serif text-[1.85rem] font-medium text-heading">{title}</h1>}
             {(proposalsByBlock.get(null)?.length ?? 0) > 0 && <BlockReviewPreview proposals={proposalsByBlock.get(null) ?? []}
               actors={actorIndex} blocks={blocks} version={revisionName(currentRevisionId)}
               onDiscuss={(proposal) => showDiscussions(undefined, proposal)} />}
@@ -1953,10 +1999,9 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                     marks={marks}
                     contentKey={`${block.id}:${block.content}:${marks.map((m) => `${m.annotationId}:${m.className}`).join('|')}`}
                   >
-                    <BlockView
-                      block={block}
-                      headingIds={headingIdsByBlock.get(block.id)}
-                    />
+                    {block.id === titleBlockId
+                      ? <h1 className="mb-5 font-serif text-[1.85rem] font-medium text-heading">{block.content || t('pub.untitled')}</h1>
+                      : <BlockView block={block} headingIds={headingIdsByBlock.get(block.id)} />}
                   </TextHighlight>
                   </BlockReviewPreview>
                 </div>
@@ -2001,7 +2046,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       </ConversationDock>
 
       <SelectionActionMenu
-        visible={
+        visible={!readOnly && (
           (actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
           // 菜单的批注动作会「复用同一锚点新建同级批注」，只在能指到具体文字
           // 时才成立。整段锚定的批注造出来的还是整段锚定，正文里分不出是哪
@@ -2011,7 +2056,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
             hasLocatableSelection(annotationById.get(focusedAnnotationId!)) &&
             !actionMenuOpen &&
             !composerOpen)
-        }
+        )}
         anchorRect={
           actionMenuOpen || composerOpen ? selectionRect : focusToolbarRect
         }
@@ -2037,7 +2082,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       />
 
       <SelectionComposer
-        visible={composerOpen}
+        visible={!readOnly && composerOpen}
         anchorRect={selectionRect}
         onSubmit={handleInlineCreate}
         onClear={clearComposeSelection}
@@ -2089,7 +2134,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={fileTarget !== null}
+        open={fileTarget !== null && !readOnly && doc.status === 'formal'}
         title={t('docs.file.confirmTitle')}
         confirmLabel={t('docs.file.confirmAction')}
         danger={false}
@@ -2100,10 +2145,11 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         onConfirm={() => void handleFileBreakdown()}
       >
         {t('docs.file.confirmBody')}
+        <span className="block break-all">{title} · {fileTarget?.base_revision_id}</span>
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={formalizeTarget !== null}
+        open={formalizeTarget !== null && !readOnly && doc.status === 'draft'}
         title={t('docs.formalize.confirmTitle')}
         confirmLabel={t('docs.formalize.confirmAction')}
         danger={false}
@@ -2119,6 +2165,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         onConfirm={() => void handleFormalize()}
       >
         {t('docs.formalize.confirmBody')}
+        <span className="block break-all">{title} · {formalizeTarget?.base_revision_id}</span>
       </ConfirmDialog>
 
       </div>

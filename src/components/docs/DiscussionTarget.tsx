@@ -44,7 +44,13 @@ export function ProposalDiscussionComposer({ proposal, onCreate, onClose }: {
     setBusy(true)
     setError(false)
     try {
-      await onCreate(body.trim(), { proposal_id: proposal.id, ...(side ? { side, selection } : {}) })
+      const selected = side && selection ? {
+        ...selection,
+        quote: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+          new TextEncoder().encode(proposal[side] ?? '').subarray(selection.start, selection.end),
+        ),
+      } : undefined
+      await onCreate(body.trim(), { proposal_id: proposal.id, ...(side ? { side, selection: selected } : {}) })
       onClose()
     } catch {
       setError(true)

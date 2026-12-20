@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { Search } from 'lucide-react'
-import { documentLabelCandidates, librarySorts, type DocumentLibraryQuery } from '@/api/documentLibrary'
+import { documentLabelCandidates, librarySorts, type NativeLibraryQuery } from '@/api/documentLibrary'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, Select } from '@/components/ui/field'
@@ -9,10 +9,10 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
-import { DOCUMENT_KINDS } from '@/types/docs'
+import type { DocumentCategory } from '@/types/documentPolicy'
 import type { changeLibrarySearch } from './documentLibrarySearch'
 
-const filterRow = 'grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-1.5'
+const filterRow = 'grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-1.5'
 const fieldControl = 'min-h-8 max-[640px]:min-h-11'
 
 function Pills({ label, value, options, onChange }: {
@@ -26,8 +26,8 @@ function Pills({ label, value, options, onChange }: {
   </div>
 }
 
-export function DocumentLibraryFilters({ query, change, candidateVersion }: {
-  query: DocumentLibraryQuery; change: (changes: Parameters<typeof changeLibrarySearch>[1]) => void; candidateVersion: number
+export function DocumentLibraryFilters({ query, change, candidateVersion, categories }: {
+  categories: DocumentCategory[]; query: NativeLibraryQuery; change: (changes: Parameters<typeof changeLibrarySearch>[1]) => void; candidateVersion: number
 }) {
   const t = useT()
   const nameInput = useRef<HTMLInputElement>(null)
@@ -36,10 +36,12 @@ export function DocumentLibraryFilters({ query, change, candidateVersion }: {
   return <div data-document-library-filters="">
     <section className="space-y-3 border-b border-border p-3">
       <div className="flex items-center justify-between"><h2 className="font-sans text-[13px] font-semibold">{t('docs.library.basic')}</h2>
-        <Button size="sm" variant="ghost" disabled={!query.status && query.pin === undefined && !query.name && !query.kind}
-          onClick={() => { change({ status: '', pin: '', q: '', kind: '' }); nameInput.current?.focus() }}>{t('docs.filter.clear')}</Button></div>
-      <Pills label={t('docs.filter.stage.label')} value={query.status ?? ''} onChange={status => change({ status })}
-        options={[all, ...(['formal', 'draft'] as const).map(value => ({ value, label: t(`docs.filter.stage.${value}`) }))]} />
+        <Button size="sm" variant="ghost" disabled={query.locked === undefined && query.pin === undefined && !query.q && query.categoryId === undefined && !query.archived}
+          onClick={() => { change({ locked: '', pin: '', q: '', category_id: '', archived: '' }); nameInput.current?.focus() }}>{t('docs.filter.clear')}</Button></div>
+      <Pills label={t('pub.archive')} value={String(!!query.archived)} onChange={v => change({ archived: v === 'true' ? v : '' })}
+        options={[{ value: 'false', label: t('pub.active') }, { value: 'true', label: t('pub.archived') }]} />
+      <Pills label={t('pub.lock')} value={String(query.locked ?? '')} onChange={locked => change({ locked })}
+        options={[all, { value: 'true', label: t('pub.on') }, { value: 'false', label: t('pub.off') }]} />
       <Pills label={t('docs.library.pin')} value={String(query.pin ?? '')} onChange={pin => change({ pin })}
         options={[all, { value: 'true', label: t('docs.library.pinned') }, { value: 'false', label: t('docs.library.unpinned') }]} />
       <label className={filterRow}>
@@ -47,13 +49,14 @@ export function DocumentLibraryFilters({ query, change, candidateVersion }: {
         <span className="relative">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input ref={nameInput} type="search" aria-label={t('docs.filter.name')} placeholder={t('docs.filter.namePlaceholder')}
-            className={`${fieldControl} pl-7`} value={query.name} onChange={e => change({ q: e.target.value })} />
+            className={`${fieldControl} pl-7`} value={query.q} onChange={e => change({ q: e.target.value })} />
         </span>
       </label>
       <label className={filterRow}>
-        <span>{t('docs.library.type')}</span>
-        <Select aria-label={t('docs.kind.label')} className={fieldControl} value={query.kind ?? ''} onValueChange={kind => change({ kind })}
-          options={[{ value: '', label: t('docs.kind.all') }, ...DOCUMENT_KINDS.map(value => ({ value, label: t(`docs.kind.${value}`) }))]} />
+        <span>{t('pub.category')}</span>
+        <Select aria-label={t('pub.category')} className={fieldControl} value={query.categoryId === null ? 'none' : query.categoryId ?? ''}
+          onValueChange={category_id => change({ category_id })}
+          options={[all, { value: 'none', label: t('pub.none') }, ...categories.map(({id, name}) => ({ value: id, label: name }))]} />
       </label>
     </section>
     <div className="border-b border-border p-3">

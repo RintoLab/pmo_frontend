@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { documentLabelCandidates, listDocumentLibrary } from '@/api/documentLibrary'
-import { changeLibrarySearch, documentLibrarySearch } from './documentLibrarySearch'
+import { changeLibrarySearch, documentLibrarySearch, nativeLibrarySearch } from './documentLibrarySearch'
 
 const labels = ['0193a000-0000-7000-8000-000000000001', '0193a000-0000-7000-8000-000000000002']
 const params = (s: string) => new URLSearchParams(s)
@@ -8,6 +8,12 @@ const json = (value: unknown) => new Response(JSON.stringify(value), { headers: 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('document library search', () => {
+  it('uses only native filters even when following a legacy library URL', () => {
+    expect(nativeLibrarySearch(params('status=formal&kind=task&locked=false&category_id=none&archived=true&pin=true'))).toEqual({
+      q: '', categoryId: null, locked: false, archived: true, pin: true, labelIds: [], labelMatch: 'any',
+      sort: 'revision_desc', offset: 0, limit: 20,
+    })
+  })
   it('sends only the library contract; total is retained even for an empty out-of-range page', async () => {
     const fetch = vi.fn(async (_url: string) => json({ data: [], total: 27 }))
     vi.stubGlobal('fetch', fetch)

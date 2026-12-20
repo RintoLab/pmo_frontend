@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Archive, Plus, Star } from 'lucide-react'
-import { listDocumentLibrary } from '@/api/documentLibrary'
-import { archiveDocument, setDocumentPin } from '@/api/documents'
+import { listNativeDocumentLibrary } from '@/api/documentLibrary'
+import { archiveDocument, listDocumentCategories, setDocumentPin } from '@/api/documents'
 import { ApiError } from '@/api/errors'
 import { DocumentChangesBadge } from '@/components/docs/DocumentChangesBadge'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
@@ -22,9 +22,10 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { documentTitle, type Document } from '@/types/docs'
+import type { DocumentProjection } from '@/types/documentPolicy'
+import { DocumentCategories } from '@/components/docs/DocumentCategories'
 import { DocumentLibraryFilters } from './DocumentLibraryFilters'
-import { changeLibrarySearch, documentLibrarySearch } from './documentLibrarySearch'
+import { changeLibrarySearch, nativeLibrarySearch } from './documentLibrarySearch'
 
 export function DocumentListPage() {
   const { t, locale } = useI18n()
@@ -32,10 +33,14 @@ export function DocumentListPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const listState = workbenchListState(useLocation())
-  const query = useMemo(() => documentLibrarySearch(params), [params])
+  const query = useMemo(() => nativeLibrarySearch(params), [params])
+  const categories = useAsync(async signal => (await listDocumentCategories(signal)).data, [])
+  function documentTitle(doc: DocumentProjection) {
+    return doc.latest_revision.title || t('pub.untitled')
+  }
   const [pinBusy, setPinBusy] = useState(() => new Set<string>())
   const revision = useLabelRevision()
-  const docs = useAsync(async signal => ({ query, ...await listDocumentLibrary(query, signal) }), [query, revision])
+  const docs = useAsync(async signal => ({ query, ...await listNativeDocumentLibrary(query, signal) }), [query, revision])
   // During a pin refresh only, keep the last page for this exact query until the server replaces it.
   const refreshing = docs.status === 'loading' && pinBusy.size > 0
   const result = (docs.status === 'success' || refreshing) && docs.data?.query === query ? docs.data : null
@@ -44,20 +49,20 @@ export function DocumentListPage() {
   useEffect(() => {
     const next = new URLSearchParams(params)
     next.delete('project'); next.delete('requirements')
-    if (!query.kind) next.delete('kind')
+    for (const key of ['kind', 'status', 'fleeting']) next.delete(key)
     // Never correct the page number from a retained (pre-mutation) total.
     if (docs.status === 'success' && pages !== null && page > pages) {
       if (pages === 1) next.delete('page')
       else next.set('page', String(pages))
     }
     if (next.toString() !== params.toString()) setParams(next, { replace: true })
-  }, [params, query.kind, page, pages, docs.status, setParams])
+  }, [params, page, pages, docs.status, setParams])
   function change(changes: Parameters<typeof changeLibrarySearch>[1]) {
     setParams(previous => changeLibrarySearch(previous, changes), { replace: true })
   }
 
   const [importOpen, setImportOpen] = useState(false)
-  const [archiving, setArchiving] = useState<Document | null>(null)
+  const [archiving, setArchiving] = useState<DocumentProjection | null>(null)
   const [archiveBusy, setArchiveBusy] = useState(false)
   const [candidateVersion, setCandidateVersion] = useState(0)
   async function confirmArchive() {
@@ -72,7 +77,7 @@ export function DocumentListPage() {
       flash.error(err instanceof ApiError ? err.summary : t('docs.archiveFailed'))
     } finally { setArchiving(null); setArchiveBusy(false) }
   }
-  async function togglePin(doc: Document) {
+  async function togglePin(doc: DocumentProjection) {
     if (pinBusy.has(doc.id) || archiving?.id === doc.id) return
     setPinBusy(prev => new Set(prev).add(doc.id))
     try {
@@ -83,11 +88,15 @@ export function DocumentListPage() {
       flash.error(err instanceof ApiError ? err.summary : t('docs.pin.failed'))
     } finally { setPinBusy(prev => { const next = new Set(prev); next.delete(doc.id); return next }) }
   }
-  const restricted = query.name || query.status || query.kind || query.pin !== undefined || query.labelIds.length > 0
+  const restricted = query.q || query.archived || query.categoryId !== undefined || query.locked !== undefined || query.pin !== undefined || query.labelIds.length > 0
   return <div className="flex flex-col gap-5">
     <PageHeader title={t('docs.title')} description={t('docs.desc')} actions={
-      <Button onClick={() => setImportOpen(true)}><Plus className="size-4" />{t('docs.import')}</Button>} />
-    <WorkbenchPanel><DocumentLibraryFilters query={query} change={change} candidateVersion={candidateVersion + revision} /></WorkbenchPanel>
+      <div className="flex flex-wrap gap-2">
+        <DocumentCategories categories={categories.data ?? []} reload={categories.reload} />
+        <Button onClick={() => setImportOpen(true)}><Plus className="size-4" />{t('docs.import')}</Button>
+      </div>} />
+    {categories.error && <Alert variant="error">{categories.error.summary} <Button onClick={categories.reload}>{t('common.retry')}</Button></Alert>}
+    <WorkbenchPanel><DocumentLibraryFilters categories={categories.data ?? []} query={query} change={change} candidateVersion={candidateVersion + revision} /></WorkbenchPanel>
     {docs.error ? <Alert variant="error" title={t('common.loadFailed')}>{docs.error.summary}
       <Button size="sm" onClick={() => void docs.reload()}>{t('common.retry')}</Button></Alert>
       : !result || !pages || page > pages ? <Spinner /> : <section className="space-y-3" aria-labelledby="document-list-heading" aria-busy={refreshing || undefined}>
@@ -96,19 +105,20 @@ export function DocumentListPage() {
         {!result.total ? <EmptyState title={t(restricted ? 'docs.filter.noMatches' : 'docs.emptyTitle')}
           description={t(restricted ? 'docs.filter.noMatchesDesc' : 'docs.emptyDesc')} /> : <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {result.data.map(doc => <li key={doc.id} className={cn('relative flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 shadow-card',
-            doc.status === 'formal' ? 'border-[var(--success)]' : 'border-border hover:border-input')}>
+            doc.locked ? 'border-primary/40' : 'border-border hover:border-input')}>
             <h3 className="min-w-0 pr-8 font-serif text-base"><Link className="line-clamp-2 text-heading no-underline after:absolute after:inset-0 after:rounded-xl"
-              to={`/documents/${doc.id}`} state={listState} aria-label={`${documentTitle(doc)} · ${t(`docs.status.${doc.status}`)}`}>{documentTitle(doc)}</Link></h3>
-            <Button variant="ghost" size="sm" className="absolute right-2 top-2" aria-pressed={doc.pin} aria-busy={pinBusy.has(doc.id)}
+              to={`/documents/${doc.id}`} state={listState} aria-label={`${documentTitle(doc)} · ${t(doc.locked ? 'pub.locked' : 'pub.unlocked')}`}>{documentTitle(doc)}</Link></h3>
+            {!doc.archived_at && <Button variant="ghost" size="sm" className="absolute right-2 top-2" aria-pressed={doc.pin} aria-busy={pinBusy.has(doc.id)}
               disabled={pinBusy.has(doc.id) || archiving?.id === doc.id} onClick={() => void togglePin(doc)}
               aria-label={t(doc.pin ? 'docs.pin.unsetLabel' : 'docs.pin.setLabel', { title: documentTitle(doc) })}>
-              <Star aria-hidden className="size-4" stroke="#b77900" fill={doc.pin ? '#facc15' : 'none'} /></Button>
-            <div className="flex flex-wrap items-center gap-1"><Badge variant="muted">{t(`docs.kind.${doc.kind}`)}</Badge>
-              <span className="relative empty:hidden"><DocumentChangesBadge key={doc.latest_revision.id} documentId={doc.id} /></span></div>
+              <Star aria-hidden className="size-4" stroke="#b77900" fill={doc.pin ? '#facc15' : 'none'} /></Button>}
+            <div className="flex flex-wrap items-center gap-1"><Badge variant="muted">{doc.category_id === null ? t('pub.none') : categories.data?.find(c => c.id === doc.category_id)?.name ?? doc.category_id}</Badge>
+              {doc.archived_at && <Badge variant="muted">{t('pub.archived')}</Badge>}
+              <span className="relative empty:hidden"><DocumentChangesBadge state={listState} key={doc.latest_revision.id} documentId={doc.id} /></span></div>
             {doc.latest_revision.change_summary && <div className="line-clamp-1 text-xs text-muted-foreground"><MarkdownSummary text={doc.latest_revision.change_summary} /></div>}
-            <div className="mt-auto flex items-center justify-between gap-1 text-xs text-muted-foreground"><span>{t(`docs.status.${doc.status}`)}
+            <div className="mt-auto flex items-center justify-between gap-1 text-xs text-muted-foreground"><span>{t(doc.locked ? 'pub.locked' : 'pub.unlocked')}
               {doc.latest_revision.inserted_at && <> · <time dateTime={doc.latest_revision.inserted_at}>{t('docs.updatedAt', { time: formatDateTime(doc.latest_revision.inserted_at, locale) })}</time></>}</span>
-              {!doc.pin && <Button size="sm" variant="ghost" className="relative" aria-label={t('docs.archive')} disabled={pinBusy.has(doc.id)}
+              {!doc.archived_at && !doc.pin && <Button size="sm" variant="ghost" className="relative" aria-label={t('docs.archive')} disabled={pinBusy.has(doc.id)}
                 onClick={() => setArchiving(doc)}><Archive className="size-4" /></Button>}</div>
           </li>)}
         </ul>}
@@ -117,7 +127,7 @@ export function DocumentListPage() {
           <span className="text-sm">{t('docs.pagination.page', { page, total: pages })}</span>
           <Button size="sm" disabled={page >= pages} onClick={() => change({ page: String(page + 1) })}>{t('docs.pagination.next')}</Button></nav>}
       </section>}
-    <DocumentImportModal open={importOpen} onClose={() => setImportOpen(false)}
+    <DocumentImportModal open={importOpen} categories={categories.data ?? []} initialCategory={query.categoryId} onClose={() => setImportOpen(false)}
       onImported={doc => { setImportOpen(false); navigate(`/documents/${doc.id}`, { state: listState }) }} />
     <ConfirmDialog open={!!archiving} title={t('docs.archiveConfirmTitle')} confirmLabel={t('docs.archive')} loading={archiveBusy} danger
       onConfirm={() => void confirmArchive()} onCancel={() => { if (!archiveBusy) setArchiving(null) }}>

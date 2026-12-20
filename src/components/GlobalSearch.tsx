@@ -102,7 +102,10 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
         (response.value.index === 'building' || response.value.index === 'incomplete'))
       const failure = responses.find(response => response.status === 'rejected')
       setHits(results)
-      setMessage(failure ? failure.reason instanceof ApiError ? failure.reason.summary : t('globalSearch.searchFailed') : incomplete ? t('globalSearch.incomplete') : results.length ? '' : t('globalSearch.empty'))
+      const unavailable = responses.some(r => r.status === 'rejected' && r.reason instanceof ApiError && r.reason.status === 503)
+      const warning = unavailable ? t('pub.searchUnavailable') : failure
+        ? failure.reason instanceof ApiError ? failure.reason.summary : t('globalSearch.searchFailed') : ''
+      setMessage([warning, incomplete && t('globalSearch.incomplete')].filter(Boolean).join(' ') || (results.length ? '' : t('globalSearch.empty')))
     }, 300)
     return () => { clearTimeout(timer); controller.abort() }
   }, [query, type, t])
@@ -113,7 +116,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
     resolving.current = controller
     setMessage(t('common.loading'))
     try {
-      const path = hit && hit.scope !== 'task' ? documentSearchDestination(hit, hit.scope) :
+      const path = hit && hit.scope !== 'task' ? documentSearchDestination(hit, hit.scope === 'document' && hit.block_id ? 'block' : hit.scope) :
         await searchDestination(value, controller.signal)
       if (controller.signal.aborted) return
       if (!path) { setMessage(t('globalSearch.invalid')); return }
@@ -149,7 +152,9 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
     <p role="status">{message}</p>
     <ul role="listbox" aria-label={t('globalSearch.title')} id="global-results" className="max-h-[45vh] overflow-y-auto">{hits.map((hit, i) => <li key={`${hit.uri}:${hit.revision_id ?? ''}:${i}`} id={`global-hit-${i}`} role="option" aria-selected={selected === i}
       className="cursor-pointer border-b p-2 aria-selected:bg-muted" onMouseDown={e => e.preventDefault()} onClick={() => void openResource(hit.uri, hit)}>
-      <small>{t(`globalSearch.${hit.scope}`)}</small> <strong>{hit.title || hit.uri}</strong>{hit.excerpt && <span className="block line-clamp-2">{hit.excerpt}</span>}
+      <small>{t(`globalSearch.${hit.scope}`)}</small> <strong>{hit.title || hit.uri}</strong>
+      {hit.scope !== 'task' && hit.revision_id && <small className="block break-all text-muted-foreground">{hit.revision_id}{hit.block_id && <> · {hit.block_id}</>}</small>}
+      {hit.excerpt && <span className="block line-clamp-2">{hit.excerpt}</span>}
     </li>)}</ul>
     <Button variant="ghost" className="max-w-full whitespace-normal text-left [overflow-wrap:anywhere]" aria-pressed={recording}
       onBlur={() => setRecording(false)} onClick={() => setRecording(true)} onKeyDown={e => {

@@ -8,7 +8,8 @@ import { translate } from '@/i18n'
 import type { Document } from '@/types/docs'
 
 function render(overrides: Partial<Document> = {}, readOnly = false) {
-  const document = { id: 'doc-1', kind: 'spec', ...overrides } as Document
+  const document = { id: 'doc-1', kind: 'spec', scope: 'requirement', scope_binding_id: null, requirement_id: 'req-1',
+    status: 'draft', latest_revision: { id: 'r1' }, archived_at: null, ...overrides } as Document
   return renderToStaticMarkup(
     <I18nContext.Provider value={{ locale: 'en-US', setLocale: () => undefined, t: (key, params) => translate('en-US', key, params) }}>
       <FlashProvider>
@@ -27,6 +28,11 @@ describe('DocumentClassification', () => {
     expect(html).toContain('aria-haspopup="menu"')
     expect(html).not.toContain('aria-haspopup="dialog"')
     expect(html).not.toContain('ownership')
+  })
+
+  it('does not enable a write from an old row without scope or an explicit binding', () => {
+    expect(render({ scope: undefined })).not.toContain('<button')
+    expect(render({ scope_binding_id: undefined })).not.toContain('<button')
   })
 
   it('renders a non-interactive label for read-only documents', () => {
