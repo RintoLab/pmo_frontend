@@ -8,6 +8,8 @@ export default {
   'pub.archived': "已归档",
   'pub.lock': "发版锁",
   'pub.locked': "已锁定 · 手动发版",
+  'pub.lockedReadOnly': "已锁定 · 只读",
+  'pub.unlockedReadOnly': "未锁定 · 只读",
   'pub.unlocked': "未锁定 · 直接发版",
   'pub.doLock': "锁定发版",
   'pub.unlock': "解除发版锁",

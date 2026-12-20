@@ -10,6 +10,8 @@ const dict: Record<MessageKey, string> = {
   'pub.archived': "Archived",
   'pub.lock': "Lock",
   'pub.locked': "Locked · Manual",
+  'pub.lockedReadOnly': "Locked · Read only",
+  'pub.unlockedReadOnly': "Unlocked · Read only",
   'pub.unlocked': "Unlocked · Direct",
   'pub.doLock': "Lock publication",
   'pub.unlock': "Unlock publication",

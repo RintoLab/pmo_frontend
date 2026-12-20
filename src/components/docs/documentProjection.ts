@@ -48,6 +48,11 @@ export function editingSession(doc: DocumentProjection, read: WorkingCopiesProje
   return { read, format, copy } as const
 }
 
+export function nativeStatusKey(doc: DocumentProjection & { scope: 'native' }) {
+  if (doc.archived_at || doc.publish_mode === 'read_only') return doc.locked ? 'pub.lockedReadOnly' : 'pub.unlockedReadOnly'
+  return doc.locked ? 'pub.locked' : 'pub.unlocked'
+}
+
 export function proposalCounts(meta: { proposal_count: number; pending_count: number }) {
   if (!meta || ![meta.proposal_count, meta.pending_count].every(x => Number.isSafeInteger(x) && x >= 0)) return null
   return { proposals: meta.proposal_count, pending: meta.pending_count }

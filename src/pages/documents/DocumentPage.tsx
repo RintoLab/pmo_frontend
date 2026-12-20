@@ -65,7 +65,7 @@ import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import { BlockReviewPreview } from '@/components/docs/BlockReviewPreview'
 import { DiscussionSnapshot, ProposalDiscussionComposer } from '@/components/docs/DiscussionTarget'
 import { NativeDocumentControls } from '@/components/docs/NativeDocumentControls'
-import { matchesDocument, projectionOf, proposalCounts } from '@/components/docs/documentProjection'
+import { matchesDocument, nativeStatusKey, projectionOf, proposalCounts } from '@/components/docs/documentProjection'
 import { RevisionLocation } from '@/components/docs/RevisionLocation'
 import { DocumentContentEditor } from '@/components/docs/DocumentContentEditor'
 import { DocumentReviewPanel } from '@/components/docs/DocumentReviewPanel'
@@ -1265,7 +1265,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     unconfirmedAnnotationsQuery.data?.length ??
     annotations.filter((annotation) => annotation.confirmed_at === null).length
   const archived = isDocumentArchived(doc)
-  const statusText = projection?.scope === 'native' ? t(projection.locked ? 'pub.locked' : 'pub.unlocked')
+  const statusText = projection?.scope === 'native' ? t(nativeStatusKey(projection))
     : doc.status ? t(`docs.status.${doc.status}`) : t('pub.readOnly')
   const canReview = !isDemo && !!projection && (projection.publish_mode !== 'direct' || !!counts?.pending || !!counts?.proposals)
   const canLeave = () => mode !== 'edit' || window.confirm(t('docReview.discardConfirm'))

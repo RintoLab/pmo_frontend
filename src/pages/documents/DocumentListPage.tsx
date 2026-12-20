@@ -4,6 +4,7 @@ import { Archive, Plus, Star } from 'lucide-react'
 import { listNativeDocumentLibrary } from '@/api/documentLibrary'
 import { archiveDocument, listDocumentCategories, setDocumentPin } from '@/api/documents'
 import { ApiError } from '@/api/errors'
+import { nativeStatusKey } from '@/components/docs/documentProjection'
 import { DocumentChangesBadge } from '@/components/docs/DocumentChangesBadge'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { MarkdownSummary } from '@/components/docs/MarkdownContent'
@@ -107,7 +108,7 @@ export function DocumentListPage() {
           {result.data.map(doc => <li key={doc.id} className={cn('relative flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 shadow-card',
             doc.locked ? 'border-primary/40' : 'border-border hover:border-input')}>
             <h3 className="min-w-0 pr-8 font-serif text-base"><Link className="line-clamp-2 text-heading no-underline after:absolute after:inset-0 after:rounded-xl"
-              to={`/documents/${doc.id}`} state={listState} aria-label={`${documentTitle(doc)} · ${t(doc.locked ? 'pub.locked' : 'pub.unlocked')}`}>{documentTitle(doc)}</Link></h3>
+              to={`/documents/${doc.id}`} state={listState} aria-label={`${documentTitle(doc)} · ${t(nativeStatusKey(doc))}`}>{documentTitle(doc)}</Link></h3>
             {!doc.archived_at && <Button variant="ghost" size="sm" className="absolute right-2 top-2" aria-pressed={doc.pin} aria-busy={pinBusy.has(doc.id)}
               disabled={pinBusy.has(doc.id) || archiving?.id === doc.id} onClick={() => void togglePin(doc)}
               aria-label={t(doc.pin ? 'docs.pin.unsetLabel' : 'docs.pin.setLabel', { title: documentTitle(doc) })}>
@@ -116,7 +117,7 @@ export function DocumentListPage() {
               {doc.archived_at && <Badge variant="muted">{t('pub.archived')}</Badge>}
               <span className="relative empty:hidden"><DocumentChangesBadge state={listState} key={doc.latest_revision.id} documentId={doc.id} /></span></div>
             {doc.latest_revision.change_summary && <div className="line-clamp-1 text-xs text-muted-foreground"><MarkdownSummary text={doc.latest_revision.change_summary} /></div>}
-            <div className="mt-auto flex items-center justify-between gap-1 text-xs text-muted-foreground"><span>{t(doc.locked ? 'pub.locked' : 'pub.unlocked')}
+            <div className="mt-auto flex items-center justify-between gap-1 text-xs text-muted-foreground"><span>{t(nativeStatusKey(doc))}
               {doc.latest_revision.inserted_at && <> · <time dateTime={doc.latest_revision.inserted_at}>{t('docs.updatedAt', { time: formatDateTime(doc.latest_revision.inserted_at, locale) })}</time></>}</span>
               {!doc.archived_at && !doc.pin && <Button size="sm" variant="ghost" className="relative" aria-label={t('docs.archive')} disabled={pinBusy.has(doc.id)}
                 onClick={() => setArchiving(doc)}><Archive className="size-4" /></Button>}</div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentProjection, PublicationEntry, WorkingCopiesProjection } from '@/types/documentPolicy'
-import { editingSession, matchesDocument, projectionOf, proposalCounts } from './documentProjection'
+import { editingSession, matchesDocument, nativeStatusKey, projectionOf, proposalCounts } from './documentProjection'
 import { previewPlan, publishedVersion } from './publicationReceipt'
 
 const native = { id: 'd', pin: false, scope: 'native', category_id: null, scope_binding_id: null, locked: true,
@@ -32,6 +32,12 @@ describe('reader write gates', () => {
     expect(editingSession(doc, legacy, 'me')?.format).toBe('legacy')
     expect(editingSession({ ...doc, requirement_id: 'other' }, legacy, 'me')).toBeNull()
     expect(projectionOf({ ...doc, status: 'applied' })).toBeNull()
+  })
+  it('shows the actual lock without advertising publication for read-only documents', () => {
+    expect(nativeStatusKey(native)).toBe('pub.locked')
+    expect(nativeStatusKey({ ...native, archived_at: 'today' })).toBe('pub.lockedReadOnly')
+    expect(nativeStatusKey({ ...native, locked: false, publish_mode: 'read_only' })).toBe('pub.unlockedReadOnly')
+    expect(nativeStatusKey({ ...native, locked: false, publish_mode: 'direct' })).toBe('pub.unlocked')
   })
   it('keeps zero proposals distinct from zero pending and failed counts', () => {
     expect(proposalCounts({ proposal_count: 0, pending_count: 1 })).toEqual({ proposals: 0, pending: 1 })
