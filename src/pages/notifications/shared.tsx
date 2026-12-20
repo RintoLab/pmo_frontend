@@ -9,7 +9,7 @@ export function ReadState({ state }: { state: { loading: boolean; error: string;
   if (state.error)
     return (
       <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
-        {t('notifications.loadError')} · {state.error}
+        {state.error === 'unauthorized' ? t('notifications.persistent.unauthorized') : `${t('notifications.loadError')} · ${state.error}`}
         <Button size="sm" onClick={state.reload}>
           {t('notifications.retryRead')}
         </Button>
@@ -50,6 +50,13 @@ export function Status({
     </Badge>
   )
 }
+export function EnqueuedHint() {
+  const t = useT()
+  return <p className={`${small} border-l-2 border-primary/60 pl-2 leading-relaxed`}>
+    {t('notifications.persistent.enqueueHint')}
+  </p>
+}
+
 export function Section({
   id,
   title,
@@ -74,4 +81,4 @@ export function Section({
 export const panel = 'min-w-0 rounded-md border border-border bg-card p-4'
 export const small = 'text-xs text-muted-foreground'
 export const modalClass =
-  'sm:max-w-[880px] max-sm:fixed max-sm:inset-0 max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none'
+  'sm:max-w-[880px] max-sm:fixed max-sm:inset-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:[@media(max-height:460px)]:max-h-[calc(100dvh-2rem)]'

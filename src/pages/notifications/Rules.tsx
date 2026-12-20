@@ -20,7 +20,7 @@ function FlowLabels({ items }: { items: { id: string; label: string; kindLabel?:
   const { locale } = useI18n()
   const separator = locale === 'zh-CN' ? '、' : ', '
   return items.map(({ id, label, kindLabel }, index) => (
-    <Fragment key={id}>{index > 0 && separator}{kindLabel && <span className={small}>{kindLabel} · </span>}<span>{label}</span></Fragment>
+    <Fragment key={id}>{index > 0 && separator}{kindLabel && <span className={small}>{kindLabel} · </span>}<span className="whitespace-pre-wrap">{label}</span></Fragment>
   ))
 }
 
@@ -86,6 +86,7 @@ function RuleCard({
   const [busy, working] = useState(false)
   const selected = targets.filter(x => rule.targetIds.includes(x.id))
   const split = needsSplitRule(rule.active, selected)
+  const splitReason = !rule.enabled && split && !stale ? `rule-conflict-${rule.id}` : undefined
   const canEnable = rule.active.length > 0 && selected.length === rule.targetIds.length &&
     selected.every(x => x.ready) && !split
   async function change() {
@@ -106,6 +107,10 @@ function RuleCard({
           <Status value={rule.enabled ? 'enabled' : 'disabled'} />
         </div>
         {safe(rule) ? <RuleFlow rule={rule} targets={targets} sources={sources} /> : <p>{t('notifications.scopeUnknown')}</p>}
+        {splitReason && <p id={splitReason} className="text-xs text-destructive">{t('notifications.splitRule')}</p>}
+        {!stale && !rule.enabled && selected.some(x => x.kind === 'persistent') && (
+          <p className={small}>{t('notifications.persistent.pauseHint')}</p>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 @min-[24rem]:flex-col @min-[24rem]:items-start">
         <span className="block text-xs text-muted-foreground @min-[40rem]:sr-only">{t('notifications.latestDelivery')}</span>
@@ -126,6 +131,7 @@ function RuleCard({
             type="button"
             role="switch"
             aria-checked={rule.enabled}
+            aria-describedby={splitReason}
             aria-label={`${t(rule.enabled ? 'notifications.disable' : 'notifications.enable')} · ${rule.name}`}
             disabled={stale || busy || (!rule.enabled && !canEnable)}
             onClick={() => void change()}
@@ -146,8 +152,7 @@ function RuleCard({
           >
             <Pencil />
           </Button>
-          {!rule.enabled && split && !stale && <p className={small}>{t('notifications.splitRule')}</p>}
-        <DeleteResourceButton kind="rule" resource={rule} disabled={stale || busy} onDelete={onDelete} />
+          <DeleteResourceButton kind="rule" resource={rule} disabled={stale || busy} onDelete={onDelete} />
         </div>
       </div>
     </article>

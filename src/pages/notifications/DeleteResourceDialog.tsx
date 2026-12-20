@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { notifyErrorCode } from '@/api/feishuNotify'
@@ -30,6 +30,7 @@ export function DeleteResourceButton({ kind, resource, disabled, onDelete }: {
   const t = useT()
   return (
     <Button size="sm" variant="ghost" disabled={disabled}
+      className={resource.kind === 'persistent' ? 'max-sm:min-h-11' : undefined}
       aria-label={t(`notifications.deleteTitle.${kind}`, { name: resource.name })}
       onClick={(e) => onDelete({ id: resource.id, name: resource.name, kind,
         persistent: kind === 'target' && resource.kind === 'persistent', opener: e.currentTarget })}
@@ -56,6 +57,10 @@ export function DeleteResourceDialog({ request, close, onDeleted, restoreFocus, 
   const { kind, id, name, persistent } = request
   const needsVerification = error?.kind === 'unknown'
   const cannotDelete = !!persistent && (error?.kind === 'conflict' || error?.kind === 'notFound' || error?.kind === 'verifiedAbsent')
+
+  useLayoutEffect(() => {
+    if (persistent && error && !busy) cancel.current?.focus()
+  }, [persistent, error, busy])
 
   async function verify() {
     if (pending.current || !needsVerification) return
@@ -95,7 +100,8 @@ export function DeleteResourceDialog({ request, close, onDeleted, restoreFocus, 
   }
 
   return (
-    <Modal open hideClose title={t(`notifications.deleteTitle.${kind}`, { name })}
+    <Modal open hideClose title={persistent ? t('notifications.deleteAction.target') : t(`notifications.deleteTitle.${kind}`, { name })}
+      bodyClassName="space-y-2 [overflow-wrap:anywhere]" footerClassName="shrink-0 flex-wrap max-sm:[&_button]:min-h-11"
       headerClassName="[overflow-wrap:anywhere]"
       onClose={() => { if (!pending.current) close() }}
       onOpenAutoFocus={(e) => {
@@ -104,7 +110,12 @@ export function DeleteResourceDialog({ request, close, onDeleted, restoreFocus, 
       }}
       onCloseAutoFocus={(e) => {
         e.preventDefault()
-        restoreFocus(removed.current)
+        const gone = removed.current || error?.kind === 'verifiedAbsent' || error?.kind === 'notFound'
+        if (persistent && gone) {
+          const add = document.getElementById('add-persistent-target')
+          if (add && !add.matches(':disabled')) return add.focus()
+        }
+        restoreFocus(removed.current || (!!persistent && gone))
       }}
       footer={<>
         <Button ref={cancel} disabled={busy} onClick={close}>{t('notifications.cancel')}</Button>
@@ -117,8 +128,11 @@ export function DeleteResourceDialog({ request, close, onDeleted, restoreFocus, 
         )}
       </>}
     >
-      <p>{t(`notifications.deleteConfirm.${kind}`)}</p>
-      {persistent && <p>{t('notifications.persistent.deleteHint')} · <code>{id}</code></p>}
+      {persistent ? <>
+        <p className="font-semibold whitespace-pre-wrap">{name}</p>
+        <p>{t('notifications.persistent.deleteHint')}</p>
+        <p>{t('notifications.persistent.id')} · <code dir="ltr" className="select-text">{id}</code></p>
+      </> : <p>{t(`notifications.deleteConfirm.${kind}`)}</p>}
       {error && (
         <div role="alert" className="mt-3 space-y-1 text-destructive">
           <p>{t(error.kind === 'conflict' ? 'notifications.deleteConflict'

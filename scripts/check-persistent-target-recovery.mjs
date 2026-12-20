@@ -63,6 +63,7 @@ try {
   const field = dialog.getByRole('textbox', { name: '渠道名' })
   const button = (label, scope = page) => scope.getByRole('button', { name: label, exact: true })
   const start = () => button('添加持久化目标').click()
+  const focused = async locator => page.waitForFunction(el => el === document.activeElement, await locator.elementHandle())
   const save = async name => {
     await field.fill(name)
     // Exercise the synchronous in-flight guard, not just the disabled button.
@@ -72,14 +73,16 @@ try {
   await start()
   await save('Ops')
   await dialog.getByText('已有同名持久化渠道。').waitFor()
+  await focused(field)
   assert.equal(await field.inputValue(), 'Ops')
+  assert.equal(await field.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)), 'Ops')
   assert.equal(writes.length, 1)
   mode = 'acknowledged'
   await save('  Verified  ')
   const unlisted = page.getByText('已创建，列表尚未更新。')
   await unlisted.waitFor()
   await button('刷新', unlisted.locator('..')).click()
-  await page.getByRole('article', { name: 'Verified', exact: true }).waitFor()
+  await focused(page.getByRole('article', { name: 'Verified', exact: true }))
   assert.equal(writes.length, 2)
 
   mode = 'lost-created'
@@ -93,6 +96,7 @@ try {
   await dialog.getByText('列表刷新失败，创建结果仍未知。').waitFor()
   await button('刷新核对', dialog).click()
   await page.getByText('已找到同名渠道。请核对 ID，不能据此确认由谁创建。', { exact: false }).waitFor()
+  await focused(page.getByRole('article', { name: 'Committed', exact: true }))
   assert.equal(writes.length, 3)
 
   mode = 'lost-none'
@@ -101,6 +105,7 @@ try {
   await button('刷新核对', dialog).click()
   await dialog.getByText('本次刷新未找到「Webhook only」，请核对名称后再决定是否提交。').waitFor()
   await button('返回编辑', dialog).click()
+  await focused(field)
   assert.equal(await field.inputValue(), 'Webhook only')
   assert.equal(writes.length, 4, JSON.stringify(writes))
 

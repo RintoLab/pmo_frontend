@@ -8,7 +8,7 @@ import { notifyErrorCode } from '@/api/feishuNotify'
 import { notifications } from '@/api/notifications'
 import { writeUncertain } from '@/api/notificationRules'
 import { canRetryDelivery, deliveryChannelLabel, eventName, isEnqueued, type InboundSource, type Rule, type Trigger, type Delivery, type Target } from './model'
-import { ReadState, Status, small } from './shared'
+import { EnqueuedHint, ReadState, Status, small } from './shared'
 import { useResource } from './useResource'
 import { RuleFlow } from './Rules'
 import { EventEvidence } from './EventEvidence'
@@ -91,7 +91,7 @@ function TargetResult({
         )}
       </div>
       {!row.name && targetsKnown && target && !missingBot && (
-        <p className={small}>{t('notifications.currentTargetName')} · <span>{target.name}</span></p>
+        <p className={small}>{t('notifications.currentTargetName')} · <span className="whitespace-pre-wrap">{target.name}</span></p>
       )}
       {missingBot && (
         <div className={small}>
@@ -99,14 +99,14 @@ function TargetResult({
         </div>
       )}
       <p className={small}>
-        {t('notifications.targetId')} · <code>{row.targetId}</code>
-        <span className="block">{t('notifications.versionId')} · <code>{row.versionId}</code></span>
+        {t('notifications.targetId')} · <code dir="ltr" className="select-text">{row.targetId}</code>
+        <span className="block">{t('notifications.versionId')} · <code dir="ltr" className="select-text">{row.versionId}</code></span>
       </p>
-      {enqueued && <p className={small}>{t('notifications.persistent.enqueueHint')}</p>}
+      {enqueued && <EnqueuedHint />}
       {row.uncertain && <p>{t('notifications.uncertain')}</p>}
       {row.nextAttemptAt && <p>{t('notifications.nextAttempt', { time: formatDateTime(row.nextAttemptAt, locale) })}</p>}
       {row.reason && <p className={`${small} break-all`}>{row.reason}</p>}
-      <ol className={small}>
+      <ol className={`${small} space-y-1`}>
         {row.log?.map((a) => (
           <li key={a.number} className="flex flex-wrap items-center gap-2">
             <strong>#{a.number}</strong>
