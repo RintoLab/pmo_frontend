@@ -1799,7 +1799,10 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                           selectedRevisionBlocks.map((block) => (
                             <div key={block.id} data-block-id={block.id} ref={(el) => {
                               if (el && selectedDiscussion?.revision_id === selectedRevisionQuery.data?.id &&
-                                  selectedDiscussion?.block_id === block.id) el.scrollIntoView({ block: 'center' })
+                                  selectedDiscussion?.block_id === block.id) {
+                                const target = el.querySelector('mark[data-ann-mark]') ?? el
+                                target.scrollIntoView({ block: 'center' })
+                              }
                             }}>
                               {linkedRevisionId === selectedRevisionQuery.data?.id && block.id === linkedBlock &&
                                 <RevisionLocation revision={linkedRevisionId} block={block} />}

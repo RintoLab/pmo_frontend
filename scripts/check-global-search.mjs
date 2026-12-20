@@ -61,13 +61,22 @@ try {
   })
   await page.route(`**/references/target/document/${id}`, route => route.fulfill({ json: { target_path: `/documents/${id}` } }))
   const revision = { id: 'r1', document_id: id, title: 'Found document', parent_id: null, blocks: [], inserted_at: '2026-12-01T00:00:00Z' }
+  const content = '## note\n中文🙂\n\n' + 'Long source line\n\n'.repeat(100)
+  const initial = { ...revision, id: 'r0', blocks: [{ block_id: 'b', content, position: 0, role: 'body' }] }
+  revision.parent_id = initial.id
+  const historical = { id: annotation, revision_id: initial.id, document_id: id, block_id: 'b', actor_id: 'example',
+    content: 'Prior note', selected_text: '中文🙂', block_text: content, selection: { start: 8, end: 18, quote: '中文🙂' },
+    inserted_at: revision.inserted_at, updated_at: revision.inserted_at, confirmed_at: null, replies: [] }
   const documentPath = `/api/v1/documents/${id}`
   const document = { id, kind: 'rfc', status: 'draft', archived_at: null, latest_revision: revision }
   await page.route(`**${documentPath}**`, route => {
     const path = new URL(route.request().url()).pathname
     if (path === documentPath) return route.fulfill({ json: { data: document } })
     if (path.endsWith('/revisions/r1')) return route.fulfill({ json: { data: revision } })
-    if (path.endsWith('/revisions')) return route.fulfill({ json: { data: [revision] } })
+    if (path.endsWith('/revisions/r0')) return route.fulfill({ json: { data: initial } })
+    if (path.endsWith('/revisions')) return route.fulfill({ json: { data: [revision, initial] } })
+    if (path.endsWith('/annotations')) return route.fulfill({ json: { data: [historical] } })
+    if (path.endsWith('/annotations/' + annotation)) return route.fulfill({ json: { data: historical } })
     if (path.endsWith('/proposals')) return route.fulfill({ json: { data: [], meta: { current_revision_id: revision.id } } })
     return route.fulfill({ json: { data: [] } })
   })
@@ -107,6 +116,12 @@ try {
     }
   }
   await page.waitForURL(`**/documents/${id}?revision=r0&annotation=${annotation}&start_byte=8&end_byte=18`)
+  const mark = page.locator('[data-block-id=b] mark[data-ann-mark]').filter({ hasText: '中文🙂' }).first()
+  await mark.waitFor()
+  assert.ok(await mark.evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+  }), 'show the historical quote, not the middle of a long block')
   await page.keyboard.press('Control+k')
   await dialog.getByRole('button', { name: /Global shortcut/ }).click()
   await page.keyboard.press('Alt+Shift+j')
