@@ -23,10 +23,20 @@ export interface InboundSource {
   url: string | null
   events: string[] | null
 }
+export type TargetKind = 'bot' | 'webhook' | 'persistent'
+
+export interface PersistentTarget {
+  id: string
+  name: string
+  kind: 'persistent'
+  ready: boolean
+  ruleCount?: number
+}
+
 export interface Target {
   id: string
   name: string
-  kind: 'bot' | 'webhook'
+  kind: TargetKind
   ready: boolean
   addressHint?: string
   botId?: string

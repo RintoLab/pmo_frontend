@@ -12,7 +12,7 @@ import { storedPmoInput } from '@/lib/notificationSelection'
 import { writeUncertain } from '@/api/notificationRules'
 import type { Rule } from '@/types/notifications'
 import { RetiredInputs } from './Rules'
-import { blankRule, draftFor, sourceName, eventKey, eventName, eventScope, eventScopeKey, draftGroups, scopeSnapshot, giteaSource, needsSplitRule, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
+import { blankRule, draftFor, sourceName, eventKey, eventName, eventScope, eventScopeKey, draftGroups, scopeSnapshot, giteaSource, needsSplitRule, ruleOptions, targetKindLabel, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
 import { modalClass, small, Status } from './shared'
 
 function Choices({
@@ -201,12 +201,7 @@ export function RuleEditor({
       setBusy(false)
     }
   }
-  const choices = [
-    ...available,
-    ...draft.targetIds
-      .filter((id) => !available.some((x) => x.id === id))
-      .map((id) => ({ id, name: id, kind: id.startsWith('binding:') ? 'bot' : 'webhook', ready: false })),
-  ]
+  const missingTargets = draft.targetIds.filter(id => !available.some(target => target.id === id))
   const preview = (value: RuleInput) => (
     <div className="space-y-1 text-sm leading-relaxed [overflow-wrap:anywhere]">
       {value.events.length > 0 && (
@@ -219,7 +214,10 @@ export function RuleEditor({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0">
           {value.events.length ? '→ ' : t('notifications.noActive')}
-          {value.targetIds.map(id => choices.find(x => x.id === id)?.name ?? id).join(' · ') || '—'}
+          {value.targetIds.map(id => {
+            const target = available.find(x => x.id === id)
+            return target ? `${t(targetKindLabel[target.kind])}: ${target.name}` : id
+          }).join(' · ') || '—'}
         </span>
         <Status value={value.enabled ? 'enabled' : 'disabled'} />
       </div>
@@ -401,12 +399,10 @@ export function RuleEditor({
                 : checked && inputsReady && !draft.targetIds.length ? t('notifications.requiredTargets') : undefined}
             >
               <ReadState state={bots} />
-              {(['bot', 'webhook'] as const).map((kind) => (
+              {(['bot', 'webhook', 'persistent'] as const).map((kind) => (
                 <div key={kind}>
-                  <strong className={small}>
-                    {t(kind === 'bot' ? 'notifications.bot' : 'notifications.hook')}
-                  </strong>
-                  {choices
+                  <strong className={small}>{t(targetKindLabel[kind])}</strong>
+                  {available
                     .filter((x) => x.kind === kind)
                     .map((x) => (
                       <label key={x.id} className="flex flex-wrap items-center gap-2 py-2">
@@ -428,6 +424,13 @@ export function RuleEditor({
                       </label>
                     ))}
                 </div>
+              ))}
+              {missingTargets.map(id => (
+                <label key={id} className="flex flex-wrap items-center gap-2 py-2">
+                  <input type="checkbox" checked onChange={() => set({ ...draft, targetIds: draft.targetIds.filter(x => x !== id) })} />
+                  <span className="break-all">{id}</span>
+                  <Status value="unavailable" />
+                </label>
               ))}
               {noBot && <p className={small}>{t('notifications.noReadyBot')}</p>}
               <Button variant="ghost" size="sm" onClick={() => guard(manage)}>

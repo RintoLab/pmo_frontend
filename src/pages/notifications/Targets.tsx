@@ -16,6 +16,8 @@ import { DeleteBotDialog } from './DeleteBotDialog'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import type { Rule, Target } from './model'
 import { panel, Section, small, Status } from './shared'
+import { PersistentTargets } from './PersistentTargets'
+import type { PersistentTargetCreation } from './usePersistentTargetCreation'
 
 function HookEditor({
   target,
@@ -158,6 +160,8 @@ export function Targets({
   reload,
   refreshRules,
   stale,
+  targetReadError,
+  persistentCreation,
   onDelete,
 }: {
   targets: Target[]
@@ -165,6 +169,8 @@ export function Targets({
   reload: () => void
   refreshRules: () => void
   stale: boolean
+  targetReadError: string
+  persistentCreation: PersistentTargetCreation
   onDelete: (request: DeleteRequest) => void
 }) {
   const t = useT(),
@@ -294,6 +300,8 @@ export function Targets({
           ))}
         </div>
       </Section>
+      <PersistentTargets channels={targets.filter(target => target.kind === 'persistent')} stale={stale}
+        readError={targetReadError} creation={persistentCreation} reload={reload} onDelete={onDelete} />
       {candidate && (
         <DeleteBotDialog
           bot={candidate}

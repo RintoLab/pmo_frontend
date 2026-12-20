@@ -29,6 +29,7 @@ export function Status({
     | 'ready'
     | 'unavailable'
     | 'success'
+    | 'enqueued'
     | 'retrying'
 }) {
   const t = useT()
@@ -36,7 +37,7 @@ export function Status({
     <Badge
       className="rounded-full"
       variant={
-        ['succeeded', 'success', 'ready', 'enabled'].includes(value)
+        ['succeeded', 'success', 'enqueued', 'ready', 'enabled'].includes(value)
           ? 'success'
           : ['partial', 'failed'].includes(value)
             ? 'danger'

@@ -9,18 +9,18 @@ import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { writeUncertain } from '@/api/notificationRules'
-import { sourceName, needsSplitRule, eventKey, eventName, eventScope, type InboundSource, type Rule, type Target } from './model'
+import { sourceName, needsSplitRule, eventKey, eventName, eventScope, targetKindLabel, type InboundSource, type Rule, type Target } from './model'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { small, Status } from './shared'
 
 // The actions column grows to fit its controls, whose labels are wider in some locales (R190-1).
 const ruleColumns = '@min-[40rem]:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(10.5rem,auto)]'
 
-function FlowLabels({ items }: { items: { id: string; label: string }[] }) {
+function FlowLabels({ items }: { items: { id: string; label: string; kindLabel?: string }[] }) {
   const { locale } = useI18n()
   const separator = locale === 'zh-CN' ? '、' : ', '
-  return items.map(({ id, label }, index) => (
-    <Fragment key={id}>{index > 0 && separator}<span>{label}</span></Fragment>
+  return items.map(({ id, label, kindLabel }, index) => (
+    <Fragment key={id}>{index > 0 && separator}{kindLabel && <span className={small}>{kindLabel} · </span>}<span>{label}</span></Fragment>
   ))
 }
 
@@ -60,7 +60,10 @@ export function RuleFlow({ rule, targets, sources }: { rule: Rule; targets: Targ
           </>
         ) : t('notifications.noActive')}
         <span className="text-foreground">
-          <FlowLabels items={rule.targetIds.map((id) => ({ id, label: targets.find((target) => target.id === id)?.name ?? id }))} />
+          <FlowLabels items={rule.targetIds.map(id => {
+            const target = targets.find(x => x.id === id)
+            return { id, label: target?.name ?? id, kindLabel: target && t(targetKindLabel[target.kind]) }
+          })} />
         </span>
       </p>
       <RetiredInputs rule={rule} />
@@ -82,8 +85,9 @@ function RuleCard({
   const flash = useFlash()
   const [busy, working] = useState(false)
   const selected = targets.filter(x => rule.targetIds.includes(x.id))
+  const split = needsSplitRule(rule.active, selected)
   const canEnable = rule.active.length > 0 && selected.length === rule.targetIds.length &&
-    selected.every(x => x.ready) && !needsSplitRule(rule.active, selected)
+    selected.every(x => x.ready) && !split
   async function change() {
     working(true)
     try {
@@ -142,7 +146,8 @@ function RuleCard({
           >
             <Pencil />
           </Button>
-          <DeleteResourceButton kind="rule" resource={rule} disabled={stale || busy} onDelete={onDelete} />
+          {!rule.enabled && split && !stale && <p className={small}>{t('notifications.splitRule')}</p>}
+        <DeleteResourceButton kind="rule" resource={rule} disabled={stale || busy} onDelete={onDelete} />
         </div>
       </div>
     </article>

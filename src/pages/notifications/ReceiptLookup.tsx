@@ -12,6 +12,7 @@ import { modalClass, small } from './shared'
 
 import { uuid } from '@/lib/notificationSelection'
 import { EventEvidence } from './EventEvidence'
+import { deliveryChannelLabel, isEnqueued } from './model'
 const states: Record<string, MessageKey> = {
   pending: 'notifications.pending',
   retrying: 'notifications.retrying',
@@ -25,11 +26,11 @@ const states: Record<string, MessageKey> = {
   unconfirmed_no_active_job: 'notifications.noActiveJob',
 }
 
-function StatusDetails({ status }: { status: ReceiptStatus }) {
+function StatusDetails({ status, override }: { status: ReceiptStatus; override?: MessageKey }) {
   const { t, locale } = useI18n()
   return (
     <div className="flex flex-wrap items-baseline gap-x-2">
-      <strong>{Object.hasOwn(states, status.state) ? t(states[status.state]) : status.state}</strong>
+      <strong>{override ? t(override) : Object.hasOwn(states, status.state) ? t(states[status.state]) : status.state}</strong>
       {status.reason && <span className={small}>{status.reason}</span>}
       {status.next_attempt_at && (
         <span className={small}>{t('notifications.nextAttempt', { time: formatDateTime(status.next_attempt_at, locale) })}</span>
@@ -52,17 +53,23 @@ function ReceiptDetails({ report }: { report: ReceiptReport }) {
       </div>
       {report.deliveries.length > 0 && (
         <ul className="space-y-2">
-          {report.deliveries.map((row) => (
-            <li key={row.delivery_id} className="space-y-1 rounded-md border border-border p-3">
-              <p className={small}>
-                {row.channel === 'feishu' ? t('notifications.bot') : row.channel === 'webhook' ? t('notifications.hook') : row.channel}
-                {' · '}{row.target_id} · {t('notifications.attempts', { n: row.attempts })}
-              </p>
-              <p className={small}>{t('notifications.versionId')} · {row.version_id}</p>
-              {row.uncertain && <p>{t('notifications.uncertain')}</p>}
-              <StatusDetails status={row} />
-            </li>
-          ))}
+          {report.deliveries.map(row => {
+            const enqueued = isEnqueued(row.channel, row.state, row.uncertain)
+            const override = enqueued ? 'notifications.enqueued'
+              : row.channel === 'persistent' && row.state === 'succeeded' ? 'notifications.unknown' : undefined
+            return (
+              <li key={row.delivery_id} className="space-y-1 rounded-md border border-border p-3">
+                <p className={small}>
+                  {deliveryChannelLabel(row.channel, t)}
+                  {' · '}{row.target_id} · {t('notifications.attempts', { n: row.attempts })}
+                </p>
+                <p className={small}>{t('notifications.versionId')} · {row.version_id}</p>
+                {row.uncertain && <p>{t('notifications.uncertain')}</p>}
+                <StatusDetails status={row} override={override} />
+                {enqueued && <p className={small}>{t('notifications.persistent.enqueueHint')}</p>}
+              </li>
+            )
+          })}
         </ul>
       )}
       {report.accepted_event ? (
