@@ -2064,6 +2064,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
           menuBusy ||
           (Boolean(focusedAnnotationId) && busyId === focusedAnnotationId)
         }
+        authorLoading={actorsQuery.status === 'loading' && !human}
         onAction={(kind) => void handleSelectionAction(kind)}
         onCopy={() => void handleCopySelection()}
         onClear={
