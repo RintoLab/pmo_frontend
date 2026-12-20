@@ -14,7 +14,7 @@ const entry: PublicationEntry = { scope: 'native', scope_binding_id: null, base_
 
 describe('reader write gates', () => {
   it('requires explicit format, actor, copy identity and binding even on the same head', () => {
-    const read = { ...view, content_format: 'blocks_v2' }
+    const read = { ...view, content_format: 'blocks_v2' } satisfies WorkingCopiesProjection
     expect(editingSession(native, read, 'me')?.copy).toBe(copy)
     expect(editingSession(native, view, 'me')).toBeNull()
     expect(editingSession(native, read, 'other')).toBeNull()
@@ -27,7 +27,7 @@ describe('reader write gates', () => {
   it('does not infer a legacy requirement from the absence of a title block', () => {
     const doc = { ...native, scope: 'requirement', requirement_id: 'r', status: 'formal', kind: 'task' } satisfies DocumentProjection
     const read = { ...view, scope: 'requirement', requirement_id: 'r', status: 'formal' } satisfies WorkingCopiesProjection
-    const legacy = { ...read, content_format: 'legacy' }
+    const legacy = { ...read, content_format: 'legacy' } satisfies WorkingCopiesProjection
     expect(editingSession(doc, read, 'me')).toBeNull()
     expect(editingSession(doc, legacy, 'me')?.format).toBe('legacy')
     expect(editingSession({ ...doc, requirement_id: 'other' }, legacy, 'me')).toBeNull()

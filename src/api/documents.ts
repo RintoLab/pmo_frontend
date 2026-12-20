@@ -11,21 +11,25 @@ import {
   mockListDocumentRevisions,
 } from '@/api/mock/documents'
 import { parseTask } from '@/api/tasks'
+import { invalidDocumentResponse } from '@/lib/documentPolicy'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type {
   Document,
   DocumentCreateInput,
   DocumentDetail,
   DocumentListFilter,
+  DocumentKind,
   DocumentMetadataInput,
   DocRevision,
   DocRevisionSummary,
 } from '@/types/docs'
 import type { Task } from '@/types/tasks'
-import type { CategoryInput, DocumentCategory, DocumentDetailProjection, DocumentProjection, NativeScope, PublishLockInput, RequirementHead, ScopeTransferInput } from '@/types/documentPolicy'
+import type { CategoryInput, DocumentCategory, DocumentDetailProjection, DocumentProjection, NativeScope, PublishLockInput, RequirementHead, RequirementMetadataPrecondition, RevisionScopeProjection, ScopeTransferInput } from '@/types/documentPolicy'
 
-export function getDocumentProjection(id: string, signal?: AbortSignal) {
-  return api.get<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, signal)
+export async function getDocumentProjection(id: string, signal?: AbortSignal) {
+  const response = await api.get<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, signal)
+  if (response?.data?.id !== id || response.data.latest_revision?.document_id !== id) throw invalidDocumentResponse()
+  return response
 }
 
 export type NativeDocumentInput = { title: string; markdown: string; category_id?: string | null }
@@ -70,6 +74,11 @@ export function listRequirementDocumentCandidates(id: string, signal?: AbortSign
 }
 
 export function transferDocument(id: string, input: ScopeTransferInput) {
+  return api.patch<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, input)
+}
+
+/** Change a requirement document's purpose without including a scope transfer. */
+export function updateRequirementDocumentKind(id: string, input: RequirementMetadataPrecondition & { kind: DocumentKind }) {
   return api.patch<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, input)
 }
 
@@ -220,13 +229,17 @@ export async function getRevision(
   docId: string,
   revisionId: string,
   signal?: AbortSignal,
-): Promise<DataResponse<DocRevision>> {
+): Promise<DataResponse<DocRevision & Partial<RevisionScopeProjection>>> {
   if (isDemoAnnotationDoc(docId)) {
     void signal
     return { data: await mockGetDocumentRevision(docId, revisionId) }
   }
-  return api.get<DataResponse<DocRevision>>(
+  const response = await api.get<DataResponse<DocRevision & Partial<RevisionScopeProjection>>>(
     `/documents/${encodeURIComponent(docId)}/revisions/${encodeURIComponent(revisionId)}`,
     signal,
   )
+  if (response?.data?.document_id !== docId || response.data.id !== revisionId || !Array.isArray(response.data.blocks)) {
+    throw invalidDocumentResponse()
+  }
+  return response
 }

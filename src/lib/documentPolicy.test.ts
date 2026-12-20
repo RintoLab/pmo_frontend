@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/api/errors'
 import { parseNativeDocumentImport } from '@/lib/documentImport'
-import { confirmPublication, documentWriteFailure, publicationEntry, scopePrecondition, unpublishedChanges } from '@/lib/documentPolicy'
+import { confirmPublication, documentWriteFailure, publicationEntry, requirementMetadataPrecondition, scopePrecondition, unpublishedChanges } from '@/lib/documentPolicy'
 import { scopedBlockOperations, scopedContentUpdate } from '@/lib/documentReview'
 import type { PublicationPreview, WorkingCopiesProjection } from '@/types/documentPolicy'
 
@@ -33,6 +33,17 @@ it('preserves explicit legacy null binding, but does not fill in a missing bindi
   })
   expect(scopePrecondition({ scope: 'requirement', requirement_id: 'r' })).toBeNull()
   expect(scopePrecondition({ requirement_id: 'r', scope_binding_id: null })).toBeNull()
+})
+
+it('does not derive missing or contradictory requirement mode from lifecycle status', () => {
+  const row = { scope: 'requirement', requirement_id: 'R', scope_binding_id: 'B', latest_revision: { id: 'H' },
+    archived_at: null, status: 'draft', publish_mode: 'direct' }
+  expect(requirementMetadataPrecondition(row)).toMatchObject({ expected_status: 'draft', expected_mode: 'direct' })
+  expect(requirementMetadataPrecondition({ ...row, publish_mode: undefined })).toBeNull()
+  expect(requirementMetadataPrecondition({ ...row, status: 'formal' })).toBeNull()
+  expect(requirementMetadataPrecondition({ ...row, publish_mode: 'read_only' })).toBeNull()
+  expect(requirementMetadataPrecondition({ ...row, archived_at: 'archived' })).toBeNull()
+  expect(requirementMetadataPrecondition({ ...row, scope_binding_id: undefined })).toBeNull()
 })
 
 it('publishes the native title against the read head without sending any working-copy keys', () => {

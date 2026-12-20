@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { blockDiffPresentation, conflictsInSelection, discussionIsHistorical,
-  documentContentUpdate, proposalsAtBlocks, selectionForQuote } from '@/lib/documentReview'
+  documentContentUpdate, proposalsAtBlocks, renderedSourceSelection, revisionQuoteTargets, selectionForQuote, textareaSelection } from '@/lib/documentReview'
 import type { Annotation, ReviewProposal, WorkingCopy } from '@/types/docs'
 
 describe('net changes and stable discussion anchors', () => {
@@ -37,6 +37,31 @@ describe('net changes and stable discussion anchors', () => {
   it('uses byte offsets and refuses ambiguous quotes instead of drifting', () => {
     expect(selectionForQuote('甲😀乙', '😀乙')).toEqual({ start: 3, end: 10 })
     expect(selectionForQuote('甲乙甲', '甲')).toBeUndefined()
+  })
+
+  it('anchors the second occurrence from its positional selection, not its text alone', () => {
+    const source = '甲🙂甲🙂'
+    const expected = { start: 7, end: 14, quote: '甲🙂' }
+    expect(renderedSourceSelection(source, source, 3, 6)).toEqual(expected)
+    expect(textareaSelection(source, 3, 6)).toEqual(expected)
+    expect(textareaSelection(source, 3, 5)).toBeUndefined()
+    expect(renderedSourceSelection(`**${source}**`, source, 3, 6)).toBeUndefined()
+    expect(textareaSelection(`**${source}**`, 5, 8)).toEqual({ start: 9, end: 16, quote: '甲🙂' })
+  })
+
+  it('returns verbatim original CRLF bytes and rejects offsets past the textarea', () => {
+    expect(textareaSelection('甲\r\n🙂', 1, 4)).toEqual({ start: 3, end: 9, quote: '\r\n🙂' })
+    expect(textareaSelection('甲\r\n🙂', 1, 5)).toBeUndefined()
+  })
+
+  it('keeps each block of a confirmed cross-block selection as an independent exact anchor', () => {
+    const a = { block_id: 'A', selection: renderedSourceSelection('甲🙂甲🙂', '甲🙂甲🙂', 3, 6) }
+    const b = { block_id: 'B', selection: renderedSourceSelection('雪景', '雪景', 0, 1) }
+    expect(revisionQuoteTargets('H', [a, b])).toEqual([
+      { revision_id: 'H', block_id: 'A', selection: { start: 7, end: 14, quote: '甲🙂' } },
+      { revision_id: 'H', block_id: 'B', selection: { start: 0, end: 3, quote: '雪' } },
+    ])
+    expect(revisionQuoteTargets('H', [a, { ...b, selection: undefined }])).toBeNull()
   })
 
   it('keeps old proposal discussions separate even when block and actor are the same', () => {

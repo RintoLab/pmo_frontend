@@ -44,17 +44,80 @@ export function utf8Selection(source: string, start: number, end: number) {
   return { start: encoder.encode(source.slice(0, start)).length, end: encoder.encode(source.slice(0, end)).length }
 }
 
-export function textareaSelection(source: string, start: number, end: number) {
-  // HTML textareas normalize CRLF/CR to LF. Convert those displayed offsets
-  // back to the source used by the server before encoding UTF-8 byte offsets.
-  if (!source.includes('\r')) return utf8Selection(source, start, end)
+export type ExactQuote = { start: number; end: number; quote: string }
+
+function isCharacterBoundary(source: string, offset: number) {
+  const left = source.charCodeAt(offset - 1), right = source.charCodeAt(offset)
+  return !(left >= 0xd800 && left <= 0xdbff && right >= 0xdc00 && right <= 0xdfff)
+}
+
+export function exactSourceSelection(source: string, start: number, end: number): ExactQuote | undefined {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > source.length ||
+      !isCharacterBoundary(source, start) || !isCharacterBoundary(source, end)) return undefined
+  return { ...utf8Selection(source, start, end), quote: source.slice(start, end) }
+}
+
+export function textareaSelection(source: string, start: number, end: number): ExactQuote | undefined {
+  // HTML textareas normalize CRLF/CR to LF. Preserve the original source bytes and quote.
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end) return undefined
+  if (!source.includes('\r')) return exactSourceSelection(source, start, end)
   let rawStart = 0
   let rawEnd = 0
   for (let i = 0; i < end; i++) {
+    if (rawEnd >= source.length) return undefined
     rawEnd += source[rawEnd] === '\r' && source[rawEnd + 1] === '\n' ? 2 : 1
     if (i + 1 === start) rawStart = rawEnd
   }
-  return utf8Selection(source, rawStart, rawEnd)
+  return exactSourceSelection(source, rawStart, rawEnd)
+}
+
+/** Use rendered offsets only when the full text establishes their mapping. */
+export function renderedSourceSelection(source: string, rendered: string, start: number, end: number): ExactQuote | undefined {
+  const visible = exactSourceSelection(rendered, start, end)
+  if (!visible) return undefined
+  if (source === rendered) return visible
+  if (source.replace(/\r\n?/g, '\n') === rendered) return textareaSelection(source, start, end)
+  // Markdown parsing can change offsets. In that case retain the unique-quote
+  // path, but do not translate an ambiguous occurrence or a partial match.
+  if (!selectionForQuote(rendered, visible.quote)) return undefined
+  const sourceOffset = source.indexOf(visible.quote)
+  if (!selectionForQuote(source, visible.quote)) return undefined
+  return exactSourceSelection(source, sourceOffset, sourceOffset + visible.quote.length)
+}
+
+export type BlockQuoteSegment = { block_id: string; selection: ExactQuote | undefined }
+
+/** Pass only the rendered content elements, in document order (not previews or controls). */
+export function renderedQuoteSegments(range: Range, blocks: readonly { block_id: string; source: string; element: HTMLElement }[]): BlockQuoteSegment[] {
+  if (range.collapsed) return []
+  return blocks.flatMap(({ block_id, source, element }) => {
+    if (!range.intersectsNode(element)) return []
+    const full = element.ownerDocument.createRange()
+    full.selectNodeContents(element)
+    const rendered = full.toString()
+    const prefix = (node: Node, offset: number) => {
+      const edge = full.comparePoint(node, offset)
+      if (edge < 0) return 0
+      if (edge > 0) return rendered.length
+      const part = full.cloneRange()
+      part.setEnd(node, offset)
+      return part.toString().length
+    }
+    const start = prefix(range.startContainer, range.startOffset)
+    const end = prefix(range.endContainer, range.endOffset)
+    return start < end ? [{ block_id, selection: renderedSourceSelection(source, rendered, start, end) }] : []
+  })
+}
+
+/** Build separate single-block anchors only after every segment was confirmed in the UI. */
+export function revisionQuoteTargets(revisionId: string, segments: readonly BlockQuoteSegment[]) {
+  if (!revisionId || !segments.length || new Set(segments.map(s => s.block_id)).size !== segments.length) return null
+  const targets: { revision_id: string; block_id: string; selection: ExactQuote }[] = []
+  for (const { block_id, selection } of segments) {
+    if (!block_id || !selection) return null
+    targets.push({ revision_id: revisionId, block_id, selection })
+  }
+  return targets
 }
 
 export type ChangeHighlight = { start: number; end: number; change: 'add' | 'del' }

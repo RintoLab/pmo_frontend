@@ -1,8 +1,9 @@
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
 import type {
-  ContentContext, DocumentProjection, HeadPrecondition, PublicationConfirmationEntry,
-  PublicationEntry, PublicationPreview, PublishLockInput, RequirementHead, ScopePrecondition, UnpublishedChanges,
+  BatchPublicationConfirmationEntry, BatchPublicationEntry, ContentContext, DocumentProjection,
+  ExpectedSelection, HeadPrecondition, PublicationConfirmationEntry,
+  PublicationEntry, PublicationPreview, PublishLockInput, RequirementHead, RequirementMetadataPrecondition, ScopePrecondition, UnpublishedChanges,
 } from '@/types/documentPolicy'
 
 export function invalidDocumentResponse() {
@@ -41,6 +42,23 @@ export function requirementPrecondition(doc: {
     ? { ...scope, base_revision_id: doc.latest_revision.id } : null
 }
 
+/** Bind classification to the actual requirement projection, not a mode guessed from status. */
+export function requirementMetadataPrecondition(doc: Parameters<typeof requirementPrecondition>[0] & {
+  archived_at: string | null
+  status?: unknown
+  publish_mode?: unknown
+}): RequirementMetadataPrecondition | null {
+  const head = requirementPrecondition(doc)
+  if (!head || doc.archived_at !== null) return null
+  if (doc.status === 'draft' && doc.publish_mode === 'direct') {
+    return { ...head, expected_status: 'draft', expected_mode: 'direct' }
+  }
+  if (doc.status === 'formal' && doc.publish_mode === 'manual') {
+    return { ...head, expected_status: 'formal', expected_mode: 'manual' }
+  }
+  return null
+}
+
 export function publishLockInput(doc: DocumentProjection, locked: boolean): PublishLockInput | null {
   const scope = scopePrecondition(doc)
   if (doc.scope !== 'native' || scope?.scope !== 'native' || doc.archived_at ||
@@ -69,12 +87,45 @@ export function confirmPublication(
   current: PublicationEntry,
   preview: PublicationPreview,
 ): ({ preview_match: string } & PublicationConfirmationEntry) | null {
-  if (entryIdentity(original) !== entryIdentity(current) || !preview.preview_match || preview.previews.length !== 1) return null
-  const selected = preview.previews[0].expected_selection
-  if (!Array.isArray(selected) || selected.length !== original.proposal_ids.length ||
-      new Set(selected.map(s => s.proposal_id)).size !== selected.length ||
-      selected.some(s => !original.proposal_ids.includes(s.proposal_id))) return null
-  return { ...original, preview_match: preview.preview_match, expected_selection: selected }
+  if (entryIdentity(original) !== entryIdentity(current) || !validPreview(preview, 1)) return null
+  const selected = matchingSelection(original, preview.previews[0]?.expected_selection)
+  return selected ? { ...original, preview_match: preview.preview_match, expected_selection: selected } : null
+}
+
+function validPreview(preview: PublicationPreview, size: number) {
+  return typeof preview?.preview_match === 'string' && !!preview.preview_match &&
+    Array.isArray(preview.previews) && preview.previews.length === size
+}
+
+function matchingSelection(entry: PublicationEntry, value: unknown): ExpectedSelection[] | null {
+  if (!Array.isArray(value) || !entry.proposal_ids.length || value.length !== entry.proposal_ids.length ||
+      !value.every(item => isRecord(item) && typeof item.proposal_id === 'string' && entry.proposal_ids.includes(item.proposal_id) &&
+        typeof item.actor_id === 'string' && !!item.actor_id && typeof item.working_copy_id === 'string' && !!item.working_copy_id &&
+        isCount(item.working_copy_version) && item.working_copy_version > 0 && isRecord(item.diff) &&
+        typeof item.diff.operation === 'string' && 'anchor' in item.diff && 'before' in item.diff && 'after' in item.diff) ||
+      new Set(value.map(item => item.proposal_id)).size !== value.length) return null
+  return value
+}
+
+/** One confirmation for the exact reviewed batch; never loop single-document publishes. */
+export function confirmPublicationBatch(
+  original: readonly BatchPublicationEntry[],
+  current: readonly BatchPublicationEntry[],
+  preview: PublicationPreview,
+): { preview_match: string; commits: BatchPublicationConfirmationEntry[] } | null {
+  if (!original.length || original.length !== current.length || !validPreview(preview, original.length) ||
+      new Set(original.map(entry => entry.document_id)).size !== original.length) return null
+  const commits: BatchPublicationConfirmationEntry[] = []
+  for (const [i, entry] of original.entries()) {
+    const live = current[i]
+    const item = preview.previews[i]
+    if (!entry.document_id || entry.document_id !== live.document_id || entryIdentity(entry) !== entryIdentity(live) ||
+        item?.document_id !== entry.document_id || item.current_revision_id !== entry.base_revision_id) return null
+    const expected_selection = matchingSelection(entry, item.expected_selection)
+    if (!expected_selection) return null
+    commits.push({ ...entry, expected_selection })
+  }
+  return { preview_match: preview.preview_match, commits }
 }
 
 export function documentWriteFailure(error: unknown): 'refresh' | 'unknown' | 'rejected' {

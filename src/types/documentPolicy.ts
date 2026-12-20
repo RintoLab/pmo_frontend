@@ -1,15 +1,24 @@
-import type { BlockOperation, DocRevisionSummary, DocumentKind, DocumentLifecycleStatus, PendingChange } from './docs'
+import type { ApiDocumentBlock, BlockOperation, DocRevisionSummary, DocumentKind, DocumentLifecycleStatus, PendingChange } from './docs'
 
+export type DocumentContentFormat = 'legacy' | 'blocks_v2'
 export type PublishMode = 'direct' | 'manual' | 'read_only'
 export type NativeScope = { scope: 'native'; scope_binding_id: string | null }
 export type RequirementScope = { scope: 'requirement'; scope_binding_id: string | null; expected_requirement_id: string }
 export type ScopePrecondition = NativeScope | RequirementScope
 export type HeadPrecondition = ScopePrecondition & { base_revision_id: string }
 export type RequirementHead = RequirementScope & { base_revision_id: string }
+export type RequirementMetadataPrecondition = RequirementHead & (
+  | { expected_status: 'draft'; expected_mode: 'direct' }
+  | { expected_status: 'formal'; expected_mode: 'manual' }
+)
 
-export type DocumentScopeProjection = { scope_binding_id: string | null; publish_mode: PublishMode } & (
+export type RevisionScopeProjection = { scope_binding_id: string | null; publish_mode: PublishMode; content_format?: DocumentContentFormat } & (
   | { scope: 'native'; category_id: string | null; locked: boolean }
-  | { scope: 'requirement'; requirement_id: string; kind: DocumentKind; status: DocumentLifecycleStatus }
+  | { scope: 'requirement'; requirement_id: string; status: DocumentLifecycleStatus }
+)
+export type DocumentScopeProjection = RevisionScopeProjection & (
+  | { scope: 'native' }
+  | { scope: 'requirement'; kind: DocumentKind }
 )
 
 export type DocumentProjection = DocumentScopeProjection & {
@@ -21,7 +30,7 @@ export type DocumentProjection = DocumentScopeProjection & {
   last_updated_by_id?: string | null
 }
 
-export type ContentBlock = { block_id: string; role: 'title' | 'body'; position: number; content: string }
+export type ContentBlock = ApiDocumentBlock
 export type RevisionProjection = DocRevisionSummary & { creator_id: string | null; blocks: ContentBlock[] }
 export type DocumentDetailProjection = DocumentProjection & { latest_revision: RevisionProjection }
 
@@ -59,12 +68,12 @@ export type WorkingCopyProjection = {
   blocks: { block_id: string; content: string; role?: 'title' | 'body' }[]
   pending: PendingChange[]
 }
-export type ContentContext = { document_id: string; current_revision_id: string; scope_binding_id: string | null; publish_mode: PublishMode } & (
+export type ContentContext = { document_id: string; current_revision_id: string; scope_binding_id: string | null; publish_mode: PublishMode; content_format?: DocumentContentFormat } & (
   | { scope: 'native' }
   | { scope: 'requirement'; requirement_id: string; status: DocumentLifecycleStatus }
 )
 export type WorkingCopiesProjection = ContentContext & { working_copies: WorkingCopyProjection[] }
-export type PublishedContentProjection = ContentContext & { revision_id: string; title: string; markdown: string; blocks: ContentBlock[] }
+export type PublishedContentProjection = ContentContext & { revision_id: string; title: string; creator_id?: string | null; markdown: string; blocks: ContentBlock[] }
 export type ScopedContentUpdateResult =
   | { outcome: 'unchanged'; current_revision_id: string }
   | { outcome: 'published'; revision: RevisionProjection; previous_revision_id: string; inserted_block_ids?: Record<string, string> }
@@ -93,6 +102,8 @@ export type ExpectedSelection = {
   diff: { operation: string; anchor: unknown; before: unknown; after: unknown }
 }
 export type PublicationConfirmationEntry = PublicationEntry & { expected_selection: ExpectedSelection[] }
+export type BatchPublicationEntry = PublicationEntry & { document_id: string }
+export type BatchPublicationConfirmationEntry = PublicationConfirmationEntry & { document_id: string }
 export type PublicationPreview = {
   preview_match: string
   previews: { expected_selection: ExpectedSelection[]; document_id?: string; [key: string]: unknown }[]

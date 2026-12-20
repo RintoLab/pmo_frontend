@@ -1,6 +1,9 @@
 import { api } from '@/api/client'
 import type { DataResponse } from '@/types/api'
-import type { ContentContext, HeadPrecondition, PublicationConfirmationEntry, PublicationEntry, PublicationPreview, PublicationResult } from '@/types/documentPolicy'
+import type {
+  BatchPublicationConfirmationEntry, BatchPublicationEntry, ContentContext, HeadPrecondition,
+  PublicationConfirmationEntry, PublicationEntry, PublicationPreview, PublicationResult,
+} from '@/types/documentPolicy'
 import type {
   DocumentProposal, ProposalListResponse, ProposalCommitInput, ProposalCommitResponse,
 } from '@/types/docs'
@@ -30,12 +33,14 @@ export function publishPreview(id: string, input: PublicationConfirmationEntry &
   return api.post<PublicationResult>(`${documentPath(id)}/commit`, { ...input, action: 'publish' })
 }
 
-export function previewPublicationBatch(commits: (PublicationEntry & { document_id: string })[]) {
+// The browser review panel is single-document. These wrappers target the
+// batch REST protocol for a caller that explicitly captures and reviews a batch.
+export function previewPublicationBatch(commits: readonly BatchPublicationEntry[]) {
   return api.post<PublicationPreview>('/commits', { action: 'preview', commits })
 }
 
-export function publishPreviewBatch(preview_match: string, commits: (PublicationConfirmationEntry & { document_id: string })[]) {
-  return api.post<PublicationResult>('/commits', { action: 'publish', preview_match, commits })
+export function publishPreviewBatch(confirmation: { preview_match: string; commits: readonly BatchPublicationConfirmationEntry[] }) {
+  return api.post<PublicationResult>('/commits', { ...confirmation, action: 'publish' })
 }
 
 export function pinScopedProposal(id: string, proposalId: string, precondition: HeadPrecondition) {
