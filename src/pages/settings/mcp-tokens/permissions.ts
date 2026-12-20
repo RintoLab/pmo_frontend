@@ -1,6 +1,7 @@
-// Independent allowlist for r8.2. Validate the server's cells before displaying
+// Independent allowlist for r8.3. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
-export const resources = ['document', 'annotation', 'requirement', 'draft_book', 'fact', 'habit', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const mappingVersion = 'r8.3'
+export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'draft_book', 'fact', 'habit', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -15,6 +16,10 @@ export const approved = [
   { resource: 'document', operation: 'write', capability_keys: ['tool:document-create', 'tool:document-update_content'] },
   { resource: 'document', operation: 'bind', capability_keys: ['tool:document-bind_label', 'tool:document-unbind_label'] },
   { resource: 'document', operation: 'special', capability_keys: ['tool:document-classify', 'tool:document-pin_proposal'] },
+  { resource: 'document_category', operation: 'read', capability_keys: ['tool:document-list_categories'] },
+  { resource: 'document_category', operation: 'bind', capability_keys: ['tool:document-set_category'] },
+  { resource: 'document_history', operation: 'read', capability_keys: ['tool:document-list_revisions'] },
+  { resource: 'document_search', operation: 'read', capability_keys: ['tool:document-search'] },
   { resource: 'annotation', operation: 'read', capability_keys: ['tool:document-list_annotations', 'tool:document-get_annotation', 'resource_template:rinto://annotation/{id}'] },
   { resource: 'annotation', operation: 'write', capability_keys: ['tool:document-create_annotation', 'tool:document-reply_annotation'] },
   { resource: 'requirement', operation: 'read', capability_keys: ['tool:requirement_list', 'resource_template:rinto://requirement/{id}'] },

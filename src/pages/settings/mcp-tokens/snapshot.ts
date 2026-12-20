@@ -1,7 +1,7 @@
 import type { McpCredential, McpTokenCatalog, McpTokenList } from '@/api/mcpTokens'
 import { mcpTokens } from '@/api/mcpTokens'
 import { ApiError } from '@/api/errors'
-import { approved, cellId, isAction, protocolName, retired, sameKeys, type Cell } from './permissions'
+import { approved, cellId, isAction, mappingVersion, protocolName, retired, sameKeys, type Cell } from './permissions'
 
 export interface Snapshot {
   catalog: McpTokenCatalog
@@ -12,7 +12,7 @@ export interface Snapshot {
 }
 
 export function validateCatalog(catalog: McpTokenCatalog): Pick<Snapshot, 'cells' | 'directory'> | null {
-  if (catalog.mapping_version !== 'r8.2') return null
+  if (catalog.mapping_version !== mappingVersion) return null
   const directory = new Set<string>()
   const identities = new Set<string>()
   const expected = new Map<string, string>()

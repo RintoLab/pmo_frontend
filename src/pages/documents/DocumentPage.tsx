@@ -27,8 +27,8 @@ import {
 } from '@/api/annotations'
 import { findHumanProfile, listActors } from '@/api/actors'
 import {
-  fileBreakdownDocument,
-  formalizeDocument,
+  fileRequirementBreakdown,
+  formalizeRequirementDocument,
   getDocument,
   getRevision,
   listRevisions,
@@ -98,6 +98,7 @@ import {
 import { writeAnnotationDrag } from '@/lib/annotationDrag'
 import { uniqueIds } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
+import { requirementPrecondition } from '@/lib/documentPolicy'
 import { discussionIsHistorical, proposalsAtBlocks, selectionForQuote } from '@/lib/documentReview'
 import { formatDateTime } from '@/lib/format'
 import {
@@ -106,6 +107,7 @@ import {
 } from '@/lib/documentToc'
 import { cn } from '@/lib/utils'
 import type { MessageRefInput } from '@/types/conversations'
+import type { RequirementHead } from '@/types/documentPolicy'
 import type {
   Annotation,
   AnnotationKind,
@@ -318,11 +320,11 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   }, [deepLinkBlockId, linkedDocumentReady, locationKey, mode, orderedBlockIds])
 
   const [formalizeBusy, setFormalizeBusy] = useState(false)
-  const [formalizeConfirmOpen, setFormalizeConfirmOpen] = useState(false)
+  const [formalizeTarget, setFormalizeTarget] = useState<RequirementHead | null>(null)
   const draftTriggerRef = useRef<HTMLButtonElement>(null)
   const infoHeaderRef = useRef<HTMLButtonElement>(null)
   const [fileBusy, setFileBusy] = useState(false)
-  const [fileConfirmOpen, setFileConfirmOpen] = useState(false)
+  const [fileTarget, setFileTarget] = useState<RequirementHead | null>(null)
   const [fileError, setFileError] = useState<
     | 'not_formal'
     | 'already_applied'
@@ -332,11 +334,11 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     | null
   >(null)
   const handleFormalize = useCallback(async () => {
-    if (!docId || formalizeBusy || isDemo) return
+    if (!docId || formalizeBusy || isDemo || !formalizeTarget) return
     setFormalizeBusy(true)
     try {
-      await formalizeDocument(docId)
-      setFormalizeConfirmOpen(false)
+      await formalizeRequirementDocument(docId, formalizeTarget)
+      setFormalizeTarget(null)
       flash.success(t('docs.formalize.success'))
       await reloadReview()
     } catch (err) {
@@ -346,15 +348,15 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     } finally {
       setFormalizeBusy(false)
     }
-  }, [docId, formalizeBusy, isDemo, reloadReview, flash, t])
+  }, [docId, formalizeTarget, formalizeBusy, isDemo, reloadReview, flash, t])
 
   const handleFileBreakdown = useCallback(async () => {
-    if (!docId || fileBusy || isDemo) return
+    if (!docId || fileBusy || isDemo || !fileTarget) return
     setFileBusy(true)
     setFileError(null)
     try {
-      const res = await fileBreakdownDocument(docId)
-      setFileConfirmOpen(false)
+      const res = await fileRequirementBreakdown(docId, fileTarget)
+      setFileTarget(null)
       flash.success(t('docs.file.success', { n: res.data.length }))
       await docQuery.reload()
       navigate('/planning')
@@ -399,7 +401,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     } finally {
       setFileBusy(false)
     }
-  }, [docId, fileBusy, isDemo, docQuery, flash, t, navigate])
+  }, [docId, fileTarget, fileBusy, isDemo, docQuery, flash, t, navigate])
 
   const currentRevisionId = doc?.latest_revision.id ?? ''
   const proposalReviewRevisionId = proposalsQuery.data?.meta.current_revision_id ?? ''
@@ -1428,7 +1430,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
           <DocumentInfo key={docId} toggleRef={infoHeaderRef}>
             <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-1.5 pb-2">
               {isDemo && <Badge variant="accent">{t('demo.ann.badge')}</Badge>}
-              {doc.status === 'draft' && !isDemo && !archived ? (
+              {requirementPrecondition(doc) && doc.status === 'draft' && !isDemo && !archived ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button ref={draftTriggerRef} type="button" disabled={formalizeBusy}
@@ -1437,7 +1439,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
-                    <DropdownMenuItem onSelect={() => setFormalizeConfirmOpen(true)}>
+                    <DropdownMenuItem onSelect={() => setFormalizeTarget(requirementPrecondition(doc))}>
                       <Stamp aria-hidden />{t('docs.formalize.action')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -1464,9 +1466,9 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                   <DocumentRequirement document={doc} />
                 </div>
               )}
-              {!reviewMode && mode === 'read' && !isDemo && !archived && doc.status === 'formal' && doc.requirement_id && (
+              {!reviewMode && mode === 'read' && !isDemo && !archived && doc.status === 'formal' && requirementPrecondition(doc) && (
                 <button type="button" disabled={fileBusy} aria-haspopup="dialog" title={t('docs.file.hint')}
-                  className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={() => setFileConfirmOpen(true)}>
+                  className={DOCUMENT_INFO_ACTION_CLASS_NAME} onClick={() => setFileTarget(requirementPrecondition(doc))}>
                   <PackageCheck className="size-3.5 shrink-0" aria-hidden />
                   <DocumentInfoCount label={t('docs.file.action')} action />
                 </button>
@@ -2087,13 +2089,13 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={fileConfirmOpen}
+        open={fileTarget !== null}
         title={t('docs.file.confirmTitle')}
         confirmLabel={t('docs.file.confirmAction')}
         danger={false}
         loading={fileBusy}
         onCancel={() => {
-          if (!fileBusy) setFileConfirmOpen(false)
+          if (!fileBusy) setFileTarget(null)
         }}
         onConfirm={() => void handleFileBreakdown()}
       >
@@ -2101,7 +2103,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={formalizeConfirmOpen}
+        open={formalizeTarget !== null}
         title={t('docs.formalize.confirmTitle')}
         confirmLabel={t('docs.formalize.confirmAction')}
         danger={false}
@@ -2112,7 +2114,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
           target?.focus()
         }}
         onCancel={() => {
-          if (!formalizeBusy) setFormalizeConfirmOpen(false)
+          if (!formalizeBusy) setFormalizeTarget(null)
         }}
         onConfirm={() => void handleFormalize()}
       >

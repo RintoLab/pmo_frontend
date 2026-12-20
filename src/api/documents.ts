@@ -22,6 +22,68 @@ import type {
   DocRevisionSummary,
 } from '@/types/docs'
 import type { Task } from '@/types/tasks'
+import type { CategoryInput, DocumentCategory, DocumentDetailProjection, DocumentProjection, NativeScope, PublishLockInput, RequirementHead, ScopeTransferInput } from '@/types/documentPolicy'
+
+export function getDocumentProjection(id: string, signal?: AbortSignal) {
+  return api.get<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, signal)
+}
+
+export type NativeDocumentInput = { title: string; markdown: string; category_id?: string | null }
+
+export function previewNativeDocument(input: NativeDocumentInput, signal?: AbortSignal) {
+  return api.post<DataResponse<{ blocks: { content: string; position: number; role: 'title' | 'body' }[] }>>(
+    '/documents/preview_blocks', { ...input, scope: 'native' }, signal,
+  )
+}
+
+export function createNativeDocument(input: NativeDocumentInput, signal?: AbortSignal) {
+  return api.post<DataResponse<DocumentDetailProjection>>('/documents', { ...input, scope: 'native' }, signal)
+}
+
+export function listDocumentCategories(signal?: AbortSignal) {
+  return api.get<ListResponse<DocumentCategory>>('/document-categories', signal)
+}
+
+export function createDocumentCategory(input: CategoryInput) {
+  return api.post<DataResponse<DocumentCategory>>('/document-categories', input)
+}
+
+export function updateDocumentCategory(id: string, input: Partial<CategoryInput>) {
+  return api.patch<DataResponse<DocumentCategory>>(`/document-categories/${encodeURIComponent(id)}`, input)
+}
+
+export function deleteDocumentCategory(id: string) {
+  return api.delete(`/document-categories/${encodeURIComponent(id)}`)
+}
+
+export function setNativeDocumentCategory(id: string, input: NativeScope & { category_id: string | null }) {
+  return api.patch<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, input)
+}
+
+export function setDocumentPublishLock(id: string, input: PublishLockInput) {
+  return api.put<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}/publish-lock`, input)
+}
+
+export function listRequirementDocumentCandidates(id: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ scope: 'requirement_candidates', requirement_id: id })
+  return api.get<ListResponse<DocumentProjection>>(`/documents?${query}`, signal)
+}
+
+export function transferDocument(id: string, input: ScopeTransferInput) {
+  return api.patch<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, input)
+}
+
+export function formalizeRequirementDocument(id: string, input: RequirementHead) {
+  return api.post<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}/formalize`, input)
+}
+
+export async function fileRequirementBreakdown(id: string, input: RequirementHead): Promise<ListResponse<Task>> {
+  const { data } = await api.post<ListResponse<unknown>>(`/documents/${encodeURIComponent(id)}/file_breakdown`, input)
+  return { data: data.flatMap(row => {
+    const task = parseTask(row)
+    return task ? [task] : []
+  }) }
+}
 
 function listPath(filter: DocumentListFilter = {}): string {
   const params = new URLSearchParams()

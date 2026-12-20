@@ -22,7 +22,7 @@ const path = '/api/v1/mcp-tokens'
 const actor = kind => ({ id: randomUUID(), name: 'Twin', kind })
 const agent = actor('agent'), owner = actor('human')
 const directory = {
-  actors: [owner, agent], cells: approved, catalog_version: 'v1', mapping_version: 'r8.2',
+  actors: [owner, agent], cells: approved, catalog_version: 'v1', mapping_version: 'r8.3',
   completion_enabled: true, tools: [], prompts: [], resources: [], resource_templates: [],
 }
 for (const { capability_keys } of approved) {
@@ -212,7 +212,7 @@ try {
   if (backend) {
     const catalog = await web('GET','/catalog')
     assert.equal((await web('GET','')).tokens.length, 0)
-    assert.ok(catalog.completion_enabled && catalog.mapping_version === 'r8.2')
+    assert.ok(catalog.completion_enabled && catalog.mapping_version === 'r8.3')
     const active = catalog.actors.find(a => a.kind === 'agent')
     assert.ok(active, 'Seed an eligible synthetic agent')
     // Exact legacy subsets are fixture inputs, not options on the new UI.
@@ -414,7 +414,7 @@ try {
     // Wait for its actual focus target even when screenshots are disabled.
     const read = toggle('文档 · 读')
     await read.and(dialog.locator(':focus')).waitFor({ state:'visible' })
-    assert.equal(await dialog.getByRole('switch').count(),31)
+    assert.equal(await dialog.getByRole('switch').count(),35)
     await shot('edit')
     await read.press('Space')
     await read.press('Enter')
@@ -638,7 +638,7 @@ try {
     assert.deepEqual(refWithActive.retired_capability_keys, ['tool:reference-resolve'])
     await close()
 
-    // Emergency unpublish of tool:link-convert yields a valid 30-cell subset: credentials holding it
+    // Emergency unpublish of tool:link-convert yields a valid 34-cell subset: credentials holding it
     // stay visible with unknown_key (not editable, revocable), and recover on republication.
     const savedTools = directory.tools
     const savedCells = directory.cells
@@ -667,7 +667,7 @@ try {
 
     rows = initial()
     directory.completion_enabled = true
-    for (const staleVersion of ['r8.1', 'unsupported']) {
+    for (const staleVersion of ['r8.2', 'unsupported']) {
       directory.mapping_version = staleVersion
       await open()
       assert.ok(await button('签发 Token').isDisabled())
@@ -675,7 +675,7 @@ try {
       assert.ok(await row(rows[0].id).getByRole('button',{ name: /^撤销/ }).isEnabled())
       await absent()
     }
-    directory.mapping_version = 'r8.2'
+    directory.mapping_version = 'r8.3'
   }
   assert.deepEqual(errors,[])
   if (!backend) console.log('PASS issue, revoke, reversible edits, explicit completion, eligibility and serial stop/continue paths')

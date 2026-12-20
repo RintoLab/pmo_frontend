@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/api/errors'
 import { useT } from '@/i18n/context'
-import { searchDestination, searchResources, searchTypes, type SearchHit, type SearchType } from '@/lib/globalSearch'
+import { documentSearchDestination, searchDestination, searchResources, searchTypes, type SearchHit, type SearchType } from '@/lib/globalSearch'
 import { implicitShortcuts, shortcutAriaKeys } from '@/lib/globalSearchShortcut'
 
 const storageKey = 'pmo.global-search.shortcut'
@@ -92,24 +92,29 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
     const timer = setTimeout(async () => {
       setMessage(t('common.loading'))
       const scopes = type === 'all' ? searchTypes : [type]
-      const responses = await Promise.allSettled(scopes.map(async scope =>
-        (await searchResources(query, scope, controller.signal)).data.map(hit => ({ ...hit, scope }))))
+      const responses = await Promise.allSettled(scopes.map(async scope => {
+        const result = await searchResources(query, scope, controller.signal)
+        return { index: result.index_status, hits: result.data.map(hit => ({ ...hit, scope })) }
+      }))
       if (controller.signal.aborted) return
-      const results = responses.flatMap(response => response.status === 'fulfilled' ? response.value : [])
+      const results = responses.flatMap(response => response.status === 'fulfilled' ? response.value.hits : [])
+      const incomplete = responses.some(response => response.status === 'fulfilled' &&
+        (response.value.index === 'building' || response.value.index === 'incomplete'))
       const failure = responses.find(response => response.status === 'rejected')
       setHits(results)
-      setMessage(failure ? failure.reason instanceof ApiError ? failure.reason.summary : t('globalSearch.searchFailed') : results.length ? '' : t('globalSearch.empty'))
+      setMessage(failure ? failure.reason instanceof ApiError ? failure.reason.summary : t('globalSearch.searchFailed') : incomplete ? t('globalSearch.incomplete') : results.length ? '' : t('globalSearch.empty'))
     }, 300)
     return () => { clearTimeout(timer); controller.abort() }
   }, [query, type, t])
 
-  async function openResource(value: string) {
+  async function openResource(value: string, hit?: SearchHit & { scope: SearchType }) {
     resolving.current?.abort()
     const controller = new AbortController()
     resolving.current = controller
     setMessage(t('common.loading'))
     try {
-      const path = await searchDestination(value, controller.signal)
+      const path = hit && hit.scope !== 'task' ? documentSearchDestination(hit, hit.scope) :
+        await searchDestination(value, controller.signal)
       if (controller.signal.aborted) return
       if (!path) { setMessage(t('globalSearch.invalid')); return }
       restoreFocus.current = false
@@ -132,16 +137,18 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
           e.preventDefault(); const next = (selected + step + hits.length) % hits.length
           setSelected(next); document.getElementById(`global-hit-${next}`)?.scrollIntoView({ block: 'nearest' })
         } else if (e.key === 'Enter') {
-          e.preventDefault(); const value = address.test(query) ? query : hits[selected]?.uri
-          if (value) void openResource(value)
+          e.preventDefault()
+          const hit = address.test(query) ? undefined : hits[selected]
+          const value = hit?.uri ?? (address.test(query) ? query : '')
+          if (value) void openResource(value, hit)
         }
       }} />
     <label>{t('globalSearch.scope')} <select value={type} onChange={e => { resolving.current?.abort(); setType(e.target.value as typeof type); input.current?.focus() }}>
       {(['all', ...searchTypes] as const).map(item => <option key={item} value={item}>{t(`globalSearch.${item}`)}</option>)}
     </select></label>
     <p role="status">{message}</p>
-    <ul role="listbox" aria-label={t('globalSearch.title')} id="global-results" className="max-h-[45vh] overflow-y-auto">{hits.map((hit, i) => <li key={hit.uri} id={`global-hit-${i}`} role="option" aria-selected={selected === i}
-      className="cursor-pointer border-b p-2 aria-selected:bg-muted" onMouseDown={e => e.preventDefault()} onClick={() => void openResource(hit.uri)}>
+    <ul role="listbox" aria-label={t('globalSearch.title')} id="global-results" className="max-h-[45vh] overflow-y-auto">{hits.map((hit, i) => <li key={`${hit.uri}:${hit.revision_id ?? ''}:${i}`} id={`global-hit-${i}`} role="option" aria-selected={selected === i}
+      className="cursor-pointer border-b p-2 aria-selected:bg-muted" onMouseDown={e => e.preventDefault()} onClick={() => void openResource(hit.uri, hit)}>
       <small>{t(`globalSearch.${hit.scope}`)}</small> <strong>{hit.title || hit.uri}</strong>{hit.excerpt && <span className="block line-clamp-2">{hit.excerpt}</span>}
     </li>)}</ul>
     <Button variant="ghost" className="max-w-full whitespace-normal text-left [overflow-wrap:anywhere]" aria-pressed={recording}

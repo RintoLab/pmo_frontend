@@ -75,6 +75,9 @@ export interface Document {
   id: string
   kind: DocumentKind
   requirement_id: string | null
+  /** Only populated by the server. Missing means the old projection cannot authorize a scoped write. */
+  scope?: 'native' | 'requirement'
+  scope_binding_id?: string | null
   /** 是否置顶；置顶文档优先显示。 */
   pin: boolean
   /** 文档被认到什么程度（勿与拆解 attempt 的 status 混淆） */

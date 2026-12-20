@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { approved, cellId, complete, knownKeys, operations, project, protocolName, retired, sameKeys, selection } from './permissions'
 
-describe('R8.2 permission sets', () => {
+describe('r8.3 permission sets', () => {
   it('covers the approved directory once', () => {
-    expect(knownKeys.size).toBe(75)
-    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(75)
-    expect(approved).toHaveLength(31)
-    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([11, 9, 4, 7])
-    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([34, 19, 8, 14])
+    expect(knownKeys.size).toBe(79)
+    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(79)
+    expect(approved).toHaveLength(35)
+    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([14, 9, 5, 7])
+    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([37, 19, 9, 14])
     expect(retired).toEqual(['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve'])
     expect(knownKeys.has('tool:link-convert')).toBe(true)
     expect(knownKeys.has('tool:reference-resolve')).toBe(false)
@@ -19,11 +19,16 @@ describe('R8.2 permission sets', () => {
     expect(protocolName('tool:link-convert')).toBe('link-convert')
     expect(complete(['tool:document-show'], approved)).not.toContain('tool:link-convert')
     expect(complete([], approved)).toEqual([])
+    const held = ['tool:document-show', 'tool:document-update_content']
+    for (const key of ['tool:document-list_categories', 'tool:document-set_category', 'tool:document-list_revisions', 'tool:document-search']) {
+      expect(complete(held, approved)).not.toContain(key)
+      expect(complete([key], approved)).toEqual([key])
+    }
     expect(sameKeys(['a', 'b'], ['a', 'a'])).toBe(false)
     expect(sameKeys(['a', 'b'], ['a', 'c'])).toBe(false)
   })
 
-  it('preserves all 732 subsets on reversal and only fills occupied cells', () => {
+  it('preserves all 740 subsets on reversal and only fills occupied cells', () => {
     let total = 0
     let partial = 0
     for (const cell of approved) {
@@ -48,7 +53,7 @@ describe('R8.2 permission sets', () => {
         expect(complete(result, approved)).toEqual(result)
       }
     }
-    expect([total, partial]).toEqual([732, 670])
+    expect([total, partial]).toEqual([740, 670])
   })
 
   it('derives creation warnings from final membership, not visible changes', () => {

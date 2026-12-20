@@ -1,5 +1,6 @@
 import { api } from '@/api/client'
 import type { DataResponse } from '@/types/api'
+import type { ContentContext, HeadPrecondition, PublicationConfirmationEntry, PublicationEntry, PublicationPreview, PublicationResult } from '@/types/documentPolicy'
 import type {
   DocumentProposal, ProposalListResponse, ProposalCommitInput, ProposalCommitResponse,
 } from '@/types/docs'
@@ -10,6 +11,37 @@ function documentPath(id: string) {
 
 export function listProposals(id: string, signal?: AbortSignal) {
   return api.get<ProposalListResponse>(`${documentPath(id)}/proposals`, signal)
+}
+
+export type ScopedProposalList = Omit<ProposalListResponse, 'meta'> & {
+  meta: Omit<ContentContext, 'document_id'> & { proposal_count: number; pending_count: number }
+}
+
+export function listScopedProposals(id: string, actorId?: string, signal?: AbortSignal) {
+  const query = actorId ? `?actor_id=${encodeURIComponent(actorId)}` : ''
+  return api.get<ScopedProposalList>(`${documentPath(id)}/proposals${query}`, signal)
+}
+
+export function previewPublication(id: string, entry: PublicationEntry) {
+  return api.post<PublicationPreview>(`${documentPath(id)}/commit`, { ...entry, action: 'preview' })
+}
+
+export function publishPreview(id: string, input: PublicationConfirmationEntry & { preview_match: string }) {
+  return api.post<PublicationResult>(`${documentPath(id)}/commit`, { ...input, action: 'publish' })
+}
+
+export function previewPublicationBatch(commits: (PublicationEntry & { document_id: string })[]) {
+  return api.post<PublicationPreview>('/commits', { action: 'preview', commits })
+}
+
+export function publishPreviewBatch(preview_match: string, commits: (PublicationConfirmationEntry & { document_id: string })[]) {
+  return api.post<PublicationResult>('/commits', { action: 'publish', preview_match, commits })
+}
+
+export function pinScopedProposal(id: string, proposalId: string, precondition: HeadPrecondition) {
+  return api.post<DataResponse<DocumentProposal>>(
+    `${documentPath(id)}/proposals/${encodeURIComponent(proposalId)}/pin`, precondition,
+  )
 }
 
 export function getProposal(id: string, proposalId: string, signal?: AbortSignal) {
