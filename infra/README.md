@@ -17,7 +17,9 @@
 | `S3_BUCKET` | 本实例私桶名，等于后端 `RINTO_S3_BUCKET`；region 与 MinIO 一致，后端使用 `custom/path/service` |
 | `TRUSTED_PROXY_IPS` | 逗号分隔的实际入口直接对端 IP，精确值，不是客户端 IP、CIDR 或转发头 |
 
-- 两个 origin 使用不同的规范小写 HTTPS 域名，默认端口，无路径、尾斜线或查询。Traefik 两组 Router/Service 名分别为 `<I>-web`、`<I>-s3`，各只匹配对应 `Host`，明确绑定相应 Service；TLS、实际 `SANDBOX_ENTRYPOINT`、`traefik.docker.network` 取实际 `SANDBOX_NETWORK`，均指向同一 `web:8080`。保留原 Host、路径、查询和签名头，无重定向、自动重试、路径改写、缓存或第二套 CORS。
+- **外部地址与内段协议分开确定**。W、S 始终使用不同的规范小写 HTTPS 域名，默认端口，无路径、尾斜线或查询。本环境的链路是 `浏览器 → HTTPS → Nginx（终止 TLS）→ HTTP → Traefik（192.168.11.219:18080）→ HTTP → web:8080`。因此本实例的 Web、S3 两条 Router 都绑定实际接收 HTTP 的 `SANDBOX_ENTRYPOINT`，均不设置 `tls=true`；只接受 TLS 的 Router 匹配不到这一跳。不要把外部 origin 或签名地址改为内网 HTTP。其他环境须先核 TLS 终止位置和 Traefik 实收协议，再选择入口和 TLS 设置，不能照搬本例。
+- **双域分流**：Traefik 两组 Router/Service 分别命名为 `<I>-web`、`<I>-s3`，各只匹配 W、S 对应的原始 `Host`，显式绑定各自的 Service，均指向本实例同一 `web:8080`；`traefik.docker.network` 取实际 `SANDBOX_NETWORK`。仅调整本实例路由，不修改共享 Nginx 或 Traefik。
+- **跨跳透传**：Nginx 和 Traefik 都须保留原始 `Host`、路径、查询串和签名头。S 从签发到 MinIO 验签始终用外部 S Host，不能换成上游地址、增删路径前缀、解码再编码、重排查询或改动已签的 `Content-Type`、`If-None-Match` 等头。两条路由均不重定向、不自动重试、不缓存、不叠加第二套 CORS。
 - 仅 Web 接既有共享入口网络（external，不加归属标签）。另接实例私网，固定 HTTP 目标 `api:4000` 和 `minio:9000`（亦为 B 的 `RINTO_S3_ENDPOINT=http://minio:9000`）；DB 仅接后端数据库网。启动时各名称必须唯一解析到本实例私网地址（RFC1918 或 IPv6 ULA）；运行进程固定该地址。环境方核容器、网络、实际 IP 和路由，不能只看字符串。共享网络冲突、来源不明或无法隔离时不得启用。上游替换或 IP 变化前先停 Web，复核映射后重启；避免旧地址被复用。
 - **接入与边界**：W 须透传 PMO Bearer 与 WebSocket；S 须支持 W 发起的无 Cookie、无 PMO 凭据预检与签名请求，不可依赖登录跳转。只为本单临时沙箱，不以共享入口访问控制、宿主/跨沙箱/生产外呼阻断或两跳日志保护的证明作为接入前置，也不声称已验证这些条件。不改共享设施，不访问生产，不接入真实数据或其他实例凭据。Web 仍验实际对端 IP、Host、来源及路径，不替代访问控制；能访问 W 的访问者可能从 `/config.json` 取得本实例 human 令牌。验证命令、日志、截图和回报不得输出 env、配置正文、令牌或签名查询串。
 
@@ -56,7 +58,19 @@ corepack pnpm@11.18.0 run build
 node --test infra/development/entry.check.mjs
 ```
 
-最后一项只使用临时静态目录、合成配置和回环 HTTP/Upgrade 替身，不验证真实 TLS、鉴权或验签。另按获准范围，在冻结版本实例用隔离浏览器和合成数据逐项验证：
+最后一项只使用临时静态目录、合成配置和回环 HTTP/Upgrade 替身，不验证真实 TLS、鉴权或验签。
+
+### 分跳核对入口（本环境）
+
+先按下文「复用、刷新与故障」核实原库、原桶、卷、有效窗口和生命周期。启用后分开记录以下结果，只留状态码、实例归属、长度和摘要等非敏感证据：
+
+1. **内段 HTTP**：从获准的内网验证点请求 `http://192.168.11.219:18080`，显式带 W 的原始 `Host`（不带内网端口），逐一 GET `/`、`/documents`、`/config.json`，核 200 和响应类型。前两项带 `Accept: text/html` 模拟页面导航；普通 `*/*` 请求 `/documents` 不会回退到 SPA，可能误判为路由 404。配置只在受限进程内核验，不打印响应。换用 S 的原始 `Host`，对本桶合法暂存路径发 OPTIONS，带 `Origin: <W>` 和 `Access-Control-Request-Method: PUT`，核 204 和允许来源。对照 Router、Service 和本实例 Web 确认两域未串路。内段探测不携令牌或签名；预检不证明 MinIO 验签成功。
+2. **外部 HTTPS**：分别核 W、S 的 DNS 和证书。从隔离浏览器经 Nginx 访问 W 的上述三个路径，核前两项均为本版 SPA（200），第三项为 200、`no-store` 的配置 JSON，不能是 SPA、跳转或错误页，不输出正文。再按下列第 3–5 项从 W 使用外部 S 签名地址实做上传、下载，并用私网读回核对原桶与合成样本。不能用本机探针、直连 Traefik、预检或同源附件预览代替外部验证。
+3. **错配即停**：内段成功而外部 404 时，先核 TLS 终止位置、入口协议、原 Host 和两条 Router 的匹配，不凭单次响应断定根因。若路由错配或原实例、原桶无法确认，停止相关入口与写入，按下文保全回交，不换域、换桶或放宽信任范围绕过。
+
+### 隔离浏览器与合成数据验证
+
+按获准范围，在冻结版本实例逐项验证：
 
 1. **W**：首页和 `/documents` 直刷、静态资源 MIME 正确。`GET /config.json` 仅白名单 JSON，`no-store`、无跳转或 304；读取失败时应用不挂载，恢复后刷新。确认 Web 自身仍拒绝不匹配 Host、异源 API/WS、非法路径、缺失资源、开发路由、`/mcp` 及旧 `/runtime-config.js`，保留路径不回 SPA；入口访问控制或跨沙箱隔离不在本单现场验证范围。无 Origin 的正常导航和同源 GET 可用，写操作及 WS 必须带精确 W Origin。
 2. **同源代理**：`/api/v1/` 的业务方法保留路径、查询、请求体、Bearer，不代填 token 或转发 Cookie。`GET /api/v1/actors/me` 对应本实例 human，错令牌 401（区分未配置或缺 human）。只有 `/socket/websocket` 接受 Upgrade，保留查询与握手，正确 token 握手 101、错误 token 或来源不建连；检查重连。上游不可达/超时应 502/504，已发头则断流，不转开发错误页、不自动重试，写入结果未知须先查证。
