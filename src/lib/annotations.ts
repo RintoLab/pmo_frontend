@@ -281,7 +281,7 @@ export function annotationMarkClass(
 }
 
 /** Only legacy marks without a range may rely on first occurrence. */
-function markOffset(rendered: string, target: string, range: TextMarkSpec['sourceRange']) {
+function markOffset(root: HTMLElement, rendered: string, target: string, range: TextMarkSpec['sourceRange']) {
   if (!range) return rendered.indexOf(target)
   const { source, start, end } = range
   const bytes = new TextEncoder().encode(source)
@@ -289,15 +289,24 @@ function markOffset(rendered: string, target: string, range: TextMarkSpec['sourc
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   try {
     if (normalizeSelectionText(decoder.decode(bytes.subarray(start, end))) !== target) return -1
-    const plain = normalizeSelectionText(source)
-    if (plain === rendered) {
-      const through = normalizeSelectionText(decoder.decode(bytes.subarray(0, end)))
-      return through.endsWith(target) ? through.length - target.length : -1
+    let through = decoder.decode(bytes.subarray(0, end)).replace(/\r\n?/g, '\n')
+    if (normalizeSelectionText(source) !== rendered) {
+      // A hidden link destination can match a unique visible quote. For a
+      // multi-segment block, only map through a whole, unchanged source span.
+      const text = source.replace(/\r\n?/g, '\n')
+      const from = decoder.decode(bytes.subarray(0, start)).replace(/\r\n?/g, '\n').length
+      const segment = Array.from(root.querySelectorAll<HTMLElement>('[data-source-start][data-source-end]')).find(el => {
+        const lo = Number(el.dataset.sourceStart), hi = Number(el.dataset.sourceEnd)
+        return lo <= from && through.length <= hi && text.slice(lo, hi) === el.textContent
+      })
+      if (!segment) return -1
+      const prefix = root.ownerDocument.createRange()
+      prefix.selectNodeContents(root)
+      prefix.setEndBefore(segment)
+      through = prefix.toString() + through.slice(Number(segment.dataset.sourceStart))
     }
-    // Markdown changed the offsets. An ambiguous quote must be read at its source.
-    const index = rendered.indexOf(target)
-    if (index < 0 || rendered.indexOf(target, index + 1) >= 0 || plain.indexOf(target) !== plain.lastIndexOf(target)) return -1
-    return index
+    const prefix = normalizeSelectionText(through)
+    return prefix.endsWith(target) ? prefix.length - target.length : -1
   } catch {
     return -1
   }
@@ -354,7 +363,7 @@ export function wrapTextHighlight(
   const trimmed = norm.trim()
   if (!trimmed) return () => {}
   const lead = norm.length - norm.trimStart().length
-  const idx = markOffset(trimmed, target, sourceRange)
+  const idx = markOffset(root, trimmed, target, sourceRange)
   if (idx < 0) return () => {}
   const from = lead + idx
   const to = from + target.length

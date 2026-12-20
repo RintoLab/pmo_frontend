@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
@@ -32,6 +32,33 @@ export type QuoteReviewRequest = {
   revision: string
   action: SelectionAction
   parts: (BlockQuoteSegment & { source: string })[]
+}
+
+// Chromium does not move the caret with arrow keys in a read-only textarea.
+// Keep the source immutable while supporting keyboard-only range selection.
+function moveSourceCaret(event: KeyboardEvent<HTMLTextAreaElement>) {
+  const { key, ctrlKey, metaKey, altKey, shiftKey, currentTarget: field } = event
+  if (altKey) return
+  const { selectionStart: start, selectionEnd: end, value } = field
+  const backward = field.selectionDirection === 'backward'
+  const anchor = backward ? end : start
+  const focus = backward ? start : end
+  let next: number
+  if ((ctrlKey || metaKey) && (key === 'Home' || key === 'End')) {
+    next = key === 'Home' ? 0 : value.length
+  } else if (!ctrlKey && !metaKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    if (typeof Intl.Segmenter !== 'function') return
+    const left = key === 'ArrowLeft'
+    if (!shiftKey && start !== end) next = left ? start : end
+    else {
+      const segment = new Intl.Segmenter().segment(value).containing(left ? focus - 1 : focus)
+      if (!segment) return
+      next = left ? segment.index : segment.index + segment.segment.length
+    }
+  } else return
+  event.preventDefault()
+  if (!shiftKey) field.setSelectionRange(next, next)
+  else field.setSelectionRange(Math.min(anchor, next), Math.max(anchor, next), next < anchor ? 'backward' : 'forward')
 }
 
 // Each confirmation writes one independent thread. Never fan out a single click,
@@ -80,7 +107,7 @@ export function QuoteReview({ request, onClose, onCreate, onComplete }: {
         disabled={busy || !!id || failed} className="min-w-0 space-y-2 rounded-md border border-border p-3">
         <legend className="px-1 text-sm font-semibold">{t('docReview.sourcePart', { n: i + 1, total: items.length })}</legend>
         <Textarea readOnly value={source} rows={3} aria-label={t('docReview.sourceText')}
-          className="font-mono text-sm" onSelect={e => {
+          className="font-mono text-sm" onKeyDown={moveSourceCaret} onSelect={e => {
             const { selectionStart, selectionEnd } = e.currentTarget
             update(i, { selection: textareaSelection(source, selectionStart, selectionEnd) })
           }} />

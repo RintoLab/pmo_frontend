@@ -345,9 +345,11 @@ try {
   assert.match(page.url(), /revision=h0&block=b&start_byte=3&end_byte=7/)
   await shot('history-1440')
   const repeat = '甲🙂甲🙂'
+  const linked = 'a**b** [link](https://example.org/ab)'
   const blocks = [base.blocks[0], { ...base.blocks[1], content: repeat },
     { ...base.blocks[1], position: 2, block_id: 'tail', content: '乙🙂尾' },
-    { ...base.blocks[1], position: 3, block_id: 'rich', content: '**甲🙂**甲🙂' }]
+    { ...base.blocks[1], position: 3, block_id: 'rich', content: '**甲🙂**甲🙂' },
+    { ...base.blocks[1], position: 4, block_id: 'linked', content: linked }]
   doc = { ...native, latest_revision: { ...base, blocks } }
   const choose = async (from, start, to, end) => {
     await page.locator('[data-block-id=rich] [data-block-content]').waitFor()
@@ -422,6 +424,43 @@ try {
   await page.getByText(/View source selection/).click()
   assert.equal(await page.locator('details pre mark').textContent(), '甲🙂')
   assert.equal(await page.locator('[data-block-id=rich] mark[data-ann-mark]').count(), 0)
+
+  // The only contiguous "ab" in the source is hidden in the URL, not the visible prefix.
+  await go()
+  const linkedBody = page.locator('[data-block-id=linked] [data-block-content]')
+  await linkedBody.waitFor()
+  assert.equal(await linkedBody.textContent(), 'ab link')
+  const beforeLink = writes.length
+  await choose('linked', 0, 'linked', 2)
+  await dialog.waitFor()
+  assert.equal(await source.isVisible(), true, 'an unproven selection must open the source review')
+  assert.equal(await source.inputValue(), linked)
+  await dialog.getByRole('textbox', { name: /feedback/ }).fill('Visible prefix')
+  assert.equal(await post.isDisabled(), true)
+  assert.equal(await dialog.locator('mark').count(), 0)
+  await source.focus()
+  await source.press('Control+Home')
+  for (let i = 0; i < 6; i++) await source.press('Shift+ArrowRight')
+  await dialog.getByText('UTF-8 [0,6)').waitFor()
+  assert.equal(await dialog.locator('mark').textContent(), 'a**b**')
+  assert.equal(writes.length, beforeLink)
+  await post.click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(writes.length, beforeLink + 1)
+  assert.deepEqual(notes[4].selection, { start: 0, end: 6, quote: 'a**b**' })
+  await go('/documents/doc?revision=h1&annotation=note-4')
+  await page.getByText('Visible prefix', { exact: true }).first().waitFor()
+  await page.getByText(/View source selection/).click()
+  assert.equal(await page.locator('details pre mark').textContent(), 'a**b**')
+  assert.equal(await page.locator('details pre').textContent(), linked)
+  // An existing explicit URL anchor must not be painted on the unrelated visible prefix either.
+  notes.push({ ...notes[4], id: 'note-5', content: 'URL suffix', selected_text: 'ab',
+    selection: { start: 34, end: 36, quote: 'ab' } })
+  await go('/documents/doc?revision=h1&annotation=note-5')
+  await page.getByText('URL suffix', { exact: true }).first().waitFor()
+  await page.getByText(/View source selection/).click()
+  assert.equal(await page.locator('details pre mark').evaluate(el => el.previousSibling.textContent), linked.slice(0, 34))
+  assert.equal(await page.locator('[data-block-id=linked] mark[data-ann-mark]').count(), 0)
   assert.deepEqual(errors, [])
   console.log('D2 browser contract passed: library, lossless import, edit/conflicts, lock, pending, preview/confirm, compatibility, access loss, exact search and recovery.')
 } catch (e) {

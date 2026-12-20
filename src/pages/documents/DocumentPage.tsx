@@ -103,7 +103,7 @@ import { writeAnnotationDrag } from '@/lib/annotationDrag'
 import { uniqueIds } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
 import { requirementPrecondition } from '@/lib/documentPolicy'
-import { discussionIsHistorical, proposalsAtBlocks, renderedQuoteSegments, type ExactQuote } from '@/lib/documentReview'
+import { discussionIsHistorical, proposalsAtBlocks, renderedQuoteSegments, revisionQuoteTargets, type ExactQuote } from '@/lib/documentReview'
 import { formatDateTime } from '@/lib/format'
 import {
   documentTocHeadings,
@@ -796,8 +796,9 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
             return block_id && source ? [{ block_id, source, element }] : []
           })).map(part => ({ ...part, source: sources.get(part.block_id), selected_text: part.selection?.quote ?? '' }))
         if (!drafts.length) return
-        selectionTargetRef.current = { revision_id: currentRevisionId, block_id: drafts[0].block_id,
-          selection: drafts.length === 1 ? drafts[0].selection : undefined }
+        // Pin the read revision, not a writable block target. An unmapped DOM
+        // range must survive as a draft so the user can reselect in the source.
+        selectionTargetRef.current = { revision_id: currentRevisionId }
         // Copy keeps the visible selection; posts use the verified source range.
         selectedTextRef.current = sel.toString()
         setFocusedAnnotationId(null)
@@ -1025,17 +1026,21 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       return
     }
 
-    if (!isDemo && !fromFocusedId && (drafts.length > 1 || !drafts[0].selection)) {
+    if (!isDemo && !fromFocusedId) {
       const target = selectionTargetRef.current
       if (!target || !('revision_id' in target) || target.revision_id !== currentRevisionId) {
         flash.error(t('docReview.unlocatableSelection'))
         return
       }
-      setQuoteReview({ revision: target.revision_id, action: kind,
-        parts: drafts.map(d => ({ block_id: d.block_id, source: d.source ?? '', selection: d.selection })) })
-      setActionMenuOpen(false)
-      window.getSelection()?.removeAllRanges()
-      return
+      const parts = drafts.map(({ block_id, source, selection }) => ({ block_id, source: source ?? '', selection }))
+      const direct = parts.length === 1 && revisionQuoteTargets(target.revision_id, parts)?.[0]
+      if (!direct) {
+        setQuoteReview({ revision: target.revision_id, action: kind, parts })
+        setActionMenuOpen(false)
+        window.getSelection()?.removeAllRanges()
+        return
+      }
+      selectionTargetRef.current = direct
     }
     if (kind === 'comment') {
       setComposeDrafts(drafts)
