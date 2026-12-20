@@ -1483,7 +1483,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
               </p>}
               {archived && <Badge variant="muted">{t('docs.reader.archived')}</Badge>}
             </div>
-            {!isDemo && projection?.scope === 'native' &&
+            {!isDemo && !archived && projection?.scope === 'native' &&
               <ResourceLabels kind="documents" id={doc.id} title={title} editable={!readOnly && activePage === 'read'} />}
             <div className="py-1">
               {!isDemo && <BacklinksDialog documentId={docId} />}

@@ -228,6 +228,10 @@ try {
     await go('/documents/doc/review?copy=copy-other'); await review.getByText(/7 days → 30 days/).waitFor()
     assert.equal(await previewButton.count(), 0); assert.equal(await button('Edit content').count(), 0)
   }
+  await go()
+  await button('Expand document info').click()
+  await page.getByText('Locked · Read only', { exact: true }).filter({ visible: true }).first().waitFor()
+  assert.equal(await page.getByText('Labels', { exact: true }).count(), 0)
   doc = native; copies = []
   await edit(); await editor.fill('Local draft'); access = false
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
