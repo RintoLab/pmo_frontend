@@ -27,6 +27,8 @@ server {
 
     # Phoenix REST API.
     location /api/ {
+        # The inherited combined log includes the full request target (query string).
+        access_log off;
         proxy_pass __BACKEND_UPSTREAM__;
         proxy_http_version 1.1;
         proxy_ssl_server_name on;
