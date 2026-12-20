@@ -27,7 +27,7 @@ const proposal = { id: 'p1', document_id: 'doc', actor_id: 'other', base_revisio
 const selection = [{ proposal_id: 'p1', actor_id: 'other', working_copy_id: copy.id, working_copy_version: 4,
   diff: { operation: 'title', anchor: { block_id: 't' }, before: title, after: proposal.after } }]
 const expected = { scope: 'native', scope_binding_id: null, base_revision_id: 'h1', expected_mode: 'manual', proposal_ids: ['p1'], confirm_annotation_ids: [] }
-const writes = [], errors = []
+const writes = [], errors = [], notes = []
 let doc = native, proposals = [], copies = [], fail = 0, access = true, rejectPublication = true
 const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
 const origin = 'http://127.0.0.1:' + server.httpServer.address().port
@@ -68,6 +68,14 @@ try {
             actor_id: owner.id, title: input.title ?? title, persisted: !input.resolve_pending_ids, pending: [] } })
         return reply({ outcome: 'published', revision: { ...base, id: 'h2', title: input.title }, previous_revision_id: 'h1' }, 201)
       }
+      if (path === '/documents/doc/annotations') {
+        const block = doc.latest_revision.blocks.find(b => b.block_id === input.block_id)
+        if (!block || !input.selection?.quote) return route.fulfill({ status: 422, json: { error: 'validation_error' } })
+        const saved = { ...input, id: 'note-' + notes.length, document_id: doc.id, block_text: block.content,
+          selected_text: input.selection.quote, confirmed_at: null, replies: [], inserted_at: date, updated_at: date }
+        notes.push(saved)
+        return reply(saved, 201)
+      }
       if (path === '/documents/doc/publish-lock') {
         if (copies.length) return route.fulfill({ status: 409, json: { code: 'unpublished_changes', details: {
           current_revision_id: 'h1', proposal_count: 0, pending_count: 1, blockers: [{ actor_id: copy.actor_id, working_copy_id: copy.id,
@@ -92,6 +100,8 @@ try {
     if (path === '/documents/library') return route.fulfill({ json: { data: [native, { ...locked, id: 'two', category_id: 'cat', latest_revision: { ...base, title: 'Access policy' } }], total: 2 } })
     if (path === '/document-categories') return reply([{ id: 'cat', name: 'Task', position: 1 }])
     if (path === '/documents/doc') return access ? reply(doc) : route.fulfill({ status: 403, json: { error: 'forbidden' } })
+    if (path === '/documents/doc/annotations') return reply(notes)
+    if (path.startsWith('/documents/doc/annotations/')) return reply(notes.find(n => path.endsWith('/' + n.id)))
     if (path === '/documents/doc/revisions') return reply([doc.latest_revision, old])
     if (path === '/documents/doc/revisions/h0') return reply(old)
     if (path.startsWith('/documents/doc/revisions/')) return reply(doc.latest_revision)
@@ -334,6 +344,84 @@ try {
   await page.locator('[aria-current=location] mark').filter({ hasText: '🙂' }).waitFor()
   assert.match(page.url(), /revision=h0&block=b&start_byte=3&end_byte=7/)
   await shot('history-1440')
+  const repeat = '甲🙂甲🙂'
+  const blocks = [base.blocks[0], { ...base.blocks[1], content: repeat },
+    { ...base.blocks[1], position: 2, block_id: 'tail', content: '乙🙂尾' },
+    { ...base.blocks[1], position: 3, block_id: 'rich', content: '**甲🙂**甲🙂' }]
+  doc = { ...native, latest_revision: { ...base, blocks } }
+  const choose = async (from, start, to, end) => {
+    await page.locator('[data-block-id=rich] [data-block-content]').waitFor()
+    await page.waitForLoadState('networkidle')
+    await page.evaluate(({ from, start, to, end }) => {
+      const range = new Range()
+      function locate(id, pos) {
+        const root = document.querySelector('[data-block-id=' + id + '] [data-block-content]')
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        for (let node; (node = walker.nextNode());) {
+          if (node.length >= pos) return [node, pos]
+          pos -= node.length
+        }
+        throw new Error('Selection outside block')
+      }
+      range.setStart(...locate(from, start))
+      range.setEnd(...locate(to, end))
+      const selection = getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      range.endContainer.parentElement.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+    }, { from, start, to, end })
+    await page.locator('[data-ann-kind=comment]').click()
+  }
+  await go()
+  await choose('b', 3, 'b', 6)
+  await dialog.getByPlaceholder('Write your feedback…').fill('Second occurrence')
+  await dialog.getByRole('button', { name: /^Submit/ }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(notes[0].selection, { start: 7, end: 14, quote: '甲🙂' })
+  await go('/documents/doc?revision=h1&annotation=note-0')
+  const second = page.locator('[data-block-id=b] mark[data-ann-mark]')
+  await second.waitFor()
+  assert.equal(await second.evaluate(el => el.previousSibling.textContent), '甲🙂')
+  await shot('repeat-1440')
+  await go()
+  await choose('b', 3, 'tail', 3)
+  const parts = dialog.locator('fieldset')
+  await parts.nth(1).waitFor()
+  assert.equal(notes.length, 1)
+  for (const i of [0, 1]) {
+    await parts.nth(i).getByRole('textbox', { name: /feedback/ }).fill('Cross ' + i)
+    await parts.nth(i).getByRole('button', { name: /Confirm this part/ }).click()
+    if (!i) {
+      await button('Part posted', dialog).waitFor()
+      assert.equal(await button('Part posted', dialog).isDisabled(), true)
+      assert.equal(notes.length, 2)
+      await shot('cross-1440')
+    }
+  }
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(notes.slice(1).map(n => [n.block_id, n.revision_id, n.selection]), [
+    ['b', 'h1', { start: 7, end: 14, quote: '甲🙂' }], ['tail', 'h1', { start: 0, end: 7, quote: '乙🙂' }],
+  ])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await go()
+  await choose('rich', 3, 'rich', 6)
+  const post = dialog.getByRole('button', { name: /Confirm this part/ })
+  await dialog.getByRole('textbox', { name: /feedback/ }).fill('Selected from source')
+  assert.equal(await post.isDisabled(), true)
+  const source = dialog.getByRole('textbox', { name: /Markdown source/ })
+  await source.click()
+  await source.evaluate(el => { el.setSelectionRange(7, 10); el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })) })
+  await dialog.getByText('UTF-8 [11,18)').waitFor()
+  await shot('source-390')
+  await post.click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(notes[3].selection, { start: 11, end: 18, quote: '甲🙂' })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await go('/documents/doc?revision=h1&annotation=note-3')
+  await page.getByText('Selected from source', { exact: true }).first().waitFor()
+  await page.getByText(/View source selection/).click()
+  assert.equal(await page.locator('details pre mark').textContent(), '甲🙂')
+  assert.equal(await page.locator('[data-block-id=rich] mark[data-ann-mark]').count(), 0)
   assert.deepEqual(errors, [])
   console.log('D2 browser contract passed: library, lossless import, edit/conflicts, lock, pending, preview/confirm, compatibility, access loss, exact search and recovery.')
 } catch (e) {

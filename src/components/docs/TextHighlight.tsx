@@ -17,6 +17,8 @@ function marksSignature(marks: readonly TextMarkSpec[]): string {
         mark.annotationIds?.join(',') ?? '',
         mark.className,
         mark.needle,
+        mark.sourceRange?.start,
+        mark.sourceRange?.end,
       ].join('\u0000'),
     )
     .join('\n')
@@ -68,7 +70,7 @@ function TextHighlightImpl({
   }, [marksKey, contentKey])
 
   return (
-    <div ref={ref} className={cn(className)}>
+    <div ref={ref} data-block-content className={cn(className)}>
       {children}
     </div>
   )

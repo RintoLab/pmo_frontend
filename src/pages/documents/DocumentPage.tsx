@@ -70,6 +70,7 @@ import { RevisionLocation } from '@/components/docs/RevisionLocation'
 import { DocumentContentEditor } from '@/components/docs/DocumentContentEditor'
 import { DocumentReviewPanel } from '@/components/docs/DocumentReviewPanel'
 import { SelectionActionMenu, type SelectionAction } from '@/components/docs/SelectionActionMenu'
+import { QuoteReview, SourceQuote, type QuoteReviewRequest } from '@/components/docs/QuoteReview'
 import { SelectionComposer } from '@/components/docs/SelectionComposer'
 import { TextHighlight } from '@/components/docs/TextHighlight'
 import { DocumentClassification, DocumentRequirement } from '@/components/docs/DocumentClassification'
@@ -102,7 +103,7 @@ import { writeAnnotationDrag } from '@/lib/annotationDrag'
 import { uniqueIds } from '@/lib/conversations'
 import { computeDocDiff } from '@/lib/docDiff'
 import { requirementPrecondition } from '@/lib/documentPolicy'
-import { discussionIsHistorical, proposalsAtBlocks, selectionForQuote } from '@/lib/documentReview'
+import { discussionIsHistorical, proposalsAtBlocks, renderedQuoteSegments, type ExactQuote } from '@/lib/documentReview'
 import { formatDateTime } from '@/lib/format'
 import {
   documentTocHeadings,
@@ -125,6 +126,7 @@ import {
 } from '@/types/docs'
 
 type Mode = 'read' | 'history' | 'edit'
+type BodyDraft = SelectionAnchorDraft & { selection?: ExactQuote; source?: string }
 type HistoryDisplay = 'snapshot' | 'diff'
 
 /**
@@ -252,7 +254,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const [previewReset, setPreviewReset] = useState<{ id: string; key: number } | null>(null)
   const [historyDisplay, setHistoryDisplay] = useState<HistoryDisplay>('snapshot')
 
-  const [composeDrafts, setComposeDrafts] = useState<SelectionAnchorDraft[]>([])
+  const [composeDrafts, setComposeDrafts] = useState<BodyDraft[]>([])
+  const [quoteReview, setQuoteReview] = useState<QuoteReviewRequest | null>(null)
   const [focusedAnnotationId, setFocusedAnnotationId] = useState<string | null>(null)
   const [contextAnnotationIds, setContextAnnotationIds] = useState<string[]>([])
   const [hoveredAnnotationId, setHoveredAnnotationId] = useState<string | null>(null)
@@ -279,7 +282,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const focusedAnnotationIdRef = useRef<string | null>(null)
   const handledAnnotationDeepLinkRef = useRef<string | null>(null)
   focusedAnnotationIdRef.current = focusedAnnotationId
-  const composeDraftsRef = useRef<SelectionAnchorDraft[]>([])
+  const composeDraftsRef = useRef<BodyDraft[]>([])
   composeDraftsRef.current = composeDrafts
   const selectedTextRef = useRef('')
   const selectionTargetRef = useRef<AnnotationTarget | null>(null)
@@ -577,10 +580,11 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
 
     if ((actionMenuOpen || composerOpen) && composeDrafts.length > 0) {
       for (const d of composeDrafts) {
-        if (!d.selected_text?.trim()) continue
+        if (!d.selected_text?.trim() || (d.source !== undefined && !d.selection)) continue
         const list = map.get(d.block_id) ?? []
         list.push({
           needle: d.selected_text,
+          sourceRange: d.selection && d.source !== undefined ? { source: d.source, ...d.selection } : undefined,
           className: annotationMarkClass('comment', 'focus'),
           annotationId: 'compose',
         })
@@ -594,6 +598,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       kind: AnnotationKind
       tone: 'idle' | 'focus' | 'preview'
       needle: string
+      sourceRange?: TextMarkSpec['sourceRange']
     }
     const grouped = new Map<string, Map<string, SpanEntry[]>>()
 
@@ -612,9 +617,11 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
           byNeedle = new Map()
           grouped.set(a.block_id, byNeedle)
         }
-        const list = byNeedle.get(needle) ?? []
-        list.push({ id: ann.id, kind: ann.kind, tone, needle })
-        byNeedle.set(needle, list)
+        const sourceRange = ann.selection ? { source: a.anchor_quote, ...ann.selection } : undefined
+        const key = JSON.stringify([needle, sourceRange?.start, sourceRange?.end])
+        const list = byNeedle.get(key) ?? []
+        list.push({ id: ann.id, kind: ann.kind, tone, needle, sourceRange })
+        byNeedle.set(key, list)
       }
     }
 
@@ -633,6 +640,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         const ids = entries.map((e) => e.id)
         specs.push({
           needle: winner.needle,
+          sourceRange: winner.sourceRange,
           className: annotationMarkClass(kind, tone),
           annotationId: winner.id,
           annotationIds: ids.length > 1 ? ids : undefined,
@@ -727,6 +735,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const clearComposeSelection = useCallback(() => {
     selectedTextRef.current = ''
     selectionTargetRef.current = null
+    setQuoteReview(null)
     setComposeDrafts([])
     setSelectionRect(null)
     setActionMenuOpen(false)
@@ -742,12 +751,12 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   }, [])
 
   useEffect(() => {
-    if (mode !== 'read') clearComposeSelection()
+    if (mode !== 'read' || readOnly || (quoteReview && quoteReview.revision !== currentRevisionId)) clearComposeSelection()
     if (mode === 'edit') {
       setFocusedAnnotationId(null)
       setHoveredAnnotationId(null)
     }
-  }, [mode, clearComposeSelection])
+  }, [mode, readOnly, quoteReview, currentRevisionId, clearComposeSelection])
 
   useEffect(() => {
     if (mode !== 'read') return
@@ -758,8 +767,16 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       const target = event.target as HTMLElement | null
       if (target?.closest?.('[data-ann-composer], [data-review-preview], [data-review-controls]')) return
 
+      // Capture the range at release, before an async mark redraw can move its boundaries.
+      const sel = window.getSelection()
+      const selected = sel?.toString()
+      const firstNode = sel?.anchorNode
+      const lastNode = sel?.focusNode
+      const start = sel?.anchorOffset
+      const end = sel?.focusOffset
       requestAnimationFrame(() => {
-        const sel = window.getSelection()
+        if (articleRef.current !== root || sel?.anchorNode !== firstNode || sel?.focusNode !== lastNode ||
+            sel?.anchorOffset !== start || sel?.focusOffset !== end || sel?.toString() !== selected) return
         if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
           if (overlayOpenRef.current && !target?.closest?.('[data-ann-composer]')) {
             clearComposeSelection()
@@ -769,17 +786,19 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         if (!root.contains(sel.anchorNode) || !root.contains(sel.focusNode)) {
           return
         }
-        const drafts = orderDrafts(anchorsFromSelection(root, sel), orderedBlockIds)
-        if (drafts.length === 0) return
         const range = sel.getRangeAt(0)
         if (Array.from(root.querySelectorAll('[data-review-preview]')).some((el) => range.intersectsNode(el))) return
-        const draft = drafts[0]
-        const source = blocks.find((block) => block.id === draft.block_id)?.content
-        const raw = sel.toString()
-        const rangeBytes = drafts.length === 1 && source ? selectionForQuote(source, raw) : undefined
-        const selection = rangeBytes ? { ...rangeBytes, quote: raw } : undefined
-        selectionTargetRef.current = { revision_id: currentRevisionId, block_id: draft.block_id, selection }
-        // 批注锚点会折叠空白；复制保留原始换行，并避开菜单持焦/高亮重绘导致的选区丢失。
+        const sources = new Map(blocks.map(b => [b.id, b.content]))
+        const drafts: BodyDraft[] = isDemo ? orderDrafts(anchorsFromSelection(root, sel), orderedBlockIds)
+          : renderedQuoteSegments(range, Array.from(root.querySelectorAll<HTMLElement>('[data-block-content]')).flatMap(element => {
+            const block_id = element.closest<HTMLElement>('[data-block-id]')?.dataset.blockId
+            const source = block_id && sources.get(block_id)
+            return block_id && source ? [{ block_id, source, element }] : []
+          })).map(part => ({ ...part, source: sources.get(part.block_id), selected_text: part.selection?.quote ?? '' }))
+        if (!drafts.length) return
+        selectionTargetRef.current = { revision_id: currentRevisionId, block_id: drafts[0].block_id,
+          selection: drafts.length === 1 ? drafts[0].selection : undefined }
+        // Copy keeps the visible selection; posts use the verified source range.
         selectedTextRef.current = sel.toString()
         setFocusedAnnotationId(null)
         setFocusToolbarRect(null)
@@ -793,7 +812,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
 
     document.addEventListener('mouseup', onMouseUp)
     return () => document.removeEventListener('mouseup', onMouseUp)
-  }, [mode, orderedBlockIds, blocks, currentRevisionId, clearComposeSelection])
+  }, [mode, isDemo, orderedBlockIds, blocks, currentRevisionId, clearComposeSelection])
 
   const measureFocusToolbar = useCallback((annId: string | null) => {
     if (!annId) {
@@ -841,7 +860,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   function bodyTarget(): AnnotationTarget | undefined {
     if (isDemo) return undefined
     const target = selectionTargetRef.current
-    if (!target || !target.selection) throw new Error(t('docReview.unlocatableSelection'))
+    if (!target || !('revision_id' in target) || target.revision_id !== currentRevisionId || !target.selection) throw new Error(t('docReview.unlocatableSelection'))
     return target
   }
 
@@ -996,7 +1015,9 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       fromFocusedId = focused.id
       drafts = draftsFromAnnotation(focused)
       if (focused.revision_id && focused.block_id && !focused.proposal_id) {
-        selectionTargetRef.current = { revision_id: focused.revision_id, block_id: focused.block_id, selection: focused.selection ?? undefined }
+        const selection = focused.selection && focused.selected_text
+          ? { ...focused.selection, quote: focused.selected_text } : undefined
+        selectionTargetRef.current = { revision_id: focused.revision_id, block_id: focused.block_id, selection }
       }
       rect = focusToolbarRect
       restoreFocusMenu = true
@@ -1004,6 +1025,18 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       return
     }
 
+    if (!isDemo && !fromFocusedId && (drafts.length > 1 || !drafts[0].selection)) {
+      const target = selectionTargetRef.current
+      if (!target || !('revision_id' in target) || target.revision_id !== currentRevisionId) {
+        flash.error(t('docReview.unlocatableSelection'))
+        return
+      }
+      setQuoteReview({ revision: target.revision_id, action: kind,
+        parts: drafts.map(d => ({ block_id: d.block_id, source: d.source ?? '', selection: d.selection })) })
+      setActionMenuOpen(false)
+      window.getSelection()?.removeAllRanges()
+      return
+    }
     if (kind === 'comment') {
       setComposeDrafts(drafts)
       composeDraftsRef.current = drafts
@@ -1348,6 +1381,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       <span>{discussionScope.proposal ? t('docReview.discussChange') : t('docReview.thisBlock')}</span>
       <button type="button" className="min-h-8 text-primary underline" onClick={openAllDiscussions}>{t('docReview.allDiscussions')}</button>
     </div>}
+    {selectedDiscussion?.selection && <SourceQuote annotation={selectedDiscussion} />}
     {selectedDiscussion?.proposal_id && <DiscussionSnapshot docId={docId} annotation={selectedDiscussion} />}
     {!readOnly && discussionScope?.proposal && !proposalComposerOpen && (
       <button type="button" className="min-h-8 text-sm text-primary underline" onClick={() => setProposalComposerOpen(true)}>
@@ -1818,6 +1852,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                               <TextHighlight marks={selectedDiscussion?.revision_id === selectedRevisionQuery.data?.id &&
                                 selectedDiscussion?.block_id === block.id && selectedDiscussion.selected_text ? [{
                                   needle: selectedDiscussion.selected_text, annotationId: selectedDiscussion.id,
+                                  sourceRange: selectedDiscussion.selection ? { source: block.content, ...selectedDiscussion.selection } : undefined,
                                   className: annotationMarkClass('comment', 'focus'),
                                 }] : []} contentKey={`${selectedRevisionQuery.data?.id}:${block.id}:${selectedDiscussion?.id}`}>
                                 {selectedRevisionQuery.data?.blocks.some(b => 'role' in b && b.role === 'title' && 'block_id' in b && b.block_id === block.id)
@@ -2094,6 +2129,26 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         }
       />
 
+      {quoteReview && !readOnly && quoteReview.revision === currentRevisionId && <QuoteReview request={quoteReview}
+        onClose={clearComposeSelection}
+        onCreate={async (body, target) => {
+          const actorId = await requireHumanActorId()
+          if (!actorId) throw new Error(t('conv.needActors'))
+          const { data } = await createAnnotation(docId, { actor_id: actorId, body, target, anchors: [],
+            kind: quoteReview.action === 'chat' ? 'comment' : quoteReview.action })
+          await reloadAnnotations()
+          return data.id
+        }}
+        onComplete={ids => {
+          clearComposeSelection()
+          if (quoteReview.action === 'chat') {
+            void handleNewConversation(ids.map(id => ({ type: 'annotation', id, document_id: docId })), { fresh: true })
+          } else {
+            setShowAnnMarks(true)
+            setFocusedAnnotationId(ids[0])
+            setRevealDiscussion(old => ({ id: ids[0], key: (old?.key ?? 0) + 1 }))
+          }
+        }} />}
       <SelectionComposer
         visible={!readOnly && composerOpen}
         anchorRect={selectionRect}
