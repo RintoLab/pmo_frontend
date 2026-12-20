@@ -1,0 +1,51 @@
+# Runtime reference only. Prepare dist separately with the same image; see ../README.md.
+services:
+  web:
+    image: ${PMO_FRONTEND_IMAGE:?set the instance-local Web image tag}
+    pull_policy: never
+    platform: linux/amd64
+    build:
+      context: .
+    environment:
+      WEB_ORIGIN: ${WEB_ORIGIN:?set the Web HTTPS origin}
+      S3_ORIGIN: ${S3_ORIGIN:?set the object HTTPS origin}
+      S3_BUCKET: ${S3_BUCKET:?set the paired private bucket name}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:?set the direct ingress peer IPs}
+    volumes:
+      - type: bind
+        source: ${PMO_FRONTEND_WORKTREE:?set the absolute frontend worktree path}
+        target: /app
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PMO_FRONTEND_DIST:?set the absolute prepared dist path}
+        target: /app/dist
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PMO_FRONTEND_ENV_FILE:?set the absolute runtime config file path}
+        target: /run/pmo/frontend.env
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.status===204?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    labels:
+      rinto.issue: ${ISSUE_UUID:?set the issue UUID}
+    networks:
+      - app_private
+      - sandbox_ingress
+
+networks:
+  app_private:
+    internal: true
+    labels:
+      rinto.issue: ${ISSUE_UUID:?set the issue UUID}
+  sandbox_ingress:
+    external: true
+    name: ${SANDBOX_NETWORK:?set the existing ingress network}
