@@ -73,16 +73,11 @@ export function textareaSelection(source: string, start: number, end: number): E
 
 /** Use rendered offsets only when the full text establishes their mapping. */
 export function renderedSourceSelection(source: string, rendered: string, start: number, end: number): ExactQuote | undefined {
-  const visible = exactSourceSelection(rendered, start, end)
-  if (!visible) return undefined
-  if (source === rendered) return visible
+  if (source === rendered) return exactSourceSelection(source, start, end)
   if (source.replace(/\r\n?/g, '\n') === rendered) return textareaSelection(source, start, end)
-  // Markdown parsing can change offsets. In that case retain the unique-quote
-  // path, but do not translate an ambiguous occurrence or a partial match.
-  if (!selectionForQuote(rendered, visible.quote)) return undefined
-  const sourceOffset = source.indexOf(visible.quote)
-  if (!selectionForQuote(source, visible.quote)) return undefined
-  return exactSourceSelection(source, sourceOffset, sourceOffset + visible.quote.length)
+  // A unique textual match may be hidden Markdown syntax, e.g. a link destination.
+  // Without a positional mapping, require the user to reselect in the source.
+  return undefined
 }
 
 export type BlockQuoteSegment = { block_id: string; selection: ExactQuote | undefined }

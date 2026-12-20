@@ -49,6 +49,17 @@ describe('net changes and stable discussion anchors', () => {
     expect(textareaSelection(`**${source}**`, 5, 8)).toEqual({ start: 9, end: 16, quote: '甲🙂' })
   })
 
+  it('requires original-source reselection when Markdown obscures the rendered offsets', () => {
+    // The visible `ab` is split by emphasis; the only contiguous `ab` in the
+    // source belongs to the link destination, which is not what was selected.
+    expect(renderedSourceSelection('a**b** [link](https://example.org/ab)', 'ab link', 0, 2)).toBeUndefined()
+    expect(renderedSourceSelection('**unique**', 'unique', 0, 6)).toBeUndefined()
+  })
+
+  it('maps proven newline normalization to the original bytes and quote', () => {
+    expect(renderedSourceSelection('甲\r\n🙂', '甲\n🙂', 1, 4)).toEqual({ start: 3, end: 9, quote: '\r\n🙂' })
+  })
+
   it('returns verbatim original CRLF bytes and rejects offsets past the textarea', () => {
     expect(textareaSelection('甲\r\n🙂', 1, 4)).toEqual({ start: 3, end: 9, quote: '\r\n🙂' })
     expect(textareaSelection('甲\r\n🙂', 1, 5)).toBeUndefined()
