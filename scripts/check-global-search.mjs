@@ -30,6 +30,7 @@ try {
   const origin = server.resolvedUrls.local[0].replace(/\/$/, '')
   const id = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c10'
   const uri = `rinto://document/${id}`
+  const annotation = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c11'
   await page.addInitScript(() => localStorage.setItem('pmo-locale', 'en-US'))
   await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'test', resourceLinkAllowedHosts: [new URL(origin).hostname] } }))
   await page.routeWebSocket('**/socket/**', () => {})
@@ -40,8 +41,19 @@ try {
   } }))
   await page.route('**/api/v1/search?**', route => {
     const q = new URL(route.request().url()).searchParams
+    if (q.get('type') !== 'task') assert.equal(q.get('scope'), 'native')
+    if (q.get('type') === 'annotation' && q.get('q') !== 'hello') {
+      const note = { uri: `rinto://annotation/${annotation}`, title: 'Prior note', document_id: id,
+        revision_id: 'r0', block_id: 'b', start_byte: 8, end_byte: 18 }
+      if (q.get('q') === 'mismatch') note.annotation_id = id
+      if (q.get('q') === 'wrong-kind') note.uri = uri
+      if (q.get('q') === 'malformed') note.uri += '?revision=r1'
+      if (q.get('q') === 'missing-version') delete note.revision_id
+      return route.fulfill({ json: { data: [note], index_status: 'ready' } })
+    }
     assert.equal(q.get('q'), 'hello')
-    return route.fulfill({ json: { data: q.get('type') === 'document' ? [{ uri: 'rinto://document/other', title: 'Other' }, { uri, title: 'Found document' }] : [] } })
+    return route.fulfill({ json: { data: q.get('type') === 'document' ? [{ uri: 'rinto://document/other', title: 'Other' },
+      { uri, title: 'Found document', document_id: id, revision_id: 'r1' }] : [] } })
   })
   await page.route('**/references/resolve', route => {
     assert.deepEqual(route.request().postDataJSON(), { uris: [uri] })
@@ -82,7 +94,19 @@ try {
     await input.press(key); assert.equal(await hit.getAttribute('aria-selected'), String(selected))
   }
   await input.press('Enter')
-  await page.waitForURL(`**/documents/${id}`)
+  await page.waitForURL(`**/documents/${id}?revision=r1`)
+  await page.keyboard.press('Control+k')
+  await dialog.locator('select').selectOption('annotation')
+  for (const q of ['mismatch', 'wrong-kind', 'malformed', 'missing-version', 'history']) {
+    await input.fill(q)
+    await dialog.getByRole('option', { name: /Prior note/ }).waitFor()
+    await input.press('Enter')
+    if (q !== 'history') {
+      await dialog.getByText(/Cannot open this address/).waitFor()
+      assert.equal(page.url(), `${origin}/documents/${id}?revision=r1`)
+    }
+  }
+  await page.waitForURL(`**/documents/${id}?revision=r0&annotation=${annotation}&start_byte=8&end_byte=18`)
   await page.keyboard.press('Control+k')
   await dialog.getByRole('button', { name: /Global shortcut/ }).click()
   await page.keyboard.press('Alt+Shift+j')

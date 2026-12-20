@@ -71,6 +71,17 @@ export function GlobalSearchButton() {
 }
 
 const address = /^(?:[a-z][\w+.-]*:\/\/|\/)/i
+
+function documentHitPath(hit: SearchHit, scope: Exclude<SearchType, 'task'>) {
+  if (scope === 'annotation') {
+    // Native search names the annotation in its canonical URI, not a separate ID field.
+    const id = /^rinto:\/\/annotation\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.exec(hit.uri)?.[1]
+    if (!id || (hit.annotation_id != null && hit.annotation_id !== id)) return null
+    return documentSearchDestination({ ...hit, annotation_id: id }, 'annotation')
+  }
+  return documentSearchDestination(hit, hit.block_id ? 'block' : scope)
+}
+
 function SearchDialog({ close, opener, shortcut, configure }: { close: () => void; opener: HTMLElement | null; shortcut: string; configure: (key: string) => void }) {
   const t = useT()
   const navigate = useNavigate()
@@ -116,7 +127,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
     resolving.current = controller
     setMessage(t('common.loading'))
     try {
-      const path = hit && hit.scope !== 'task' ? documentSearchDestination(hit, hit.scope === 'document' && hit.block_id ? 'block' : hit.scope) :
+      const path = hit && hit.scope !== 'task' ? documentHitPath(hit, hit.scope) :
         await searchDestination(value, controller.signal)
       if (controller.signal.aborted) return
       if (!path) { setMessage(t('globalSearch.invalid')); return }
