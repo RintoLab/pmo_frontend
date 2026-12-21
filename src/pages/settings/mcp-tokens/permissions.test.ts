@@ -1,13 +1,28 @@
 import { describe, expect, it } from 'vitest'
 import { approved, cellId, complete, knownKeys, operations, project, protocolName, retired, sameKeys, selection } from './permissions'
 
-describe('r8.3 permission sets', () => {
+describe('r8.4 permission sets', () => {
+  it('keeps draft book history, discussion read, and discussion write in distinct cells', () => {
+    expect(approved.filter(c => c.resource === 'draft_book_history' || c.resource === 'draft_book_annotation')).toEqual([
+      { resource: 'draft_book_history', operation: 'read', capability_keys: ['tool:draft_book-list_revisions', 'tool:draft_book-get_revision'] },
+      { resource: 'draft_book_annotation', operation: 'read', capability_keys: ['tool:draft_book-list_annotations'] },
+      { resource: 'draft_book_annotation', operation: 'write', capability_keys: ['tool:draft_book-create_annotation', 'tool:draft_book-reply_annotation'] },
+    ])
+    const ordinary = ['tool:draft_book-show_document']
+    const oldRow = project(ordinary, complete(ordinary, approved), approved).rows
+    expect(oldRow.filter(c => c.resource === 'draft_book_history' || c.resource === 'draft_book_annotation').every(c => !c.original.length && !c.current.length)).toBe(true)
+    expect(selection(['tool:draft_book-list_revisions'], approved, new Set(['draft_book_annotation:write']))).toEqual([
+      'tool:draft_book-list_revisions', 'tool:draft_book-create_annotation', 'tool:draft_book-reply_annotation',
+    ])
+    expect(knownKeys.has('tool:business-search')).toBe(false)
+  })
+
   it('covers the approved directory once', () => {
-    expect(knownKeys.size).toBe(79)
-    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(79)
-    expect(approved).toHaveLength(35)
-    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([14, 9, 5, 7])
-    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([37, 19, 9, 14])
+    expect(knownKeys.size).toBe(84)
+    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(84)
+    expect(approved).toHaveLength(38)
+    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([16, 10, 5, 7])
+    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([40, 21, 9, 14])
     expect(retired).toEqual(['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve'])
     expect(knownKeys.has('tool:link-convert')).toBe(true)
     expect(knownKeys.has('tool:reference-resolve')).toBe(false)
@@ -28,7 +43,7 @@ describe('r8.3 permission sets', () => {
     expect(sameKeys(['a', 'b'], ['a', 'c'])).toBe(false)
   })
 
-  it('preserves all 740 subsets on reversal and only fills occupied cells', () => {
+  it('preserves all 750 subsets on reversal and only fills occupied cells', () => {
     let total = 0
     let partial = 0
     for (const cell of approved) {
@@ -53,7 +68,7 @@ describe('r8.3 permission sets', () => {
         expect(complete(result, approved)).toEqual(result)
       }
     }
-    expect([total, partial]).toEqual([740, 670])
+    expect([total, partial]).toEqual([750, 674])
   })
 
   it('derives creation warnings from final membership, not visible changes', () => {
