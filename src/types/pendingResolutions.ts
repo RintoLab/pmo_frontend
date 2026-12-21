@@ -58,6 +58,7 @@ export type PendingResolutionInput = PendingResolutionPreconditions & PendingRes
 export type PendingResolutionTarget = {
   document_id: string
   operator_id: string
+  title_block_id: string | null
   body_block_ids: readonly string[]
   pending: NativePendingChange
   preconditions: PendingResolutionPreconditions
@@ -84,8 +85,7 @@ export type PendingResolutionPreview = {
 
 export type PendingResolutionResult =
   | { outcome: 'merged_published'; result:
-    | { operation: 'set_title' }
-    | { operation: 'update_block' | 'delete_block'; block_id: string }
+    | { operation: 'set_title' | 'update_block' | 'delete_block'; block_id: string }
     | { operation: 'move_block' | 'insert_block'; block_id: string; after_block_id: string | null } }
   | { outcome: 'discarded'; result: { content_changed: false } }
   | { outcome: 'saved_by_author'; result: { title_changed: boolean; body_changed: boolean } }

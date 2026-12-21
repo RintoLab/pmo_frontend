@@ -41,6 +41,30 @@ async function readTarget() {
   return target
 }
 
+// #105 fb261311 PendingMerge/PendingResolution projections: the source has no
+// block target; confirm stamps the real stable title ID, and history adds the text.
+function titleMerge() {
+  const copies = structuredClone(fixture.review_copies)
+  const item = copies.response.data.working_copies[0].pending[0]
+  const pending = { ...item, operation: 'title', block_id: null, before: '旧手册', after: '作者标题', reason: 'conflicting_publication' }
+  Object.assign(item, pending)
+  const { id: _id, ...source } = pending
+  const head = fixture.detail.response.data
+  const titleId = head.blocks[0].block_id
+  const resolution = { operation: 'set_title', title: '合并标题' } as const
+  const preview = { ...fixture.merge_preview.response.data, source, effect: resolution,
+    before: { title: head.title, markdown: head.markdown }, after: { title: resolution.title, markdown: head.markdown } }
+  const { inserted_block_ids: _ids, ...published } = fixture.merge_confirm.response.data
+  const receipt = { ...published.resolution, result: { operation: 'set_title', block_id: titleId } }
+  const confirmation = { ...published, resolution: receipt }
+  return { copies, titleId, resolution, confirmation,
+    preview: { status: 200, response: { data: preview } },
+    history: { status: 200, response: { data: [{ ...receipt, source, result: { ...receipt.result, title: resolution.title } }], meta: { next_cursor: null } } },
+    nextHead: { status: 200, response: { data: { ...head, current_revision_id: confirmation.current_revision_id,
+      revision_id: confirmation.current_revision_id, parent_id: confirmation.previous_revision_id, title: resolution.title,
+      blocks: head.blocks.map(block => block.role === 'title' ? { ...block, content: resolution.title } : block) } } } }
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('D2 v3 Appendix A wire fixtures', () => {
@@ -58,6 +82,62 @@ describe('D2 v3 Appendix A wire fixtures', () => {
       [`/api/v1${fixture.detail.path}`, 'GET', null], [`/api/v1${fixture.review_copies.path}`, 'GET', null],
       [`/api/v1${previewExample.path}`, 'POST', previewExample.request], [`/api/v1${confirmExample.path}`, 'POST', confirmExample.request],
     ])
+  })
+
+  it('confirms a title merge with its stable title ID and reads the new head and full history', async () => {
+    const title = titleMerge()
+    const fetch = serve(fixture.detail, title.copies, title.preview, { status: 201, response: { data: title.confirmation } }, title.history, title.nextHead)
+    const target = await readTarget()
+    const plan = await previewPendingResolution(target, { decision: 'merge_publish', resolution: title.resolution })
+    if (!plan) throw new Error('expected a title preview')
+    expect(plan.preview.source).toMatchObject({ operation: 'title', block_id: null })
+    expect(plan.preview.effect).toEqual(title.resolution)
+    expect(await confirmPendingResolution(plan, { ...target, title_block_id: null })).toBeNull()
+    const confirmed = await confirmPendingResolution(plan, target)
+    expect(confirmed).toEqual(title.confirmation)
+    const history = await listPendingResolutions(documentId, { pending_id: location.pending_id })
+    expect(history.data[0]).toMatchObject({ source: { operation: 'title', block_id: null }, result: { block_id: title.titleId },
+      after_revision_id: confirmed?.current_revision_id })
+    const { data: head } = await getPublishedContent(documentId)
+    expect(head.revision_id).toBe(confirmed?.current_revision_id)
+    expect(head.blocks.find(block => block.role === 'title')).toMatchObject({ block_id: title.titleId, content: title.resolution.title })
+    expect(requests(fetch).slice(2, 4)).toEqual([
+      [`/api/v1${fixture.merge_preview.path}`, 'POST', { ...fixture.merge_preview.request, resolution: title.resolution }],
+      [`/api/v1${fixture.merge_confirm.path}`, 'POST', { ...fixture.merge_confirm.request, resolution: title.resolution }],
+    ])
+  })
+
+  it.each([fixture.detail.response.data.blocks[1].block_id, null, undefined])('rejects a title receipt with the wrong or missing result ID: %s', async block_id => {
+    const title = titleMerge()
+    const confirm = { ...title.confirmation, resolution: { ...title.confirmation.resolution, result: { operation: 'set_title', block_id } } }
+    serve(fixture.detail, title.copies, title.preview, { status: 201, response: { data: confirm } })
+    const target = await readTarget()
+    const plan = await previewPendingResolution(target, { decision: 'merge_publish', resolution: title.resolution })
+    if (!plan) throw new Error('expected a title preview')
+    await expect(confirmPendingResolution(plan, target)).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
+  it.each([true, false])('requires an existing-body update to keep its exact block ID (matches: %s)', async matches => {
+    const copies = structuredClone(fixture.review_copies)
+    const item = copies.response.data.working_copies[0].pending[0]
+    const bodyId = fixture.detail.response.data.blocks[1].block_id
+    item.block_id = bodyId
+    item.reason = 'conflicting_publication'
+    const { id: _id, ...source } = item
+    const resolution = { operation: 'update_block', content: '改后的正文' } as const
+    const before = fixture.merge_preview.response.data.before
+    const preview = { ...fixture.merge_preview.response.data, source, effect: { ...resolution, block_id: bodyId }, before,
+      after: { ...before, markdown: resolution.content } }
+    const { inserted_block_ids: _ids, ...published } = fixture.merge_confirm.response.data
+    const receipt = { ...published.resolution, result: { operation: 'update_block', block_id: matches ? bodyId : item.id } }
+    serve(fixture.detail, copies, { status: 200, response: { data: preview } },
+      { status: 201, response: { data: { ...published, resolution: receipt } } })
+    const target = await readTarget()
+    const plan = await previewPendingResolution(target, { decision: 'merge_publish', resolution })
+    if (!plan) throw new Error('expected a body update preview')
+    const confirmation = confirmPendingResolution(plan, target)
+    if (matches) await expect(confirmation).resolves.toMatchObject({ resolution: receipt })
+    else await expect(confirmation).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
   it('reads the isolated own projection and checks one receipt per submitted pending item', async () => {

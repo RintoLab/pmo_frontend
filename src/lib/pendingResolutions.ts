@@ -120,7 +120,9 @@ export function pendingResolutionTarget(head: PublishedContentProjection, read: 
   if (matching.length !== 1 || !isNativePendingChange(item) || item.actor_id !== copy.actor_id) return null
   const ids = head.blocks.filter(block => block.role === 'body').map(block => block.block_id)
   if (!ids.every(pendingUuid) || new Set(ids).size !== ids.length) return null
-  return { document_id: head.document_id, operator_id: operatorId, pending: { ...item }, body_block_ids: ids,
+  const titles = head.blocks.filter(block => block.role === 'title')
+  const titleId = titles.length === 1 && pendingUuid(titles[0].block_id) && !ids.includes(titles[0].block_id) ? titles[0].block_id : null
+  return { document_id: head.document_id, operator_id: operatorId, pending: { ...item }, title_block_id: titleId, body_block_ids: ids,
     preconditions: { scope: 'native', scope_binding_id: head.scope_binding_id, base_revision_id: head.current_revision_id,
       expected_mode: 'manual', working_copy_id: location.working_copy_id, working_copy_version: location.working_copy_version,
       expected_source_actor_id: item.actor_id } }
@@ -145,7 +147,7 @@ function allowedEdit(target: PendingResolutionTarget, edit: PendingMergeEdit) {
   if ('after_block_id' in edit && edit.after_block_id !== null &&
       (!target.body_block_ids.includes(edit.after_block_id) || edit.after_block_id === p.block_id)) return false
   switch (p.operation) {
-    case 'title': return edit.operation === 'set_title'
+    case 'title': return edit.operation === 'set_title' && target.title_block_id !== null
     case 'insert': return edit.operation === 'insert_block' && !exists
     case 'delete': return edit.operation === 'delete_block' && exists
     case 'update': return edit.operation === (exists ? 'update_block' : 'insert_block')
@@ -176,6 +178,11 @@ function matchesCarrier(target: PendingResolutionTarget, carrier: unknown) {
     carrier.working_copy_id === target.preconditions.working_copy_id && carrier.working_copy_version === target.preconditions.working_copy_version
 }
 
+function mergeTargetBlock(target: PendingResolutionTarget, operation: PendingMergeEdit['operation']) {
+  // Title changes describe a field in the source, but publish to the stable title block of the head.
+  return operation === 'set_title' ? target.title_block_id : target.pending.block_id
+}
+
 export function isPendingPreview(value: unknown, target: PendingResolutionTarget, input: PendingResolutionPlan['input']): value is PendingResolutionPreview {
   if (!record(value) || !matchesContext(target, value.document_id, value.pending_id, value.current_revision_id, value.scope_binding_id) ||
       value.locked !== true || value.decision !== input.decision || !isSource(value.source) ||
@@ -187,14 +194,15 @@ export function isPendingPreview(value: unknown, target: PendingResolutionTarget
   }
   const effect = mergeEdit(value.effect)
   if (!effect || !allowedEdit(target, effect) || effect.operation !== input.resolution.operation ||
-      ('block_id' in value.effect && (!pendingUuid(value.effect.block_id) || value.effect.block_id !== target.pending.block_id))) return false
+      ('block_id' in value.effect && (!pendingUuid(value.effect.block_id) || value.effect.block_id !== mergeTargetBlock(target, effect.operation)))) return false
   // Text can be normalized by the server. The chosen operation, predecessor and insert reference cannot change.
   if ('after_block_id' in effect && (!('after_block_id' in input.resolution) || effect.after_block_id !== input.resolution.after_block_id)) return false
   return effect.operation !== 'insert_block' || (input.resolution.operation === 'insert_block' && effect.client_ref === input.resolution.client_ref)
 }
 
 export function pendingConfirmationInput(plan: PendingResolutionPlan, live: PendingResolutionTarget | null): Extract<PendingResolutionInput, { action: 'confirm' }> | null {
-  if (!live || !isPendingPreview(plan.preview, live, plan.input)) return null
+  if (!live || !isPendingPreview(plan.preview, live, plan.input) ||
+      (plan.preview.decision === 'merge_publish' && plan.preview.effect.operation === 'set_title' && live.title_block_id !== plan.target.title_block_id)) return null
   const liveInput = pendingPreviewInput(live, plan.input)
   if (!liveInput || JSON.stringify(liveInput) !== JSON.stringify(plan.input)) return null
   return { ...plan.input, action: 'confirm', preview_match: plan.preview.preview_match }
@@ -211,8 +219,8 @@ export function isPendingReceipt(value: unknown): value is PendingResolutionRece
   const next = value.result_working_copy
   if (value.outcome === 'merged_published') {
     return value.before_revision_id !== value.after_revision_id && (next === null || (next.id !== value.carrier.working_copy_id && next.version === 1)) &&
-      (result.operation === 'set_title' || (pendingUuid(result.block_id) && (result.operation === 'update_block' || result.operation === 'delete_block' ||
-        ((result.operation === 'move_block' || result.operation === 'insert_block') && pendingBinding(result.after_block_id)))))
+      pendingUuid(result.block_id) && (result.operation === 'set_title' || result.operation === 'update_block' || result.operation === 'delete_block' ||
+        ((result.operation === 'move_block' || result.operation === 'insert_block') && pendingBinding(result.after_block_id)))
   }
   if (value.before_revision_id !== value.after_revision_id || (next !== null && (next.id !== value.carrier.working_copy_id || next.version !== value.carrier.working_copy_version + 1))) return false
   if (value.outcome === 'discarded') return result.content_changed === false
@@ -231,7 +239,7 @@ export function isPendingConfirmation(value: unknown, plan: PendingResolutionPla
   if (r.outcome !== 'merged_published' || r.result.operation !== plan.preview.effect.operation) return false
   if ('after_block_id' in r.result && (!('after_block_id' in plan.preview.effect) || r.result.after_block_id !== plan.preview.effect.after_block_id)) return false
   if (r.result.operation !== 'insert_block') {
-    return !('inserted_block_ids' in value) && (!('block_id' in r.result) || r.result.block_id === target.pending.block_id)
+    return !('inserted_block_ids' in value) && r.result.block_id === mergeTargetBlock(target, r.result.operation)
   }
   if (plan.preview.effect.operation !== 'insert_block' || !record(value.inserted_block_ids)) return false
   const entries = Object.entries(value.inserted_block_ids)
@@ -241,7 +249,8 @@ export function isPendingConfirmation(value: unknown, plan: PendingResolutionPla
 }
 
 function isHistoryRecord(value: unknown): value is PendingResolutionHistoryRecord {
-  return isPendingReceipt(value) && isSource(value.source)
+  return isPendingReceipt(value) && isSource(value.source) && (value.outcome !== 'merged_published' ||
+    (value.result.operation === 'set_title') === (value.source.operation === 'title'))
 }
 
 export function isPendingHistoryPage(value: unknown, documentId: string, query: PendingResolutionHistoryQuery): value is PendingResolutionHistoryPage {
