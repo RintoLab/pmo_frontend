@@ -15,6 +15,45 @@ end)
 Mox.set_mox_global()
 Mox.stub(RintoPMO.ActorsMock, :list_actors, &Actors.list_actors/0)
 Mox.stub(RintoPMO.ActorsMock, :get_actor!, &Actors.get_actor!/1)
+Mox.stub(RintoPMO.AttachmentsMock, :get_attachment!, &RintoPMO.Attachments.get_attachment!/1)
+
+# Reuse the backend's signed-form test double; the actual Phoenix endpoints and
+# binding transactions run unchanged. Playwright supplies the captured browser
+# bytes; the fake only exposes objects that have actually been uploaded/copied.
+alias RintoPMO.Attachments.{Key, Storage}
+objects = System.fetch_env!("QA_STORAGE_FILES")
+Application.put_env(:rinto_pmo, :attachment_direct_upload, RintoPMO.DirectUploadFixture)
+:ok = Req.Test.set_req_test_to_shared()
+Req.Test.stub(Storage, fn conn ->
+  [kind, key] = Enum.take(conn.path_info, -2)
+  true = match?({:ok, _}, Key.parse(key)) and not String.contains?(key, ["/", "\\"])
+  staged = Path.join(objects, "stage-" <> key)
+  bound = Path.join(objects, "bound-" <> key)
+  identity = fn bytes -> Base.encode16(:crypto.hash(:sha256, bytes), case: :lower) end
+  respond = fn file, type ->
+    case File.read(file) do
+      {:ok, bytes} ->
+        conn
+        |> Plug.Conn.put_resp_header("etag", identity.(bytes))
+        |> Plug.Conn.put_resp_header("x-fixture-source", identity.(bytes))
+        |> Plug.Conn.put_resp_header("content-type", type)
+        |> Plug.Conn.put_resp_header("content-length", Integer.to_string(byte_size(bytes)))
+        |> Plug.Conn.send_resp(200, if(conn.method == "HEAD", do: "", else: bytes))
+      {:error, :enoent} -> Plug.Conn.send_resp(conn, 404, "")
+    end
+  end
+  case {conn.method, kind} do
+    {"HEAD", "attachment-uploads"} -> respond.(staged, "text/plain")
+    {"PUT", "attachments"} ->
+      bytes = File.read!(staged)
+      [etag] = Plug.Conn.get_req_header(conn, "x-fixture-identity")
+      true = etag == identity.(bytes)
+      File.write!(bound, bytes)
+      Plug.Conn.send_resp(conn, 200, "")
+    {method, "attachments"} when method in ["HEAD", "GET"] -> respond.(bound, "application/octet-stream")
+  end
+end)
+
 {:ok, owner} = Actors.create_actor(%{kind: :human, name: "Synthetic QA owner", enabled: true})
 keys = fn suffixes -> Enum.map(suffixes, &"tool:draft_book-#{&1}") end
 issue = fn grants ->

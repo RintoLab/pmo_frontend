@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile, access } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { chromium } from 'playwright-core'
@@ -13,7 +13,7 @@ import { createServer } from 'vite'
 import { sandboxRpc } from './sandbox-mcp.mjs'
 
 const { DRAFT_BOOK_QA_ORIGIN: backend, DRAFT_BOOK_QA_ISOLATED: isolated, DRAFT_BOOK_QA_MCP_FILE: mcpFile,
-  DRAFT_BOOK_QA_REVOKE_FLAG: revokeFlag, DRAFT_BOOK_QA_EXPECTED_BACKEND: backendSha } = process.env
+  DRAFT_BOOK_QA_REVOKE_FLAG: revokeFlag, DRAFT_BOOK_QA_EXPECTED_BACKEND: backendSha, DRAFT_BOOK_QA_STORAGE_FILES: storageFiles } = process.env
 const priorBackend = backendSha === '43c1dd83ba36425dbdbcc59bea0a85be03e8e30d'
 assert.match(backend ?? '', /^http:\/\/127\.0\.0\.1:\d+$/)
 assert.equal(isolated, 'yes', 'Requires a fresh disposable test database')
@@ -43,7 +43,7 @@ function payload(call) {
   assert.ok(call.result && !call.result.isError, `MCP ${call.error?.code ?? call.status}: expected success`)
   return call.result.structuredContent ?? JSON.parse(call.result.content.find(item => item.type === 'text').text)
 }
-let browser, releaseLate
+let browser, releaseLate, releaseStorage
 const bounded = (promise, message) => Promise.race([promise, wait(12000, undefined, { ref: false }).then(() => { throw new Error(message) })])
 try {
   const title = '期限 QA primary manuscript'
@@ -180,6 +180,154 @@ try {
   await button('Cancel', issue).click()
   await issue.waitFor({ state: 'hidden' })
 
+  const storageRequests = []
+  const failRelease = Promise.withResolvers()
+  releaseStorage = failRelease.resolve
+  assert.ok(storageFiles, 'Isolated launcher must provision fake storage')
+  await page.context().addCookies([{ url: 'https://fixture.example.test/', name: 'qa_cookie', value: 'must-not-forward', sameSite: 'None', secure: true }])
+  await page.route('https://fixture.example.test/**', async route => {
+    const request = route.request()
+    const headers = await request.allHeaders()
+    assert.equal(headers.authorization, undefined)
+    assert.equal(headers.cookie, undefined)
+    assert.equal(request.method(), 'POST')
+    const form = await new Response(request.postDataBuffer(), { headers: { 'content-type': headers['content-type'] } }).formData()
+    assert.equal([...form.keys()].at(-1), 'file')
+    assert.equal(form.get('Content-Type'), 'text/plain')
+    const key = /^attachment-uploads\/([a-f0-9-]{36}\.txt)$/.exec(form.get('key'))?.[1]
+    assert.ok(key)
+    const bytes = Buffer.from(await form.get('file').arrayBuffer())
+    const shouldFail = storageRequests.length === 0
+    storageRequests.push({ key, bytes })
+    if (shouldFail) await failRelease.promise
+    else await writeFile(join(storageFiles, `stage-${key}`), bytes, { flag: 'wx' })
+    await route.fulfill({ status: shouldFail ? 503 : 204, headers: { 'access-control-allow-origin': '*' } })
+  })
+  const uploadBook = (await http('/worksets', 'POST', { title: 'Isolated attachment QA' })).data
+  const bookPath = `/worksets/${uploadBook.id}`
+  const manuscriptPath = `${bookPath}/documents`
+  const name = 'local-note.txt'
+  const uploading = page.getByText('Uploading…', { exact: true })
+  const ready = page.getByText('Uploaded · not yet saved', { exact: true })
+  async function selectFile(text, expectedTarget) {
+    const signing = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/v1${bookPath}/attachments/uploads`)
+    await page.locator('input[type=file]:enabled').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
+    const response = await signing
+    assert.equal(response.status(), 201)
+    assert.equal(response.headers()['cache-control'], 'no-store')
+    assert.equal((await response.request().allHeaders()).authorization, `Bearer ${webBearer}`)
+    assert.deepEqual(response.request().postDataJSON(), { target: expectedTarget, filename: name, content_type: 'text/plain' })
+    return (await response.json()).data
+  }
+  async function assertBound(position, grant, text) {
+    const response = await fetch(`${backend}/api/v1${position}/attachments/${grant.res_key}/content`, { headers: tokenHeaders })
+    assert.equal(response.status, 200)
+    assert.equal(await response.text(), text)
+    const ordinary = await fetch(`${backend}/api/v1/attachments/${grant.res_key.split('.')[0]}`, { headers: tokenHeaders })
+    assert.equal(ordinary.status, 404)
+  }
+  await page.goto(new URL(bookPath, origin).href)
+  await button('New draft book document').click()
+  const create = page.getByRole('dialog', { name: 'New draft book document' })
+  await create.getByLabel('Document title').fill('Local attachment manuscript')
+  const discarded = await selectFile('storage failure must not bind', {})
+  await uploading.waitFor()
+  assert.ok(await button('Create', create).isDisabled(), 'Upload in progress is not submittable')
+  releaseStorage()
+  await page.getByText('Upload failed. Remove this file and select it again.', { exact: true }).waitFor()
+  assert.ok(await button('Create', create).isDisabled(), 'Failed upload is not submittable')
+  await button(`Remove ${name}`, create).click()
+  assert.equal(await create.getByText(name, { exact: true }).count(), 0)
+  const createdGrant = await selectFile('new manuscript 附件', {})
+  assert.notEqual(createdGrant.uri, discarded.uri, 'Reselecting signs a fresh object')
+  await ready.waitFor()
+  const creation = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/v1${manuscriptPath}`)
+  await button('Create', create).click()
+  const created = await creation
+  assert.equal(created.status(), 201)
+  const createdDraft = (await created.json()).data
+  assert.match(created.request().postDataJSON().markdown, /local-note\.txt/)
+  assert.ok(!created.request().postDataJSON().markdown.includes(discarded.uri))
+  const attachmentPath = `${manuscriptPath}/${createdDraft.id}`
+  const v1Path = `${attachmentPath}/revisions/${createdDraft.revision_id}`
+  await assertBound(v1Path, createdGrant, 'new manuscript 附件')
+  await button('Choose attachments').waitFor()
+  const markdown = page.getByRole('textbox', { name: 'Markdown content', exact: true })
+  await markdown.fill(`${await markdown.inputValue()}\n\n## First attachment segment\n\n## Second attachment segment`)
+  const editGrant = await selectFile('editor 附件', { document_id: createdDraft.id, base_version: 1 })
+  await ready.waitFor()
+  const saving = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/v1${attachmentPath}`)
+  await button('Save').click()
+  const saved = await saving
+  assert.equal(saved.status(), 200)
+  const savedDraft = (await saved.json()).data
+  assert.equal(savedDraft.version, 2)
+  const v2Path = `${attachmentPath}/revisions/${savedDraft.revision_id}`
+  await assertBound(v2Path, editGrant, 'editor 附件')
+  await assertBound(v2Path, createdGrant, 'new manuscript 附件')
+  const misplaced = await fetch(`${backend}/api/v1${v1Path}/attachments/${editGrant.res_key}/content`, { headers: tokenHeaders })
+  assert.equal(misplaced.status, 404, 'An upload bound to v2 is not available from v1')
+  await button('Annotate version').click()
+  await input.fill(`[Book](https://pmo.example.test:8443/draft-books/${uploadBook.id})`)
+  const exactUploadTarget = { document_id: savedDraft.id, revision_id: savedDraft.revision_id }
+  const rootGrant = await selectFile('root 附件', exactUploadTarget)
+  await ready.waitFor()
+  await post(422, '/annotations')
+  const uploadPreview = page.getByRole('dialog', { name: 'Review normalized Markdown' })
+  const previewText = uploadPreview.locator('span.font-mono').filter({ hasText: rootGrant.uri })
+  await previewText.waitFor()
+  assert.ok((await previewText.textContent()).includes(`rinto://draft_book/${uploadBook.id}`))
+  await button('Use this text without submitting', uploadPreview).click()
+  assert.equal(await input.inputValue(), `[Book](rinto://draft_book/${uploadBook.id})`)
+  assert.equal((await http(v2Path + '/annotations')).data.length, 0)
+  await post(201, '/annotations')
+  const [root] = (await http(v2Path + '/annotations')).data
+  assert.equal(root.content.split(rootGrant.uri).length, 2, 'Confirmed normalization must not duplicate the attachment')
+  const rootPath = `${v2Path}/annotations/${root.annotation_id}`
+  await assertBound(rootPath, rootGrant, 'root 附件')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button('Reply').click()
+  await input.fill('Reply with local file')
+  const replyGrant = await selectFile('reply 附件', { ...exactUploadTarget, annotation_id: root.annotation_id })
+  await ready.waitFor()
+  const attachmentControl = await button('Choose attachments').boundingBox()
+  assert.ok(attachmentControl && attachmentControl.x >= 0 && attachmentControl.x + attachmentControl.width <= 390)
+  await post(201, '/replies')
+  const [reply] = (await http(rootPath)).data.replies
+  assert.ok(reply.content.includes(replyGrant.uri))
+  await assertBound(`${rootPath}/replies/${reply.reply_id}`, replyGrant, 'reply 附件')
+  await page.setViewportSize({ width: 1366, height: 820 })
+  assert.equal(storageRequests.length, 5)
+  await button('Markdown source').click()
+  await page.locator('pre').filter({ hasText: 'Second attachment segment' }).waitFor()
+  await page.locator('.business-reader').evaluate(reader => {
+    const blocks = [...reader.querySelectorAll('pre')]
+    const first = blocks.find(node => node.textContent.includes('First attachment segment'))
+    const second = blocks.find(node => node.textContent.includes('Second attachment segment'))
+    if (!first || !second || first === second) throw new Error('Expected distinct source blocks for the selected headings')
+    const range = document.createRange()
+    range.setStart(first.firstChild, first.textContent.indexOf('First'))
+    range.setEnd(second.firstChild, second.textContent.indexOf('Second') + 'Second'.length)
+    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range)
+  })
+  await button('Annotate selection').click()
+  await input.fill('Independent files for selected segments')
+  await selectFile('cross-block 附件', exactUploadTarget)
+  await ready.waitFor()
+  assert.equal(storageRequests.length, 7, 'Each root in a cross-block selection needs a separate staged object')
+  await post(201, '/annotations')
+  await input.waitFor({ state: 'hidden' })
+  const cross = (await http(v2Path + '/annotations')).data.filter(item => item.content.includes('Independent files for selected segments'))
+  assert.equal(cross.length, 2)
+  for (const item of cross) {
+    const key = storageRequests.slice(5).find(request => item.content.includes(request.key))?.key
+    assert.ok(key)
+    await assertBound(`${v2Path}/annotations/${item.annotation_id}`, { res_key: key }, 'cross-block 附件')
+  }
+  assert.equal(cross.reduce((count, item) => count + storageRequests.slice(5).filter(request => item.content.includes(request.key)).length, 0), 2)
+  assert.ok(storageRequests.slice(5).every(request => cross.filter(item => item.content.includes(request.key)).length === 1))
+  console.log('Paired attachments: actual Web signing + binding on create/edit/annotation/reply and independent cross-block roots; storage POST test double verifies bytes, credential isolation, pending/failed removal and fresh signing.')
+
   const secondPath = `${path}/${second.id}`
   const documentLink = name => page.getByRole('navigation', { name: 'Draft book contents' }).getByRole('link', { name, exact: true })
   await page.goto(new URL(secondPath, origin).href)
@@ -222,6 +370,7 @@ try {
   console.log('Paired Chromium: actual long manuscript, selected UTF-8 discussion, narrow reply, normalization confirmation, independent diff, exact search navigation, read-only r8.4 picker, delayed A→B→A and directory/body clearing after actual credential rotation.')
 } finally {
   releaseLate?.()
+  releaseStorage?.()
   await browser?.close()
   await frontend.close()
 }

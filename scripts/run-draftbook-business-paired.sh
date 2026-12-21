@@ -12,6 +12,7 @@ expected=${DRAFT_BOOK_QA_EXPECTED_BACKEND:?Set the expected backend commit SHA}
 [[ $(git -C "$backend" rev-parse HEAD) == "$expected" ]]
 [[ -z $(git -C "$backend" status --porcelain) ]]
 work=$(mktemp -d)
+mkdir "$work/storage"
 cid=''; app=''
 cleanup() {
   local code=$?
@@ -33,7 +34,7 @@ docker exec "$cid" postgres --version
 port=$(docker port "$cid" 5432/tcp | cut -d: -f2)
 cd "$backend"
 echo "Backend $expected"
-DB_HOST=127.0.0.1 DB_USER=postgres DB_PASSWORD=isolated-qa ERL_FLAGS='+S 4:4' MIX_ENV=test QA_PG_PORT="$port" QA_MCP_FILE="$work/mcp.json" QA_API_PORT_FILE="$work/port" QA_REVOKE_FLAG="$work/revoke" \
+DB_HOST=127.0.0.1 DB_USER=postgres DB_PASSWORD=isolated-qa ERL_FLAGS='+S 4:4' MIX_ENV=test QA_PG_PORT="$port" QA_MCP_FILE="$work/mcp.json" QA_API_PORT_FILE="$work/port" QA_REVOKE_FLAG="$work/revoke" QA_STORAGE_FILES="$work/storage" \
   mise exec erlang@29.0.4 elixir@1.20.2-otp-29 -- mix run --no-start "$frontend/scripts/fixtures/draftbook-business-paired.exs" > "$work/backend.log" 2>&1 &
 app=$!
 for ((i=0; i<45; i++)); do
@@ -43,4 +44,4 @@ for ((i=0; i<45; i++)); do
 done
 [[ -s "$work/port" ]] || { echo 'Isolated backend did not become ready' >&2; exit 2; }
 cd "$frontend"
-DRAFT_BOOK_QA_ORIGIN="http://127.0.0.1:$(< "$work/port")" DRAFT_BOOK_QA_MCP_FILE="$work/mcp.json" DRAFT_BOOK_QA_REVOKE_FLAG="$work/revoke" node scripts/check-draftbook-business-paired.mjs
+DRAFT_BOOK_QA_ORIGIN="http://127.0.0.1:$(< "$work/port")" DRAFT_BOOK_QA_MCP_FILE="$work/mcp.json" DRAFT_BOOK_QA_REVOKE_FLAG="$work/revoke" DRAFT_BOOK_QA_STORAGE_FILES="$work/storage" node scripts/check-draftbook-business-paired.mjs
