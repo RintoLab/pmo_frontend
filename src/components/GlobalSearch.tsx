@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Modal } from '@/components/ui/modal'
@@ -9,6 +9,7 @@ import { draftBookRevisionPath, readBusinessSearch, readDraftBookExact } from '@
 import { businessSearchController, businessSearchQuery, type BusinessSearchHit, type BusinessSearchState } from '@/lib/businessSearch'
 import { readChainProblem, sameRevision } from '@/lib/businessRevision'
 import { useT } from '@/i18n/context'
+import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
 import { documentSearchDestination, searchDestination, searchResources, searchTypes, type SearchHit, type SearchType } from '@/lib/globalSearch'
 import { implicitShortcuts, shortcutAriaKeys } from '@/lib/globalSearchShortcut'
 
@@ -91,15 +92,19 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
   const input = useRef<HTMLInputElement>(null)
   const restoreFocus = useRef(true)
   const resolving = useRef<AbortController | null>(null)
+  const ordinaryQuery = useRef<AbortController | null>(null)
+  const businessTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [recording, setRecording] = useState(false)
   const [text, setText] = useState('')
   const [type, setType] = useState<SearchType | 'all' | 'business'>('all')
   const [bookSource, setBookSource] = useState(true)
   const [business, setBusiness] = useState<BusinessSearchState>({ kind: 'idle' })
+  const credentialLoss = useDraftBookCredentialLoss()
   const businessSearch = useMemo(() => businessSearchController(readBusinessSearch, next => {
     if (next.kind !== 'ready') setSelected(0)
     setBusiness(next)
-  }), [])
+    if (next.kind === 'unauthenticated') credentialLoss?.report(next.error)
+  }), [credentialLoss])
   const [hits, setHits] = useState<(SearchHit & { scope: SearchType })[]>([])
   const [selected, setSelected] = useState(0)
   const [message, setMessage] = useState('')
@@ -108,12 +113,22 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
   const page = isBusiness && business.kind === 'ready' ? business.page : null
   const resultCount = isBusiness ? page?.items.length ?? 0 : hits.length
   useEffect(() => () => resolving.current?.abort(), [])
+  useLayoutEffect(() => credentialLoss?.subscribe(() => {
+    resolving.current?.abort()
+    ordinaryQuery.current?.abort()
+    if (businessTimer.current !== null) clearTimeout(businessTimer.current)
+    businessSearch.clear()
+    setHits([])
+    setMessage(t('draftBusiness.searchDenied'))
+  }), [credentialLoss, businessSearch, t])
   useEffect(() => {
     if (!isBusiness) return
     const params = businessSearchQuery(query, bookSource ? ['draft_book_item'] : [])
-    const timer = params && setTimeout(() => { void businessSearch.setQuery(params) }, 300)
+    const timer = params ? setTimeout(() => { void businessSearch.setQuery(params) }, 300) : null
+    businessTimer.current = timer
     return () => {
-      if (timer) clearTimeout(timer)
+      if (timer !== null) clearTimeout(timer)
+      businessTimer.current = null
       businessSearch.clear()
     }
   }, [isBusiness, query, bookSource, businessSearch])
@@ -121,7 +136,9 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
     setHits([]); setSelected(0); setMessage('')
     if (isBusiness || !query || address.test(query)) return
     const controller = new AbortController()
+    ordinaryQuery.current = controller
     const timer = setTimeout(async () => {
+      if (controller.signal.aborted) return
       setMessage(t('common.loading'))
       const scopes = type === 'all' ? searchTypes : [type]
       const responses = await Promise.allSettled(scopes.map(async scope => {
@@ -139,7 +156,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
         ? failure.reason instanceof ApiError ? failure.reason.summary : t('globalSearch.searchFailed') : ''
       setMessage([warning, incomplete && t('globalSearch.incomplete')].filter(Boolean).join(' ') || (results.length ? '' : t('globalSearch.empty')))
     }, 300)
-    return () => { clearTimeout(timer); controller.abort() }
+    return () => { clearTimeout(timer); controller.abort(); ordinaryQuery.current = null }
   }, [query, type, isBusiness, t])
 
   async function openResource(value: string, hit?: SearchHit & { scope: SearchType }) {
@@ -171,7 +188,10 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       close(); navigate(draftBookRevisionPath(hit.revision))
     } catch (error) {
       if (controller.signal.aborted) return
-      if (readChainProblem(error) === 'access-lost') businessSearch.clear()
+      if (error instanceof ApiError && error.status === 401) {
+        credentialLoss?.report(error)
+        businessSearch.clear()
+      } else if (readChainProblem(error) === 'access-lost') businessSearch.clear()
       setMessage(t('draftBusiness.hitUnavailable'))
     }
   }
@@ -180,7 +200,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
     if (isBusiness && value.trim() !== query) businessSearch.clear()
     setText(value)
   }
-  const businessMessage = business.kind === 'denied' ? t('draftBusiness.searchDenied')
+  const businessMessage = business.kind === 'denied' || business.kind === 'unauthenticated' ? t('draftBusiness.searchDenied')
     : business.kind === 'failed' ? t('globalSearch.searchFailed')
       : business.kind === 'loading' ? t('common.loading')
         : page ? t('draftBusiness.searchCount', { n: page.total, source: page.counts.draft_book_item })

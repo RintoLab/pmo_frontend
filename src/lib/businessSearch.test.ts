@@ -42,7 +42,19 @@ it('does not retain data or requery after denial; a successful empty page is dis
   expect(seen.at(-1)).toEqual({ kind: 'ready', page: empty, loadingMore: false })
 })
 
-it('drops a late error from a cleared page, even when the same filter is reopened', async () => {
+it('reports expired credential separately from a denied business scope, without keeping or rereading rows', async () => {
+  const unauthorized = fail(401, 'unauthorized')
+  const read = vi.fn().mockResolvedValueOnce(first(1)).mockRejectedValueOnce(unauthorized)
+  const seen: BusinessSearchState[] = []
+  const search = businessSearchController(read, state => seen.push(state))
+  await search.setQuery(query)
+  await search.more()
+  expect(seen.at(-1)).toEqual({ kind: 'unauthenticated', error: unauthorized })
+  await search.more()
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+it.each([[409, 'search_changed'], [401, 'unauthorized']] as const)('drops a late %i from a cleared page, even when the same filter is reopened', async (status, code) => {
   let rejectLate = (_error: ApiError) => {}
   const late = new Promise<BusinessSearchPage>((_resolve, reject) => { rejectLate = reject })
   const read = vi.fn().mockResolvedValueOnce(first(1)).mockReturnValueOnce(late).mockResolvedValueOnce(first(2))
@@ -52,8 +64,9 @@ it('drops a late error from a cleared page, even when the same filter is reopene
   const more = search.more()
   await search.setQuery(null)
   await search.setQuery(query)
-  rejectLate(fail(409, 'search_changed'))
+  rejectLate(fail(status, code))
   await more
   expect(read).toHaveBeenCalledTimes(3)
+  expect(seen.some(state => state.kind === 'unauthenticated')).toBe(false)
   expect(seen.at(-1)).toEqual({ kind: 'ready', page: first(2), loadingMore: false })
 })

@@ -5,7 +5,7 @@ import { ApiError } from '@/api/errors'
 import { archiveWorkset, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
 import { createDraftBookItem } from '@/api/draftBookBusiness'
 import { readChainProblem, writeProblem } from '@/lib/businessRevision'
-import { DraftBookWorkspaceContext } from '@/hooks/draftBookWorkspace'
+import { DraftBookWorkspaceContext, useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
 import { clearWorksetDrafts, storeWorksetDraft } from './worksetDraft'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
@@ -55,8 +55,17 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
   const chat = useBusinessDraftChat()
+  const credentialLoss = useDraftBookCredentialLoss()
   const navigate = useNavigate()
-  const { key: locationKey, pathname, state: listState } = useLocation()
+  const { key: locationKey, pathname, search, state: listState } = useLocation()
+  const [committed, setCommitted] = useState(false)
+  const [readEpoch, setReadEpoch] = useState(0)
+  const returnToReader = useCallback(() => {
+    const params = new URLSearchParams(search)
+    if (!params.has('edit')) return
+    params.delete('edit')
+    void navigate({ pathname, search: params.toString() }, { replace: true, state: listState })
+  }, [listState, navigate, pathname, search])
   const listBack = workbenchListReturn('/worksets', listState)
   const query = useAsync(async signal => {
     const { archived_at, ...book } = (await getWorkset(worksetId, signal)).data
@@ -87,13 +96,13 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const successfulCreate = useRef<CreateFocus | null>(null)
   const [createFocus, setCreateFocus] = useState<CreateFocus | null>(null)
   const readOnlyHint = useId()
-  const worksetLatest = useRef(query.data)
-  worksetLatest.current = query.data
+  const bookDocumentIds = useRef<readonly string[]>([])
+  if (query.data) bookDocumentIds.current = query.data.documents.map(item => item.id)
   const { clear: clearDirectory, reload: requestDirectory } = query
   const reloadDirectory = useCallback(async () => {
     if (!accessLost.current) await requestDirectory()
   }, [requestDirectory])
-  const { clear: clearPrototypes } = prototypes
+  const { clear: clearPrototypes, reload: requestPrototypes } = prototypes
   const dirty = useRef(new Set<object>())
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     if (!dirty.current.size) return false
@@ -103,20 +112,46 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     }
     return identity(currentLocation) !== identity(nextLocation)
   })
+  const clearBookPrefill = useCallback(() => {
+    const prefix = `/worksets/${encodeURIComponent(worksetId)}/documents/`
+    chat?.clearDraftLink(key => key.startsWith(prefix))
+  }, [chat, worksetId])
+  const isolateWorkspace = useCallback(() => {
+    clearDirectory(); clearPrototypes()
+    closeCreate(); setUpload(null); setEditing(false); setArchiving(false); setTitle(''); setError('')
+  }, [clearDirectory, clearPrototypes, closeCreate])
+  const applyReadLoss = useCallback((error: ApiError) => {
+    accessLost.current = true
+    if (error.status === 401) {
+      // The shell handles all prefills/drafts on shared credential loss; retain
+      // the same guarantee when this workspace is hosted on its own.
+      if (!credentialLoss) { clearWorksetDrafts(); chat?.clearDraftLink(() => true) }
+    } else {
+      for (const id of bookDocumentIds.current) storeWorksetDraft(id, null)
+      clearBookPrefill()
+    }
+    bookDocumentIds.current = []
+    isolateWorkspace(); setReadLoss(error)
+  }, [chat, credentialLoss, clearBookPrefill, isolateWorkspace])
+  useLayoutEffect(() => credentialLoss?.subscribe(applyReadLoss), [credentialLoss, applyReadLoss])
   const workspace = useMemo(() => ({
     registerDirty(token: object) { dirty.current.add(token); return () => { dirty.current.delete(token) } },
     mayReplaceDraft: () => !dirty.current.size || window.confirm(t('draftBusiness.discardBeforeSwitch')),
     loseAccess(error: ApiError) {
-      accessLost.current = true
-      const known = worksetLatest.current
-      if (error.status === 401) clearWorksetDrafts()
-      else for (const item of known?.documents ?? []) storeWorksetDraft(item.id, null)
-      const linkPrefix = `/worksets/${encodeURIComponent(worksetId)}/documents/`
-      chat?.clearDraftLink(key => error.status === 401 || key.startsWith(linkPrefix))
-      clearDirectory(); clearPrototypes()
-      closeCreate(); setReadLoss(error); setUpload(null); setEditing(false); setArchiving(false); setTitle(''); setError('')
+      if (error.status === 401 && credentialLoss) credentialLoss.report(error)
+      else applyReadLoss(error)
     },
-  }), [chat, clearDirectory, clearPrototypes, closeCreate, t, worksetId])
+    reconcileCommitted() {
+      setCommitted(true)
+      if (accessLost.current) return
+      // A redacted receipt proves the write, not what this credential can read.
+      // Drop cached views before any reply; only independent GETs may remount them.
+      clearBookPrefill(); isolateWorkspace(); setReadEpoch(epoch => epoch + 1)
+      returnToReader()
+      void reloadDirectory()
+      void requestPrototypes()
+    },
+  }), [applyReadLoss, credentialLoss, clearBookPrefill, isolateWorkspace, returnToReader, reloadDirectory, requestPrototypes, t])
   const creatingWithFiles = creating && createUploads.entries.length > 0
   useLayoutEffect(() => creatingWithFiles ? workspace.registerDirty({}) : undefined, [creatingWithFiles, workspace])
   useLayoutEffect(() => { closeCreate() }, [locationKey, closeCreate])
@@ -230,8 +265,10 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     } finally { setBusy(false) }
   }
 
+  const receipt = committed && <Alert>{t('draftBusiness.committed')}</Alert>
   if (!workset) return <>
     <WorkbenchLocation ancestors={[{ label: t('worksets.title'), to: listBack }]} current={worksetId} />
+    {receipt}
     {readLoss ? <Alert variant="error">{t('draftBusiness.accessLost')}</Alert> : query.error
       ? <Alert variant="error">{query.error.summary}<Button onClick={() => void reloadDirectory()}>{t('common.retry')}</Button></Alert>
       : <Spinner />}
@@ -274,6 +311,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         <Button disabled={busy} onClick={() => archived ? void archive() : setArchiving(true)}>{archived ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(archived ? 'worksets.restore' : 'worksets.archive')}</Button>
       </div>
     </header>}
+    {receipt}
     {query.error && <Alert variant="error">{query.error.summary} <Button className="focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={() => void reloadDirectory()}>{t('common.retry')}</Button></Alert>}
     {archived ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
     <WorkbenchPanel>
@@ -319,7 +357,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       : prototypes.status === 'loading' ? <Spinner /> : prototypes.error
         ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
         : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
-      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} onSaved={reloadDirectory} />
+      : documentId ? <WorksetDocumentPanel key={`${documentId}:${readEpoch}`} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} onSaved={reloadDirectory} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
     {!archived && upload?.path === pathname && (!upload.target || upload.target.id === selected?.id) && <PrototypeUpload
       book={worksetId} saved={upload.target} onClose={() => setUpload(null)}
@@ -353,7 +391,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         try {
           const result = await createDraftBookItem(worksetId, { title: title.trim(), markdown: files.withAttachments('') })
           if (!stillHere() || accessLost.current) return
-          if (result.kind === 'committed') { closeCreate(); flash.success(t('draftBusiness.committed')); return }
+          if (result.kind === 'committed') { workspace.reconcileCommitted(); return }
           clearCreateUploads()
           await reloadDirectory()
           if (!stillHere() || accessLost.current) return

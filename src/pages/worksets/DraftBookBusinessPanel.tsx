@@ -80,7 +80,8 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     mounted.current?.abort()
     chat?.clearDraftLink(key => key.startsWith(`${back}?`))
     uploads.clear(); setEditor(null); setInHistory(false); setNormalized(undefined); setError(''); setAccess(result)
-    if (result === 'lost' && error) workspace?.loseAccess(error)
+    if (result === 'committed') workspace?.reconcileCommitted()
+    else if (error) workspace?.loseAccess(error)
   }
 
   function onHistoryReadError(error: ApiError) {
@@ -159,8 +160,8 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
         return
       }
       if (signal.aborted) return
-      uploads.clear(); setEditor(null); clearEditParam()
       if (result === 'committed') { removePrivateData('committed'); return }
+      uploads.clear(); setEditor(null); clearEditParam()
       if (result === 'unchanged' && sameRevision(current.base.revision, snapshot.revision)) return
       // A directory refresh failure cannot turn an accepted write into a retryable error.
       await onReload()

@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/errors'
 import { readChainProblem, revisionRequestOwner, type RevisionIdentity } from './businessRevision'
 
 export const availableBusinessSources = ['draft_book_item'] as const
@@ -14,6 +15,7 @@ export type BusinessSearchPage = Readonly<{
 
 export type BusinessSearchState =
   | { kind: 'idle' | 'loading' | 'denied' }
+  | { kind: 'unauthenticated'; error: ApiError }
   | { kind: 'failed'; error?: unknown }
   | { kind: 'ready'; page: BusinessSearchPage; loadingMore: boolean }
 
@@ -72,7 +74,7 @@ export function businessSearchController(read: ReadSearchPage, publish: (state: 
       const problem = readChainProblem(error)
       if (problem === 'access-lost') {
         cursors.clear()
-        update({ kind: 'denied' })
+        update(error instanceof ApiError && error.status === 401 ? { kind: 'unauthenticated', error } : { kind: 'denied' })
       } else if (problem === 'search-changed' && previous) {
         await load(conditions)
       } else {

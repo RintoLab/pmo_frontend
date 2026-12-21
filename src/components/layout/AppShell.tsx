@@ -7,6 +7,8 @@ import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
 import { ConversationLauncherContext, ConversationOpenContext } from '@/hooks/ConversationLauncherContext'
 import { BusinessDraftChatContext } from '@/hooks/BusinessDraftChatContext'
+import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
+import { clearWorksetDrafts } from '@/pages/worksets/worksetDraft'
 import type { DraftLinkMatch, OpenWithDraftRequest } from '@/lib/openWithDraft'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { GlobalSearchButton } from '@/components/GlobalSearch'
@@ -54,6 +56,11 @@ export function AppShell() {
     openWithDraft: async (request: OpenWithDraftRequest) => await chatRef.current?.openWithDraft(request) ?? 'unavailable' as const,
     clearDraftLink: (targetKey: DraftLinkMatch) => chatRef.current?.clearDraftLink(targetKey),
   }), [])
+  const credentialLoss = useDraftBookCredentialLoss()
+  useLayoutEffect(() => credentialLoss?.subscribe(() => {
+    clearWorksetDrafts()
+    businessDraftChat.clearDraftLink(() => true)
+  }), [credentialLoss, businessDraftChat])
   const { t } = useI18n()
   const { pathname, search } = useLocation()
   const librarySibling = /^\/(skills|facts)(\/|$)/i.test(pathname)

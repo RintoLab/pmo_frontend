@@ -120,7 +120,9 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
       const { data } = await updateWorksetDocument(worksetId, current.id, { ...draft, title: draft.title.trim(), base_version: baseVersion })
       if (signal?.aborted) return
       if ('result' in data && data.result === 'committed') {
+        storeWorksetDraft(initial.id, null)
         setDraft(documentDraft(current)); setCommittedWithoutDetails(true)
+        workspace?.reconcileCommitted()
         return
       }
       setCurrent(data); setDraft(documentDraft(data)); setEditing(false); setPreview(false); setConflict(false); setLatest(null)
@@ -185,18 +187,23 @@ function WorksetHistory({ trigger, heading, worksetId, documentId, archived, onC
   heading: RefObject<HTMLHeadingElement | null>
   worksetId: string; documentId: string; archived: boolean; onClose: () => void; onRestore: (revision: WorksetRevision) => void }) {
   const { t, locale } = useI18n()
-  const revisions = useAsync(async (signal) => (await listWorksetRevisions(worksetId, documentId, signal)).data, [worksetId, documentId])
+  const workspace = useDraftBookWorkspace()
+  const historyRead = { clearOnError: true, onError: (error: ApiError) => {
+    if (error.status === 401) workspace?.loseAccess(error)
+  } }
+  const revisions = useAsync(async (signal) => (await listWorksetRevisions(worksetId, documentId, signal)).data, [worksetId, documentId], historyRead)
   const [selected, setSelected] = useState('')
   const revisionId = selected || revisions.data?.[0]?.id
-  const revision = useAsync(async (signal) => revisionId ? (await getWorksetRevision(worksetId, documentId, revisionId, signal)).data : null, [worksetId, documentId, revisionId])
-  return <BusinessModal trigger={trigger} heading={heading} open title={t('worksets.history')} onClose={onClose} zoomed footer={<><Button onClick={onClose}>{t('common.close')}</Button><Button variant="primary" disabled={archived || !revision.data || revision.status !== 'success'} onClick={() => { if (revision.data) onRestore(revision.data) }}>{t('worksets.editRevision')}</Button></>}>
+  const revision = useAsync(async (signal) => revisionId ? (await getWorksetRevision(worksetId, documentId, revisionId, signal)).data : null, [worksetId, documentId, revisionId], historyRead)
+  const shown = revisions.status === 'success' && revision.status === 'success' && revision.data?.id === revisionId ? revision.data : null
+  return <BusinessModal trigger={trigger} heading={heading} open title={t('worksets.history')} onClose={onClose} zoomed footer={<><Button onClick={onClose}>{t('common.close')}</Button><Button variant="primary" disabled={archived || !shown} onClick={() => { if (shown) onRestore(shown) }}>{t('worksets.editRevision')}</Button></>}>
     {revisions.error ? <Alert variant="error">{revisions.error.summary}<Button onClick={() => void revisions.reload()}>{t('common.retry')}</Button></Alert> : null}
     {revision.error ? <Alert variant="error">{revision.error.summary}<Button onClick={() => void revision.reload()}>{t('common.retry')}</Button></Alert> : null}
     <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-[210px_minmax(0,1fr)]">
       <nav className="flex max-h-[55vh] flex-col gap-1 overflow-auto" aria-label={t('worksets.history')}>
-        {(revisions.data ?? []).map((item) => <button key={item.id} type="button" aria-current={item.id === revisionId ? 'true' : undefined} className={cn('rounded-lg p-3 text-left text-sm', item.id === revisionId ? 'bg-primary-soft text-primary' : 'hover:bg-muted')} onClick={() => setSelected(item.id)}>{t('worksets.version', { n: item.version })}<span className="mt-1 block text-xs text-muted-foreground">{new Date(item.inserted_at).toLocaleString(locale)}</span></button>)}
+        {(revisions.data ?? []).map((item) => <button key={item.id} type="button" aria-current={item.id === revisionId ? 'true' : undefined} className={cn('rounded-lg p-3 text-left text-sm', item.id === revisionId ? 'bg-primary-soft text-primary' : 'hover:bg-muted')} onClick={() => { if (item.id !== revisionId) { revision.clear(); setSelected(item.id) } }}>{t('worksets.version', { n: item.version })}<span className="mt-1 block text-xs text-muted-foreground">{new Date(item.inserted_at).toLocaleString(locale)}</span></button>)}
       </nav>
-      <div className="min-w-0 max-h-[55vh] overflow-auto">{revision.status === 'loading' || revisions.status === 'loading' ? <Spinner /> : revision.data ? <><h3 className="mb-3 font-semibold wrap-anywhere">{revision.data.title}</h3><MarkdownContent text={revision.data.markdown} /></> : null}</div>
+      <div className="min-w-0 max-h-[55vh] overflow-auto">{revision.status === 'loading' || revisions.status === 'loading' ? <Spinner /> : shown ? <><h3 className="mb-3 font-semibold wrap-anywhere">{shown.title}</h3><MarkdownContent text={shown.markdown} /></> : null}</div>
     </div>
   </BusinessModal>
 }
