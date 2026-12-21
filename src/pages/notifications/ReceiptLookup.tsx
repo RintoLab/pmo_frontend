@@ -8,10 +8,11 @@ import type { MessageKey } from '@/i18n'
 import { useI18n, useT } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import type { ReceiptReport, ReceiptStatus } from '@/types/notifications'
-import { modalClass, small } from './shared'
+import { EnqueuedHint, modalClass, small, Status } from './shared'
 
 import { uuid } from '@/lib/notificationSelection'
 import { EventEvidence } from './EventEvidence'
+import { deliveryChannelLabel, isEnqueued } from './model'
 const states: Record<string, MessageKey> = {
   pending: 'notifications.pending',
   retrying: 'notifications.retrying',
@@ -25,11 +26,13 @@ const states: Record<string, MessageKey> = {
   unconfirmed_no_active_job: 'notifications.noActiveJob',
 }
 
-function StatusDetails({ status }: { status: ReceiptStatus }) {
+function StatusDetails({ status, override }: { status: ReceiptStatus; override?: MessageKey }) {
   const { t, locale } = useI18n()
   return (
     <div className="flex flex-wrap items-baseline gap-x-2">
-      <strong>{Object.hasOwn(states, status.state) ? t(states[status.state]) : status.state}</strong>
+      {override === 'notifications.enqueued' ? <Status value="enqueued" /> : (
+        <strong>{override ? t(override) : Object.hasOwn(states, status.state) ? t(states[status.state]) : status.state}</strong>
+      )}
       {status.reason && <span className={small}>{status.reason}</span>}
       {status.next_attempt_at && (
         <span className={small}>{t('notifications.nextAttempt', { time: formatDateTime(status.next_attempt_at, locale) })}</span>
@@ -52,17 +55,25 @@ function ReceiptDetails({ report }: { report: ReceiptReport }) {
       </div>
       {report.deliveries.length > 0 && (
         <ul className="space-y-2">
-          {report.deliveries.map((row) => (
-            <li key={row.delivery_id} className="space-y-1 rounded-md border border-border p-3">
-              <p className={small}>
-                {row.channel === 'feishu' ? t('notifications.bot') : row.channel === 'webhook' ? t('notifications.hook') : row.channel}
-                {' · '}{row.target_id} · {t('notifications.attempts', { n: row.attempts })}
-              </p>
-              <p className={small}>{t('notifications.versionId')} · {row.version_id}</p>
-              {row.uncertain && <p>{t('notifications.uncertain')}</p>}
-              <StatusDetails status={row} />
-            </li>
-          ))}
+          {report.deliveries.map(row => {
+            const enqueued = isEnqueued(row.channel, row.state, row.uncertain)
+            const override = enqueued ? 'notifications.enqueued'
+              : row.channel === 'persistent' && row.state === 'succeeded' ? 'notifications.unknown' : undefined
+            return (
+              <li key={row.delivery_id} className="min-w-0 space-y-1.5 rounded-md border border-border p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusDetails status={row} override={override} />
+                  <span className={small}>{deliveryChannelLabel(row.channel, t)} · {t('notifications.attempts', { n: row.attempts })}</span>
+                </div>
+                {enqueued && <EnqueuedHint />}
+                <p className={small}>
+                  {t('notifications.targetId')} · <code dir="ltr" className="select-text">{row.target_id}</code>
+                  <span className="block">{t('notifications.versionId')} · <code dir="ltr" className="select-text">{row.version_id}</code></span>
+                </p>
+                {row.uncertain && <p>{t('notifications.uncertain')}</p>}
+              </li>
+            )
+          })}
         </ul>
       )}
       {report.accepted_event ? (
@@ -120,7 +131,7 @@ function ReceiptDialog({ close, opener }: { close: () => void; opener: HTMLEleme
       open
       title={t('notifications.lookupReceipt')}
       className={modalClass}
-      bodyClassName="space-y-4"
+      headerClassName="pr-12" bodyClassName="min-h-0 space-y-4 max-sm:flex-1"
       onClose={close}
       onCloseAutoFocus={(event) => {
         event.preventDefault()

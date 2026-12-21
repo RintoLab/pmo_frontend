@@ -12,7 +12,7 @@ import { storedPmoInput } from '@/lib/notificationSelection'
 import { writeUncertain } from '@/api/notificationRules'
 import type { Rule } from '@/types/notifications'
 import { RetiredInputs } from './Rules'
-import { blankRule, draftFor, sourceName, eventKey, eventName, eventScope, eventScopeKey, draftGroups, scopeSnapshot, giteaSource, needsSplitRule, ruleOptions, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
+import { blankRule, draftFor, sourceName, eventKey, eventName, eventScope, eventScopeKey, draftGroups, scopeSnapshot, giteaSource, needsSplitRule, ruleOptions, targetDisplayName, targetKindLabel, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
 import { modalClass, small, Status } from './shared'
 
 function Choices({
@@ -35,7 +35,7 @@ function Choices({
   const t = useT()
   return (
     <fieldset
-      className="min-w-0 overflow-hidden rounded-md border border-border"
+      className="min-w-0 overflow-hidden rounded-md border border-border focus:outline-2 focus:outline-ring"
       disabled={disabled}
       id={id}
       tabIndex={-1}
@@ -51,7 +51,7 @@ function Choices({
       </div>
       <div className="space-y-2 p-3">
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-destructive [overflow-wrap:anywhere]">
+          <p id={`${id}-error`} role="alert" className="rounded-sm bg-destructive-soft p-2 text-destructive [overflow-wrap:anywhere]">
             {error}
           </p>
         )}
@@ -161,10 +161,11 @@ export function RuleEditor({
       const field = missingEvents && id === 'inputs'
         ? Array.from(document.querySelectorAll<HTMLElement>('[data-scope]')).find(el => el.dataset.scope === missingEvents)
         : first
-      const control = field?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)') ?? field
+      const conflict = id === 'outputs' && split
+      const control = conflict ? field : field?.querySelector<HTMLElement>('input:not(:disabled),button:not(:disabled)') ?? field
       control?.focus()
       // The validation message changes the group's height. Keep it and the focused choice together.
-      requestAnimationFrame(() => control?.scrollIntoView({ block: 'center' }))
+      requestAnimationFrame(() => control?.scrollIntoView({ block: conflict ? 'start' : 'center' }))
       return
     }
     if (rule?.retired.length && !confirmed) {
@@ -201,12 +202,7 @@ export function RuleEditor({
       setBusy(false)
     }
   }
-  const choices = [
-    ...available,
-    ...draft.targetIds
-      .filter((id) => !available.some((x) => x.id === id))
-      .map((id) => ({ id, name: id, kind: id.startsWith('binding:') ? 'bot' : 'webhook', ready: false })),
-  ]
+  const missingTargets = draft.targetIds.filter(id => !available.some(target => target.id === id))
   const preview = (value: RuleInput) => (
     <div className="space-y-1 text-sm leading-relaxed [overflow-wrap:anywhere]">
       {value.events.length > 0 && (
@@ -217,9 +213,12 @@ export function RuleEditor({
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="min-w-0">
+        <span className="min-w-0 whitespace-pre-wrap">
           {value.events.length ? '→ ' : t('notifications.noActive')}
-          {value.targetIds.map(id => choices.find(x => x.id === id)?.name ?? id).join(' · ') || '—'}
+          {value.targetIds.map(id => {
+            const target = available.find(x => x.id === id)
+            return target ? `${t(targetKindLabel[target.kind])} · ${targetDisplayName(target)}` : id
+          }).join(' / ') || '—'}
         </span>
         <Status value={value.enabled ? 'enabled' : 'disabled'} />
       </div>
@@ -229,15 +228,16 @@ export function RuleEditor({
     <Modal
       open
       title={t(editing ? 'notifications.edit' : 'notifications.new')}
-      headerExtra={<p className={small}>{t('notifications.summary')}</p>}
+      headerClassName="pr-12 [@media(max-height:460px)]:pt-3"
+      headerExtra={<p className={`${small} [@media(max-height:460px)]:sr-only`}>{t('notifications.summary')}</p>}
       className={modalClass}
-      bodyClassName="space-y-4 border-y border-border py-4"
+      bodyClassName="relative min-h-0 flex-1 space-y-4 border-y border-border py-4"
       onClose={() => confirm ? setConfirm(false) : guard(close)}
       onCloseAutoFocus={(e) => {
         e.preventDefault()
         restoreFocus()
       }}
-      footerClassName="shrink-0 flex-wrap items-center max-h-[45dvh] overflow-y-auto"
+      footerClassName="shrink-0 flex-wrap items-center max-h-[45dvh] overflow-y-auto [@media(max-height:460px)]:my-0 [@media(max-height:460px)]:py-2"
       footer={
         <>
           {!ready && !refreshing && <p role="alert">{t('notifications.scopeUnknown')} <Button type="button" onClick={refresh}>{t('notifications.retryRead')}</Button></p>}
@@ -246,12 +246,13 @@ export function RuleEditor({
               {saveError}
             </p>
           )}
-          <Button disabled={busy} onClick={() => guard(close)}>
+          <Button className="max-sm:min-h-11" disabled={busy} onClick={() => guard(close)}>
             {t('notifications.cancel')}
           </Button>
           <Button
             variant="primary"
             ref={saveButton}
+            className="max-sm:min-h-11"
             loading={busy}
             disabled={!ready || busyReading || busy || confirm}
             type="submit"
@@ -401,15 +402,17 @@ export function RuleEditor({
                 : checked && inputsReady && !draft.targetIds.length ? t('notifications.requiredTargets') : undefined}
             >
               <ReadState state={bots} />
-              {(['bot', 'webhook'] as const).map((kind) => (
-                <div key={kind}>
-                  <strong className={small}>
-                    {t(kind === 'bot' ? 'notifications.bot' : 'notifications.hook')}
-                  </strong>
-                  {choices
+              {(['bot', 'webhook', 'persistent'] as const).map((kind) => (
+                <div key={kind} role="group" aria-label={t(targetKindLabel[kind])}
+                  className={kind === 'bot' ? undefined : 'border-t border-border pt-2'}>
+                  <strong className={small}>{t(targetKindLabel[kind])}</strong>
+                  {kind === 'persistent' && ready && !available.some(x => x.kind === kind) && (
+                    <p className={small}>{t('notifications.persistent.noChannel')}</p>
+                  )}
+                  {available
                     .filter((x) => x.kind === kind)
                     .map((x) => (
-                      <label key={x.id} className="flex flex-wrap items-center gap-2 py-2">
+                      <label key={x.id} className="flex flex-wrap items-center gap-2 py-2 max-sm:min-h-11">
                         <input
                           type="checkbox"
                           checked={draft.targetIds.includes(x.id)}
@@ -423,21 +426,28 @@ export function RuleEditor({
                             })
                           }
                         />
-                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{x.name}</span>
+                        <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{targetDisplayName(x)}</span>
                         <Status value={x.ready ? 'ready' : 'unavailable'} />
                       </label>
                     ))}
                 </div>
               ))}
+              {missingTargets.map(id => (
+                <label key={id} className="flex flex-wrap items-center gap-2 py-2">
+                  <input type="checkbox" checked onChange={() => set({ ...draft, targetIds: draft.targetIds.filter(x => x !== id) })} />
+                  <span className="break-all">{id}</span>
+                  <Status value="unavailable" />
+                </label>
+              ))}
               {noBot && <p className={small}>{t('notifications.noReadyBot')}</p>}
-              <Button variant="ghost" size="sm" onClick={() => guard(manage)}>
+              <Button variant="ghost" size="sm" className="max-w-full whitespace-normal" onClick={() => guard(manage)}>
                 {t('notifications.manage')}
               </Button>
             </Choices>
           </div>
           <div className="rounded-md border border-primary/25 bg-primary/5 p-3" aria-live="polite">
             <strong className="mb-1 block">{t('notifications.rulePreview')}</strong>
-            {ready && complete ? preview(draft) : '—'}
+            {ready && split ? t('notifications.splitPreview') : ready && complete ? preview(draft) : '—'}
           </div>
         </fieldset>
       </form>

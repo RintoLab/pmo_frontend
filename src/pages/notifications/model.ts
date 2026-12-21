@@ -1,7 +1,7 @@
 import type { MessageKey } from '@/i18n'
 
 import { storedPmoInput, writableSelection, validCapabilities } from '@/lib/notificationSelection'
-import type { EventKey, InboundSource, RuleInput, Rule, Selection, Target } from '@/types/notifications'
+import type { Delivery, EventKey, InboundSource, RuleInput, Rule, Selection, Target, TargetKind } from '@/types/notifications'
 export type { EventKey, InboundSource, Target, RuleInput, Rule, Trigger, Delivery } from '@/types/notifications'
 
 export const giteaSource = 'external/gitea'
@@ -106,6 +106,9 @@ export function ruleSnapshot(rule: Rule) {
 
 const eventNameKeys: Record<string, MessageKey> = {
   'requirement.status_changed': 'notifications.requirementStatusChanged',
+  'requirement.created': 'notifications.requirementCreated',
+  'requirement.updated': 'notifications.requirementUpdated',
+  'requirement.archived': 'notifications.requirementArchived',
   'document.created': 'notifications.created',
   'document.published': 'notifications.published',
   'agent.notification': 'notifications.agentNotification',
@@ -122,13 +125,40 @@ export function eventName(e: EventKey, t: (key: MessageKey) => string) {
   const key = eventNameKey(e.type)
   return key ? t(key) : e.type
 }
-// Mirror EventBus.requirement_types/0; other events (including Agent) allow either channel.
-const webhookOnly = new Set([
+// Mirror EventBus.requirement_types/0. These events only exclude Feishu.
+const requirementEvents = new Set([
   'requirement.status_changed', 'requirement.created', 'requirement.updated', 'requirement.archived',
 ])
 
-export function needsSplitRule(events: EventKey[], targets: { kind: 'webhook' | 'bot' }[]) {
-  return events.some((event) => webhookOnly.has(event.type)) && targets.some((target) => target.kind === 'bot')
+export function needsSplitRule(events: EventKey[], targets: readonly Pick<Target, 'kind'>[]) {
+  return events.some(event => requirementEvents.has(event.type)) && targets.some(target => target.kind === 'bot')
+}
+
+export const targetKindLabel: Record<TargetKind, MessageKey> = {
+  bot: 'notifications.bot', webhook: 'notifications.hook', persistent: 'notifications.persistent.title',
+}
+
+// Keep legacy null names as data; the display fallback must not prefill edit forms.
+export function targetDisplayName(target: Pick<Target, 'id' | 'name'>) {
+  return target.name ?? target.id
+}
+
+export function deliveryChannelLabel(channel: string, t: (key: MessageKey) => string) {
+  if (channel === 'feishu') return t(targetKindLabel.bot)
+  if (channel === 'webhook' || channel === 'persistent') return t(targetKindLabel[channel])
+  return channel // Preserve historical evidence for unknown/retired channels.
+}
+
+export function isEnqueued(channel: string, state: string, uncertain = false) {
+  return channel === 'persistent' && state === 'succeeded' && !uncertain
+}
+
+export function canRetryDelivery(row: Pick<Delivery, 'channel' | 'state' | 'uncertain'>, eventType: string,
+  knownTarget: Target | undefined) {
+  if (row.state !== 'failed' || row.uncertain || eventType === 'conversation.stage_completed') return false
+  if (row.channel === 'webhook') return true // Keep the legacy Webhook retry behavior.
+  if (row.channel === 'persistent') return knownTarget?.kind === 'persistent' && knownTarget.ready
+  return !!knownTarget?.ready
 }
 
 export const blankRule = (): RuleInput => ({ name: '', enabled: true, events: [], targetIds: [] })

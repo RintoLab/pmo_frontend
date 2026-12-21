@@ -4,6 +4,7 @@ import { writeUncertain } from './notificationRules'
 import { api } from './client'
 import { ApiError } from './errors'
 import { notificationDeleteBlockers, notifications } from './notifications'
+import { matchPersistentTarget, persistentCreateError } from '@/pages/notifications/usePersistentTargetCreation'
 
 const signal = new AbortController().signal
 
@@ -44,6 +45,93 @@ describe('notification resource deletion', () => {
   it('does not treat an HTML fallback as a successful deletion', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 200 })))
     await expect(notifications.deleteRule('rule')).rejects.toMatchObject({ status: 200 })
+  })
+})
+
+describe('persistent targets', () => {
+  const id = '6b1f0c2e-7d3a-4c1e-9a5b-2f0d8e4c1a77'
+  const ack = { id, version_id: id, name: 'Ops', enabled: true, ready: true, channel: 'persistent',
+    host: null, bot_id: null, binding_version: null, last_test: null }
+
+  it('sends exactly the raw name and type, accepts a 201 without list-only counts, and reads all three kinds', async () => {
+    const hook = { ...data.targets.targets[0], name: 'Ops' }
+    const bot = { ...data.targets.targets[1], channel: 'feishu', bot_id: 'B', binding_version: 1 }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(ack, { status: 201 })).mockResolvedValueOnce(
+      Response.json({ targets: [hook, bot, { ...ack, rule_count: 2 }] }))
+    vi.stubGlobal('fetch', fetch)
+    const raw = '\u0085Ops  '
+    const created = await notifications.createPersistentTarget(raw)
+    expect(created).toEqual({ id, name: 'Ops', kind: 'persistent', ready: true })
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ channel: 'persistent', name: raw })
+    const list = await notifications.targets(signal)
+    expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'GET', cache: 'no-store', signal })
+    expect(list.map(x => x.kind)).toEqual(['webhook', 'bot', 'persistent'])
+    expect(matchPersistentTarget(list, raw)).toEqual({ ...created, ruleCount: 2 })
+    expect(matchPersistentTarget(list, 'ops')).toBeUndefined()
+    expect(matchPersistentTarget(list.slice(0, 2), raw)).toBeUndefined()
+  })
+
+  it('preserves both unnamed legacy types and a valid persistent channel in one list', async () => {
+    const hook = { ...data.targets.targets[0], channel: 'webhook', name: null, ready: false, rule_count: 0 }
+    const bot = { ...data.targets.targets[1], channel: 'feishu', name: null, ready: true, rule_count: undefined }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ targets: [hook, { ...ack, rule_count: 2 }, bot] })))
+    const targets = await notifications.targets(signal)
+    expect(targets).toHaveLength(3)
+    expect(targets[0]).toMatchObject({ id: hook.id, kind: 'webhook', name: null, ready: false, ruleCount: 0 })
+    expect(targets[1]).toEqual({ id, kind: 'persistent', name: 'Ops', ready: true, ruleCount: 2 })
+    expect(targets[2]).toMatchObject({ id: bot.id, kind: 'bot', name: null, ready: true, ruleCount: undefined })
+  })
+
+  it.each([
+    { channel: 'webhook' }, { version_id: 'not-the-id' }, { id: 'invalid' }, { name: 'ops' }, { name: null },
+    { last_test: {} }, { enabled: false, ready: false }, { host: 'example.test' },
+  ])('treats an unusable 201 as an unknown result: %j', async patch => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...ack, ...patch }, { status: 201 })))
+    const error = await notifications.createPersistentTarget('Ops').catch(e => e)
+    expect(error).toMatchObject({ code: 'invalid_ack' })
+    expect(persistentCreateError(error)).toBe('unknown')
+  })
+
+  it('does not accept an API fallback or classify malformed acknowledgment as rejection', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(ack))
+      .mockResolvedValueOnce(new Response('bad JSON', { status: 201 }))
+    vi.stubGlobal('fetch', fetch)
+    for (let i = 0; i < 2; i++) {
+      const error = await notifications.createPersistentTarget('Ops').catch(e => e)
+      expect(persistentCreateError(error)).toBe('unknown')
+    }
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    [409, 'channel_name_taken', 'nameTaken'], [409, 'different_conflict', 'rejected'],
+    [401, 'unauthorized', 'unauthorized'], [422, 'invalid_fields', 'invalidName'],
+    [503, 'admission_unavailable', 'unknown'], [408, 'timeout', 'unknown'],
+  ])('maps nested HTTP %s %s to %s without reissuing a write', async (status, code, expected) => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ error: { code, message: 'Not UI copy' } }, { status }))
+    vi.stubGlobal('fetch', fetch)
+    const error = await notifications.createPersistentTarget('Ops').catch(e => e)
+    expect(persistentCreateError(error)).toBe(expected)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('classifies a transport failure as uncertain for both creation and deletion', async () => {
+    const fetch = vi.fn().mockRejectedValue(new Error('disconnected'))
+    vi.stubGlobal('fetch', fetch)
+    expect(persistentCreateError(await notifications.createPersistentTarget('Ops').catch(e => e))).toBe('unknown')
+    expect(writeUncertain(await notifications.deleteTarget(id).catch(e => e))).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ack, { ...ack, channel: 'unsupported', rule_count: 1 },
+    { ...ack, name: null, rule_count: 1 },
+    { ...ack, name: null, channel: 'unsupported', rule_count: 1 },
+    { ...data.targets.targets[0], name: undefined }, { ...data.targets.targets[0], name: 123 },
+    { ...data.targets.targets[0], name: null, ready: 'false' }, { ...data.targets.targets[0], name: null, id: '' },
+  ])('rejects untrustworthy list data: %j', async target => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ targets: [target] })))
+    await expect(notifications.targets(signal)).rejects.toMatchObject({ code: 'invalid_targets' })
   })
 })
 

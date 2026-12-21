@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { translate, type LocaleId, type MessageKey } from '@/i18n'
 import data from '../../../scripts/notification-integration/management.json'
-import { capabilitiesKnown, draftFor, draftGroups, scopeSnapshot, eventScopeKey, eventKey, eventName, eventScope, needsSplitRule, ruleOptions, sourceName } from './model'
+import type { Rule, Selection, Target } from '@/types/notifications'
+import { isEnqueued, canRetryDelivery, capabilitiesKnown, editable, targetDisplayName, draftFor, draftGroups, scopeSnapshot, eventScopeKey, eventKey, eventName, eventScope, needsSplitRule, ruleOptions, sourceName } from './model'
 
 describe('rule input options', () => {
   const source = 'external/gitea'
@@ -70,7 +71,49 @@ describe('notification channel compatibility', () => {
     const events = [agent, { source: 'pmo', type: `requirement.${suffix}` }]
     expect(needsSplitRule(events, [{ kind: 'webhook' }, { kind: 'bot' }])).toBe(true)
     expect(needsSplitRule(events, [{ kind: 'webhook' }])).toBe(false)
+    expect(needsSplitRule(events, [{ kind: 'persistent' }])).toBe(false)
+    expect(needsSplitRule(events, [{ kind: 'persistent' }, { kind: 'webhook' }])).toBe(false)
+    expect(needsSplitRule(events, [{ kind: 'persistent' }, { kind: 'bot' }])).toBe(true)
     expect(needsSplitRule([agent, { ...agent, type: 'conversation.stage_completed' }], [{ kind: 'bot' }])).toBe(false)
+  })
+})
+
+describe('legacy target identity in a mixed list', () => {
+  it('uses the ID for display without invalidating an existing rule or changing target readiness', () => {
+    const old: Target = { id: 'legacy-hook', name: null, kind: 'webhook', ready: false }
+    const queue: Target = { id: 'queue', name: 'Ops', kind: 'persistent', ready: true }
+    const active: Selection[] = [{ source: 'pmo', sourceId: null, type: 'requirement.created' }]
+    const rule: Rule = { id: 'old-rule', name: 'Release', enabled: true, active, retired: [], targetIds: [old.id] }
+    expect(targetDisplayName(old)).toBe(old.id)
+    expect(targetDisplayName(queue)).toBe('Ops')
+    expect(editable(rule, active, [queue, old])).toBe(true)
+    expect(editable(rule, active, [queue])).toBe(false)
+    expect(draftFor(rule).targetIds).toEqual([old.id])
+    expect(old).toMatchObject({ name: null, kind: 'webhook', ready: false })
+    expect(needsSplitRule(active, [old, queue])).toBe(false)
+  })
+})
+
+describe('persistent delivery evidence', () => {
+  it('labels only a confirmed persistent success as enqueued', () => {
+    expect(isEnqueued('persistent', 'succeeded')).toBe(true)
+    expect(isEnqueued('persistent', 'succeeded', true)).toBe(false)
+    for (const state of ['pending', 'retrying', 'failed', 'unconfirmed'])
+      expect(isEnqueued('persistent', state)).toBe(false)
+    for (const channel of ['webhook', 'feishu', 'unknown'])
+      expect(isEnqueued(channel, 'succeeded')).toBe(false)
+  })
+  it('requires a known usable persistent target and a definite failure to retry', () => {
+    const target = { id: 'id', name: 'Ops', kind: 'persistent', ready: true } as const
+    const row = { channel: 'persistent', state: 'failed', uncertain: false }
+    expect(canRetryDelivery(row, 'requirement.created', target)).toBe(true)
+    expect(canRetryDelivery(row, 'requirement.created', undefined)).toBe(false)
+    expect(canRetryDelivery(row, 'requirement.created', { ...target, kind: 'webhook' })).toBe(false)
+    expect(canRetryDelivery(row, 'requirement.created', { ...target, ready: false })).toBe(false)
+    expect(canRetryDelivery({ ...row, uncertain: true }, 'requirement.created', target)).toBe(false)
+    expect(canRetryDelivery({ ...row, state: 'pending' }, 'requirement.created', target)).toBe(false)
+    expect(canRetryDelivery(row, 'conversation.stage_completed', target)).toBe(false)
+    expect(canRetryDelivery({ ...row, channel: 'webhook' }, 'document.published', undefined)).toBe(true)
   })
 })
 

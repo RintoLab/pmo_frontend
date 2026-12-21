@@ -22,6 +22,7 @@ import { SourceEditor, Sources } from './Sources'
 import { capabilitiesKnown, editable, ruleOptions, ruleSnapshot, type Rule } from './model'
 import { ReadState } from './shared'
 import { useResource } from './useResource'
+import { usePersistentTargetCreation } from './usePersistentTargetCreation'
 
 const sections = [
   { id: 'rules', label: 'notifications.rules', icon: Bell },
@@ -68,6 +69,7 @@ export function NotificationsPage() {
   const sources = useResource(notifications.sources)
   const rules = useResource(notifications.rules)
   const targets = useResource(notifications.targets)
+  const persistentCreation = usePersistentTargetCreation(targets.reload)
   const catalog = !events.loading && !events.error ? events.data : undefined
   const options = ruleOptions(catalog ?? [], sources.data ?? [])
   const known = !!catalog && !!sources.data && sources.data.every(s => capabilitiesKnown(catalog, s))
@@ -264,6 +266,8 @@ export function NotificationsPage() {
             refreshRules={rules.reload}
             reload={targets.reload}
             stale={targets.loading || !!targets.error}
+            targetReadError={targets.error}
+            persistentCreation={persistentCreation}
             onDelete={setDeletion}
           />
         </>
@@ -271,6 +275,7 @@ export function NotificationsPage() {
       {deletion && (
         <DeleteResourceDialog
           request={deletion}
+          refreshTargets={targets.reload}
           close={() => setDeletion(null)}
           onDeleted={() => {
             if (deletion.kind === 'source') sources.reload()

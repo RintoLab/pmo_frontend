@@ -1,9 +1,12 @@
 import { identity, malformed, notificationRules, summary, type SummaryDTO } from './notificationRules'
 import { api, apiRequest, apiResponse } from './client'
 import { ApiError, parseApiError } from './errors'
+import { persistentChannelName } from '@/lib/persistentChannelName'
+import { uuid } from '@/lib/notificationSelection'
 import type {
   AgentNotification,
   Attempt,
+  PersistentTarget,
   ReceiptDelivery,
   ReceiptReport,
   ReceiptStatus,
@@ -28,19 +31,60 @@ interface TriggerDTO extends SummaryDTO {
     attempt_log: Attempt[]
   }[]
 }
-interface TargetDTO {
+interface BotTargetAck {
   id: string
-  channel: 'webhook' | 'feishu'
-  name: string
+  channel: 'feishu'
+  bot_id: string
+  binding_version: number
   ready: boolean
-  bot_id: string | null
-  binding_version: number | null
-  host: string | null
-  last_test: TestResult | null
-  rule_count: number
 }
 function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function decodePersistentTarget(value: unknown, context: 'list' | 'create'): PersistentTarget {
+  const code = context === 'list' ? 'invalid_targets' : 'invalid_ack'
+  if (!isObject(value) || value.channel !== 'persistent' || typeof value.id !== 'string' ||
+    value.id.length !== 36 || !uuid.test(value.id) || value.version_id !== value.id ||
+    typeof value.name !== 'string' || !persistentChannelName(value.name).valid ||
+    persistentChannelName(value.name).name !== value.name || typeof value.enabled !== 'boolean' ||
+    typeof value.ready !== 'boolean' || value.ready !== value.enabled ||
+    value.bot_id !== null || value.host !== null || value.binding_version !== null || value.last_test !== null)
+    throw malformed(code)
+  const target: PersistentTarget = { id: value.id, name: value.name, kind: 'persistent', ready: value.ready }
+  if (context === 'create' && !target.ready) throw malformed(code)
+  if (context === 'list') {
+    const count = value.rule_count
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw malformed(code)
+    target.ruleCount = count
+  }
+  return target
+}
+
+function decodeListedTarget(value: unknown): Target {
+  if (!isObject(value)) throw malformed('invalid_targets')
+  if (value.channel === 'persistent') return decodePersistentTarget(value, 'list')
+  if ((value.channel !== 'feishu' && value.channel !== 'webhook') || typeof value.id !== 'string' ||
+    !value.id || (value.name !== null && typeof value.name !== 'string') || typeof value.ready !== 'boolean')
+    throw malformed('invalid_targets')
+  return {
+    id: value.id,
+    kind: value.channel === 'feishu' ? 'bot' : 'webhook',
+    name: value.name,
+    ready: value.ready,
+    addressHint: typeof value.host === 'string' ? value.host : undefined,
+    botId: typeof value.bot_id === 'string' ? value.bot_id : undefined,
+    bindingVersion: typeof value.binding_version === 'number' ? value.binding_version : undefined,
+    ruleCount: typeof value.rule_count === 'number' ? value.rule_count : undefined,
+    lastTest: decodeTestResult(value.last_test),
+  }
+}
+
+function decodeTestResult(value: unknown): TestResult | null {
+  if (!isObject(value) || typeof value.at !== 'string' || typeof value.succeeded !== 'boolean') return null
+  const { at, succeeded, http_status, reason } = value
+  return { at, succeeded, http_status: typeof http_status === 'number' ? http_status : undefined,
+    reason: typeof reason === 'string' ? reason : undefined }
 }
 
 function validStatus(value: unknown): value is ReceiptStatus {
@@ -94,18 +138,23 @@ export const notifications = {
   deleteTarget: (id: string) => removeResource('targets', id),
   ...notificationRules,
   async targets(signal: AbortSignal): Promise<Target[]> {
-    const { targets } = await api.get<{ targets: TargetDTO[] }>(`${root}/targets`, signal)
-    return targets.map((x) => ({
-      id: x.id,
-      kind: x.channel === 'feishu' ? 'bot' : 'webhook',
-      name: x.name,
-      ready: x.ready,
-      addressHint: x.host ?? undefined,
-      botId: x.bot_id ?? undefined,
-      bindingVersion: x.binding_version ?? undefined,
-      ruleCount: x.rule_count,
-      lastTest: x.last_test,
-    }))
+    const body = await apiRequest<unknown>(`${root}/targets`, { signal, cache: 'no-store' })
+    if (!isObject(body) || !Array.isArray(body.targets)) throw malformed('invalid_targets')
+    const targets = body.targets.map(decodeListedTarget)
+    if (new Set(targets.map(t => t.id)).size !== targets.length) throw malformed('invalid_targets')
+    return targets
+  },
+  async createPersistentTarget(rawName: string): Promise<PersistentTarget> {
+    const { name, valid } = persistentChannelName(rawName)
+    if (!valid) throw new ApiError({ status: 422, code: 'invalid_fields', message: 'Invalid channel name' })
+    const response = await apiResponse(`${root}/targets`, {
+      method: 'POST', body: { channel: 'persistent', name: rawName },
+    })
+    if (!response.ok) throw await parseApiError(response)
+    if (response.status !== 201) throw malformed('invalid_ack')
+    const target = decodePersistentTarget(await response.json().catch(() => { throw malformed('invalid_ack') }), 'create')
+    if (target.name !== name) throw malformed('invalid_ack')
+    return target
   },
   async receipt(id: string, signal: AbortSignal): Promise<ReceiptReport> {
     const report = await apiRequest<unknown>(`${root}/receipts/${segment(id)}`, { signal, cache: 'no-store' })
@@ -155,7 +204,7 @@ export const notifications = {
       throw malformed('invalid_ack')
   },
   async registerBot(botId: string, bindingVersion: number) {
-    const t = await api.post<TargetDTO>(`${root}/targets`, { channel: 'feishu', bot_id: botId })
+    const t = await api.post<BotTargetAck>(`${root}/targets`, { channel: 'feishu', bot_id: botId })
     if (!t || typeof t.id !== 'string' || !t.id || t.channel !== 'feishu' || t.bot_id !== botId)
       throw malformed('invalid_ack')
     if (t.ready !== true || t.binding_version !== bindingVersion)
