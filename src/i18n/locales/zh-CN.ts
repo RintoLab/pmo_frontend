@@ -286,6 +286,8 @@ export default {
   'draftBusiness.current': '回到当前版',
   'draftBusiness.originAndBase': '内容来自 v{n} · 保存基于 v{base}',
   'draftBusiness.confirmBase': '确认新版为保存基版',
+  'draftBusiness.discardBeforeSwitch': '切换前放弃尚未提交的内容？',
+  'draftBusiness.legacyNotice': '旧内容未接入共享正文，不支持新版批注和附件',
   'draftBusiness.normalization': '核对规范化后的 Markdown',
   'draftBusiness.useNormalized': '采用此文本（不提交）',
   'draftBusiness.compare': '对比版本',

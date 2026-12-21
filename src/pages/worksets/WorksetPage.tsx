@@ -1,10 +1,13 @@
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
-import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { Link, NavLink, useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
 import { createDraftBookItem } from '@/api/draftBookBusiness'
-import { writeProblem } from '@/lib/businessRevision'
+import { readChainProblem, writeProblem } from '@/lib/businessRevision'
+import { DraftBookWorkspaceContext } from '@/hooks/draftBookWorkspace'
+import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
+import { clearWorksetDrafts, storeWorksetDraft } from './worksetDraft'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -37,20 +40,28 @@ type CreateFocus = { fromKey: string; pathname: string }
 
 function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const { documentId, prototypeId } = useParams()
-  const prototypes = useAsync(signal => listPrototypes(worksetId, signal), [worksetId])
+  const [readLoss, setReadLoss] = useState<ApiError | null>(null)
+  const accessLost = useRef(false)
+  const handleReadLoss = useRef<(error: ApiError) => void>(() => undefined)
+  const prototypes = useAsync(signal => listPrototypes(worksetId, signal), [worksetId], {
+    clearOnError: true, onError: error => { if (error.status === 401) handleReadLoss.current(error) },
+  })
   const [upload, setUpload] = useState<{
     path: string; trigger: HTMLButtonElement; target?: PrototypeSummary; inline: boolean
   } | null>(null)
   const { t } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const flash = useFlash()
+  const chat = useBusinessDraftChat()
   const navigate = useNavigate()
   const { key: locationKey, pathname, state: listState } = useLocation()
   const listBack = workbenchListReturn('/worksets', listState)
   const query = useAsync(async signal => {
     const { archived_at, ...book } = (await getWorkset(worksetId, signal)).data
     return { ...book, archived: !!archived_at }
-  }, [worksetId])
+  }, [worksetId], { onError: error => {
+    if (readChainProblem(error) === 'access-lost') handleReadLoss.current(error)
+  } })
   const [editing, setEditing] = useState(false)
   const [creating, setCreating] = useState(false)
   const [createUnknown, setCreateUnknown] = useState(false)
@@ -66,7 +77,45 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const successfulCreate = useRef<CreateFocus | null>(null)
   const [createFocus, setCreateFocus] = useState<CreateFocus | null>(null)
   const readOnlyHint = useId()
-  const workset = query.data
+  const worksetLatest = useRef(query.data)
+  worksetLatest.current = query.data
+  const { clear: clearDirectory, reload: requestDirectory } = query
+  const reloadDirectory = useCallback(async () => {
+    if (!accessLost.current) await requestDirectory()
+  }, [requestDirectory])
+  const { clear: clearPrototypes } = prototypes
+  const dirty = useRef(new Set<object>())
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (!dirty.current.size) return false
+    const identity = (location: typeof currentLocation) => {
+      const params = new URLSearchParams(location.search)
+      return JSON.stringify([location.pathname, params.get('revision'), params.get('annotation')])
+    }
+    return identity(currentLocation) !== identity(nextLocation)
+  })
+  const workspace = useMemo(() => ({
+    registerDirty(token: object) { dirty.current.add(token); return () => { dirty.current.delete(token) } },
+    mayReplaceDraft: () => !dirty.current.size || window.confirm(t('draftBusiness.discardBeforeSwitch')),
+    loseAccess(error: ApiError) {
+      accessLost.current = true
+      const known = worksetLatest.current
+      if (error.status === 401) clearWorksetDrafts()
+      else for (const item of known?.documents ?? []) storeWorksetDraft(item.id, null)
+      const linkPrefix = `/worksets/${encodeURIComponent(worksetId)}/documents/`
+      chat?.clearDraftLink(key => error.status === 401 || key.startsWith(linkPrefix))
+      clearDirectory(); clearPrototypes()
+      setReadLoss(error); setUpload(null); setEditing(false); setCreating(false); setArchiving(false); setTitle(''); setError('')
+    },
+  }), [chat, clearDirectory, clearPrototypes, t, worksetId])
+  handleReadLoss.current = workspace.loseAccess
+  useEffect(() => {
+    const prevent = (event: BeforeUnloadEvent) => {
+      if (dirty.current.size) { event.preventDefault(); event.returnValue = '' }
+    }
+    window.addEventListener('beforeunload', prevent)
+    return () => window.removeEventListener('beforeunload', prevent)
+  }, [])
+  const workset = readLoss ? null : query.data
   const selected = workset && prototypes.status === 'success' ? prototypes.data.find(item => item.id === prototypeId) : undefined
   const preview = usePrototypePreview(worksetId, selected)
 
@@ -140,8 +189,11 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     setBusy(true)
     try {
       await updateWorkset(worksetId, { status: workset.status === 'completed' ? 'open' : 'completed' })
-      await query.reload()
-    } catch (err) { flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
+      await reloadDirectory()
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) workspace.loseAccess(err)
+      else flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    }
     finally { setBusy(false) }
   }
 
@@ -152,26 +204,28 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       const nextArchived = !workset.archived
       if (nextArchived) await archiveWorkset(worksetId)
       else await restoreWorkset(worksetId)
+      if (accessLost.current) return
       // DELETE returns 204. Cache the confirmed access state before reload,
       // which retains the previous book while pending or on failure.
       query.updateData(book => ({ ...book, archived: nextArchived }))
       setArchiving(false)
-      await query.reload()
+      await reloadDirectory()
     } catch (err) {
       setArchiving(false)
-      flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+      if (err instanceof ApiError && err.status === 401) workspace.loseAccess(err)
+      else flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
     } finally { setBusy(false) }
   }
 
   if (!workset) return <>
     <WorkbenchLocation ancestors={[{ label: t('worksets.title'), to: listBack }]} current={worksetId} />
-    {query.error
-      ? <Alert variant="error">{query.error.summary}<Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
+    {readLoss ? <Alert variant="error">{t('draftBusiness.accessLost')}</Alert> : query.error
+      ? <Alert variant="error">{query.error.summary}<Button onClick={() => void reloadDirectory()}>{t('common.retry')}</Button></Alert>
       : <Spinner />}
   </>
 
   const overviewPath = `/draft-books/${encodeURIComponent(worksetId)}`
-  const worksetPath = `/worksets/${worksetId}`
+  const worksetPath = `/worksets/${encodeURIComponent(worksetId)}`
   const currentDocument = workset.documents.find((document) => document.id === documentId)
   const { archived } = workset
   const onOverview = !documentId && !prototypeId
@@ -185,7 +239,9 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     if (!archived) setUpload({ path: pathname, trigger, target, inline })
   }
 
-  return <div className={prototypeId ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'flex min-w-0 flex-col gap-5 has-[.business-reader]:h-full'}>
+  return <DraftBookWorkspaceContext value={workspace}><div className={prototypeId ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'flex min-w-0 flex-col gap-5 has-[.business-reader]:h-full'}>
+    {blocker.state === 'blocked' && <ConfirmDialog open title={t('worksets.discard')}
+      onCancel={blocker.reset} onConfirm={blocker.proceed}>{t('draftBusiness.discardBeforeSwitch')}</ConfirmDialog>}
     <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: listBack },
       { label: workset.title, to: overviewPath, state: listState },
@@ -205,7 +261,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         <Button disabled={busy} onClick={() => archived ? void archive() : setArchiving(true)}>{archived ? <RotateCcw className="size-4" /> : <Archive className="size-4" />}{t(archived ? 'worksets.restore' : 'worksets.archive')}</Button>
       </div>
     </header>}
-    {query.error && <Alert variant="error">{query.error.summary} <Button className="focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>}
+    {query.error && <Alert variant="error">{query.error.summary} <Button className="focus-visible:outline-solid [@media(width<=640px)]:min-h-11" onClick={() => void reloadDirectory()}>{t('common.retry')}</Button></Alert>}
     {archived ? <Alert>{t('worksets.archivedHint')}</Alert> : null}
     <WorkbenchPanel>
       <nav aria-label={t('worksets.directory')} className="workset-context px-3 py-3">
@@ -228,7 +284,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
           <h2 className="font-sans text-xs text-muted-foreground">{t('prototypes.title')}</h2>
           <PrototypeActions trigger={prototypeTrigger} selected={selected} readOnlyHint={archived ? readOnlyHint : undefined} onUpload={openUpload} />
         </div>
-        {prototypes.data?.map(item => <div key={item.id} ref={item === selected ? currentRow : undefined}
+        {prototypes.status === 'success' && prototypes.data.map(item => <div key={item.id} ref={item === selected ? currentRow : undefined}
           className="flex items-center rounded-[3px] has-[a[aria-current=page]]:bg-primary-soft">
           <NavLink end to={`${worksetPath}/prototypes/${item.id}`} state={listState} className={`${directoryLink} min-w-0 flex-1 aria-[current=page]:bg-transparent`} onClick={onDirectorySelect}>
             <AppWindow aria-hidden /><span className="min-w-0 wrap-anywhere">{item.title}</span>
@@ -250,7 +306,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       : prototypes.status === 'loading' ? <Spinner /> : prototypes.error
         ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
         : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
-      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} onSaved={query.reload} />
+      : documentId ? <WorksetDocumentPanel key={documentId} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} onSaved={reloadDirectory} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
     {!archived && upload?.path === pathname && (!upload.target || upload.target.id === selected?.id) && <PrototypeUpload
       book={worksetId} saved={upload.target} onClose={() => setUpload(null)}
@@ -270,7 +326,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         }
       }} />}
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
-      {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await query.reload() }} /> : null}
+      {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await reloadDirectory() }} /> : null}
     </Modal>
     <Modal open={creating} title={t('worksets.newDocument')} onClose={() => { if (!busy) setCreating(false) }}
       onCloseAutoFocus={(event) => onCreateCloseAutoFocus(event, createDocumentButton.current)}>
@@ -284,8 +340,8 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
           const result = await createDraftBookItem(worksetId, { title: title.trim(), markdown: '' })
           if (!stillHere()) return
           if (result.kind === 'committed') { setCreating(false); flash.success(t('draftBusiness.committed')); return }
-          await query.reload()
-          if (!stillHere()) return
+          await reloadDirectory()
+          if (!stillHere() || accessLost.current) return
           openCreatedContent(`${worksetPath}/documents/${result.id}`, () => setCreating(false), '?edit=true')
         } catch (err) {
           if (!stillHere()) return
@@ -300,5 +356,5 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       </form>
     </Modal>
     <ConfirmDialog open={archiving} title={t('worksets.archive')} loading={busy} onCancel={() => setArchiving(false)} onConfirm={() => void archive()}>{t('worksets.archiveConfirm')}</ConfirmDialog>
-  </div>
+  </div></DraftBookWorkspaceContext>
 }

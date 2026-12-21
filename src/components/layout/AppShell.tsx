@@ -7,7 +7,7 @@ import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
 import { ConversationLauncherContext, ConversationOpenContext } from '@/hooks/ConversationLauncherContext'
 import { BusinessDraftChatContext } from '@/hooks/BusinessDraftChatContext'
-import type { OpenWithDraftRequest } from '@/lib/openWithDraft'
+import type { DraftLinkMatch, OpenWithDraftRequest } from '@/lib/openWithDraft'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { GlobalSearchButton } from '@/components/GlobalSearch'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -52,7 +52,7 @@ export function AppShell() {
   }, [])
   const businessDraftChat = useMemo(() => ({
     openWithDraft: async (request: OpenWithDraftRequest) => await chatRef.current?.openWithDraft(request) ?? 'unavailable' as const,
-    clearDraftLink: (targetKey: string) => chatRef.current?.clearDraftLink(targetKey),
+    clearDraftLink: (targetKey: DraftLinkMatch) => chatRef.current?.clearDraftLink(targetKey),
   }), [])
   const { t } = useI18n()
   const { pathname, search } = useLocation()

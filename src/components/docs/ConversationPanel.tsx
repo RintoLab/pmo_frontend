@@ -1,5 +1,5 @@
 import { withRequestedPrompt } from '@/lib/conversationDraft'
-import { appendBusinessLink, type ConfirmedBusinessLink } from '@/lib/openWithDraft'
+import { appendBusinessLink, removeBusinessPrefill, type DraftLinkMatch, type ConfirmedBusinessLink } from '@/lib/openWithDraft'
 import {
   memo,
   useCallback,
@@ -379,7 +379,7 @@ export function ConversationPanelExpandButton({
 export type ComposerTextHandle = {
   snapshot(): { generation: number; text: string } | null
   append(expectedGeneration: number, link: ConfirmedBusinessLink): boolean
-  clearBusinessLink(targetKey: string): void
+  clearBusinessLink(target: DraftLinkMatch): void
 }
 
 export function ConversationDetail({
@@ -454,6 +454,8 @@ export function ConversationDetail({
   const [composer, setComposerValue] = useState('')
   const composerText = useRef({ text: '', generation: 0 })
   const businessLinks = useRef(new Map<string, string>())
+  const unsentBusinessLinks = useRef(new Set<string>())
+  const revokedBusinessLinks = useRef(new Set<string>())
   const setComposer = useCallback((next: SetStateAction<string>) => {
     const previous = composerText.current
     const text = typeof next === 'function' ? next(previous.text) : next
@@ -501,6 +503,7 @@ export function ConversationDetail({
         if (!text.split(/\s+/).includes(link.href)) {
           setComposer(appendBusinessLink(text, link.href))
           businessLinks.current.set(link.targetKey, link.href)
+          revokedBusinessLinks.current.delete(link.href)
         }
         setMention(null)
         dismissedMentionStartRef.current = null
@@ -508,18 +511,13 @@ export function ConversationDetail({
         return true
       },
       clearBusinessLink(targetKey) {
-        const href = businessLinks.current.get(targetKey)
-        if (!href) return
-        businessLinks.current.delete(targetKey)
-        // Remove our own exact URL, leaving surrounding user text and other prefills alone.
-        setComposer(previous => {
-          const start = previous.lastIndexOf(href)
-          if (start < 0) return previous
-          const end = start + href.length
-          if ((start > 0 && !/\s/.test(previous[start - 1])) || (end < previous.length && !/\s/.test(previous[end]))) return previous
-          const lineStart = start > 0 && previous[start - 1] === '\n' ? start - 1 : start
-          return previous.slice(0, lineStart) + previous.slice(end)
-        })
+        for (const [key, href] of businessLinks.current) {
+          if (typeof targetKey === 'string' ? key !== targetKey : !targetKey(key)) continue
+          businessLinks.current.delete(key)
+          revokedBusinessLinks.current.add(href)
+          setComposer(previous => removeBusinessPrefill(previous, href))
+          if (failedDraft.current) failedDraft.current.text = removeBusinessPrefill(failedDraft.current.text, href)
+        }
       },
     }
   })
@@ -632,6 +630,8 @@ export function ConversationDetail({
     followLatest()
     setComposer('')
     businessLinks.current.clear()
+    unsentBusinessLinks.current.clear()
+    revokedBusinessLinks.current.clear()
     // Reset prompt consumption with the draft, including StrictMode effect replay.
     appliedPrompt.current = null
     setComposerRefs([])
@@ -746,6 +746,7 @@ export function ConversationDetail({
   async function submit(retry = false) {
     if (submissionRef.current || interactionBusy) return
     const failed = failedDraft.current
+    if (retry && [...unsentBusinessLinks.current].some(href => revokedBusinessLinks.current.has(href))) return
     // Explicit retry uses the original payload. Preserve anything typed since failure.
     if (retry && (!failed || failed.text !== composer || failed.refs !== composerRefs || failed.attachments !== composerAttachments)) {
       try { await onRetrySend?.() } catch { /* Controller owns the visible failure. */ }
@@ -768,6 +769,7 @@ export function ConversationDetail({
       item.status === 'ready' ? [{ type: 'attachment', id: item.resKey }] : [],
     )
     const submission = {}
+    if (!retry) unsentBusinessLinks.current = new Set([...businessLinks.current.values()].filter(href => body.split(/\s+/).includes(href)))
     const sentAttachments = composerAttachmentsRef.current
     submissionRef.current = submission
     followLatest()
@@ -790,8 +792,9 @@ export function ConversationDetail({
     } catch {
       // 切换话题/卸载后，不把旧消息恢复到另一个话题的输入框。
       if (submissionRef.current === submission) {
-        failedDraft.current = { text: composer, refs: composerRefs, attachments: sentAttachments }
-        setComposer(composer)
+        const restored = [...revokedBusinessLinks.current].reduce(removeBusinessPrefill, composer)
+        failedDraft.current = { text: restored, refs: composerRefs, attachments: sentAttachments }
+        setComposer(restored)
         setComposerRefs(composerRefs)
         composerAttachmentsRef.current = sentAttachments
         setComposerAttachments(sentAttachments)

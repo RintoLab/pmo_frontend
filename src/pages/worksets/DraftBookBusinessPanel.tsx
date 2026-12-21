@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type RefCallback } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type RefCallback } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
+import { listActors } from '@/api/actors'
 import { draftBookNormalization, draftBookRevisionPath, readDraftBookCurrent, readDraftBookExact, saveDraftBookRevision, type DraftBookRevision } from '@/api/draftBookBusiness'
 import { listWorksetRevisions } from '@/api/worksets'
 import { Alert } from '@/components/ui/alert'
@@ -13,6 +14,7 @@ import { BusinessModal } from '@/components/docs/BusinessModal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
+import { useDraftBookUnsaved, useDraftBookWorkspace } from '@/hooks/draftBookWorkspace'
 import { useI18n } from '@/i18n/context'
 import {
   applyMarkdownTextareaEdit, confirmDraftBase, draftSaveInput, editDraft, markDraftConflict, markDraftUnknown, showConflictVersion, startDraftEditor,
@@ -35,6 +37,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
   const { t } = useI18n()
   const revision = snapshot.revision
   const chat = useBusinessDraftChat()
+  const workspace = useDraftBookWorkspace()
   const [params, setParams] = useSearchParams()
   const [editor, setEditor] = useState<DraftEditor | null>(() => !fixed && !archived && params.get('edit') === 'true' ? startDraftEditor(snapshot) : null)
   const [inHistory, setInHistory] = useState(false)
@@ -53,8 +56,10 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     return headingRef?.(node)
   }, [headingRef])
   const back = draftBookRevisionPath(revision).split('?')[0]
+  useDraftBookUnsaved(Boolean(editor && (pending || editor.stage !== 'editing' ||
+    editor.input.title !== editor.base.content.title || editor.input.markdown !== editor.base.content.markdown)))
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const activity = new AbortController()
     mounted.current = activity
     return () => activity.abort()
@@ -68,9 +73,21 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     }, { replace: true })
   }
 
-  function removePrivateData(result: 'lost' | 'committed') {
-    chat?.clearDraftLink(draftBookRevisionPath(revision))
+  function removePrivateData(result: 'lost' | 'committed', error?: ApiError) {
+    mounted.current?.abort()
+    chat?.clearDraftLink(key => key.startsWith(`${back}?`))
     setEditor(null); setInHistory(false); setNormalized(undefined); setError(''); setAccess(result)
+    if (result === 'lost' && error) workspace?.loseAccess(error)
+  }
+
+  function onHistoryReadError(error: ApiError) {
+    const signal = mounted.current?.signal
+    if (!signal || signal.aborted || readChainProblem(error) !== 'access-lost') return
+    if (error.status === 401) { removePrivateData('lost', error); return }
+    // A particular history view may be unavailable while the currently viewed version is still readable.
+    void readDraftBookExact(revision, revision.revisionId, signal).catch(cause => {
+      if (!signal.aborted && cause instanceof ApiError && readChainProblem(cause) === 'access-lost') removePrivateData('lost', cause)
+    })
   }
 
   async function withRead(action: (activity: AbortController) => Promise<void>) {
@@ -80,18 +97,27 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     try { await action(activity) }
     catch (e) {
       if (activity.signal.aborted) return
-      if (readChainProblem(e) === 'access-lost') removePrivateData('lost')
+      if (e instanceof ApiError && readChainProblem(e) === 'access-lost') removePrivateData('lost', e)
       else setError(e instanceof ApiError ? e.summary : t('common.saveFailed'))
     } finally { lock.current = false; if (!activity.signal.aborted) setPending(false) }
   }
 
   function copyFrom(older: DraftBookRevision = snapshot) {
-    if (!canEdit || fixed) return
+    if (!canEdit || fixed || workspace?.mayReplaceDraft() === false) return
     void withRead(async ({ signal }) => {
       const current = await readDraftBookCurrent(revision, signal)
       if (signal.aborted) return
       if (current.format !== 'dedicated' || !current.revision) throw new Error('Expected a dedicated draft')
-      setEditor(startDraftEditor(current, older === snapshot ? current : older))
+      let copy = current
+      if (older !== snapshot) {
+        try { copy = await readDraftBookExact(older.revision, older.revision.revisionId, signal) }
+        catch (cause) {
+          if (!signal.aborted && cause instanceof ApiError) { onHistoryReadError(cause); setError(cause.summary) }
+          return
+        }
+      }
+      if (signal.aborted) return
+      setEditor(startDraftEditor(current, copy))
       setInHistory(false)
     })
   }
@@ -115,6 +141,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
         if (signal.aborted) return
         const preview = draftBookNormalization(error, 'markdown')
         if (preview !== undefined) { setNormalized(preview); return }
+        if (error instanceof ApiError && error.status === 401) { removePrivateData('lost', error); return }
         const problem = writeProblem(error)
         if (problem === 'conflict') setEditor(markDraftConflict(current))
         if (problem === 'unknown') setEditor(markDraftUnknown(current))
@@ -171,17 +198,17 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
       </form>
     </section> : <>
       {error && <Alert variant="error">{error}</Alert>}
-      <DraftBookRevisionReader document={snapshot} initialRoot={rootId} archived={archived} headingRef={setHeading} onAccessLost={removePrivateData}
+      <DraftBookRevisionReader document={snapshot} initialRoot={rootId} archived={archived} suspended={pending} headingRef={setHeading} onAccessLost={removePrivateData}
         actions={<>
           {fixed ? <Link className="text-primary underline" to={back}>{t('draftBusiness.current')}</Link> : <>
             <Button ref={historyButton} size="sm" onClick={() => setInHistory(true)}><History aria-hidden />{t('worksets.history')}</Button>
-            <Button size="sm" loading={pending} onClick={() => void onReload()}><RefreshCw aria-hidden />{t('worksets.refresh')}</Button>
+            <Button size="sm" loading={pending} onClick={() => { if (workspace?.mayReplaceDraft() !== false) void onReload() }}><RefreshCw aria-hidden />{t('worksets.refresh')}</Button>
             {canEdit && <Button size="sm" loading={pending} onClick={() => copyFrom()}><Pencil aria-hidden />{t('common.edit')}</Button>}
           </>}
         </>} />
     </>}
     {inHistory && <DraftBookHistory current={revision} heading={heading} trigger={historyButton} busy={pending}
-      onClose={() => { if (!pending) setInHistory(false) }} onCopy={canEdit ? copyFrom : undefined} />}
+      onClose={() => { if (!pending) setInHistory(false) }} onReadError={onHistoryReadError} onCopy={canEdit ? copyFrom : undefined} />}
     {normalized !== undefined && editor && <ConfirmDialog open danger={false} title={t('draftBusiness.normalization')} confirmLabel={t('draftBusiness.useNormalized')}
       onCancel={() => setNormalized(undefined)} onConfirm={() => {
         setEditor(editDraft(editor, { ...editor.input, markdown: normalized })); setNormalized(undefined)
@@ -190,18 +217,19 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
   </>
 }
 
-function DraftBookHistory({ current, heading, trigger, busy, onClose, onCopy }: {
+function DraftBookHistory({ current, heading, trigger, busy, onClose, onReadError, onCopy }: {
   current: RevisionIdentity
   heading: React.RefObject<HTMLHeadingElement | null>
   trigger: React.RefObject<HTMLButtonElement | null>
   busy: boolean
   onClose: () => void
+  onReadError: (error: ApiError) => void
   onCopy?: (snapshot: DraftBookRevision) => void
 }) {
   const { t } = useI18n()
   const [selected, select] = useState('')
   const [other, setOther] = useState('')
-  const directory = useAsync(async signal => (await listWorksetRevisions(current.bookId, current.itemId, signal)).data.filter(row => row.document_id === current.itemId), [current.bookId, current.itemId])
+  const directory = useAsync(async signal => (await listWorksetRevisions(current.bookId, current.itemId, signal)).data.filter(row => row.document_id === current.itemId), [current.bookId, current.itemId], { clearOnError: true, onError: onReadError })
   const rows = directory.status === 'success' ? directory.data : []
   const choice = rows.find(row => row.id === selected) ?? rows[0]
   return <BusinessModal open zoomed trigger={trigger} heading={heading} title={t('worksets.history')} onClose={onClose}>
@@ -217,22 +245,28 @@ function DraftBookHistory({ current, heading, trigger, busy, onClose, onCopy }: 
           <option value="">{t('draftBusiness.noComparison')}</option>
           {rows.filter(row => row.id !== choice.id).map(row => <option key={row.id} value={row.id}>{t('worksets.version', { n: row.version })}</option>)}
         </select></label>
-        <HistoryBody key={`${choice.id}:${other}`} target={current} choice={choice} other={rows.find(row => row.id === other)} busy={busy} onCopy={onCopy} />
+        <HistoryBody key={`${choice.id}:${other}`} target={current} choice={choice} other={rows.find(row => row.id === other)} busy={busy} onReadError={onReadError} onCopy={onCopy} />
       </div>
     </div>}
   </BusinessModal>
 }
 
-function HistoryBody({ choice, other, target, busy, onCopy }: {
+function HistoryBody({ choice, other, target, busy, onCopy, onReadError }: {
   target: RevisionIdentity; choice: WorksetRevisionSummary; other?: WorksetRevisionSummary; busy: boolean; onCopy?: (snapshot: DraftBookRevision) => void
+  onReadError: (error: ApiError) => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const read = useAsync(async signal => {
     const selected = { ...target, revisionId: choice.id, version: choice.version }
     const exact = async (rev: RevisionIdentity, request: AbortSignal) => {
-      const data = await readDraftBookExact(rev, rev.revisionId, request)
-      if (!sameRevision(data.revision, rev)) throw new Error('Wrong business revision')
-      return data
+      try {
+        const data = await readDraftBookExact(rev, rev.revisionId, request)
+        if (!sameRevision(data.revision, rev)) throw new Error('Wrong business revision')
+        return data
+      } catch (error) {
+        if (!request.aborted && error instanceof ApiError) onReadError(error)
+        throw error
+      }
     }
     if (other) {
       const opposite = { ...target, revisionId: other.id, version: other.version }
@@ -244,11 +278,20 @@ function HistoryBody({ choice, other, target, busy, onCopy }: {
     }
     return { document: await exact(selected, signal) }
   }, [choice.id, other?.id])
+  const creatorId = read.status === 'success' ? read.data.document?.creatorId : undefined
+  const actors = useAsync(async signal => creatorId ? (await listActors(signal)).data : [], [creatorId], {
+    clearOnError: true, onError: error => { if (error.status === 401) onReadError(error) },
+  })
   if (read.status !== 'success') return read.error ? <Alert variant="error">{read.error.summary}</Alert> : <Spinner />
   if (read.data.comparison) return <BusinessComparison view={read.data.comparison} />
   const row = read.data.document
   return <div className="mt-2 space-y-3">
     <h3 className="wrap-anywhere font-semibold">{row.content.title}</h3>
+    <div className="text-xs text-muted-foreground">
+      <time dateTime={row.insertedAt}>{new Date(row.insertedAt).toLocaleString(locale)}</time>
+      {creatorId && <span className="ml-2">{(actors.status === 'success' && actors.data.find(actor => actor.id === creatorId)?.name) || t('businessReader.unknown')}</span>}
+      {row.format === 'legacy' && <span className="ml-2">{t('draftBusiness.legacyNotice')}</span>}
+    </div>
     <pre className="max-h-[48vh] overflow-auto whitespace-pre-wrap wrap-anywhere">{row.content.markdown}</pre>
     <div className="flex flex-wrap items-center gap-2">
       <Link to={draftBookRevisionPath(row.revision)} className="text-primary underline">{t('draftBusiness.openRevision')}</Link>

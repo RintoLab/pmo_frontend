@@ -19,6 +19,8 @@ export type OpenWithDraftRequest = {
   confirmAppend(): Promise<boolean>
 }
 
+export type DraftLinkMatch = string | ((targetKey: string) => boolean)
+
 export type OpenWithDraftResult = 'prefilled' | 'unavailable' | 'cancelled' | 'changed'
 
 export function sameComposer(a: ExistingComposer, b: ExistingComposer | null) {
@@ -42,6 +44,15 @@ export async function openWithDraft(host: ExistingDraftHost, request: OpenWithDr
   const after = await request.authorize()
   if (!sameLink(before, after) || !sameComposer(composer, host.snapshot())) return 'changed'
   return host.append(composer, before) ? 'prefilled' : 'changed'
+}
+
+export function removeBusinessPrefill(text: string, href: string): string {
+  const start = text.lastIndexOf(href)
+  if (start < 0) return text
+  const end = start + href.length
+  if ((start > 0 && !/\s/.test(text[start - 1])) || (end < text.length && !/\s/.test(text[end]))) return text
+  const lineStart = start > 0 && text[start - 1] === '\n' ? start - 1 : start
+  return text.slice(0, lineStart) + text.slice(end)
 }
 
 export function appendBusinessLink(text: string, link: string): string {

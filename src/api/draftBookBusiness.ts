@@ -100,7 +100,8 @@ async function currentOnce(target: DraftBookTarget, signal: AbortSignal): Promis
     }
     const revision = identity(target, packet.revision_id, packet.version)
     const kind = format(packet.content_source)
-    if (first && (!sameRevision(revision, first.revision) || kind !== first.kind)) return invalid()
+    if (first && (!sameRevision(revision, first.revision) || kind !== first.kind ||
+      optionalId(packet.creator_id) !== optionalId(first.fields.creator_id))) return invalid()
     first ??= { revision, kind, fields: packet }
     let progress = false
     for (const part of list(packet.fragments).map(object)) {

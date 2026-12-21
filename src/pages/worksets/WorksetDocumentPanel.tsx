@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { draftBookRevisionPath, readDraftBookDiscussion, readDraftBookCurrent, readDraftBookExact } from '@/api/draftBookBusiness'
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
+import { useDraftBookWorkspace } from '@/hooks/draftBookWorkspace'
 import { readChainProblem } from '@/lib/businessRevision'
 import { DraftBookBusinessPanel } from './DraftBookBusinessPanel'
 import { getWorksetDocument, getWorksetRevision, listWorksetRevisions, updateWorksetDocument } from '@/api/worksets'
@@ -35,16 +36,26 @@ function ReadWorksetDocument(props: DocumentPanelProps & { documentId: string; r
   const { t } = useI18n()
   const { worksetId, documentId, revisionId, rootId } = props
   const chat = useBusinessDraftChat()
+  const workspace = useDraftBookWorkspace()
   const query = useAsync(async signal => {
     const target = { bookId: worksetId, itemId: documentId }
     if (revisionId === null) return readDraftBookCurrent(target, signal)
     const exact = await readDraftBookExact(target, revisionId, signal)
     if (rootId !== undefined) {
-      if (exact.format !== 'dedicated') throw new ApiError({ status: 404, code: 'not_found', message: t('draftBusiness.rootUnavailable') })
-      await readDraftBookDiscussion(exact.revision, rootId, signal)
+      if (exact.format !== 'dedicated') throw new ApiError({ status: 404, code: 'root_unavailable', message: t('draftBusiness.rootUnavailable') })
+      try { await readDraftBookDiscussion(exact.revision, rootId, signal) }
+      catch (error) {
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          // A denied root cannot stand in for successful navigation to its revision.
+          throw new ApiError({ status: 404, code: 'root_unavailable', message: t('draftBusiness.rootUnavailable') })
+        }
+        throw error
+      }
     }
     return exact
-  }, [worksetId, documentId, revisionId, rootId])
+  }, [worksetId, documentId, revisionId, rootId], { clearOnError: true, onError: error => {
+    if (error.code !== 'root_unavailable' && readChainProblem(error) === 'access-lost') workspace?.loseAccess(error)
+  } })
   useEffect(() => {
     if (!query.error || readChainProblem(query.error) !== 'access-lost' || (rootId !== undefined && query.error.status !== 401)) return
     const id = query.data?.revision?.revisionId ?? revisionId
@@ -65,6 +76,7 @@ function ReadWorksetDocument(props: DocumentPanelProps & { documentId: string; r
 function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: DocumentPanelProps & { initial: WorksetDocument }) {
   const { t, locale } = useI18n()
   const flash = useFlash()
+  const workspace = useDraftBookWorkspace()
   const [params, setParams] = useSearchParams()
   const { state } = useLocation()
   const [current, setCurrent] = useState(initial)
@@ -87,7 +99,7 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
   const [latest, setLatest] = useState<WorksetDocument | null>(null)
   const dirty = draft.title !== current.title || draft.markdown !== current.markdown
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const mounted = new AbortController()
     activity.current = mounted
     return () => mounted.abort()
@@ -116,6 +128,7 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
       await onSaved()
     } catch (err) {
       if (signal?.aborted) return
+      if (err instanceof ApiError && err.status === 401) { workspace?.loseAccess(err); return }
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
       if (err instanceof ApiError && err.code === 'stale_review_document') { setConflict(true); setLatest(null) }
     } finally { if (!signal?.aborted) setBusy(false) }
@@ -127,7 +140,10 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
       const { data } = await getWorksetDocument(worksetId, current.id)
       if (conflict || dirty) setLatest(data)
       else { setCurrent(data); setDraft(documentDraft(data)); await onSaved() }
-    } catch (err) { flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
+    } catch (err) {
+      if (err instanceof ApiError && readChainProblem(err) === 'access-lost') workspace?.loseAccess(err)
+      else flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
+    }
     finally { setBusy(false) }
   }
 
@@ -139,7 +155,7 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
   const editMode = editing && !archived
   return <section className="workset-editor flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-3 sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
-      <div className="min-w-0 flex-1 basis-40"><h1 ref={setHeading} tabIndex={-1} className="wrap-anywhere text-xl font-semibold">{current.title}</h1><p className="mt-1 text-xs text-muted-foreground">{t('worksets.version', { n: current.version })} · {new Date(current.updated_at).toLocaleString(locale)}</p><code className="text-xs wrap-anywhere text-muted-foreground">{current.id}</code></div>
+      <div className="min-w-0 flex-1 basis-40"><h1 ref={setHeading} tabIndex={-1} className="wrap-anywhere text-xl font-semibold">{current.title}</h1><p className="mt-1 text-xs text-muted-foreground">{t('worksets.version', { n: current.version })} · {new Date(current.updated_at).toLocaleString(locale)}</p><p className="text-xs text-muted-foreground">{t('draftBusiness.legacyNotice')}</p><code className="text-xs wrap-anywhere text-muted-foreground">{current.id}</code></div>
       <div className="flex flex-wrap gap-2">
         {!editMode ? <><Button ref={historyTrigger} size="sm" onClick={() => setHistory(true)}><History className="size-4" />{t('worksets.history')}</Button><Button size="sm" loading={busy} onClick={() => void refresh()}><RefreshCw className="size-4" />{t('worksets.refresh')}</Button>{!archived ? <Button size="sm" onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button> : null}</> : null}
       </div>

@@ -9,7 +9,7 @@ const target = { bookId: 'book', itemId: 'item' }
 const revision = { source: 'draft_book_item', ...target, revisionId: 'r5', version: 5 } as const
 const signal = () => new AbortController().signal
 const stamp = '2026-12-21T00:00:00Z'
-const packet = (overrides = {}) => ({ id: 'item', workset_id: 'book', revision_id: 'r5', version: 5, content_source: 'dedicated', inserted_at: stamp, fragments: [], next_cursor: null, ...overrides })
+const packet = (overrides = {}) => ({ id: 'item', workset_id: 'book', revision_id: 'r5', version: 5, content_source: 'dedicated', creator_id: 'original-author', inserted_at: stamp, fragments: [], next_cursor: null, ...overrides })
 const title = { role: 'title', block_id: 'title', position: 0, start_byte: 0, end_byte: 6, text: '期限' }
 const body = (start_byte: number, end_byte: number, text: string) => ({ role: 'body', block_id: 'body', position: 1, start_byte, end_byte, text })
 const data = (data: unknown) => Response.json({ data })
@@ -25,7 +25,7 @@ afterEach(() => vi.unstubAllGlobals())
 it('assembles same-revision UTF-8 fragments at offsets local to a logical block', async () => {
   const fetch = stub(data(packet({ fragments: [title, body(0, 7, '甲🙂')], next_cursor: 'opaque+/=' })), data(packet({ fragments: [body(7, 16, '甲🙂\r\n')] })))
   const exact = await readDraftBookCurrent(target, signal())
-  expect(exact).toMatchObject({ revision, content: { title: '期限', markdown: '甲🙂甲🙂\r\n' }, blocks: [{ id: 'title' }, { id: 'body', content: '甲🙂甲🙂\r\n' }] })
+  expect(exact).toMatchObject({ revision, creatorId: 'original-author', content: { title: '期限', markdown: '甲🙂甲🙂\r\n' }, blocks: [{ id: 'title' }, { id: 'body', content: '甲🙂甲🙂\r\n' }] })
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
     '/api/v1/worksets/book/documents/item?page=content', '/api/v1/worksets/book/documents/item?page=content&cursor=opaque%2B%2F%3D',
   ])
@@ -46,6 +46,11 @@ it('does not reopen or fall back after revocation or a malformed successful part
   fetch = stub(first(), data(packet({ fragments: [body(8, 15, '甲🙂')] })))
   await expect(readDraftBookCurrent(target, signal())).rejects.toMatchObject({ code: 'invalid_json' })
   expect(fetch).toHaveBeenCalledTimes(2)
+})
+
+it('does not mix authors across pages of a manuscript', async () => {
+  stub(data(packet({ fragments: [title], next_cursor: 'older' })), data(packet({ fragments: [body(0, 7, '甲🙂')], creator_id: 'different-author' })))
+  await expect(readDraftBookCurrent(target, signal())).rejects.toMatchObject({ code: 'invalid_json' })
 })
 
 it('reads the no-page baseline as legacy only when a complete old response is returned', async () => {

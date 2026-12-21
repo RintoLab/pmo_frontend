@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { ApiError } from '@/api/errors'
 import { listActors } from '@/api/actors'
 import {
@@ -14,6 +14,7 @@ import { TextArea } from '@/components/ui/field'
 import { useAsync } from '@/hooks/useAsync'
 import { useBusinessRail } from '@/hooks/useBusinessRail'
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
+import { useDraftBookUnsaved, useDraftBookWorkspace } from '@/hooks/draftBookWorkspace'
 import { useI18n } from '@/i18n/context'
 import {
   readChainProblem, sameRevision, submitConfirmedSegments, writeProblem,
@@ -26,9 +27,10 @@ type RevisionReaderProps = {
   document: DraftBookRevision
   initialRoot?: string
   archived: boolean
+  suspended?: boolean
   actions?: ReactNode
   headingRef?: Ref<HTMLHeadingElement>
-  onAccessLost: (result: 'lost' | 'committed') => void
+  onAccessLost: (result: 'lost' | 'committed', error?: ApiError) => void
 }
 type Compose = { kind: 'new'; anchor?: DiscussionAnchor; segments?: readonly BlockQuoteSegment[] } | { kind: 'reply'; id: string }
 
@@ -47,12 +49,13 @@ function attachmentIds(content: string) {
 }
 
 /** Mounted by the exact revision owner; discussion, reply, visibility and selection cannot move to a later view. */
-export function DraftBookRevisionReader({ document, initialRoot, archived, actions, headingRef, onAccessLost }: RevisionReaderProps) {
+export function DraftBookRevisionReader({ document, initialRoot, archived, suspended, actions, headingRef, onAccessLost }: RevisionReaderProps) {
   const { revision } = document
   const { t, locale } = useI18n()
   const rail = useBusinessRail()
   const { onOpenChange } = rail
   const chat = useBusinessDraftChat()
+  const workspace = useDraftBookWorkspace()
   const privateBody = document.format === 'dedicated'
   const current = useRef<AbortController | null>(null)
   const busy = useRef(false)
@@ -71,12 +74,21 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
   const [normalized, setNormalized] = useState<string>()
   const targetKey = draftBookRevisionPath(revision)
   const showList = privateBody && (rail.open || Boolean(initialRoot))
-  const annotations = useAsync(signal => showList ? listDraftBookDiscussions(revision, signal) : Promise.resolve(null), [showList])
+  useDraftBookUnsaved(Boolean(compose && input.length))
+  const annotations = useAsync(signal => showList ? listDraftBookDiscussions(revision, signal) : Promise.resolve(null), [showList], {
+    clearOnError: true,
+    onError: error => {
+      if (error.status === 401) loseAccess('lost', error)
+      else if (readChainProblem(error) === 'access-lost' && current.current) void revalidate(current.current.signal).catch(() => undefined)
+    },
+  })
   const needsAuthors = Boolean(document.creatorId || annotations.status === 'success' && annotations.data?.length)
-  const actors = useAsync(async signal => needsAuthors ? (await listActors(signal)).data : [], [needsAuthors])
+  const actors = useAsync(async signal => needsAuthors ? (await listActors(signal)).data : [], [needsAuthors], {
+    clearOnError: true, onError: error => { if (error.status === 401) loseAccess('lost', error) },
+  })
   const authorName = (id?: string | null) => (id && actors.status === 'success' ? actors.data.find(actor => actor.id === id)?.name : null) ?? null
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const activity = new AbortController()
     current.current = activity
     return () => {
@@ -86,11 +98,11 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
     }
   }, [])
 
-  function loseAccess(result: 'lost' | 'committed' = 'lost') {
+  function loseAccess(result: 'lost' | 'committed' = 'lost', error?: ApiError) {
     chat?.clearDraftLink(targetKey)
     current.current?.abort()
     setInput(''); setCompose(null); setLocated(null); setNormalized(undefined)
-    onAccessLost(result)
+    onAccessLost(result, error)
   }
 
   async function revalidate(signal: AbortSignal) {
@@ -98,21 +110,22 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
       const reread = await readDraftBookExact(revision, revision.revisionId, signal)
       return sameRevision(reread.revision, revision)
     } catch (error) {
-      if (!signal.aborted && readChainProblem(error) === 'access-lost') loseAccess()
+      if (!signal.aborted && error instanceof ApiError && readChainProblem(error) === 'access-lost') loseAccess('lost', error)
       throw error
     }
   }
 
-  useEffect(() => {
-    if (annotations.error?.status === 401) loseAccess()
-    else if (annotations.error && readChainProblem(annotations.error) === 'access-lost') {
-      // A denial on the discussion route alone isn't necessarily loss of full-text access.
-      const activity = current.current
-      if (activity) void revalidate(activity.signal).catch(() => undefined)
+  async function showSource(anchor?: DiscussionAnchor) {
+    const signal = current.current?.signal
+    if (!signal || signal.aborted) return
+    try {
+      if (!await revalidate(signal) || signal.aborted) return
+      if (anchor) setLocated(anchor)
+      setSource(true)
+    } catch (error) {
+      if (!signal.aborted) setMessage(error instanceof ApiError ? error.summary : t('common.saveFailed'))
     }
-    // Only the error transition starts this recheck.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [annotations.error])
+  }
 
   useEffect(() => {
     if (initialRoot) onOpenChange(true)
@@ -133,7 +146,9 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
   }, [located, source])
 
   function startCompose(target: Compose) {
-    if (busy.current || compose && input.trim()) return
+    if (busy.current || suspended) return
+    if (compose?.kind === 'reply' && target.kind === 'reply' && compose.id === target.id) return
+    if (compose && input && workspace?.mayReplaceDraft() === false) return
     setCompose(target); setInput(''); setMessage(''); setResultUnknown(false); rail.onOpenChange(true)
   }
   function cancelCompose() { if (!busy.current) { setCompose(null); setInput(''); setResultUnknown(false); setNormalized(undefined) } }
@@ -143,43 +158,43 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
     if (!selection?.rangeCount) return
     const range = selection.getRangeAt(0)
     if (!content.current?.contains(range.startContainer) || !content.current.contains(range.endContainer)) {
-      setSource(true); setMessage(t('draftBusiness.reselect')); return
+      void showSource(); setMessage(t('draftBusiness.reselect')); return
     }
     const segments = renderedQuoteSegments(range, document.blocks.flatMap(block => {
       const element = nodes.current.get(block.id)
       return element ? [{ block_id: block.id, source: block.content, element }] : []
     }))
     if (!segments.length || segments.some(segment => !segment.selection)) {
-      setSource(true); setMessage(t('draftBusiness.reselect')); return
+      void showSource(); setMessage(t('draftBusiness.reselect')); return
     }
     startCompose({ kind: 'new', segments })
   }
 
-  async function perform(operation: (signal: AbortSignal) => Promise<'update' | 'committed' | 'partial' | 'unknown' | 'preview'>) {
+  async function perform(operation: (signal: AbortSignal) => Promise<'update' | 'committed' | 'partial' | 'unknown' | 'preview'>, ownsDraft = false) {
     const activity = current.current
-    if (!activity || activity.signal.aborted || archived || !mayWrite || busy.current || resultUnknown) return
+    if (!activity || activity.signal.aborted || archived || !mayWrite || busy.current || suspended || (ownsDraft && resultUnknown)) return
     busy.current = true; setPending(true); setMessage('')
     try {
       if (!await revalidate(activity.signal) || activity.signal.aborted) return
       const result = await operation(activity.signal)
       if (activity.signal.aborted) return
       if (result === 'committed') { loseAccess('committed'); return }
-      if (result === 'unknown') setResultUnknown(true)
-      else if (result !== 'preview') { setCompose(null); setInput('') }
+      if (ownsDraft && result === 'unknown') setResultUnknown(true)
+      else if (ownsDraft && result === 'update') { setCompose(null); setInput('') }
       await annotations.reload()
     } catch (error) {
       if (activity.signal.aborted) return
-      const preview = draftBookNormalization(error, 'content')
+      const preview = ownsDraft ? draftBookNormalization(error, 'content') : undefined
       if (preview !== undefined) { setNormalized(preview); return }
       const kind = writeProblem(error)
-      if (error instanceof ApiError && error.status === 401) { loseAccess(); return }
+      if (error instanceof ApiError && error.status === 401) { loseAccess('lost', error); return }
       if (kind === 'not-authorized') {
         setMayWrite(false)
         await revalidate(activity.signal).catch(() => undefined)
       }
       if (activity.signal.aborted) return
       setMessage(kind === 'unknown' ? t('draftBusiness.unknown') : error instanceof ApiError ? error.summary : t('common.saveFailed'))
-      if (kind === 'unknown') { setResultUnknown(true); void annotations.reload() }
+      if (kind === 'unknown') { if (ownsDraft) setResultUnknown(true); void annotations.reload() }
     } finally { busy.current = false; if (!activity.signal.aborted) setPending(false) }
   }
 
@@ -193,6 +208,9 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
       const results = await submitConfirmedSegments(revision, confirmed.segments,
         (target, anchor) => createDraftBookDiscussion(target, anchor, value), () => !signal.aborted)
       if (results?.some(item => item.kind === 'committed')) return 'committed'
+      const unauthorized = results?.find(item => item.kind === 'not-authorized' && item.error instanceof ApiError && item.error.status === 401)
+      if (unauthorized?.kind === 'not-authorized' && unauthorized.error instanceof ApiError) { loseAccess('lost', unauthorized.error); return 'partial' }
+      if (results?.every(item => item.kind === 'created')) return 'update'
       const denied = results?.some(item => item.kind === 'not-authorized')
       if (denied) { setMayWrite(false); await revalidate(signal).catch(() => undefined) }
       if (signal.aborted) return 'partial'
@@ -202,16 +220,15 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
         return text === undefined ? [] : [{ index, text }]
       }) ?? []
       const firstPreview = previews[0]
-      if (firstPreview && !denied && !unknown && previews.every(item => item.text === firstPreview.text)) {
-        // Only rejected, normalization-pending segments are eligible for a new explicit submission.
-        setCompose({ kind: 'new', segments: previews.flatMap(({ index }) => confirmed.segments?.[index] ?? []) })
-        setNormalized(firstPreview.text)
-      }
+      // Keep only unsuccessful targets. A successful segment must never be resubmitted with the retained input.
+      if (results && !unknown) setCompose({ kind: 'new', segments: confirmed.segments.filter((_, index) => results[index].kind !== 'created') })
+      const needsPreview = firstPreview && !denied && !unknown && previews.every(item => item.text === firstPreview.text)
+      if (needsPreview) setNormalized(firstPreview.text)
       setMessage(results?.map((item, i) => t('draftBusiness.segmentResult', { n: i + 1,
         result: t(item.kind === 'created' ? 'draftBusiness.posted' : item.kind === 'unknown' ? 'draftBusiness.unknown'
           : item.kind === 'not-submitted' ? 'draftBusiness.notPosted' : 'common.saveFailed') })).join(' · ') ?? t('draftBusiness.reselect'))
-      return unknown ? 'unknown' : firstPreview && !denied && previews.every(item => item.text === firstPreview.text) ? 'preview' : 'partial'
-    })
+      return unknown ? 'unknown' : needsPreview ? 'preview' : 'partial'
+    }, true)
   }
 
   async function openChat() {
@@ -241,6 +258,7 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
       setTimeout(() => URL.revokeObjectURL(url), 0)
     } catch (error) {
       if (activity.signal.aborted) return
+      if (error instanceof ApiError && error.status === 401) { loseAccess('lost', error); return }
       if (readChainProblem(error) === 'access-lost') await revalidate(activity.signal).catch(() => undefined)
       if (!activity.signal.aborted) setMessage(t('draftBusiness.attachmentFailed'))
     }
@@ -255,18 +273,19 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
       : annotations.error ? { kind: readChainProblem(annotations.error) === 'access-lost' ? 'not-authorized' : 'failed' }
         : { kind: 'loading' }
   const canWrite = privateBody && !archived && mayWrite
+  const frozen = pending || suspended
   const form = compose && canWrite ? <form onSubmit={event => { event.preventDefault(); submit() }} className="flex flex-col gap-2">
     {compose.kind === 'new' && compose.segments && <ol className="list-decimal pl-5">{compose.segments.map(s => <li key={s.block_id} className="whitespace-pre-wrap">{s.selection?.quote}</li>)}</ol>}
-    <TextArea aria-label={t('draftBusiness.comment')} rows={3} value={input} onChange={event => setInput(event.target.value)} disabled={pending || resultUnknown} />
-    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!input.trim() || resultUnknown} loading={pending}>{t('draftBusiness.post')}</Button>
+    <TextArea aria-label={t('draftBusiness.comment')} rows={3} value={input} onChange={event => setInput(event.target.value)} disabled={frozen || resultUnknown} />
+    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!input.trim() || resultUnknown || suspended} loading={pending}>{t('draftBusiness.post')}</Button>
       {compose.kind === 'new' && <Button onClick={cancelCompose} disabled={pending}>{t('common.cancel')}</Button>}</div>
   </form> : undefined
 
   return <>
     <BusinessReader panesRef={rail.panesRef} headingRef={headingRef} title={document.content.title}
-      metadata={<><strong>{t('worksets.version', { n: revision.version })}</strong><time dateTime={document.insertedAt}>{new Date(document.insertedAt).toLocaleString(locale)}</time>{authorName(document.creatorId)}</>}
+      metadata={<><strong>{t('worksets.version', { n: revision.version })}</strong><time dateTime={document.insertedAt}>{new Date(document.insertedAt).toLocaleString(locale)}</time>{document.creatorId && <span>{authorName(document.creatorId) ?? t('businessReader.unknown')}</span>}{!privateBody && <span>{t('draftBusiness.legacyNotice')}</span>}</>}
       actions={actions} toolbar={<>
-        <Button size="sm" aria-pressed={source} onClick={() => setSource(!source)}>{t('draftBusiness.source')}</Button>
+        <Button size="sm" aria-pressed={source} onClick={() => { if (source) setSource(false); else void showSource() }}>{t('draftBusiness.source')}</Button>
         {canWrite && <Button size="sm" disabled={pending} onMouseDown={event => event.preventDefault()} onClick={beginSelection}>{t('draftBusiness.annotateSelection')}</Button>}
         {privateBody && <Button size="sm" disabled={asking} onClick={() => void openChat()}>{t('draftBusiness.chat')}</Button>}
       </>}
@@ -283,7 +302,7 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, actio
         composer: compose?.kind === 'new' ? form : undefined, replyForm: compose?.kind === 'reply' ? form : undefined,
         onOpenDiscussion: id => {
           const item = annotations.status === 'success' && annotations.data?.find(row => row.id === id)
-          if (item) { setSource(true); setLocated(item.anchor) }
+          if (item) void showSource(item.anchor)
         },
         renderAttachments: (rootId, text, replyId) => fileLinks(text, { rootId, replyId }),
       } : undefined}>

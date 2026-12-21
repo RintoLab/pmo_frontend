@@ -23,7 +23,7 @@ import { chatRunText } from '@/lib/chatThread'
 import { chatProblem, type ChatProblem } from '@/lib/chatWindow'
 import { conversationTitle, messageRefsFromInputs } from '@/lib/conversations'
 import { chatTextLinks } from '@/lib/chatTextReferences'
-import { sameComposer, type ConfirmedBusinessLink, type ExistingComposer } from '@/lib/openWithDraft'
+import { sameComposer, type DraftLinkMatch, type ConfirmedBusinessLink, type ExistingComposer } from '@/lib/openWithDraft'
 import { cn } from '@/lib/utils'
 import type { ChatSession } from '@/types/chat'
 import type { ConversationListItem, ConversationTurn } from '@/types/conversations'
@@ -37,7 +37,7 @@ export type ConversationChatPanelHandle = {
   refreshList: () => void
   draftSnapshot: () => ExistingComposer | null
   appendDraftLink: (expected: ExistingComposer, link: ConfirmedBusinessLink) => boolean
-  clearDraftLink: (targetKey: string) => void
+  clearDraftLink: (targetKey: DraftLinkMatch) => void
 }
 
 const EMPTY_RESOURCES: readonly ComposerResourceRef[] = []

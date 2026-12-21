@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
-import type { OpenWithDraftRequest, OpenWithDraftResult } from '@/lib/openWithDraft'
+import type { DraftLinkMatch, OpenWithDraftRequest, OpenWithDraftResult } from '@/lib/openWithDraft'
 
 export const BusinessDraftChatContext = createContext<{
   openWithDraft(request: OpenWithDraftRequest): Promise<OpenWithDraftResult>
-  clearDraftLink(targetKey: string): void
+  clearDraftLink(target: DraftLinkMatch): void
 } | null>(null)
 
 export function useBusinessDraftChat() {

@@ -6,12 +6,12 @@ import {
 } from '@/components/chat/ConversationChatPanel'
 import { ConversationDock } from '@/components/chat/ConversationDock'
 import type { ComposerResourceRef, ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
-import { openWithDraft, type OpenWithDraftRequest, type OpenWithDraftResult } from '@/lib/openWithDraft'
+import { openWithDraft, type DraftLinkMatch, type OpenWithDraftRequest, type OpenWithDraftResult } from '@/lib/openWithDraft'
 
 export type ChatWindowHandle = {
   openWithReference: (resource: ComposerResourceRef, prompt?: string) => Promise<boolean>
   openWithDraft: (request: OpenWithDraftRequest) => Promise<OpenWithDraftResult>
-  clearDraftLink: (targetKey: string) => void
+  clearDraftLink: (targetKey: DraftLinkMatch) => void
 }
 
 function mentionContextForPath(pathname: string): ResourceMentionContext {
