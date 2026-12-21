@@ -142,10 +142,10 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 ## 发布
 
-生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。`/r/:type/:id` 加载 SPA，浏览器用现有 API 客户端向后端请求 `target_path`。成功后用目标页替换当前历史记录；失败留在入口页，不读取资源。公网入口不得把 `/r/` 代理至 Phoenix，也不要代注入 Bearer 或将 token 写入 URL。按后端 `deploy/stable-references.md` 配置 `RINTO_FRONTEND_ORIGIN`。部署参数在容器启动时生效，见上面的 Compose 片段。
+生产容器从本仓根目录执行 `docker build -f infra/release/Dockerfile -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。`/r/:type/:id` 加载 SPA，浏览器用现有 API 客户端向后端请求 `target_path`。成功后用目标页替换当前历史记录；失败留在入口页，不读取资源。公网入口不得把 `/r/` 代理至 Phoenix，也不要代注入 Bearer 或将 token 写入 URL。按后端 `deploy/stable-references.md` 配置 `RINTO_FRONTEND_ORIGIN`。部署参数在容器启动时生效，见上面的 Compose 片段。
 
 稳定入口的浏览器复验：`node scripts/check-document-reader.mjs` 使用隔离 HTTP 样例；`node scripts/check-stable-reference-live.mjs` 使用真实后端。在**一次性空库**与本地回环 API 上运行后者：先 `pnpm build`，设置 `REFERENCE_SANDBOX=1`、`API_PROXY_TARGET=http://127.0.0.1:<后端端口>`、沙箱 `API_TOKEN`、未占用的 `REFERENCE_PORT` 及本地 TLS 文件 `REFERENCE_KEY` / `REFERENCE_CERT`。后端 `RINTO_FRONTEND_ORIGIN` 须为 `https://127.0.0.1:<REFERENCE_PORT>`。脚本创建全部六类合成对象并经 MCP `link-convert` 产出稳定地址，从另一站点的普通链接逐一打开，检查 `no-store` 无重定向落点、刷新和后退，再验 401 及删除块后的 404（并确认删块后 `link-convert` 仍可纯格式转换），结束时撤销临时沙箱 MCP Token。不会连接 Multica 或改写已有 issue。
 
 Gitea Actions 无需发布开关。推送到 `main`（含合并 PR）会在测试和构建通过后更新 `latest`，请在合并前确认。推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会在测试和构建通过后发布同名版本镜像，不更新 `latest`。普通分支、PR、引用删除和不匹配的发版 tag 均不发布。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
 
-发布任务在 `node-24.10` 验证、测试和编译；`image-builder` 接收编译产物，打包并直接推送镜像，不编译或部署。前后端共用的 `compose.yaml`、Actions 配置项、隔离复验和切换／回退步骤见后端仓库的 [Compose 操作说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/deploy/compose/README.md)。
+发布任务在 `node-24.10` 验证、测试和编译；`image-builder` 接收编译产物，打包并直接推送镜像，不编译或部署。前后端共用的 `infra/release/compose.yaml`、Actions 配置项、隔离复验和切换／回退步骤见后端仓库的 [Compose 操作说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/infra/release/README.md)。

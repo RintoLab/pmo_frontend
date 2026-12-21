@@ -10,10 +10,10 @@ import { setTimeout } from 'node:timers/promises'
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 25_000 })
 const root = new URL('../', import.meta.url)
-const dockerfile = await readFile(new URL('Dockerfile', root), 'utf8')
+const dockerfile = await readFile(new URL('infra/release/Dockerfile', root), 'utf8')
 const image = dockerfile.match(/^FROM (nginx:\S+)$/m)?.[1]
 assert(image, 'Use the same pinned Nginx image as the frontend Dockerfile')
-const template = await readFile(new URL('deploy/nginx/pmo_frontend.conf.template', root), 'utf8')
+const template = await readFile(new URL('infra/release/nginx/pmo_frontend.conf.template', root), 'utf8')
 const dir = await mkdtemp(join(tmpdir(), 'pmo-notification-proxy-'))
 const run = randomUUID()
 const name = `pmo-notification-proxy-${run}`
