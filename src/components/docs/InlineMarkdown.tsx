@@ -1,9 +1,13 @@
 import { Fragment, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { isId } from '@/api/labels'
 import { RintoReference } from '@/components/docs/ReferenceResolution'
 import { INLINE_DIFF_CLASSES } from '@/lib/documentReview'
 import { tokenizeInlineMarkdown } from '@/lib/inlineMarkdownTokens'
 import { cn } from '@/lib/utils'
 import { worksetIdFromUri } from '@/lib/worksetLinks'
+
+export type MarkdownLinks = boolean | 'source' | 'case'
 
 export type InlineHighlight = { start: number; end: number; change?: 'add' | 'del' }
 
@@ -11,7 +15,7 @@ function renderToken(
   token: string,
   key: number,
   renderRintoReferences: boolean,
-  renderLinks: boolean | 'source',
+  renderLinks: MarkdownLinks,
   restoreEscapes: (value: string) => string,
   renderContent: (start: number, end: number) => ReactNode,
 ): ReactNode {
@@ -42,8 +46,14 @@ function renderToken(
       </code>
     )
   }
-  // Diffs must expose destinations, including changes that leave a label identical.
-  if (renderLinks === 'source') {
+  if (renderLinks === 'case') {
+    const link = token.match(/^\[([^\]]+)\]\(rinto:\/\/case\/([^/\s)]+)\)$/)
+    const auto = token.match(/^<rinto:\/\/case\/([^/\s>]+)>$/)
+    const id = link?.[2] ?? auto?.[1]
+    if (isId(id)) return <Link key={key} to={`/cases/${id.toLowerCase()}`}>{link ? restoreEscapes(link[1]) : token}</Link>
+  }
+  // Diffs and Case projections never load a link destination or embed.
+  if (renderLinks === 'source' || renderLinks === 'case') {
     return <Fragment key={key}>{renderContent(0, token.length)}</Fragment>
   }
   if (/^https?:\/\//i.test(token)) {
@@ -116,7 +126,7 @@ export function InlineMarkdown({
   renderRintoReferences?: boolean
   linkifyBareHttp?: boolean
   /** false: labels only; source: retain link syntax and destinations for review. */
-  renderLinks?: boolean | 'source'
+  renderLinks?: MarkdownLinks
   /** UTF-16 offsets in the original Markdown, before unescaping or hiding delimiters. */
   highlights?: readonly InlineHighlight[]
   highlightClassName?: string

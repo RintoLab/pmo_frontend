@@ -2333,6 +2333,7 @@ export default {
   'knowledge.labels.clearFilter': '清除标签筛选：{label}',
   'knowledge.labels.empty': '尚未绑定标签',
   'knowledge.library': '知识库',
+  'case.library': '案例',
   'knowledge.habits': '习惯',
   'knowledge.skills': '技能',
   'knowledge.facts': '事实',

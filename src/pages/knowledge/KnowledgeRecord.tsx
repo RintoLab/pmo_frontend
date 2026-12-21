@@ -1,9 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, Navigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { BookOpen, Check, Folder, GitCompareArrows, History, X } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { confirmRevision, getKnowledge, getRevisionSnapshot, rejectRevision, type FactClassification, type KnowledgeKind, type RevisionSnapshot } from '@/api/knowledge'
+import { confirmRevision, getKnowledge, getRevisionSnapshot, matchesSelection, rejectRevision, type FactClassification, type KnowledgeKind, type RevisionSnapshot } from '@/api/knowledge'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { MarkdownSummary } from '@/components/docs/MarkdownContent'
@@ -18,14 +18,24 @@ import { ResourceExploration } from './ResourceExploration'
 import { RevisionComparison, SnapshotBody, SnapshotVersion } from './RevisionReader'
 import { statusKeys } from './revisionStatus'
 
-const loadRecord = async (kind: KnowledgeKind, id: string, signal: AbortSignal) =>
-  kind === 'fact' ? getKnowledge('fact', id, signal) : getKnowledge('habit', id, signal)
+import { LinkedCases } from './LinkedCases'
+import { safeCaseReturn, useCaseCopy } from '@/pages/cases/casePresentation'
+
+const loadRecord = async (kind: KnowledgeKind, id: string, pin: string | null, signal: AbortSignal) =>
+  kind === 'fact' ? getKnowledge('fact', id, signal, { revisionId: pin }) : getKnowledge('habit', id, signal, { revisionId: pin })
 type RecordData = Awaited<ReturnType<typeof loadRecord>>
 const factStatuses = { current: 'current_confirmed', pending: 'current_pending', historical: 'historical_confirmed', stale: 'superseded', rejected: 'rejected' } as const
 
 export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string }) {
-  const t = useT()
   const [params] = useSearchParams()
+  const key = JSON.stringify([kind, id, params.get('review'), params.get('evidence'), params.get('view')])
+  return <KnowledgeRecordView key={key} kind={kind} id={id} params={params} />
+}
+
+function KnowledgeRecordView({ kind, id, params }: { kind: KnowledgeKind; id: string; params: URLSearchParams }) {
+  const t = useT()
+  const copy = useCaseCopy()
+  const location = useLocation()
   const review = params.get('review')
   const evidence = kind === 'fact' ? params.get('evidence') : null
   const pin = evidence ?? review
@@ -40,8 +50,8 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
   const currentLink = withQuery(recordPath, new URLSearchParams([...recordParams, ['view', 'current']]))
   const historyLink = withQuery(recordPath, new URLSearchParams([...recordParams, ['view', 'history']]))
   const revisionLink = (rid: string) => withQuery(recordPath, new URLSearchParams([...recordParams, ['review', rid]]))
-  const query = useAsync(signal => loadRecord(kind, id, signal), [kind, id])
-  const data = query.data
+  const query = useAsync(signal => loadRecord(kind, id, pin, signal), [kind, id, pin])
+  const data = query.status === 'success' ? query.data : null
   const label = data?.tab === 'fact' ? data.detail.subject : data && habitBreadcrumbName(data.detail)
   const typeLabel = t(kind === 'fact' ? 'knowledge.reader.fact' : 'knowledge.reader.habit')
   const listLabel = t(kind === 'fact' ? 'knowledge.facts' : 'knowledge.habits')
@@ -49,7 +59,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
   const current = data?.detail.current_revision_id ?? null
   const history = pin === null && mode === 'history'
   const redirectToPending = pin === null && !history && (mode !== 'current' || !current) && !data?.detail.archived_at ? pending : null
-  const selected = pin ?? (history || redirectToPending ? null : current)
+  const selected = pin ?? (history || redirectToPending ? null : data?.selected_revision?.revision_id ?? null)
   const allowComparison = review !== null && evidence === null
   const snapshot = useAsync(async signal => {
     if (selected === null) return null
@@ -62,11 +72,14 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
   // Match both the explicit pin and mode before using the snapshot to enable a write.
   const shown = snapshot.status === 'success' && snapshot.data?.revision.revision_id === selected &&
     snapshot.data.compared === allowComparison ? snapshot.data : null
-  const live = shown?.revision
+  const agrees = shown !== null && query.status === 'success' && matchesSelection(data?.selected_revision, shown.revision,
+    allowComparison, shown.base)
+  const live = agrees ? shown?.revision : undefined
+  const reloadBoth = () => Promise.all([query.reload(), snapshot.reload()])
   const archived = Boolean(live?.archived_at || data?.detail.archived_at)
   const livePending = live ? live.pending_revision_id : pending
   const liveCurrent = live ? live.current_revision_id : current
-  const currentChanged = pin === null && !history && live && selected !== liveCurrent
+  const currentChanged = shown && !agrees
   const view = history || (pin !== null && (evidence !== null || (live && !live.reviewable && pin !== liveCurrent))) ? 'history' :
     allowComparison && live?.reviewable ? 'pending' : 'current'
 
@@ -79,7 +92,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
   }, [])
   const busy = decision?.state === 'busy'
   const feedback = decision?.pin === selected ? decision : null
-  const canReview = query.status === 'success' && allowComparison && live?.reviewable && !archived &&
+  const canReview = agrees && allowComparison && live?.reviewable && !archived &&
     (live.base_revision_id === null || shown?.base?.revision_id === live.base_revision_id)
 
   async function decide(action: 'confirm' | 'reject') {
@@ -100,7 +113,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
     // Regardless of response, re-read before offering another decision. Never resubmit
     // against a new candidate (the review URL remains pinned to the original target).
     if (mounted.current) {
-      await Promise.all([snapshot.reload(), query.reload()])
+      await reloadBoth()
       if (mounted.current) setDecision(outcome)
     }
     running.current = false
@@ -120,6 +133,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
       <WorkbenchLocation ancestors={[{ label: listLabel, to: listBack }]} current={label || typeLabel} />
       <WorkbenchPanel>
         <div className="space-y-3 p-2">
+          {safeCaseReturn(location.state, '').startsWith('/cases/') && <Link to={safeCaseReturn(location.state, '/cases')}>{copy('Back to case', '返回案例')}</Link>}
           <nav aria-label={t('knowledge.reader.navigation')} className="flex flex-col gap-0.5">
             {livePending && !archived ? navLink(revisionLink(livePending), view === 'pending', <GitCompareArrows aria-hidden />, t('knowledge.reader.pending')) :
               <button type="button" className="workbench-filter opacity-60" disabled><GitCompareArrows aria-hidden />{t('knowledge.reader.pending')}<span className="ml-auto shrink-0 text-xs">{t('knowledge.reader.noPending')}</span></button>}
@@ -149,17 +163,17 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
         {feedback?.key && <Alert variant={feedback.key === 'knowledge.review.conflict' || feedback.key === 'knowledge.action.unknown' ? 'warning' : 'success'}>{t(feedback.key)}</Alert>}
         {query.status === 'loading' && <KnowledgeLoading />}
         {query.status === 'error' && <KnowledgeError error={query.error} retry={query.reload} back={listBack} />}
-        {query.status === 'success' && redirectToPending && <Navigate replace to={revisionLink(redirectToPending)} />}
+        {query.status === 'success' && redirectToPending && <Navigate replace to={revisionLink(redirectToPending)} state={location.state} />}
         {query.status === 'success' && !redirectToPending && (history ? (
           <ReadingPage><h1>{t('knowledge.reader.history')}</h1><RevisionHistory data={query.data} link={revisionLink} /></ReadingPage>
         ) : selected === null ? (
           <ReadingPage><h1>{t('knowledge.reader.current')}</h1><p>{t('knowledge.reader.noCurrent')}</p></ReadingPage>
         ) : snapshot.status === 'error' ? (
-          <ReadingPage><KnowledgeError error={snapshot.error} retry={snapshot.reload} /><ViewLinks current={currentLink} pending={livePending ? revisionLink(livePending) : undefined} /></ReadingPage>
+          <ReadingPage><KnowledgeError error={snapshot.error} retry={reloadBoth} /><ViewLinks current={currentLink} pending={livePending ? revisionLink(livePending) : undefined} /></ReadingPage>
         ) : !shown ? <KnowledgeLoading /> : currentChanged ? (
           <ReadingPage>
-            <Alert variant="warning">{t('knowledge.reader.currentChanged')}</Alert>
-            <Button size="sm" onClick={() => void Promise.all([query.reload(), snapshot.reload()])}>{t('knowledge.action.reload')}</Button>
+            <Alert variant="warning">{copy('The knowledge reads no longer agree. Reload this revision before reviewing it.', '两次知识读取不一致，请重新读取同一版本后再核对。')}</Alert>
+            <Button size="sm" onClick={() => void reloadBoth()}>{t('knowledge.action.reload')}</Button>
           </ReadingPage>
         ) : allowComparison && shown.revision.reviewable && !archived ? (
           <RevisionComparison key={shown.revision.revision_id} kind={kind} candidate={shown.revision} base={shown.base} />
@@ -177,6 +191,10 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeKind; id: string 
             <ViewLinks current={pin !== null && liveCurrent ? currentLink : undefined} pending={livePending && livePending !== selected && !archived ? revisionLink(livePending) : undefined} />
           </ReadingPage>
         ))}
+        <div className="min-h-0 shrink-0 px-4 pb-3 empty:hidden min-[900px]:max-h-[45%] min-[900px]:overflow-auto sm:px-8">
+          <LinkedCases rows={agrees && !busy && !history && !redirectToPending ? data?.cases : undefined}
+            kind={kind} id={id} blocked={busy} refresh={reloadBoth} />
+        </div>
       </div>
     </>
   )

@@ -6,6 +6,9 @@ import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
 const root = resolve('dist')
+const versions = new Map(["A","B","F","H","J","D","E","A-prime","base","candidate","other","older","archived-habit","another","missing"].map((name, index) => [name, `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`]))
+const vid = name => versions.get(name)
+const versionName = id => [...versions].find(([, v]) => v === id)?.[0] ?? id
 const time = '2026-11-29T06:40:00.000Z'
 const source = { channel: 'mcp', topic_id: 'actual-topic' }
 const label = { property_id: '00000000-0000-7000-8000-000000000010', position: 0, id: '11111111-1111-4111-8111-111111111111', name: 'topic', value: 'verification' }
@@ -15,35 +18,35 @@ const skill = { id: 's1', name: 'Evidence review', artifact_ref: 'sha256:fixture
   approved: false, approved_at: null, approved_by: null, recorded_at: time, recorded_via: source,
   sources: [{ habit_id: 'h1', content_seq: 7, latest_content_seq: 7, fully_covered: true, review_needed: false }] }
 const revision = (id, base = null, state = 'pending') => ({ id, base_revision_id: base, state,
-  subject: `Topic ${id}`, applies_to: '0.8.5', statement: `Statement ${id}`,
-  evidence: `https://example.test/${id}`, proposed_at: time, proposed_via: source,
+  subject: `Topic ${versionName(id)}`, applies_to: '0.8.5', statement: `Statement ${versionName(id)}`,
+  evidence: `https://example.test/${versionName(id)}`, proposed_at: time, proposed_via: source,
   confirmed_at: ['current', 'historical'].includes(state) ? time : null, confirmed_by: null })
 const fact = (id, subject, current, pending) => ({ id, subject, applies_to: '0.8.5', registered_via: source,
   current_revision_id: current?.id ?? null, current, pending, history: [], archived_at: null, archived_by: null })
-const first = fact('first', 'First registration example', null, [revision('F')])
-const parallel = fact('parallel', 'Parallel correction example', revision('A', null, 'current'), [revision('B', 'A')])
+const first = fact('first', 'First registration example', null, [revision(vid('F'))])
+const parallel = fact('parallel', 'Parallel correction example', revision(vid('A'), null, 'current'), [revision(vid('B'), vid('A'))])
 Object.assign(parallel.pending[0], { proposed_at: '2026-11-29T06:40:00.000300Z' })
 parallel.history.push(
-  { ...revision('H', null, 'historical'), proposed_at: '2026-11-29T06:39:00.000000Z' },
-  { ...revision('J', 'A', 'rejected'), proposed_at: '2026-11-29T06:40:00.000100Z' },
+  { ...revision(vid('H'), null, 'historical'), proposed_at: '2026-11-29T06:39:00.000000Z' },
+  { ...revision(vid('J'), vid('A'), 'rejected'), proposed_at: '2026-11-29T06:40:00.000100Z' },
 )
-const latest = revision('A-prime', 'A')
+const latest = revision(vid('A-prime'), vid('A'))
 // These are occurrence snapshots from two deliveries. Open the newer notification first.
-const notice = rev => ({ fact_id: parallel.id, revision_id: rev, current_revision_id: 'A', pending_revision_id: rev })
+const notice = rev => ({ fact_id: parallel.id, revision_id: rev, current_revision_id: vid('A'), pending_revision_id: rev })
 const noticePath = ({ fact_id, revision_id }) => `/facts?${new URLSearchParams({ fact: fact_id, review: revision_id })}`
 const classifications = { current: 'current_confirmed', pending: 'current_pending', historical: 'historical_confirmed', stale: 'superseded', rejected: 'rejected' }
-const archived = { ...fact('archived', 'Archived fact with no current', null, []), archived_at: time, history: [revision('D', null, 'stale')] }
+const archived = { ...fact('archived', 'Archived fact with no current', null, []), archived_at: time, history: [revision(vid('D'), null, 'stale')] }
 const habitVersion = (id, content_seq, state, base = null, extra = {}) => ({
   ...revision(id, base, state), revision_id: id, body: 'Preserve the reasoning behind the decision.',
   content_seq, classification: classifications[state], subject: '', evidence: null, applies_to: null, ...extra,
 })
-const hBase = habitVersion('base', 2, 'current', null, { evidence: 'Original guidance', proposed_at: '2026-11-29T06:40:00.000000Z' })
-const hCandidate = habitVersion('candidate', 4, 'pending', 'base', { evidence: 'Updated guidance', applies_to: 'Desktop only', proposed_at: '2026-11-29T06:40:00.000300Z' })
+const hBase = habitVersion(vid('base'), 2, 'current', null, { evidence: 'Original guidance', proposed_at: '2026-11-29T06:40:00.000000Z' })
+const hCandidate = habitVersion(vid('candidate'), 4, 'pending', vid('base'), { evidence: 'Updated guidance', applies_to: 'Desktop only', proposed_at: '2026-11-29T06:40:00.000300Z' })
 const activeHabit = { ...habit, id: 'h2', archived_at: null, body: hBase.body, reference: 'RECORD-LEVEL-ONLY',
-  current_revision_id: 'base', pending_revision_id: 'candidate', revisions: [hCandidate,
-    habitVersion('other', 3, 'rejected', 'base', { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
-    habitVersion('older', 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
-Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion('archived-habit', 7, 'stale')] })
+  current_revision_id: vid('base'), pending_revision_id: vid('candidate'), revisions: [hCandidate,
+    habitVersion(vid('other'), 3, 'rejected', vid('base'), { proposed_at: '2026-11-29T06:40:00.000100Z' }), hBase,
+    habitVersion(vid('older'), 1, 'historical', null, { proposed_at: '2026-11-29T06:39:00.000000Z' })] }
+Object.assign(habit, { current_revision_id: null, pending_revision_id: null, revisions: [habitVersion(vid('archived-habit'), 7, 'stale')] })
 const secondLabel = { property_id: '00000000-0000-7000-8000-000000000011', position: 0, id: '22222222-2222-4222-8222-222222222222', name: 'area', value: 'review' }
 const unknownLabelId = '33333333-3333-4333-8333-333333333333'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -164,15 +167,25 @@ const server = createServer(async (req, res) => {
         proposed_by: null, reviewed_by: null, reviewed_at: target.confirmed_at, snapshot_backfilled: false })
     }
     if (path === '/api/v1/knowledge-library') {
-      const { tab, id, label_id, label_ids, label_match, confirmed, archived } = Object.fromEntries(url.searchParams)
+      const { tab, id, label_id, label_ids, label_match, confirmed, archived, revision_id } = Object.fromEntries(url.searchParams)
       assert(tab in records)
-      assert([...url.searchParams.keys()].every(key => ['tab', 'id', 'label_id', 'label_ids', 'label_match', 'confirmed', 'archived'].includes(key)))
+      assert([...url.searchParams.keys()].every(key => ['tab', 'id', 'label_id', 'label_ids', 'label_match', 'confirmed', 'archived', 'revision_id'].includes(key)))
       if (id) {
         const detail = tab === 'skill' && id === 'malformed-skill'
           ? { ...skill, id, body: null }
           : records[tab].find(record => record.id === id)
         if (!detail) return send(404, { error: 'not_found' })
-        return send(200, { tab, detail, labels: binding.has(id) ? [label] : [], changes: [] })
+        const shell = { tab, detail, labels: binding.has(id) ? [label] : [], changes: [] }
+        if (tab === 'skill') return send(200, shell)
+        const revisions = tab === 'fact' ? [detail.current, ...detail.pending, ...detail.history] : detail.revisions
+        const selected = revision_id ?? (detail.archived_at ? null : detail.current_revision_id)
+        const row = revisions.find(r => r && r.id === selected)
+        if (revision_id && !row) return send(404, { error: 'not_found' })
+        return send(200, { ...shell, selected_revision: row ? {
+          revision_id: row.id, classification: classifications[row.state], current_revision_id: detail.current_revision_id,
+          pending_revision_id: detail.pending?.[0]?.id ?? detail.pending_revision_id ?? null,
+          base_revision_id: row.base_revision_id, archived_at: detail.archived_at, reviewable: row.state === 'pending',
+        } : null })
       }
       const ids = label_ids?.split(',') ?? (label_id === undefined ? [] : [label_id])
       if ((label_id !== undefined && label_ids !== undefined) ||
@@ -364,7 +377,7 @@ try {
 
   await page.goto(`${origin}/habits?archived=true`)
   await checkText(main(page), habit.body)
-  assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
+  assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Cases', 'Skills'])
   await addLabel(page, label)
   await checkText(main(page), habit.body)
   await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
@@ -408,12 +421,12 @@ try {
   assert.equal(await main(page).getByRole('region', { name: 'Previous version' }).count(), 0)
   await confirm(page, 'fact').click()
   await checkText(main(page), 'This version was confirmed.')
-  assert.deepEqual(posts.at(-1), ['fact', first.id, { revision_id: 'F', expected_current_revision_id: null }])
+  assert.deepEqual(posts.at(-1), ['fact', first.id, { revision_id: vid('F'), expected_current_revision_id: null }])
 
   // Fact's sharded projection and Habit's version list expose the same history rules.
   for (const [kind, path, expected] of [
-    ['fact', '/facts?fact=parallel&view=history', ['B', 'J', 'A', 'H']],
-    ['habit', '/habits/h2?view=history', ['candidate', 'other', 'base', 'older']],
+    ['fact', '/facts?fact=parallel&view=history', [vid('B'), vid('J'), vid('A'), vid('H')]],
+    ['habit', '/habits/h2?view=history', [vid('candidate'), vid('other'), vid('base'), vid('older')]],
   ]) {
     const before = posts.length
     await page.goto(origin + path)
@@ -434,13 +447,13 @@ try {
   }
 
   // The existing evidence permalink remains read-only and does not pick another candidate.
-  await other.goto(`${origin}/facts?fact=parallel&evidence=H`)
+  await other.goto(`${origin}/facts?fact=parallel&evidence=${vid('H')}`)
   await other.locator('details[open]').getByRole('link', { name: 'https://example.test/H' }).waitFor()
   assert.equal(await confirm(other, 'fact').count(), 0)
   assert.equal(await other.getByRole('button', { name: 'Request exploration' }).count(), 0)
 
   await other.goto(`${origin}/facts?fact=parallel`)
-  await other.waitForURL(origin + noticePath(notice('B')))
+  await other.waitForURL(origin + noticePath(notice(vid('B'))))
   await checkText(main(other), 'Statement B')
   assert.equal(await main(other).getByText('Statement A', { exact: true }).isVisible(), false)
   await capture(other, 'fact-review-mobile')
@@ -457,13 +470,13 @@ try {
   await checkText(main(other), 'The approval state changed. This action was not applied. Check the latest status.')
   await checkText(main(other), 'Superseded')
   assert.equal(await confirm(other, 'fact').count(), 0)
-  assert.deepEqual(posts.at(-1), ['fact', parallel.id, { revision_id: 'B', expected_current_revision_id: 'A' }])
+  assert.deepEqual(posts.at(-1), ['fact', parallel.id, { revision_id: vid('B'), expected_current_revision_id: vid('A') }])
   assert.equal(await main(other).evaluate(el => el.scrollWidth), await main(other).evaluate(el => el.clientWidth))
   await capture(other, 'fact-conflict-mobile')
 
   // Opening the late notification itself doesn't post, and never redirects to the new target.
   const beforeLateOpen = posts.length
-  await other.goto(origin + noticePath(notice('B')))
+  await other.goto(origin + noticePath(notice(vid('B'))))
   await checkText(main(other), 'The linked revision is out of date and cannot be reviewed. Check the current review target.')
   await checkText(main(other), 'Statement B')
   assert.equal(posts.length, beforeLateOpen)
@@ -474,14 +487,14 @@ try {
   await other.getByRole('button', { name: 'Reject this revision' }).click()
   await checkText(main(other), 'Rejected')
   assert.deepEqual(posts.at(-1), ['fact', parallel.id, { revision_id: latest.id }, 'reject'])
-  assert.equal(parallel.current_revision_id, 'A')
+  assert.equal(parallel.current_revision_id, vid('A'))
   assert.equal(parallel.pending.length, 0)
-  await other.goto(origin + noticePath(notice('B')))
+  await other.goto(origin + noticePath(notice(vid('B'))))
   await checkText(main(other), 'Superseded')
-  assert.equal(new URL(other.url()).searchParams.get('review'), 'B')
-  await other.goto(origin + noticePath(notice('missing')))
+  assert.equal(new URL(other.url()).searchParams.get('review'), vid('B'))
+  await other.goto(origin + noticePath(notice(vid('missing'))))
   await checkText(main(other), 'HTTP 404 · not_found')
-  assert.equal(new URL(other.url()).searchParams.get('review'), 'missing')
+  assert.equal(new URL(other.url()).searchParams.get('review'), vid('missing'))
   assert.equal(await confirm(other, 'fact').count(), 0)
 
   for (const [tab, suffix] of [[page, 'desktop'], [other, 'mobile']]) {
@@ -491,7 +504,7 @@ try {
   }
 
   // Opening on a historical snapshot and cancelling do not send a request.
-  await page.goto(origin + noticePath(notice('H')))
+  await page.goto(origin + noticePath(notice(vid('H'))))
   await checkText(main(page), 'Previously confirmed')
   const opener = page.getByRole('button', { name: 'Request exploration', exact: true })
   const dialog = page.getByRole('dialog')
@@ -513,7 +526,7 @@ try {
   await guidance.fill('   ')
   assert(await explore.isDisabled())
   await guidance.fill(defaultGuide)
-  parallel.pending = [revision('E', 'A')] // A proposal arrives while the history dialog is open.
+  parallel.pending = [revision(vid('E'), vid('A'))] // A proposal arrives while the history dialog is open.
   const before = JSON.stringify(parallel)
   await capture(page, 'historical-exploration-desktop')
   await explore.dblclick()
@@ -528,7 +541,7 @@ try {
   assert.equal(explorationPosts[1][2].guidance, defaultGuide)
   assert.equal(JSON.stringify(parallel), before)
 
-  await other.goto(origin + noticePath(notice('H')))
+  await other.goto(origin + noticePath(notice(vid('H'))))
   await checkText(main(other), 'Previously confirmed')
   await toggleFor(other).press('Enter')
   const mobileOpener = other.getByRole('button', { name: 'Request exploration', exact: true })
@@ -543,7 +556,7 @@ try {
 
   // Habit base is not the next revision in the history response.
   await page.goto(`${origin}/habits/h2`)
-  await page.waitForURL('**/habits/h2?review=candidate')
+  await page.waitForURL(`**/habits/h2?review=${vid('candidate')}`)
   await checkText(main(page), 'Main text is unchanged')
   await checkText(main(page).getByRole('region', { name: 'Candidate', exact: true }), 'Updated guidance')
   await checkText(main(page).getByRole('region', { name: 'Previous version', exact: true }), 'Original guidance')
@@ -563,7 +576,7 @@ try {
   await panel(page).getByText('Record materials', { exact: true }).click()
   await checkText(panel(page), 'RECORD-LEVEL-ONLY')
 
-  await other.goto(`${origin}/habits/h2?review=candidate`)
+  await other.goto(`${origin}/habits/h2?review=${vid('candidate')}`)
   await checkText(main(other), 'Updated guidance')
   await capture(other, 'habit-review-mobile')
   await toggleFor(other).click()
@@ -574,7 +587,7 @@ try {
   await main(page).getByRole('heading', { name: 'Current content', exact: true }).waitFor()
   await checkText(main(page), hBase.body)
   await capture(page, 'habit-view-desktop')
-  await page.goto(`${origin}/habits/h2?review=other`)
+  await page.goto(`${origin}/habits/h2?review=${vid('other')}`)
   await checkText(main(page), 'Rejected')
   await opener.click()
   await actors.selectOption('enabled-agent')
@@ -583,26 +596,26 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   assert.deepEqual(explorationPosts.at(-1).slice(0, 2), ['habit', activeHabit.id])
   assert.equal(explorationPosts.at(-1)[2].guidance, '  Explore the rejected historical version.  ')
-  assert.equal(activeHabit.pending_revision_id, 'candidate')
+  assert.equal(activeHabit.pending_revision_id, vid('candidate'))
 
-  await page.goto(`${origin}/habits/h2?review=candidate`)
+  await page.goto(`${origin}/habits/h2?review=${vid('candidate')}`)
   await confirm(page, 'habit').click()
   await checkText(main(page), 'HTTP 401 · unauthorized')
-  assert.equal(activeHabit.current_revision_id, 'base')
+  assert.equal(activeHabit.current_revision_id, vid('base'))
   assert.equal(await main(page).getByText('This version was confirmed.', { exact: true }).count(), 0)
   await confirm(page, 'habit').click()
   await checkText(main(page), 'This version was confirmed.')
-  assert.deepEqual(posts.at(-1), ['habit', 'h2', 'candidate', { expected_current_revision_id: 'base' }, 'confirm'])
-  assert.equal(activeHabit.current_revision_id, 'candidate')
-  activeHabit.revisions.unshift(habitVersion('another', 5, 'pending', 'candidate', { body: 'Proposed rewrite' }))
-  activeHabit.pending_revision_id = 'another'
-  await page.goto(`${origin}/habits/h2?review=another`)
+  assert.deepEqual(posts.at(-1), ['habit', 'h2', vid('candidate'), { expected_current_revision_id: vid('base') }, 'confirm'])
+  assert.equal(activeHabit.current_revision_id, vid('candidate'))
+  activeHabit.revisions.unshift(habitVersion(vid('another'), 5, 'pending', vid('candidate'), { body: 'Proposed rewrite' }))
+  activeHabit.pending_revision_id = vid('another')
+  await page.goto(`${origin}/habits/h2?review=${vid('another')}`)
   await page.getByRole('button', { name: 'Reject this revision' }).click()
   await checkText(main(page), 'Rejected')
-  assert.deepEqual(posts.at(-1), ['habit', 'h2', 'another', {}, 'reject'])
-  assert.equal(activeHabit.current_revision_id, 'candidate')
+  assert.deepEqual(posts.at(-1), ['habit', 'h2', vid('another'), {}, 'reject'])
+  assert.equal(activeHabit.current_revision_id, vid('candidate'))
   assert.equal(activeHabit.pending_revision_id, null)
-  assert(requests.includes('GET /api/v1/facts/parallel/revisions/B/approval'))
+  assert(requests.includes(`GET /api/v1/facts/parallel/revisions/${vid('B')}/approval`))
   await page.goto(`${origin}/facts?label_id=invalid`)
   await checkText(main(page), 'HTTP 422 · validation_error')
   await removeLabel(page, 'Unavailable label')
