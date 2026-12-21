@@ -186,7 +186,7 @@ export function AppShell() {
                         {isFullBleed || isWorksetList ? <Outlet /> : (
                           <div className={isPrototype
                             ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-auto'
-                            : cn('min-w-0 px-3 pt-4 sm:px-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
+                            : cn('min-w-0 px-3 pt-4 sm:px-4 has-[.business-reader]:h-full has-[.business-reader]:pb-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
                             <Outlet />
                           </div>
                         )}

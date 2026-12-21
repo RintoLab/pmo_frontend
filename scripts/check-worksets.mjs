@@ -315,10 +315,16 @@ try {
   assert.equal(document.markdown, 'Remote session finding\n\nLocal draft')
 
   // History can be restored through the same guarded direct save.
-  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const historyButton = page.getByRole('button', { name: 'History', exact: true })
+  await historyButton.press('Enter')
+  await page.getByRole('dialog').waitFor()
+  await page.keyboard.press('Escape')
+  await historyButton.and(page.locator(':focus')).waitFor()
+  await historyButton.click()
   await page.getByRole('dialog').getByRole('button', { name: /Version 2/ }).click()
   await page.getByRole('dialog').getByRole('heading', { name: 'First findings' }).waitFor()
   await page.getByRole('button', { name: 'Edit from this version' }).click()
+  await page.getByRole('heading', { name: 'Roadmap', exact: true }).and(page.locator(':focus')).waitFor()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByText('Version 5', { exact: false }).waitFor()
   assert.equal(document.markdown, '# First findings\n\nDo not fix yet.')

@@ -180,7 +180,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     if (!archived) setUpload({ path: pathname, trigger, target, inline })
   }
 
-  return <div className={prototypeId ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'flex flex-col gap-5'}>
+  return <div className={prototypeId ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'flex min-w-0 flex-col gap-5 has-[.business-reader]:h-full'}>
     <WorkbenchLocation ancestors={[
       { label: t('worksets.title'), to: listBack },
       { label: workset.title, to: overviewPath, state: listState },

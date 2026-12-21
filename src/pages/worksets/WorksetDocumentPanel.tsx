@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefCallback } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Field, TextArea, TextInput } from '@/components/ui/field'
 import { useFlash } from '@/components/ui/flashContext'
-import { Modal } from '@/components/ui/modal'
+import { BusinessModal } from '@/components/docs/BusinessModal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
@@ -39,6 +39,12 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
   const [editing, setEditing] = useState(!!recovered || params.get('edit') === 'true')
   const [preview, setPreview] = useState(false)
   const [history, setHistory] = useState(false)
+  const historyTrigger = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const setHeading = useCallback((node: HTMLHeadingElement | null) => {
+    heading.current = node
+    return headingRef?.(node)
+  }, [headingRef])
   const [discarding, setDiscarding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [conflict, setConflict] = useState(false)
@@ -82,11 +88,11 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
   }
 
   const editMode = editing && !archived
-  return <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-5 sm:p-6">
+  return <section className="workset-editor flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-3 sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
-      <div className="min-w-0 flex-1 basis-40"><h1 ref={headingRef} tabIndex={-1} className="wrap-anywhere text-xl font-semibold">{current.title}</h1><p className="mt-1 text-xs text-muted-foreground">{t('worksets.version', { n: current.version })} · {new Date(current.updated_at).toLocaleString(locale)}</p><code className="text-xs wrap-anywhere text-muted-foreground">{current.id}</code></div>
+      <div className="min-w-0 flex-1 basis-40"><h1 ref={setHeading} tabIndex={-1} className="wrap-anywhere text-xl font-semibold">{current.title}</h1><p className="mt-1 text-xs text-muted-foreground">{t('worksets.version', { n: current.version })} · {new Date(current.updated_at).toLocaleString(locale)}</p><code className="text-xs wrap-anywhere text-muted-foreground">{current.id}</code></div>
       <div className="flex flex-wrap gap-2">
-        {!editMode ? <><Button size="sm" onClick={() => setHistory(true)}><History className="size-4" />{t('worksets.history')}</Button><Button size="sm" loading={busy} onClick={() => void refresh()}><RefreshCw className="size-4" />{t('worksets.refresh')}</Button>{!archived ? <Button size="sm" onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button> : null}</> : null}
+        {!editMode ? <><Button ref={historyTrigger} size="sm" onClick={() => setHistory(true)}><History className="size-4" />{t('worksets.history')}</Button><Button size="sm" loading={busy} onClick={() => void refresh()}><RefreshCw className="size-4" />{t('worksets.refresh')}</Button>{!archived ? <Button size="sm" onClick={() => setEditing(true)}><Pencil className="size-4" />{t('common.edit')}</Button> : null}</> : null}
       </div>
     </div>
     {recovered && dirty ? <p role="status" className="text-sm text-muted-foreground">{t('worksets.recoveredDraft')}</p> : null}
@@ -95,34 +101,37 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
       {conflict ? <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-4">
         <p className="text-sm">{t('worksets.conflictHint')}</p>
         <Button className="self-start" loading={busy} onClick={() => void refresh()}>{t('worksets.loadLatest')}</Button>
-        {latest ? <><p className="text-sm font-semibold">{t('worksets.latestVersion', { n: latest.version })} · {latest.title}</p><div className="max-h-72 overflow-auto rounded border border-border bg-card p-3"><MarkdownContent text={latest.markdown} /></div><p className="text-sm text-muted-foreground">{t('worksets.mergeHint')}</p></> : null}
+        {latest ? <><p className="text-sm font-semibold wrap-anywhere">{t('worksets.latestVersion', { n: latest.version })} · {latest.title}</p><div className="max-h-72 overflow-auto rounded border border-border bg-card p-3"><MarkdownContent text={latest.markdown} /></div><p className="text-sm text-muted-foreground">{t('worksets.mergeHint')}</p></> : null}
       </div> : null}
       <div className="flex items-center justify-between"><span className="text-sm font-semibold">Markdown</span><Button size="sm" onClick={() => setPreview(!preview)}>{t(preview ? 'common.edit' : 'worksets.preview')}</Button></div>
       {preview ? <div className="min-h-80 rounded-lg border border-border p-4"><MarkdownContent text={draft.markdown} /></div>
         : <TextArea aria-label={t('worksets.markdown')} className="min-h-[48vh] resize-y font-mono text-sm leading-relaxed" value={draft.markdown} rows={20} disabled={busy} spellCheck={false} onChange={(e) => setDraft({ ...draft, markdown: e.target.value })} />}
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{t('worksets.saveHint')}</p><div className="flex gap-2"><Button disabled={busy} onClick={() => dirty ? setDiscarding(true) : discard()}>{t('common.cancel')}</Button>{conflict ? <Button variant="primary" loading={busy} disabled={!latest || !draft.title.trim()} onClick={() => { if (latest) void save(latest.version) }}>{t('worksets.saveMerged')}</Button> : <Button type="submit" variant="primary" loading={busy} disabled={!draft.title.trim()}><Save className="size-4" />{t('common.save')}</Button>}</div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">{t('worksets.saveHint')}</p><div className="flex min-w-0 flex-wrap gap-2"><Button disabled={busy} onClick={() => dirty ? setDiscarding(true) : discard()}>{t('common.cancel')}</Button>{conflict ? <Button variant="primary" loading={busy} disabled={!latest || !draft.title.trim()} onClick={() => { if (latest) void save(latest.version) }}>{t('worksets.saveMerged')}</Button> : <Button type="submit" variant="primary" loading={busy} disabled={!draft.title.trim()}><Save className="size-4" />{t('common.save')}</Button>}</div></div>
     </form> : current.markdown ? <SketchbookDocument key={`${current.id}:${current.version}`} markdown={current.markdown} /> : <p className="py-12 text-center text-muted-foreground">{t('worksets.emptyDocument')}</p>}
-    {history ? <WorksetHistory worksetId={worksetId} documentId={current.id} archived={archived} onClose={() => setHistory(false)} onRestore={(revision) => {
+    {history ? <WorksetHistory trigger={historyTrigger} heading={heading} worksetId={worksetId} documentId={current.id} archived={archived} onClose={() => setHistory(false)} onRestore={(revision) => {
       setDraft({ title: revision.title, markdown: revision.markdown, base_version: current.version }); setEditing(true); setHistory(false); setPreview(false)
     }} /> : null}
     <ConfirmDialog open={discarding} title={t('worksets.discard')} onCancel={() => setDiscarding(false)} onConfirm={discard}>{t('worksets.discardConfirm')}</ConfirmDialog>
   </section>
 }
 
-function WorksetHistory({ worksetId, documentId, archived, onClose, onRestore }: { worksetId: string; documentId: string; archived: boolean; onClose: () => void; onRestore: (revision: WorksetRevision) => void }) {
+function WorksetHistory({ trigger, heading, worksetId, documentId, archived, onClose, onRestore }: {
+  trigger: RefObject<HTMLButtonElement | null>
+  heading: RefObject<HTMLHeadingElement | null>
+  worksetId: string; documentId: string; archived: boolean; onClose: () => void; onRestore: (revision: WorksetRevision) => void }) {
   const { t, locale } = useI18n()
   const revisions = useAsync(async (signal) => (await listWorksetRevisions(worksetId, documentId, signal)).data, [worksetId, documentId])
   const [selected, setSelected] = useState('')
   const revisionId = selected || revisions.data?.[0]?.id
   const revision = useAsync(async (signal) => revisionId ? (await getWorksetRevision(worksetId, documentId, revisionId, signal)).data : null, [worksetId, documentId, revisionId])
-  return <Modal open title={t('worksets.history')} onClose={onClose} zoomed footer={<><Button onClick={onClose}>{t('common.close')}</Button><Button variant="primary" disabled={archived || !revision.data || revision.status !== 'success'} onClick={() => { if (revision.data) onRestore(revision.data) }}>{t('worksets.editRevision')}</Button></>}>
+  return <BusinessModal trigger={trigger} heading={heading} open title={t('worksets.history')} onClose={onClose} zoomed footer={<><Button onClick={onClose}>{t('common.close')}</Button><Button variant="primary" disabled={archived || !revision.data || revision.status !== 'success'} onClick={() => { if (revision.data) onRestore(revision.data) }}>{t('worksets.editRevision')}</Button></>}>
     {revisions.error ? <Alert variant="error">{revisions.error.summary}<Button onClick={() => void revisions.reload()}>{t('common.retry')}</Button></Alert> : null}
     {revision.error ? <Alert variant="error">{revision.error.summary}<Button onClick={() => void revision.reload()}>{t('common.retry')}</Button></Alert> : null}
-    <div className="grid gap-4 sm:grid-cols-[210px_minmax(0,1fr)]">
+    <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-[210px_minmax(0,1fr)]">
       <nav className="flex max-h-[55vh] flex-col gap-1 overflow-auto" aria-label={t('worksets.history')}>
         {(revisions.data ?? []).map((item) => <button key={item.id} type="button" aria-current={item.id === revisionId ? 'true' : undefined} className={cn('rounded-lg p-3 text-left text-sm', item.id === revisionId ? 'bg-primary-soft text-primary' : 'hover:bg-muted')} onClick={() => setSelected(item.id)}>{t('worksets.version', { n: item.version })}<span className="mt-1 block text-xs text-muted-foreground">{new Date(item.inserted_at).toLocaleString(locale)}</span></button>)}
       </nav>
-      <div className="min-w-0 max-h-[55vh] overflow-auto">{revision.status === 'loading' || revisions.status === 'loading' ? <Spinner /> : revision.data ? <><h3 className="mb-3 font-semibold">{revision.data.title}</h3><MarkdownContent text={revision.data.markdown} /></> : null}</div>
+      <div className="min-w-0 max-h-[55vh] overflow-auto">{revision.status === 'loading' || revisions.status === 'loading' ? <Spinner /> : revision.data ? <><h3 className="mb-3 font-semibold wrap-anywhere">{revision.data.title}</h3><MarkdownContent text={revision.data.markdown} /></> : null}</div>
     </div>
-  </Modal>
+  </BusinessModal>
 }
