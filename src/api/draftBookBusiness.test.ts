@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { createDraftBookDiscussion, createDraftBookItem, draftBookRevisionPath, readBusinessSearch, readDraftBookAttachment, readDraftBookCurrent, readDraftBookExact, saveDraftBookRevision } from './draftBookBusiness'
+import {
+  createDraftBookDiscussion, createDraftBookItem, draftBookNormalization, draftBookRevisionPath,
+  listDraftBookDiscussions, readBusinessSearch, readDraftBookAttachment, readDraftBookCurrent, readDraftBookDiscussion,
+  readDraftBookExact, replyDraftBookDiscussion, saveDraftBookRevision,
+} from './draftBookBusiness'
 
 const target = { bookId: 'book', itemId: 'item' }
 const revision = { source: 'draft_book_item', ...target, revisionId: 'r5', version: 5 } as const
@@ -62,6 +66,28 @@ it('serializes the candidate business discussion body and handles a redacted suc
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ block_id: 'body', selection: { start: 7, end: 14, quote: '甲🙂' }, content: 'example' })
   expect(await saveDraftBookRevision(revision, { base_version: 5, title: 'New' })).toBe('committed')
   expect(await createDraftBookItem('book', { title: 'New', markdown: '' })).toEqual({ kind: 'committed' })
+})
+
+it('decodes the actual root/reply IDs, separate exact quote, and confirmation timestamp', async () => {
+  const reply = { reply_id: 'reply', annotation_id: 'root', revision_id: 'r5', actor_id: 'actor', content: 'reply', inserted_at: stamp }
+  const root = { annotation_id: 'root', revision_id: 'r5', actor_id: 'actor', content: 'root', inserted_at: stamp,
+    block_id: 'body', selection: { start: 7, end: 14 }, selected_text: '甲🙂', confirmed_at: stamp, replies: [reply] }
+  const fetch = stub(data([root]), data(root), data(reply), data([{ ...root, replies: [{ ...reply, revision_id: 'r4' }] }]))
+  expect(await listDraftBookDiscussions(revision, signal())).toMatchObject([{ id: 'root', authorId: 'actor', closed: true,
+    anchor: { kind: 'selection', blockId: 'body', selection: { start: 7, end: 14, quote: '甲🙂' } }, replies: [{ id: 'reply' }] }])
+  expect((await readDraftBookDiscussion(revision, 'root', signal())).id).toBe('root')
+  expect(fetch.mock.calls[1][0]).toMatch(/\/r5\/annotations\/root$/)
+  expect(await replyDraftBookDiscussion(revision, 'root', 'reply')).toBe('reply')
+  await expect(listDraftBookDiscussions(revision, signal())).rejects.toMatchObject({ code: 'invalid_json' })
+})
+
+it('leaves normalization pending for explicit confirmation and distinguishes unchanged from committed', async () => {
+  const rejected = Response.json({ error: 'content_preview_required', details: { markdown: 'normalized' } }, { status: 422 })
+  const fetch = stub(rejected, data({ id: 'item', workset_id: 'book', version: 5, result: 'unchanged' }))
+  const preview = await saveDraftBookRevision(revision, { base_version: 5, markdown: 'input' }).catch(error => draftBookNormalization(error, 'markdown'))
+  expect(preview).toBe('normalized')
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(await saveDraftBookRevision(revision, { base_version: 5, markdown: preview })).toBe('unchanged')
 })
 
 it('fetches a reply attachment only through its exact business position and stops on denial', async () => {

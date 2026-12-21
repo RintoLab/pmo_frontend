@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefCallback, type RefObj
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { draftBookRevisionPath, listDraftBookDiscussions, readDraftBookCurrent, readDraftBookExact } from '@/api/draftBookBusiness'
+import { draftBookRevisionPath, readDraftBookDiscussion, readDraftBookCurrent, readDraftBookExact } from '@/api/draftBookBusiness'
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
 import { readChainProblem } from '@/lib/businessRevision'
 import { DraftBookBusinessPanel } from './DraftBookBusinessPanel'
@@ -39,8 +39,9 @@ function ReadWorksetDocument(props: DocumentPanelProps & { documentId: string; r
     const target = { bookId: worksetId, itemId: documentId }
     if (revisionId === null) return readDraftBookCurrent(target, signal)
     const exact = await readDraftBookExact(target, revisionId, signal)
-    if (rootId !== undefined && (exact.format !== 'dedicated' || !(await listDraftBookDiscussions(exact.revision, signal)).some(row => row.id === rootId))) {
-      throw new ApiError({ status: 404, code: 'not_found', message: t('draftBusiness.rootUnavailable') })
+    if (rootId !== undefined) {
+      if (exact.format !== 'dedicated') throw new ApiError({ status: 404, code: 'not_found', message: t('draftBusiness.rootUnavailable') })
+      await readDraftBookDiscussion(exact.revision, rootId, signal)
     }
     return exact
   }, [worksetId, documentId, revisionId, rootId])

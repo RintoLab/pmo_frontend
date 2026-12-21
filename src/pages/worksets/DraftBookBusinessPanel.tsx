@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefCallback } from 'reac
 import { Link, useSearchParams } from 'react-router-dom'
 import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { draftBookRevisionPath, readDraftBookCurrent, readDraftBookExact, saveDraftBookRevision, type DraftBookRevision } from '@/api/draftBookBusiness'
+import { draftBookNormalization, draftBookRevisionPath, readDraftBookCurrent, readDraftBookExact, saveDraftBookRevision, type DraftBookRevision } from '@/api/draftBookBusiness'
 import { listWorksetRevisions } from '@/api/worksets'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -43,6 +43,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
   const [access, setAccess] = useState<'allowed' | 'lost' | 'committed'>('allowed')
   const [canEdit, setCanEdit] = useState(!archived)
   const [error, setError] = useState('')
+  const [normalized, setNormalized] = useState<string>()
   const mounted = useRef<AbortController | null>(null)
   const lock = useRef(false)
   const historyButton = useRef<HTMLButtonElement>(null)
@@ -69,7 +70,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
 
   function removePrivateData(result: 'lost' | 'committed') {
     chat?.clearDraftLink(draftBookRevisionPath(revision))
-    setEditor(null); setInHistory(false); setError(''); setAccess(result)
+    setEditor(null); setInHistory(false); setNormalized(undefined); setError(''); setAccess(result)
   }
 
   async function withRead(action: (activity: AbortController) => Promise<void>) {
@@ -112,6 +113,8 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
       try { result = await saveDraftBookRevision(current.base.revision, input) }
       catch (error) {
         if (signal.aborted) return
+        const preview = draftBookNormalization(error, 'markdown')
+        if (preview !== undefined) { setNormalized(preview); return }
         const problem = writeProblem(error)
         if (problem === 'conflict') setEditor(markDraftConflict(current))
         if (problem === 'unknown') setEditor(markDraftUnknown(current))
@@ -126,13 +129,14 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
       if (signal.aborted) return
       setEditor(null); clearEditParam()
       if (result === 'committed') { removePrivateData('committed'); return }
+      if (result === 'unchanged' && sameRevision(current.base.revision, snapshot.revision)) return
       // A directory refresh failure cannot turn an accepted write into a retryable error.
       await onReload()
       await onSaved().catch(() => undefined)
     })
   }
 
-  function cancelEditor() { setEditor(null); setDiscard(false); setError(''); clearEditParam() }
+  function cancelEditor() { setEditor(null); setDiscard(false); setNormalized(undefined); setError(''); clearEditParam() }
 
   if (access !== 'allowed') return <Alert>{t(access === 'committed' ? 'draftBusiness.committed' : 'draftBusiness.accessLost')}</Alert>
   const diff = editor?.stage === 'conflict' && editor.latest ? {
@@ -178,6 +182,10 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     </>}
     {inHistory && <DraftBookHistory current={revision} heading={heading} trigger={historyButton} busy={pending}
       onClose={() => { if (!pending) setInHistory(false) }} onCopy={canEdit ? copyFrom : undefined} />}
+    {normalized !== undefined && editor && <ConfirmDialog open danger={false} title={t('draftBusiness.normalization')} confirmLabel={t('draftBusiness.useNormalized')}
+      onCancel={() => setNormalized(undefined)} onConfirm={() => {
+        setEditor(editDraft(editor, { ...editor.input, markdown: normalized })); setNormalized(undefined)
+      }}><span className="block max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">{normalized}</span></ConfirmDialog>}
     {discard && <ConfirmDialog open title={t('worksets.discard')} onCancel={() => setDiscard(false)} onConfirm={cancelEditor}>{t('worksets.discardConfirm')}</ConfirmDialog>}
   </>
 }

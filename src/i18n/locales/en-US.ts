@@ -288,6 +288,8 @@ const dict: Record<MessageKey, string> = {
   'draftBusiness.current': 'Back to current version',
   'draftBusiness.originAndBase': 'Copied from v{n} · saving against v{base}',
   'draftBusiness.confirmBase': 'Confirm latest as save base',
+  'draftBusiness.normalization': 'Review normalized Markdown',
+  'draftBusiness.useNormalized': 'Use this text without submitting',
   'draftBusiness.compare': 'Compare with',
   'draftBusiness.noComparison': 'View one version',
   'draftBusiness.openRevision': 'Open this exact version',

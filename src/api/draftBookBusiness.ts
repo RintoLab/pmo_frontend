@@ -11,7 +11,7 @@ export type DraftBookRevision = DraftSnapshot & {
   readonly format: 'legacy' | 'dedicated'
   readonly blocks: readonly DraftBookBlock[]
   readonly insertedAt: string
-  readonly author: string | null
+  readonly creatorId: string | null
 }
 export type CurrentDraftBookRevision = DraftBookRevision | {
   readonly format: 'legacy'
@@ -55,7 +55,15 @@ function role(value: unknown): DraftBookBlock['role'] { return value === 'title'
 function identity(target: DraftBookTarget, rev: unknown, version: unknown): RevisionIdentity {
   return { source: 'draft_book_item', bookId: target.bookId, itemId: target.itemId, revisionId: identifier(rev), version: integer(version, 1) }
 }
-function author(value: unknown) { return value == null ? null : typeof value === 'string' ? value : string(object(value).name) }
+function optionalId(value: unknown) { return value == null ? null : identifier(value) }
+
+export function draftBookNormalization(error: unknown, field: 'markdown' | 'content'): string | undefined {
+  if (!(error instanceof ApiError) || error.status !== 422 || error.code !== 'content_preview_required') return
+  const details = error.details
+  if (!details || typeof details !== 'object' || !(field in details)) return
+  const preview = (details as Record<string, unknown>)[field]
+  return typeof preview === 'string' ? preview : undefined
+}
 function cancelled(signal: AbortSignal) { signal.throwIfAborted() }
 async function read(path: string, signal: AbortSignal) {
   const result = await apiRequest<{ data: unknown }>(path, { signal, cache: 'no-store' })
@@ -66,7 +74,7 @@ async function read(path: string, signal: AbortSignal) {
 function fullRevision(revision: RevisionIdentity, kind: 'legacy' | 'dedicated', fields: Record<string, unknown>, blocks: readonly DraftBookBlock[]): DraftBookRevision {
   if (kind === 'dedicated' && (blocks[0]?.role !== 'title' || blocks.slice(1).some(b => b.role !== 'body') || new Set(blocks.map(b => b.id)).size !== blocks.length)) return invalid()
   return {
-    revision, format: kind, blocks: kind === 'dedicated' ? blocks : [], author: author(fields.author), insertedAt: string(fields.inserted_at),
+    revision, format: kind, blocks: kind === 'dedicated' ? blocks : [], creatorId: optionalId(fields.creator_id), insertedAt: string(fields.inserted_at),
     content: kind === 'legacy' && 'markdown' in fields
       ? { title: string(fields.title), markdown: string(fields.markdown) }
       : { title: blocks[0]?.role === 'title' ? blocks[0].content : '', markdown: blocks.filter(b => b.role === 'body').map(b => b.content).join('') },
@@ -139,33 +147,39 @@ export async function readDraftBookExact(target: DraftBookTarget, revisionId: st
   return fullRevision(identity(target, packet.id, packet.version), kind, packet, blocks)
 }
 
-function decodeAnchor(value: unknown): DiscussionAnchor {
-  if (value == null) return { kind: 'revision' }
-  const anchor = object(value)
-  if (anchor.block_id == null && anchor.selection == null) return { kind: 'revision' }
-  const blockId = identifier(anchor.block_id)
-  if (anchor.selection == null) return { kind: 'block', blockId }
-  const selected = object(anchor.selection)
-  const start = integer(selected.start), end = integer(selected.end, start + 1), quote = string(selected.quote)
+function decodeAnchor(item: Record<string, unknown>): DiscussionAnchor {
+  if (item.block_id === null && item.selection === null) return { kind: 'revision' }
+  const blockId = identifier(item.block_id)
+  if (item.selection === null) return { kind: 'block', blockId }
+  const selected = object(item.selection)
+  const start = integer(selected.start), end = integer(selected.end, start + 1), quote = string(item.selected_text)
   if (new TextEncoder().encode(quote).length !== end - start) return invalid()
   return { kind: 'selection', blockId, selection: { start, end, quote } }
 }
 
+function decodeDiscussion(value: unknown, rev: RevisionIdentity): VisibleDiscussion {
+  const item = object(value)
+  if (item.revision_id !== rev.revisionId || (item.document_id !== undefined && item.document_id !== rev.itemId)) return invalid()
+  const rootId = identifier(item.annotation_id)
+  return {
+    id: rootId, anchor: decodeAnchor(item), text: string(item.content),
+    author: null, authorId: optionalId(item.actor_id), createdAt: string(item.inserted_at),
+    closed: item.confirmed_at === null ? false : Boolean(string(item.confirmed_at)),
+    replies: list(item.replies).map(value => {
+      const reply = object(value)
+      if (reply.annotation_id !== rootId || reply.revision_id !== rev.revisionId) return invalid()
+      return { id: identifier(reply.reply_id), text: string(reply.content), author: null, authorId: optionalId(reply.actor_id), createdAt: string(reply.inserted_at) }
+    }),
+  }
+}
+
 export async function listDraftBookDiscussions(rev: RevisionIdentity, signal: AbortSignal): Promise<VisibleDiscussion[]> {
-  return list(await read(discussionPath(rev), signal)).map(value => {
-    const item = object(value)
-    if (item.revision_id !== rev.revisionId || (item.document_id !== undefined && item.document_id !== rev.itemId) || typeof item.closed !== 'boolean') return invalid()
-    const rootId = identifier(item.id)
-    return {
-      id: rootId, anchor: decodeAnchor(item.anchor), text: string(item.content),
-      author: author(item.author), createdAt: string(item.inserted_at), closed: item.closed,
-      replies: list(item.replies).map(value => {
-        const reply = object(value)
-        if (reply.annotation_id !== undefined && reply.annotation_id !== rootId) return invalid()
-        return { id: identifier(reply.id), text: string(reply.content), author: author(reply.author), createdAt: string(reply.inserted_at) }
-      }),
-    }
-  })
+  return list(await read(discussionPath(rev), signal)).map(value => decodeDiscussion(value, rev))
+}
+
+export async function readDraftBookDiscussion(rev: RevisionIdentity, rootId: string, signal: AbortSignal) {
+  const item = decodeDiscussion(await read(rootPath(rev, rootId), signal), rev)
+  return item.id === rootId ? item : invalid()
 }
 
 async function write(path: string, method: 'POST' | 'PATCH', body: unknown) {
@@ -179,13 +193,13 @@ export async function createDraftBookDiscussion(rev: RevisionIdentity, anchor: D
   const data = await write(discussionPath(rev), 'POST', { ...targetFields(anchor), content })
   if (data.result === 'committed') return { kind: 'committed' }
   if (data.revision_id !== rev.revisionId || (data.document_id !== undefined && data.document_id !== rev.itemId)) return invalid()
-  return { kind: 'created', annotationId: identifier(data.id) }
+  return { kind: 'created', annotationId: identifier(data.annotation_id) }
 }
 export async function replyDraftBookDiscussion(rev: RevisionIdentity, rootId: string, content: string) {
   const data = await write(`${rootPath(rev, rootId)}/replies`, 'POST', { content })
   if (data.result === 'committed') return 'committed'
-  if (data.annotation_id !== undefined && data.annotation_id !== rootId) return invalid()
-  return identifier(data.id)
+  if (data.annotation_id !== rootId || data.revision_id !== rev.revisionId) return invalid()
+  return identifier(data.reply_id)
 }
 export async function setDraftBookDiscussionClosed(rev: RevisionIdentity, rootId: string, closed: boolean) {
   const data = (await apiRequest<{ data: unknown } | undefined>(`${rootPath(rev, rootId)}/confirm`, { method: closed ? 'POST' : 'DELETE' }))?.data
@@ -202,7 +216,7 @@ export async function saveDraftBookRevision(rev: RevisionIdentity, input: Partia
   if (data.result === 'committed') return 'committed'
   if (data.id !== rev.itemId || (data.workset_id !== undefined && data.workset_id !== rev.bookId)) return invalid()
   integer(data.version, 1)
-  return 'updated'
+  return data.result === 'unchanged' ? 'unchanged' : 'updated'
 }
 export function readDraftBookAttachment(rev: RevisionIdentity, attachmentId: string, signal: AbortSignal, location?: { rootId: string; replyId?: string }) {
   const path = location ? rootPath(rev, location.rootId) + (location.replyId ? `/replies/${identifier(location.replyId)}` : '') : historyPath(rev, rev.revisionId)

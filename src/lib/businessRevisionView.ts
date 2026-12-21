@@ -6,9 +6,10 @@ export type VisibleDiscussion = Readonly<{
   anchor: DiscussionAnchor
   text: string
   author: string | null
+  authorId?: string | null
   createdAt: string
   closed: boolean
-  replies: readonly { id: string; text: string; author: string | null; createdAt: string }[]
+  replies: readonly { id: string; text: string; author: string | null; authorId?: string | null; createdAt: string }[]
 }>
 
 /** `count` is derived by the view from `ready` only, not from a denied or pending list. */

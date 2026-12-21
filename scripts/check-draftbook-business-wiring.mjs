@@ -60,10 +60,11 @@ try {
       const n = Number(exact[1]); return reply({ ...versionRow(n), content_source: 'dedicated', blocks: [block(0, titleOf(n)), block(1, body)] })
     }
     if (pathname.endsWith('/annotations') && method === 'POST') {
-      notes.push({ id: 'root', revision_id: 'r5', inserted_at: stamp, author: 'Fixture author', closed: false,
-        content: request.postDataJSON().content, anchor: { block_id: 'article', selection: { start: 7, end: 14, quote: '甲🙂' } }, replies: [] })
+      notes.push({ annotation_id: 'root', revision_id: 'r5', inserted_at: stamp, actor_id: 'fixture-author', confirmed_at: null,
+        content: request.postDataJSON().content, block_id: 'article', selection: { start: 7, end: 14 }, selected_text: '甲🙂', replies: [] })
       return reply(notes.at(-1), 201)
     }
+    if (pathname.endsWith('/annotations/root')) return denyList ? fail(403, 'forbidden') : reply(notes[0])
     if (pathname.endsWith('/annotations')) return denyList ? fail(403, 'forbidden') : reply(pathname.includes('/r5/') ? notes : [])
     if (pathname === '/api/v1/business-search') {
       assert.equal(searchParams.get('sources'), 'draft_book_item')
