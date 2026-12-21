@@ -3,7 +3,8 @@
 // DRAFT_BOOK_QA_MCP_FILE points to the isolated seed's JSON {exact,directory}.
 // No actor grants are mutated by this script and no requests are sent to production.
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile, access } from 'node:fs/promises'
+import { setTimeout as wait } from 'node:timers/promises'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -11,7 +12,9 @@ import { chromium } from 'playwright-core'
 import { createServer } from 'vite'
 import { sandboxRpc } from './sandbox-mcp.mjs'
 
-const { DRAFT_BOOK_QA_ORIGIN: backend, DRAFT_BOOK_QA_ISOLATED: isolated, DRAFT_BOOK_QA_MCP_FILE: mcpFile } = process.env
+const { DRAFT_BOOK_QA_ORIGIN: backend, DRAFT_BOOK_QA_ISOLATED: isolated, DRAFT_BOOK_QA_MCP_FILE: mcpFile,
+  DRAFT_BOOK_QA_REVOKE_FLAG: revokeFlag, DRAFT_BOOK_QA_EXPECTED_BACKEND: backendSha } = process.env
+const priorBackend = backendSha === '43c1dd83ba36425dbdbcc59bea0a85be03e8e30d'
 assert.match(backend ?? '', /^http:\/\/127\.0\.0\.1:\d+$/)
 assert.equal(isolated, 'yes', 'Requires a fresh disposable test database')
 const tokens = JSON.parse(await readFile(mcpFile, 'utf8'))
@@ -40,19 +43,21 @@ function payload(call) {
   assert.ok(call.result && !call.result.isError, `MCP ${call.error?.code ?? call.status}: expected success`)
   return call.result.structuredContent ?? JSON.parse(call.result.content.find(item => item.type === 'text').text)
 }
-let browser
+let browser, releaseLate
+const bounded = (promise, message) => Promise.race([promise, wait(12000, undefined, { ref: false }).then(() => { throw new Error(message) })])
 try {
   const title = '期限 QA primary manuscript'
   const book = (await http('/worksets', 'POST', { title: 'Isolated DraftBook QA' })).data
   const path = `/worksets/${book.id}/documents`
   const draft = (await http(path, 'POST', { title, markdown: '甲🙂甲🙂\r\n\r\n# Long body\r\n\r\n' + '尾'.repeat(26000) + 'END_OF_SYNTHETIC_BODY' })).data
-  await http(path, 'POST', { title: '期限 QA second manuscript', markdown: 'Independent result' })
+  const second = (await http(path, 'POST', { title: '期限 QA second manuscript', markdown: 'Independent result' })).data
   const currentPath = `${path}/${draft.id}`
   const exactPath = `${currentPath}/revisions/${draft.revision_id}`
   assert.equal(draft.content_source, 'dedicated')
   const first = (await http(currentPath + '?page=content')).data
   assert.ok(first.next_cursor, 'The synthetic manuscript must span at least two actual pages')
   assert.equal(first.revision_id, draft.revision_id)
+  if (!priorBackend) assert.equal(first.creator_id, draft.creator_id, 'The repaired current page carries its author')
   assert.ok(first.fragments.every(f => f.block_id && Buffer.byteLength(f.text) === f.end_byte - f.start_byte))
 
   const [catalog, credentials] = await Promise.all([http('/mcp-tokens/catalog'), http('/mcp-tokens')])
@@ -87,6 +92,8 @@ try {
   await page.route('**/config.json', route => route.fulfill({ json: { apiToken: webBearer, resourceLinkAllowedHosts: [] } }))
   await page.goto(new URL(currentPath, origin).href)
   await page.getByRole('heading', { name: title, exact: true }).waitFor()
+  if (!priorBackend) await page.locator('.business-reader header').getByText('Synthetic QA owner', { exact: true }).waitFor()
+  else console.log('Baseline backend has no current-page creator_id; current-author check deferred to the repaired backend.')
   const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
   const sidebar = page.getByRole('complementary', { name: 'Annotations sidebar' })
   async function post(expectStatus, suffix) {
@@ -111,11 +118,15 @@ try {
   assert.deepEqual(fromWeb.selection, { start: 7, end: 14 })
   const list = payload(await rpc(tokens.exact, 'draft_book-list_annotations', target))
   assert.equal(list.annotations[0].annotation_id, fromWeb.annotation_id)
+  await page.setViewportSize({ width: 390, height: 844 })
   await button('Reply').click()
   await input.fill('Browser reply')
+  const narrowReply = await input.boundingBox()
+  assert.ok(narrowReply && narrowReply.x >= 0 && narrowReply.x + narrowReply.width <= 390, 'Real narrow reply stays within viewport')
   await post(201, '/replies')
   await sidebar.locator('p').getByText('Browser reply', { exact: true }).waitFor()
   assert.equal((await http(`${exactPath}/annotations/${fromWeb.annotation_id}`)).data.replies[0].content, 'Browser reply')
+  await page.setViewportSize({ width: 1366, height: 820 })
 
   await button('Annotate version').click()
   await input.fill(`[Book](https://pmo.example.test:8443/draft-books/${book.id})`)
@@ -168,9 +179,49 @@ try {
   }
   await button('Cancel', issue).click()
   await issue.waitFor({ state: 'hidden' })
+
+  const secondPath = `${path}/${second.id}`
+  const documentLink = name => page.getByRole('navigation', { name: 'Draft book contents' }).getByRole('link', { name, exact: true })
+  await page.goto(new URL(secondPath, origin).href)
+  await page.getByRole('heading', { name: second.title, exact: true }).waitFor()
+  const delayed = Promise.withResolvers()
+  const delivered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  releaseLate = release.resolve
+  await page.route(url => url.pathname === `/api/v1${currentPath}` && url.searchParams.get('page') === 'content', async route => {
+    const oldPage = await route.fetch()
+    delayed.resolve()
+    await release.promise
+    await route.fulfill({ response: oldPage }).catch(() => undefined)
+    delivered.resolve()
+  }, { times: 1 })
+  await documentLink(updated.title).click()
+  await bounded(delayed.promise, 'The initial A request did not reach the actual backend')
+  await documentLink(second.title).click()
+  await page.getByRole('heading', { name: second.title, exact: true }).waitFor()
+  const next = (await http(currentPath, 'PATCH', { base_version: updated.version, title: '期限 QA newest before return' })).data
+  await documentLink(updated.title).click()
+  await page.getByRole('heading', { name: next.title, exact: true }).waitFor()
+  release.resolve()
+  await bounded(delivered.promise, 'The old A response did not finish')
+  assert.equal(await page.getByRole('heading', { name: updated.title, exact: true }).count(), 0, 'Late A response must not restore the initial A snapshot')
+
+  assert.ok(revokeFlag, 'The isolated launcher must provision an ActorToken rotation flag')
+  await writeFile(revokeFlag, 'rotate isolated ActorToken')
+  let rotated = false
+  for (let attempt = 0; attempt < 40 && !rotated; attempt++) {
+    rotated = await access(`${revokeFlag}.ready`).then(() => true, () => false)
+    if (!rotated) await wait(100)
+  }
+  assert.ok(rotated, 'Test backend should rotate its ActorToken')
+  await button('Markdown source').click()
+  await page.getByText('You no longer have access to this version.', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('heading', { name: next.title, exact: true }).count(), 0)
+  assert.equal(await page.getByRole('navigation', { name: 'Draft book contents' }).count(), 0)
   assert.deepEqual(errors, [])
-  console.log('Paired Chromium: actual long manuscript, selected UTF-8 discussion, reply, normalization confirmation, independent diff, exact search navigation and read-only r8.4 picker.')
+  console.log('Paired Chromium: actual long manuscript, selected UTF-8 discussion, narrow reply, normalization confirmation, independent diff, exact search navigation, read-only r8.4 picker, delayed A→B→A and directory/body clearing after actual credential rotation.')
 } finally {
+  releaseLate?.()
   await browser?.close()
   await frontend.close()
 }

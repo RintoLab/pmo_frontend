@@ -28,4 +28,17 @@ fixture = %{exact: issue.(keys.(~w(get_revision list_annotations))), directory: 
 {:ok, {{127, 0, 0, 1}, api_port}} = Endpoint.server_info(:http)
 File.write!(System.fetch_env!("QA_MCP_FILE"), Jason.encode!(fixture))
 File.write!(System.fetch_env!("QA_API_PORT_FILE"), Integer.to_string(api_port))
+
+# Rotate only this test endpoint's ActorToken when the paired browser is ready.
+# A private scratch file is the trigger, never a new public HTTP route.
+flag = System.fetch_env!("QA_REVOKE_FLAG")
+Enum.reduce_while(Stream.interval(50), nil, fn _, _ ->
+  if File.exists?(flag) do
+    Application.put_env(:rinto_pmo, Actors, token: Base.url_encode64(:crypto.strong_rand_bytes(32)))
+    File.write!(flag <> ".ready", "rotated")
+    {:halt, :ok}
+  else
+    {:cont, nil}
+  end
+end)
 Process.sleep(:infinity)

@@ -30,7 +30,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 820 }, locale: 'en-US' })
   page.setDefaultTimeout(9000)
   const errors = []
+  const loadingErrors = []
   page.on('pageerror', error => errors.push(error.message))
+  page.on('requestfailed', request => loadingErrors.push(`${new URL(request.url()).pathname}: ${request.failure()?.errorText}`))
+  page.on('console', message => { if (message.type() === 'error') loadingErrors.push(message.text()) })
   await page.routeWebSocket('**/socket/**', () => {})
   await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [] } }))
   await page.route('**/api/v1/**', async route => {
@@ -79,7 +82,7 @@ try {
   const button = (name, context = page) => context.getByRole('button', { name, exact: true })
   await go('/worksets/book/documents/item')
   await page.getByRole('heading', { name: titleOf(5), exact: true }).waitFor().catch(async error => {
-    throw new Error(`Expected the fixture manuscript: ${await page.locator('body').innerText()} | ${errors.join('; ')}`, { cause: error })
+    throw new Error(`Expected the fixture manuscript: ${await page.locator('body').innerText()} | ${[...errors, ...loadingErrors].slice(-12).join('; ')}`, { cause: error })
   })
   assert.equal(await page.getByText('Discard old fragment', { exact: true }).count(), 0)
   await page.getByText('甲🙂甲🙂', { exact: true }).waitFor()
