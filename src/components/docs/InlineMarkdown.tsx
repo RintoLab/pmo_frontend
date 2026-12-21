@@ -11,6 +11,21 @@ export type MarkdownLinks = boolean | 'source' | 'case'
 
 export type InlineHighlight = { start: number; end: number; change?: 'add' | 'del' }
 
+// Chromium can spend tens of seconds wrapping a single multi-MiB text run.
+// Bound the work per layout box without changing the text or Markdown tokens.
+function caseTextBoxes(text: string): ReactNode {
+  if (text.length <= 32_768 || typeof Intl.Segmenter !== 'function') return text
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)
+  const boxes: ReactNode[] = []
+  for (let start = 0; start < text.length;) {
+    const boundary = graphemes.containing(start + 4096)
+    const end = !boundary ? text.length : boundary.index > start ? boundary.index : boundary.index + boundary.segment.length
+    boxes.push(<span className="block" key={start}>{text.slice(start, end)}</span>)
+    start = end
+  }
+  return boxes
+}
+
 function renderToken(
   token: string,
   key: number,
@@ -143,7 +158,10 @@ export function InlineMarkdown({
     const renderContent = (from: number, to: number): ReactNode => {
       const start = partStart + from
       const end = partStart + to
-      if (highlights.length === 0) return restore(maskedText.slice(start, end))
+      if (highlights.length === 0) {
+        const value = restore(maskedText.slice(start, end))
+        return renderLinks === 'case' ? caseTextBoxes(value) : value
+      }
 
       // A formatting-only edit still needs a visible mark on its formatted contents.
       const syntax = overlap(sourceOffsets[start], sourceOffsets[end]) ? undefined : (

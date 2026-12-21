@@ -59,7 +59,10 @@ function KnowledgeRecordView({ kind, id, params }: { kind: KnowledgeKind; id: st
   const current = data?.detail.current_revision_id ?? null
   const history = pin === null && mode === 'history'
   const redirectToPending = pin === null && !history && (mode !== 'current' || !current) && !data?.detail.archived_at ? pending : null
-  const selected = pin ?? (history || redirectToPending ? null : data?.selected_revision?.revision_id ?? null)
+  // Archived records have no default Case selection. Their former confirmed
+  // revision can still be read from the authorized, immutable revision entry.
+  const archivedHead = pin === null && !history && data?.selected_revision === null && data.detail.archived_at ? current : null
+  const selected = pin ?? (history || redirectToPending ? null : data?.selected_revision?.revision_id ?? archivedHead)
   const allowComparison = review !== null && evidence === null
   const snapshot = useAsync(async signal => {
     if (selected === null) return null
@@ -79,7 +82,10 @@ function KnowledgeRecordView({ kind, id, params }: { kind: KnowledgeKind; id: st
   const archived = Boolean(live?.archived_at || data?.detail.archived_at)
   const livePending = live ? live.pending_revision_id : pending
   const liveCurrent = live ? live.current_revision_id : current
-  const currentChanged = shown && !agrees
+  const archivedSnapshot = archivedHead !== null && shown?.revision.current_revision_id === archivedHead &&
+    shown.revision.archived_at === data?.detail.archived_at && shown.revision.classification === 'current_confirmed' &&
+    !shown.revision.reviewable
+  const currentChanged = shown && !agrees && !archivedSnapshot
   const view = history || (pin !== null && (evidence !== null || (live && !live.reviewable && pin !== liveCurrent))) ? 'history' :
     allowComparison && live?.reviewable ? 'pending' : 'current'
 
@@ -183,7 +189,7 @@ function KnowledgeRecordView({ kind, id, params }: { kind: KnowledgeKind; id: st
             {pin === null && <h1 className="sr-only">{t('knowledge.reader.current')}</h1>}
             <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>{t(archived ? 'knowledge.archived' : statusKeys[shown.revision.classification])}</span><SnapshotVersion revision={shown.revision} />
-              {pin !== null && <span>{t('knowledge.reader.readOnly')}</span>}
+              {(pin !== null || archived) && <span>{t('knowledge.reader.readOnly')}</span>}
             </p>
             {pin !== null && shown.revision.classification === 'superseded' && !archived && feedback?.key !== 'knowledge.review.conflict' &&
               <Alert variant="warning">{t('knowledge.review.staleNotice')}</Alert>}

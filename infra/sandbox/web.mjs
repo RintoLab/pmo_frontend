@@ -42,6 +42,9 @@ const types = new Map(Object.entries({
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.wasm': 'application/wasm',
 }))
 const pages = /^\/(?:r|requirements|demo|documents|habits|skills|worksets|draft-books|reviews|facts|planning|calendar|conversations|sessions|notifications|settings)(?:\/|$)/
+const uuid = '[\\da-f]{8}-(?:[\\da-f]{4}-){3}[\\da-f]{12}'
+const casePage = new RegExp(`^/cases(?:/${uuid})?/?$`, 'i')
+const caseMark = new RegExp(`^/api/v1/cases/${uuid}/pending-delete$`, 'i')
 
 // Only regular files from the read-only build, never a filesystem path from HTTP.
 async function assets(dist) {
@@ -87,7 +90,7 @@ function staticFile(req, res, path, files) {
   if (!['GET', 'HEAD'].includes(req.method)) return finish(res, 405)
   const navigation = req.headers.accept?.includes('text/html') &&
     (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate')
-  const file = files.get(path) ?? (path === '/' || (navigation && pages.test(path)) ? files.get('/index.html') : null)
+  const file = files.get(path) ?? (path === '/' || (navigation && (pages.test(path) || casePage.test(path))) ? files.get('/index.html') : null)
   if (!file) return finish(res, 404)
   res.setHeader('Content-Type', file.mime)
   if (req.method === 'HEAD') return res.end()
@@ -141,9 +144,11 @@ function select(headers, names) {
 
 const responseHeaders = ['content-type', 'content-length', 'content-disposition', 'content-range', 'etag', 'retry-after', 'last-modified']
 
-function proxy(req, res, upstream, storage) {
-  const headers = select(req.headers, storage ? ['content-type', 'content-length', 'if-none-match'] :
-    ['accept', 'authorization', 'content-type', 'content-length', 'if-match', 'if-none-match', 'origin'])
+function proxy(req, res, upstream, storage, allowIdempotencyKey = false) {
+  const names = storage ? ['content-type', 'content-length', 'if-none-match'] :
+    ['accept', 'authorization', 'content-type', 'content-length', 'if-match', 'if-none-match', 'origin']
+  if (allowIdempotencyKey) names.push('idempotency-key')
+  const headers = select(req.headers, names)
   headers.host = storage ? req.headers.host : upstream.host
   const out = request({ ...upstream, agent: false, method: req.method, path: req.url, headers })
   const fail = code => {
@@ -216,7 +221,7 @@ function socketRoute(req, client, head, settings) {
 
 function admitted(req, settings) {
   return settings.peers.has(address(req.socket.remoteAddress)) &&
-    ['host', 'origin', 'authorization', 'content-type', 'if-none-match', 'sec-websocket-key'].every(h =>
+    ['host', 'origin', 'authorization', 'content-type', 'if-none-match', 'sec-websocket-key', 'idempotency-key'].every(h =>
       (req.headersDistinct[h]?.length ?? 0) <= 1)
 }
 
@@ -260,7 +265,9 @@ export async function createEntry(env, frontend, dist, resolve = target, timeout
       }
       if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return finish(res, 405)
       if (req.method !== 'GET' && source !== web) return finish(res, 403)
-      return proxy(req, res, settings.api, false)
+      // Only mark/unmark accept this header. The API validates the UUID and owns all replay rules.
+      const mark = (req.method === 'PUT' || req.method === 'DELETE') && caseMark.test(path)
+      return proxy(req, res, settings.api, false, mark)
     }
     staticFile(req, res, path, files)
   })

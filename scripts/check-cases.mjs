@@ -1,8 +1,9 @@
 // pnpm build && node scripts/check-cases.mjs
 // Browser-level contract fixture only. No API beyond this disposable loopback server.
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { createServer, request } from 'node:http'
+import { pipeline } from 'node:stream'
+import { createEntry } from '../infra/sandbox/web.mjs'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
@@ -14,7 +15,15 @@ const same = [{ block_id: uuid(11), content: 'Repeated\n\n' }, { block_id: uuid(
 const date = '2026-12-20T00:00:00Z'
 const fixtureLabel = { id: L, property_id: uuid(500), name: 'Category', value: 'Test', position: 0 }
 const knowledge = { type: 'fact', id: F, revision_id: A, status: 'confirmed', subject: 'Linked fact', statement: 'Linked fact full text', applies_to: null, evidence: null }
-const huge = `${'一🙂'.repeat(1550)}\n\n`.repeat(200) + '—END-OF-COMPLETE-CASE—'
+const huge = '一🙂'.repeat(310_000) + '—END-OF-COMPLETE-CASE—'
+const habits = [
+  { id: uuid(60), subject: '', status: 'confirmed' },
+  { id: uuid(61), subject: 'Same title', status: 'confirmed' },
+  { id: uuid(62), subject: 'Same title', status: 'pending' },
+  { id: uuid(63), subject: '  ', status: 'pending' },
+  { id: uuid(64), subject: null, status: 'confirmed' },
+]
+const markReceipts = new Map()
 let doc = { id, revision_id: rid, title: 'Document-backed case', pending_delete: false }
 let impact = 'impact-1', exists = true, makeStale = true, denyComplete = false, failCaseRead = false, loseDelete = false
 let factRace = false, pendingApprovalRelease
@@ -23,7 +32,7 @@ let labels = [fixtureLabel]
 let blocks = same
 const requests = []
 const faults = []
-let origin
+const web = 'https://case-web.test'
 const source = { channel: 'web' }
 const factRevision = (r, state) => ({ id: r, state, subject: 'Linked fact', statement: `Fact revision ${r}`, evidence: null,
   applies_to: null, base_revision_id: r === B ? A : null, confirmed_at: r === A ? date : null,
@@ -33,23 +42,16 @@ const meta = (r, state = r === B ? 'current_pending' : 'current_confirmed') => (
   reviewable: state === 'current_pending', archived_at: null })
 const server = createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, origin)
+    const url = new URL(req.url, web)
     const path = url.pathname
     const http = req.method
     const send = (body, status = 200) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
-    if (!path.startsWith('/api/')) {
-      if (path === '/config.json') return send({ apiToken: 'isolated-fixture', resourceLinkAllowedHosts: [] })
-      const name = path.includes('.') ? resolve(root, '.' + path) : resolve(root, 'index.html')
-      assert(name.startsWith(root + '/'))
-      const type = { js: 'text/javascript', css: 'text/css', html: 'text/html', svg: 'image/svg+xml' }[name.split('.').at(-1)]
-      return res.writeHead(200, { 'Content-Type': type ?? 'application/octet-stream' }).end(await readFile(name))
-    }
     assert.equal(req.headers.authorization, 'Bearer isolated-fixture')
     const p = path.replace('/api/v1', '')
     const buffers = []
     for await (const data of req) buffers.push(data)
     const body = buffers.length ? JSON.parse(Buffer.concat(buffers)) : undefined
-    requests.push({ http, p, q: Object.fromEntries(url.searchParams), body })
+    requests.push({ http, p, q: Object.fromEntries(url.searchParams), body, markKey: req.headers['idempotency-key'] })
     if (p === '/labels') return send([fixtureLabel])
     if (p === '/cases/search' || p === '/cases') {
       if (http === 'POST') {
@@ -87,19 +89,27 @@ const server = createServer(async (req, res) => {
       if (!exists) return send({ error: 'not_found' }, 404)
       if (denyComplete) return send({ error: 'case_impact_incomplete' }, 503)
       const peer = { id: F, subject: 'Only pending example', status: 'pending' }
-      const nil = { items: [], next_cursor: null }
       if (url.searchParams.has('cursor')) {
-        assert.deepEqual(Object.fromEntries(url.searchParams), { group: 'facts', cursor: 'next', expected_impact: impact })
-        return send({ id, group: 'facts', impact_version: impact, items: [peer], next_cursor: null })
+        const group = url.searchParams.get('group')
+        assert(['facts', 'habits'].includes(group))
+        assert.deepEqual(Object.fromEntries(url.searchParams), { group, cursor: `${group}-next`, expected_impact: impact })
+        return send({ id, group, impact_version: impact, items: group === 'facts' ? [peer] : habits.slice(2), next_cursor: null })
       }
-      return send({ ...doc, revision_count: 2, impact_version: impact, counts: { facts: 2, habits: 0, labels: labels.length },
-        groups: { facts: { items: [{ id: uuid(9), subject: 'First detail', status: 'confirmed' }], next_cursor: 'next' }, habits: nil,
-          labels: { items: labels, next_cursor: null } } })
+      return send({ ...doc, revision_count: 2, impact_version: impact, counts: { facts: 2, habits: habits.length, labels: labels.length },
+        groups: { facts: { items: [{ id: uuid(9), subject: 'First detail', status: 'confirmed' }], next_cursor: 'facts-next' },
+          habits: { items: habits.slice(0, 2), next_cursor: 'habits-next' }, labels: { items: labels, next_cursor: null } } })
     }
     if (p === `/cases/${id}/pending-delete`) {
-      assert.match(req.headers['idempotency-key'], /^[\da-f-]{36}$/)
-      doc = { ...doc, pending_delete: http === 'PUT' }; collision()
-      return send({ id, changed: true, replayed: false })
+      const key = req.headers['idempotency-key']
+      if (!key || !/^[\da-f-]{36}$/i.test(key)) return send({ error: 'validation_error' }, 422)
+      const desired = http === 'PUT'
+      const prior = markReceipts.get(key)
+      if (prior) return prior.desired === desired ? send({ id, changed: prior.changed, replayed: true }) :
+        send({ error: 'idempotency_conflict' }, 409)
+      const changed = doc.pending_delete !== desired
+      markReceipts.set(key, { desired, changed })
+      if (changed) { doc = { ...doc, pending_delete: desired }; collision() }
+      return send({ id, changed, replayed: false })
     }
     if (p === `/cases/${id}`) {
       if (!exists) return send({ error: 'not_found' }, 404)
@@ -132,10 +142,31 @@ const server = createServer(async (req, res) => {
   }
 })
 
-await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-origin = `http://127.0.0.1:${server.address().port}`
-let browser
+async function listen(server) {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  return server.address().port
+}
+
+let browser, entry, ingress
 try {
+  const apiPort = await listen(server)
+  entry = await createEntry({ WEB_ORIGIN: web, S3_ORIGIN: 'https://case-store.test', S3_BUCKET: 'private', TRUSTED_PROXY_IPS: '127.0.0.1' },
+    'API_TOKEN=isolated-fixture', root, async name => ({ hostname: '127.0.0.1', port: name === 'api' ? apiPort : 1, host: name }))
+  const entryPort = await listen(entry)
+  // Simulate the trusted TLS ingress on loopback; use the real Sandbox router and proxy beneath it.
+  let origin
+  ingress = createServer((req, res) => {
+    const headers = { ...req.headers, host: new URL(web).host }
+    if (headers.origin === origin) headers.origin = web
+    const out = request({ hostname: '127.0.0.1', port: entryPort, method: req.method, path: req.url, headers, agent: false }, reply => {
+      res.writeHead(reply.statusCode, reply.headers)
+      pipeline(reply, res, () => {})
+    })
+    out.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end() })
+    res.on('close', () => out.destroy())
+    req.pipe(out)
+  })
+  origin = `http://127.0.0.1:${await listen(ingress)}`
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
   const context = await browser.newContext({ locale: 'en-US', reducedMotion: 'reduce' })
   await context.addInitScript(() => localStorage.setItem('rinto-pmo-locale', 'en-US'))
@@ -150,18 +181,26 @@ try {
   const text = (name, root = page) => root.getByText(name, { exact: typeof name === 'string' }).first().waitFor()
   const modal = page.getByRole('dialog')
   const deletes = () => requests.filter(r => r.p === `/cases/${id}` && r.http === 'DELETE')
-  await go('/cases')
+  assert.equal((await go('/cases')).status(), 200)
+  await page.getByRole('link', { name: doc.title }).waitFor()
+  assert.equal((await page.reload()).status(), 200)
   await page.getByRole('link', { name: doc.title }).waitFor()
   await page.getByLabel('Search title and text').fill('substring_%')
   await page.getByLabel('Deletion mark').selectOption('false')
-  await button('Apply filters').click()
-  await page.getByRole('link', { name: doc.title }).click()
-  try {
-    await page.waitForFunction(() => document.querySelector('main')?.textContent.includes('—END-OF-COMPLETE-CASE—'))
-  } catch (err) {
-    console.error({ path: page.url(), faults, pageErrors, requests: requests.slice(-8), text: (await page.locator('main').textContent())?.slice(0, 900) })
-    throw err
-  }
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/cases/search'),
+    button('Apply filters').click(),
+  ])
+  const detailPath = `/cases/${id}`
+  const start = performance.now()
+  const complete = page.waitForResponse(response => new URL(response.url()).pathname === `/api/v1${detailPath}`)
+  assert.equal((await go(detailPath)).status(), 200)
+  assert.equal(await (await complete).finished(), null)
+  const transferred = performance.now()
+  await page.waitForFunction(expected => document.querySelector('main')?.textContent.includes(expected), huge)
+  console.log(`Single paragraph: ${Buffer.byteLength(huge)} bytes, complete HTTP in ${Math.round(transferred - start)} ms, exact DOM in ${Math.round(performance.now() - start)} ms`)
+  assert.equal((await page.reload()).status(), 200)
+  await page.waitForFunction(expected => document.querySelector('main')?.textContent.includes(expected), huge)
   assert(requests.some(r => r.p === '/cases/search' && r.q.q === 'substring_%' && r.q.pending_delete === 'false'))
   assert.equal(await page.getByRole('link', { name: 'another case' }).getAttribute('href'), `/cases/${created}`)
   assert.deepEqual(remote, [])
@@ -188,6 +227,18 @@ try {
   await button('Unbind').waitFor()
   assert(requests.some(r => r.p === `/cases/${id}/labels/${L}` && r.http === 'PUT'))
 
+  async function checkImpact(pending) {
+    await text(pending ? 'Marked pending deletion' : 'Not marked pending deletion', modal)
+    const habitGroup = modal.getByRole('heading', { name: `Habits (${habits.length})` }).locator('..')
+    const entries = habitGroup.getByRole('listitem')
+    assert.equal(await entries.count(), habits.length)
+    for (const [index, row] of habits.entries()) {
+      const label = row.subject?.trim() || 'No title'
+      const status = row.status === 'pending' ? ' · Pending, not effective' : ''
+      assert.equal((await entries.nth(index).textContent()).trim(), `${label} · ${row.id}${status}`)
+    }
+  }
+
   denyComplete = true
   await button('Review deletion impact').click()
   await text(/Could not read the complete result/, modal)
@@ -196,7 +247,9 @@ try {
   denyComplete = false
   await button('Review deletion impact').click()
   await text(/Only pending example/, modal)
+  await checkImpact(false)
   await button('I reviewed the impact — continue', modal).click()
+  await checkImpact(false)
   assert.equal(deletes().length, 0)
   const suffix = modal.getByLabel('Enter the last 8 characters of this case ID')
   await suffix.fill('00000000')
@@ -211,10 +264,30 @@ try {
   await button('Cancel', modal).click()
   assert.equal(deletes().length, 1)
 
-  await button('Mark pending deletion').click()
-  await button('Clear pending deletion').waitFor()
+  const markPath = `${detailPath}/pending-delete`
+  async function replay(method, key) {
+    return page.evaluate(async ({ method, path, key }) => {
+      const response = await fetch(path, { method, headers: { Authorization: 'Bearer isolated-fixture', 'Idempotency-Key': key } })
+      return { status: response.status, body: await response.json() }
+    }, { method, path: `/api/v1${markPath}`, key })
+  }
+  async function mark(written, next, method) {
+    await button(written).click()
+    await button(next).waitFor()
+    const initial = requests.findLast(r => r.p === markPath && r.http === method)
+    const unchanged = impact
+    assert.equal((await replay(method, initial.markKey)).body.replayed, true)
+    assert.equal(impact, unchanged)
+    assert.equal((await replay(method === 'PUT' ? 'DELETE' : 'PUT', initial.markKey)).status, 409)
+    assert.equal(doc.pending_delete, method === 'PUT')
+  }
+  await mark('Mark pending deletion', 'Clear pending deletion', 'PUT')
+  await mark('Clear pending deletion', 'Mark pending deletion', 'DELETE')
+  await mark('Mark pending deletion', 'Clear pending deletion', 'PUT')
   await button('Review deletion impact').click()
+  await checkImpact(true)
   await button('I reviewed the impact — continue', modal).click()
+  await checkImpact(true)
   assert.equal(await suffix.count(), 0)
   assert.equal(deletes().length, 1)
   await button('Permanently delete', modal).click()
@@ -275,8 +348,11 @@ try {
   assert.deepEqual(faults, [])
   assert.deepEqual(remote, [])
   assert.deepEqual(pageErrors, [])
-  console.log('PASS: Case Web contract, >2 MiB, Markdown isolation, edit/history, labels, deletion, fixed-version races')
+  console.log('PASS: Case Web via Sandbox entry, single paragraph >2 MiB, Markdown isolation, edit/history, labels, mark replay, deletion impact, fixed-version races')
 } finally {
   await browser?.close()
-  await new Promise(resolve => server.close(resolve))
+  for (const listener of [ingress, entry, server]) if (listener?.listening) {
+    listener.closeAllConnections()
+    await new Promise(resolve => listener.close(resolve))
+  }
 }

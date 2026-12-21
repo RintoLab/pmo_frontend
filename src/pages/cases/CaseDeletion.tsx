@@ -112,7 +112,8 @@ export function CaseDeletion({ target, close, refresh, deleted, unavailable }: {
         {impactGroups.map(group => <section key={group} className="space-y-1">
           <h3 className="m-0 text-sm">{groupName[group]} ({impact.counts[group]})</h3>
           <ul className="ml-4 list-disc">{impact.groups[group].items.map(row => <li key={row.id}>
-            {row.title ?? row.subject ?? row.id}{row.status === 'pending' || row.status === 'current_pending' ? ` · ${copy('Pending, not effective', '待审，未生效')}` : ''}
+            {row.title?.trim() || row.subject?.trim() || copy('No title', '未填名称')} · <code>{row.id}</code>
+            {row.status === 'pending' || row.status === 'current_pending' ? ` · ${copy('Pending, not effective', '待审，未生效')}` : ''}
           </li>)}</ul>
         </section>)}
         {step === 2 && !impact.pending_delete && <label className="block space-y-1">{copy('Enter the last 8 characters of this case ID', '输入此案例 ID 的末 8 位')}

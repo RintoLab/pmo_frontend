@@ -62,6 +62,7 @@ const unexpected = []
 let origin
 let explorationResponseLost = true
 let refuseHabit = true
+let inconsistentArchive = false
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, origin)
@@ -163,7 +164,7 @@ const server = createServer(async (req, res) => {
       if (!target) return send(404, { error: 'not_found' })
       return send(200, { ...target, [type === 'facts' ? 'fact_id' : 'habit_id']: id, revision_id: revId,
         current_revision_id: record.current_revision_id, pending_revision_id: record.pending?.[0]?.id ?? record.pending_revision_id ?? null,
-        classification: classifications[target.state], archived_at: record.archived_at, reviewable: target.state === 'pending',
+        classification: classifications[target.state], archived_at: inconsistentArchive ? null : record.archived_at, reviewable: target.state === 'pending',
         proposed_by: null, reviewed_by: null, reviewed_at: target.confirmed_at, snapshot_backfilled: false })
     }
     if (path === '/api/v1/knowledge-library') {
@@ -663,8 +664,36 @@ try {
   await panel(other).waitFor({ state: 'hidden' })
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
   assert.equal(await main(other).evaluate(el => el.scrollWidth), await main(other).evaluate(el => el.clientWidth))
+  // Archives with a retained confirmed id have a readable snapshot but no default Case selection.
+  const archivedFactRev = { ...revision('00000000-0000-4000-8000-000000000091', null, 'current'), statement: 'Former confirmed fact text' }
+  const archivedHabitRev = habitVersion('00000000-0000-4000-8000-000000000092', 9, 'current', null, { body: 'Former confirmed habit text' })
+  records.fact.push({ ...fact('archive-kept-fact', 'Archived with confirmed fact', archivedFactRev, []), archived_at: time })
+  records.habit.push({ ...habit, id: 'archive-kept-habit', body: archivedHabitRev.body, content_seq: 9,
+    current_revision_id: archivedHabitRev.id, pending_revision_id: null, revisions: [archivedHabitRev] })
+  const archiveReads = [
+    ['fact', '/facts?fact=archive-kept-fact&view=current', archivedFactRev.statement, `/facts/archive-kept-fact/revisions/${archivedFactRev.id}/approval`],
+    ['habit', '/habits/archive-kept-habit', archivedHabitRev.body, `/habits/archive-kept-habit/revisions/${archivedHabitRev.id}/approval`],
+  ]
+  const beforeArchive = posts.length
+  for (const [kind, path, statement, approval] of archiveReads) {
+    const prior = requests.length
+    await page.goto(origin + path)
+    await checkText(main(page), statement)
+    await checkText(main(page), 'Archived')
+    await checkText(main(page), 'Read-only')
+    assert(requests.slice(prior).includes(`GET /api/v1${approval}`))
+    assert(!requests.slice(prior).some(req => req.includes('knowledge-library') && req.includes('revision_id=')))
+    assert.equal(await main(page).getByText('Linked cases', { exact: true }).count(), 0)
+    assert.equal(await confirm(page, kind).count(), 0)
+  }
+  inconsistentArchive = true
+  await page.goto(origin + archiveReads[0][1])
+  await checkText(main(page), 'The knowledge reads no longer agree. Reload this revision before reviewing it.')
+  assert.equal(await main(page).getByText(archivedFactRev.statement, { exact: true }).count(), 0)
+  assert.equal(await confirm(page, 'fact').count(), 0)
+  assert.equal(posts.length, beforeArchive)
   assert.deepEqual(unexpected, [])
-  console.log('PASS: knowledge navigation, filters, bookmarks, exact Fact/Habit review, conflict, resource exploration, Skill replay and mobile keyboard')
+  console.log('PASS: knowledge navigation, filters, bookmarks, exact Fact/Habit review, read-only archived snapshots, conflict, resource exploration, Skill replay and mobile keyboard')
 } finally {
   await browser?.close()
   await new Promise(done => {
