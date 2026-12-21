@@ -93,9 +93,10 @@ it('keeps server application order and rejects confirmation after same-head scop
 })
 
 it('reports pending-only blockers, never treats withheld details as clean, and distinguishes unknown writes', () => {
-  const details = { current_revision_id: 'H', proposal_count: 0, pending_count: 1, blockers: [{
-    actor_id: 'off', working_copy_id: 'W1', working_copy_version: 3, proposal_count: 0, pending_count: 1,
-  }] }
+  const id = '0193f001-0000-7000-8000-000000000001'
+  const details = { scope: 'native', scope_binding_id: null, current_revision_id: id, publish_mode: 'manual', locked: true,
+    proposal_count: 0, pending_count: 1, blockers: [{ actor_id: id, working_copy_id: id, working_copy_version: 3,
+      proposal_count: 0, pending_count: 1, pending_ids: [id] }] }
   const error = (status: number, code: string, data?: unknown) => new ApiError({ status, code, message: code, details: data })
   expect(unpublishedChanges(error(409, 'unpublished_changes', details))).toEqual(details)
   expect(unpublishedChanges(error(409, 'unpublished_changes'))).toBeNull()

@@ -4,6 +4,9 @@
  * 批注见 annotations.ts；提案与提交见 proposals.ts。
  */
 import { api } from '@/api/client'
+import { ApiError } from '@/api/errors'
+import { getActiveLocale, translate } from '@/i18n'
+import { nativeActionPermissions } from '@/lib/pendingResolutions'
 import {
   isDemoAnnotationDoc,
   mockGetDocumentRevision,
@@ -24,7 +27,7 @@ import type {
   DocRevisionSummary,
 } from '@/types/docs'
 import type { Task } from '@/types/tasks'
-import type { CategoryInput, DocumentCategory, DocumentDetailProjection, DocumentProjection, NativeScope, PublishLockInput, RequirementHead, RequirementMetadataPrecondition, RevisionScopeProjection, ScopeTransferInput } from '@/types/documentPolicy'
+import type { CategoryInput, DocumentCategory, DocumentDetailProjection, DocumentProjection, NativeScope, PublishedContentProjection, PublishLockInput, RequirementHead, RequirementMetadataPrecondition, RevisionScopeProjection, ScopeTransferInput } from '@/types/documentPolicy'
 
 export async function getDocumentProjection(id: string, signal?: AbortSignal) {
   const response = await api.get<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, signal)
@@ -64,8 +67,17 @@ export function setNativeDocumentCategory(id: string, input: NativeScope & { cat
   return api.patch<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, input)
 }
 
-export function setDocumentPublishLock(id: string, input: PublishLockInput) {
-  return api.put<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}/publish-lock`, input)
+export async function setDocumentPublishLock(id: string, input: PublishLockInput, head?: PublishedContentProjection) {
+  if (!input.locked && (head?.scope !== 'native' || !nativeActionPermissions(head)?.unlock ||
+      head.document_id !== id || head.revision_id !== input.base_revision_id || head.current_revision_id !== input.base_revision_id ||
+      head.scope_binding_id !== input.scope_binding_id || head.publish_mode !== 'manual' || !head.locked || !input.expected_locked)) {
+    throw new ApiError({ status: 409, code: 'unlock_permission_unavailable', message: translate(getActiveLocale(), 'docReview.refreshBase') })
+  }
+  const result = await api.put<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}/publish-lock`, input)
+  const data = result?.data
+  if (data?.scope !== 'native' || data.id !== id || data.scope_binding_id !== input.scope_binding_id ||
+      data.locked !== input.locked || data.latest_revision?.id !== input.base_revision_id) throw invalidDocumentResponse()
+  return result
 }
 
 export function listRequirementDocumentCandidates(id: string, signal?: AbortSignal) {

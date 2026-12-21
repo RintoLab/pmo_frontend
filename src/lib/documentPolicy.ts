@@ -1,5 +1,6 @@
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
+import { pendingBinding, pendingBlockers, pendingUuid } from '@/lib/pendingResolutions'
 import type {
   BatchPublicationConfirmationEntry, BatchPublicationEntry, ContentContext, DocumentProjection,
   ExpectedSelection, HeadPrecondition, PublicationConfirmationEntry,
@@ -134,6 +135,16 @@ export function documentWriteFailure(error: unknown): 'refresh' | 'unknown' | 'r
   return 'rejected'
 }
 
+export function restrictedDocumentAccess(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)
+}
+
+export function pendingRequestFailure(error: unknown, phase: 'read' | 'write'): 'clear_access' | 'unknown' | 'refresh' | 'rejected' {
+  if (restrictedDocumentAccess(error)) return 'clear_access'
+  const failure = documentWriteFailure(error)
+  return failure === 'unknown' && phase === 'read' ? 'rejected' : failure
+}
+
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
@@ -142,18 +153,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value)
 }
 
-export function unpublishedChanges(error: unknown): UnpublishedChanges | null {
-  if (!(error instanceof ApiError) || error.status !== 409 || error.code !== 'unpublished_changes') return null
+export function isUnpublishedChanges(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 409 && error.code === 'unpublished_changes'
+}
+
+export function unpublishedChanges(error: unknown, expected?: PublishLockInput): UnpublishedChanges | null {
+  if (!isUnpublishedChanges(error)) return null
   const detail = error.details
-  if (!isRecord(detail) || typeof detail.current_revision_id !== 'string' || !isCount(detail.proposal_count) ||
-      !isCount(detail.pending_count) || !Array.isArray(detail.blockers)) return null
-  const blockers: UnpublishedChanges['blockers'] = []
-  for (const item of detail.blockers) {
-    if (!isRecord(item) || typeof item.actor_id !== 'string' || typeof item.working_copy_id !== 'string' ||
-        !isCount(item.working_copy_version) || item.working_copy_version === 0 ||
-        !isCount(item.proposal_count) || !isCount(item.pending_count)) return null
-    blockers.push({ actor_id: item.actor_id, working_copy_id: item.working_copy_id, working_copy_version: item.working_copy_version,
-      proposal_count: item.proposal_count, pending_count: item.pending_count })
-  }
-  return { current_revision_id: detail.current_revision_id, proposal_count: detail.proposal_count, pending_count: detail.pending_count, blockers }
+  if (!isRecord(detail) || detail.scope !== 'native' || detail.publish_mode !== 'manual' || detail.locked !== true ||
+      !pendingUuid(detail.current_revision_id) || !pendingBinding(detail.scope_binding_id) ||
+      (expected && (expected.locked || !expected.expected_locked || detail.current_revision_id !== expected.base_revision_id ||
+        detail.scope_binding_id !== expected.scope_binding_id))) return null
+  const counts = pendingBlockers(detail)
+  if (!counts || !counts.blockers.length) return null
+  return { scope: 'native', scope_binding_id: detail.scope_binding_id, current_revision_id: detail.current_revision_id,
+    publish_mode: 'manual', locked: true, ...counts }
 }

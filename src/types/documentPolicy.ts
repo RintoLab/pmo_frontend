@@ -1,4 +1,5 @@
 import type { ApiDocumentBlock, BlockOperation, DocRevisionSummary, DocumentKind, DocumentLifecycleStatus, PendingChange } from './docs'
+import type { DocumentActionPermissions, PendingBlocker, PendingResolutionReceipt } from './pendingResolutions'
 
 export type DocumentContentFormat = 'legacy' | 'blocks_v2'
 export type PublishMode = 'direct' | 'manual' | 'read_only'
@@ -69,7 +70,7 @@ export type WorkingCopyProjection = {
   pending: PendingChange[]
 }
 export type ContentContext = { document_id: string; current_revision_id: string; scope_binding_id: string | null; publish_mode: PublishMode; content_format?: DocumentContentFormat } & (
-  | { scope: 'native' }
+  | { scope: 'native'; locked?: boolean; action_permissions?: DocumentActionPermissions }
   | { scope: 'requirement'; requirement_id: string; status: DocumentLifecycleStatus }
 )
 export type WorkingCopiesProjection = ContentContext & { working_copies: WorkingCopyProjection[] }
@@ -77,7 +78,7 @@ export type PublishedContentProjection = ContentContext & { revision_id: string;
 export type ScopedContentUpdateResult =
   | { outcome: 'unchanged'; current_revision_id: string }
   | { outcome: 'published'; revision: RevisionProjection; previous_revision_id: string; inserted_block_ids?: Record<string, string> }
-  | { outcome: 'working_copy_saved'; current_revision_id: string; working_copy: WorkingCopyProjection; inserted_block_ids?: Record<string, string> }
+  | { outcome: 'working_copy_saved'; current_revision_id: string; working_copy: WorkingCopyProjection; inserted_block_ids?: Record<string, string>; pending_resolutions?: PendingResolutionReceipt[] }
 
 export type PublishLockInput = NativeScope & { base_revision_id: string; expected_locked: boolean; locked: boolean }
 export type ScopeTransferInput = HeadPrecondition & { expected_mode: 'direct' | 'manual'; requirement_id: string | null } & (
@@ -110,16 +111,11 @@ export type PublicationPreview = {
 }
 export type PublicationResult = { publications: { document_id: string; [key: string]: unknown }[] }
 
-export type UnpublishedBlocker = {
-  actor_id: string
-  working_copy_id: string
-  working_copy_version: number
-  proposal_count: number
-  pending_count: number
-}
-export type UnpublishedChanges = {
+export type UnpublishedChanges = NativeScope & {
   current_revision_id: string
+  publish_mode: 'manual'
+  locked: true
   proposal_count: number
   pending_count: number
-  blockers: UnpublishedBlocker[]
+  blockers: PendingBlocker[]
 }
