@@ -8,7 +8,7 @@ import { createServer } from 'vite'
 const html = `<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Routes, Route } from 'react-router-dom';
 import { WorksetListPage } from '/src/pages/worksets/WorksetListPage.tsx';
 import { WorksetPage } from '/src/pages/worksets/WorksetPage.tsx';
 import { LegacyWorksetRedirect } from '/src/pages/worksets/LegacyWorksetRedirect.tsx';
@@ -19,8 +19,7 @@ import { DocReaderSettingsProvider } from '/src/hooks/useDocReaderSettings.tsx';
 import { ThemeProvider } from '/src/theme/ThemeProvider.tsx';
 import '/src/index.css';
 const h = React.createElement;
-createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
-  h(I18nContext.Provider, {value: {locale: 'en-US', setLocale() {}, t: (key, params) => translate('en-US', key, params)}},
+const fixture = h(I18nContext.Provider, {value: {locale: 'en-US', setLocale() {}, t: (key, params) => translate('en-US', key, params)}},
   h(ThemeProvider, null, h(DocReaderSettingsProvider, null, h(FlashProvider, null,
     h('main', {style: {padding: 24}}, h(Routes, null,
       h(Route, {path: '/worksets', element: h(WorksetListPage)}),
@@ -28,7 +27,8 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
       h(Route, {path: '/worksets/:worksetId/documents/:documentId', element: h(WorksetPage)}),
       h(Route, {path: '/worksets/:worksetId/prototypes/:prototypeId', element: h(WorksetPage)}),
       h(Route, {path: '/reviews/*', element: h(LegacyWorksetRedirect)})
-    )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))))));
+    )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))));
+createRoot(document.getElementById('root')).render(h(RouterProvider, {router: createBrowserRouter([{path:'*', element: fixture}])}));
 </script></body></html>`
 
 const server = await createServer({
@@ -315,10 +315,16 @@ try {
   assert.equal(document.markdown, 'Remote session finding\n\nLocal draft')
 
   // History can be restored through the same guarded direct save.
-  await page.getByRole('button', { name: 'History', exact: true }).click()
+  const historyButton = page.getByRole('button', { name: 'History', exact: true })
+  await historyButton.press('Enter')
+  await page.getByRole('dialog').waitFor()
+  await page.keyboard.press('Escape')
+  await historyButton.and(page.locator(':focus')).waitFor()
+  await historyButton.click()
   await page.getByRole('dialog').getByRole('button', { name: /Version 2/ }).click()
   await page.getByRole('dialog').getByRole('heading', { name: 'First findings' }).waitFor()
   await page.getByRole('button', { name: 'Edit from this version' }).click()
+  await page.getByRole('heading', { name: 'Roadmap', exact: true }).and(page.locator(':focus')).waitFor()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByText('Version 5', { exact: false }).waitFor()
   assert.equal(document.markdown, '# First findings\n\nDo not fix yet.')

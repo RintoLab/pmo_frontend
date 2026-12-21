@@ -116,7 +116,7 @@ export async function checkTokenKeyboard({ page, dialog, open, shot, row, writes
       await focused(dialog.getByRole('searchbox'))
       const controls = body.locator('[role=switch],summary')
       const total = await controls.count()
-      assert.equal(total,50) // r8.3: four additional switches and three additional disclosure groups
+      assert.equal(total,55) // r8.4: 38 switches + 17 resource disclosure groups
       for (const reverse of [false,true]) {
         for (let i = 0; i < total; i++) {
           await press(reverse ? 'Shift+Tab' : 'Tab')

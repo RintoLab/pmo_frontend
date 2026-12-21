@@ -17,13 +17,16 @@ const server = await createServer({
   server: { host: '127.0.0.1', port: 0 },
 })
 const screenshotDir = process.env.WORKBENCH_SCREENSHOTS
+const today = '2026-11-30' // Monday, independent of the browser clock.
 const planningTask = {
-  id: 'planning-task', requirement_id: 'r1',
+  id: 'r1', parent_id: null, child_count: 0, planned_start_on: today, status_sequence: 1, archived_at: null,
   title: 'Review the IDE workspace', status: 'in_progress', priority: 3,
-  estimate: { optimistic: 30, likely: 45, pessimistic: 60, expected: 45 },
+  tracking: { kind: 'leaf', as_of: today + 'T12:00:00Z', effective_minutes: 0, status_since: null,
+    estimate: { optimistic: 30, likely: 45, pessimistic: 60, expected: 45, difficulty: 3 } },
 }
+const draftId = '01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
 const worksets = [
-  ['assistant', '多智能体协作流程重构', '梳理核心协作流程与交付边界', 'open', 6],
+  [draftId, '多智能体协作流程重构', '梳理核心协作流程与交付边界', 'open', 6],
   ['mobile', '移动端体验走查', '记录窄屏交互和可访问性问题', 'open', 4],
   ['knowledge', '知识库信息架构优化', '调整目录结构和分类', 'open', 9],
   ['archive', '历史走查记录', '保留参考资料', 'completed', 2],
@@ -41,6 +44,10 @@ try {
   page.setDefaultTimeout(10000)
   const errors = []
   const writes = []
+  let copying = false
+  const resolutions = new Set()
+  const session = { id: 'new-topic', agent_id: 'agent-a', status: 'active' }
+  const messages = '/api/v1/chat/sessions/new-topic/messages'
   page.on('pageerror', (error) => { errors.push(error.message); console.error(error) })
   await page.routeWebSocket('**/socket/**', () => {})
   await page.route('**/config.json', route => route.fulfill({ json: { resourceLinkAllowedHosts: [] } }))
@@ -48,10 +55,29 @@ try {
     const request = route.request()
     const { pathname, searchParams } = new URL(request.url())
     const reply = (data, status = 200) => route.fulfill({ status, json: { data } })
+    if (pathname === '/api/v1/references/resolve' && request.method() === 'POST') {
+      const uri = 'rinto://draft_book/' + draftId
+      assert.ok(copying, 'Reference resolution belongs only to the explicit copy flow')
+      resolutions.add(uri)
+      assert.deepEqual(request.postDataJSON().uris, [uri])
+      return reply([{ state: 'ok', type: 'draft_book', id: draftId, uri, web_url: 'https://example.test/worksets/' + draftId }])
+    }
     if (request.method() !== 'GET') {
       writes.push(pathname)
-      return route.fulfill({ status: 422, json: { error: 'fixture_rejected', message: 'Fixture rejected the first message.' } })
+      assert.equal(request.method(), 'POST')
+      if (pathname === '/api/v1/chat/sessions') {
+        assert.deepEqual(request.postDataJSON(), { agent_id: 'agent-a' })
+        return reply(session, 201)
+      }
+      assert.equal(pathname, messages)
+      assert.equal(request.postDataJSON().content, 'A draft stays here when the pane closes.')
+      return route.fulfill({ status: 422, json: { error: 'chat_rejected', message: 'Fixture rejected the first message.' } })
     }
+    if (pathname === messages) return reply({ messages: [], has_more: false, next_cursor: null })
+    if (pathname === '/api/v1/chat/sessions/new-topic') return reply(session)
+    if (pathname === '/api/v1/chat/agents') return reply([{ id: 'agent-a', name: 'Reader', description: null,
+      avatar_url: null, archived_at: null, kind: 'agent', source: 'multica' }])
+    if (pathname === '/api/v1/worksets/' + draftId) return reply({ ...worksets[0], documents: [] })
     if (pathname.endsWith('/worksets')) {
       const q = searchParams.get('q') ?? ''
       const status = searchParams.get('status')
@@ -59,17 +85,20 @@ try {
         (!status || row.status === status) && `${row.title} ${row.description}`.includes(q)))
     }
     if (pathname === '/api/v1/documents/library') return route.fulfill({ json: { data: [], total: 0 } })
-    if (pathname === '/api/v1/tasks') return reply(searchParams.get('scheduled') === 'false' ? [] : [{
-      ...planningTask, planned_start_on: '2026-12-01',
-    }])
+    if (pathname === '/api/v1/requirements') return reply([planningTask])
     if (pathname === '/api/v1/calendar/days') return route.fulfill({ json: { data: [], imports: [] } })
-    if (pathname === '/api/v1/schedule') {
-      const day = searchParams.get('from')
-      return reply([{
-        week: day, capacity: 480, allocated: 45, calendar_known: true,
-        days: [{ day, capacity: 480, allocated: 45, tasks: [{ task: { ...planningTask, planned_start_on: day }, minutes: 45 }] }],
-        overflow: [], blocked: [],
-      }])
+    if (pathname === '/api/v1/requirement-schedule') {
+      const from = Date.parse(searchParams.get('from') ?? today)
+      const data = Array.from({ length: 4 }, (_, week) => {
+        const days = Array.from({ length: 7 }, (_, i) => {
+          const day = new Date(from + (7 * week + i) * 86400000).toISOString().slice(0, 10)
+          const allocated = day === today ? 45 : 0
+          return { day, capacity: 480, allocated, calendar_known: true, conflict_minutes: 0,
+            allocations: allocated ? [{ requirement_id: planningTask.id, day, minutes: allocated }] : [] }
+        })
+        return { week: days[0].day, days, capacity: 3360, allocated: days[0].allocated, conflict_minutes: 0, calendar_known: true }
+      })
+      return route.fulfill({ json: { today, data } })
     }
     if (pathname === '/api/v1/calibration') return reply({
       weeks: [{ week: '2026-11-23', completed: 4, comparable: 3, expected_minutes: 150, actual_minutes: 140, unestimated: 1, unmeasured: 0 }],
@@ -171,34 +200,57 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 })
   await dock.getByRole('button', { name: 'Close', exact: true }).click()
-  const filters = page.getByRole('button', { name: 'Draft Book filters', exact: true })
+  const filters = page.getByRole('button', { name: 'Show context panel', exact: true })
+  const selectFilter = async (label, option) => {
+    await contextPanel.getByRole('button', { name: label }).click()
+    await page.getByRole('menuitemradio', { name: option, exact: true }).click()
+    await page.getByRole('menu').waitFor({ state: 'hidden' })
+    await contextPanel.getByRole('button', { name: new RegExp(': ' + option + '$') }).waitFor()
+    await page.getByRole('button', { name: 'Hide context panel', exact: true }).click()
+    await contextPanel.waitFor({ state: 'hidden' })
+  }
   await filters.click()
   await contextPanel.waitFor()
   await page.keyboard.press('Escape')
   await contextPanel.waitFor({ state: 'hidden' })
   await filters.click()
   await screenshot('workbench-filter-390')
-  await contextPanel.getByRole('button', { name: 'All statuses', exact: true }).click()
-  await contextPanel.waitFor({ state: 'hidden' })
+  await selectFilter(/^Status:/, 'All statuses')
   assert.equal(new URL(page.url()).searchParams.get('status'), 'all')
   await filters.click()
-  await contextPanel.getByRole('button', { name: 'Archived', exact: true }).click()
+  await selectFilter(/^Archive scope:/, 'Archived')
   await results.getByRole('link', { name: '历史走查记录' }).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('archived'), 'true')
   await filters.click()
-  await contextPanel.getByRole('button', { name: 'Not archived', exact: true }).click()
+  await selectFilter(/^Archive scope:/, 'Not archived')
+  assert.equal(new URL(page.url()).searchParams.has('archived'), false)
   await results.getByRole('link', { name: '移动端体验走查' }).waitFor()
   await draft.click()
   await message.waitFor()
+  await dock.getByRole('button', { name: 'Choose an agent' }).click()
+  await page.getByRole('menuitemradio', { name: 'Reader' }).click()
   await screenshot('workbench-chat-390')
+  assert.equal(resolutions.size, 0)
   assert.deepEqual(writes, [], 'New topic must stay a local draft until the first message')
   await dock.getByRole('button', { name: 'Send message' }).click()
-  await dock.getByText('Fixture rejected the first message.', { exact: true }).waitFor()
+  await dock.getByText('The chat service did not accept the message.', { exact: true }).waitFor()
+  await message.filter({ hasText: 'A draft stays here when the pane closes.' }).waitFor()
   assert.equal(await message.innerText(), 'A draft stays here when the pane closes.')
+  await dock.getByRole('button', { name: 'Close', exact: true }).click()
+  // Multica reports chat errors inline. Exercise the dismissible status flash via a real copy action.
+  await results.getByRole('link', { name: '多智能体协作流程重构' }).click()
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  copying = true
+  await page.getByRole('button', { name: 'Copy draft book links' }).click()
+  await page.getByRole('menuitem', { name: 'Copy internal reference' }).click()
   const flash = footer.locator('[data-slot="flash"]')
+  await flash.getByText('Internal reference copied', { exact: true }).waitFor()
+  copying = false
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'rinto://draft_book/' + draftId)
   await flash.getByRole('button', { name: 'Clear' }).click()
   await flash.waitFor({ state: 'hidden' })
-  await dock.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.goBack()
+  await results.waitFor()
   await footer.getByRole('button', { name: /^Switch language/ }).click()
   await page.getByRole('menuitemradio', { name: '简体中文', exact: true }).click()
   await page.getByRole('heading', { name: '草稿本', level: 1 }).waitFor()
@@ -208,7 +260,7 @@ try {
   await go('/demo/annotations')
   assert.equal(await footer.getByRole('button', { name: 'New topic', exact: true }).count(), 1)
   await footer.getByRole('button', { name: 'New topic options', exact: true }).click()
-  await page.getByRole('menuitem', { name: /New fresh topic/ }).click()
+  await page.getByRole('menuitem', { name: /^New draft/ }).click()
   await message.waitFor()
   await go('/conversations')
   assert.equal(await footer.getByRole('button', { name: 'New topic', exact: true }).count(), 0)
@@ -287,12 +339,24 @@ try {
   await expectMenu()
   await page.setViewportSize({ width: 1440, height: 900 })
 
-  await go('/documents')
-  await contextPanel.getByRole('group', { name: 'Stage' }).getByRole('button', { name: 'Formal', exact: true }).click()
-  assert.equal(new URL(page.url()).searchParams.get('status'), 'formal')
+  // Independent documents reject the old stage parameter. Verify URL cleanup and the current filter.
+  await go('/documents?status=formal')
+  await page.waitForURL(url => url.pathname === '/documents' && !url.searchParams.has('status'))
+  assert.equal(await contextPanel.getByRole('group', { name: 'Stage' }).count(), 0)
+  const lock = contextPanel.getByRole('group', { name: 'Lock', exact: true }).getByRole('button', { name: 'On', exact: true })
+  await Promise.all([
+    page.waitForRequest(request => {
+      const url = new URL(request.url())
+      return url.pathname === '/api/v1/documents/library' && url.searchParams.get('locked') === 'true' && !url.searchParams.has('status')
+    }),
+    lock.click(),
+  ])
+  assert.equal(await lock.getAttribute('aria-pressed'), 'true')
+  assert.equal(new URL(page.url()).searchParams.get('locked'), 'true')
   assert.deepEqual(errors, [])
-  assert.deepEqual(writes, ['/api/v1/conversations'])
-  console.log('Workbench UI passed: retired project routes, panel, URL filters and search, theme/language, create cancel, status dock, resource menu, draft retention, rejected send, document fresh topic, and five viewports; single theme switch, settings/planning navigation, planning menu replacement and narrow-screen navigation, breadcrumb jumps, and document stage filter.')
+  assert.deepEqual([...resolutions], ['rinto://draft_book/' + draftId])
+  assert.deepEqual(writes, ['/api/v1/chat/sessions', messages])
+  console.log('Workbench UI passed: retired project routes, panel, URL filters and search, theme/language, create cancel, status dock, resource menu, draft retention, rejected send, document fresh topic, and five viewports; single theme switch, settings/planning navigation, planning menu replacement and narrow-screen navigation, breadcrumb jumps, and native lock filter with legacy stage removal.')
 } finally {
   await browser?.close()
   await server.close()
