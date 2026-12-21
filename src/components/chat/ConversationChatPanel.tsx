@@ -1,4 +1,4 @@
-import { useContext, useEffect, useImperativeHandle, useMemo, useState, type Ref } from 'react'
+import { useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { MessagesSquare, RefreshCw, Trash2 } from 'lucide-react'
 import { findHumanProfile, listActors } from '@/api/actors'
 import { archiveChatSession, listChatAgents, listChatSessions } from '@/api/chat'
@@ -6,6 +6,7 @@ import {
   ConversationDetail,
   ConversationList,
   ConversationPanelExpandButton,
+  type ComposerTextHandle,
 } from '@/components/docs/ConversationPanel'
 import { WorkbenchConversationList } from '@/components/chat/WorkbenchConversationList'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -22,6 +23,7 @@ import { chatRunText } from '@/lib/chatThread'
 import { chatProblem, type ChatProblem } from '@/lib/chatWindow'
 import { conversationTitle, messageRefsFromInputs } from '@/lib/conversations'
 import { chatTextLinks } from '@/lib/chatTextReferences'
+import { sameComposer, type ConfirmedBusinessLink, type ExistingComposer } from '@/lib/openWithDraft'
 import { cn } from '@/lib/utils'
 import type { ChatSession } from '@/types/chat'
 import type { ConversationListItem, ConversationTurn } from '@/types/conversations'
@@ -31,7 +33,11 @@ type DraftOptions = { fresh?: boolean; shortcutLabel?: string }
 export type ConversationChatPanelHandle = {
   startConversation: (resource?: ComposerResourceRef | readonly ComposerResourceRef[], prompt?: string, options?: DraftOptions) => Promise<boolean>
   showList: () => boolean
+  hideDock: () => boolean
   refreshList: () => void
+  draftSnapshot: () => ExistingComposer | null
+  appendDraftLink: (expected: ExistingComposer, link: ConfirmedBusinessLink) => boolean
+  clearDraftLink: (targetKey: string) => void
 }
 
 const EMPTY_RESOURCES: readonly ComposerResourceRef[] = []
@@ -97,6 +103,7 @@ export function ConversationChatPanel({
   const actors = useAsync(async (signal) => (await listActors(signal)).data, [])
   const human = findHumanProfile(actors.data ?? [])
   const [composerIdentity, setComposerIdentity] = useState(0)
+  const composerTextRef = useRef<ComposerTextHandle>(null)
   const [draftResources, setDraftResources] = useState<readonly ComposerResourceRef[]>([])
   const [requestedPrompt, setRequestedPrompt] = useState<{ text: string } | null>(null)
   const [requestedShortcutLabel, setRequestedShortcutLabel] = useState<string | null>(null)
@@ -154,10 +161,30 @@ export function ConversationChatPanel({
     return true
   }
 
+  function draftSnapshot(): ExistingComposer | null {
+    const live = controller.getState()
+    if (live.sending || live.view.kind !== 'session' || live.view.access !== 'active' || live.view.session.id !== activeId) return null
+    const input = composerTextRef.current?.snapshot()
+    if (!input) return null
+    return { sessionId: live.view.session.id, generation: composerIdentity, inputGeneration: input.generation, text: input.text }
+  }
+
   useImperativeHandle(ref, () => ({
     startConversation: async (resource, prompt, options) => startConversation(resource, prompt, options),
     showList,
+    hideDock() {
+      const live = controller.getState()
+      if (live.sending) return false
+      // Hiding a mounted draft is not navigation back to the topic list.
+      // A real session still detaches on close, as before.
+      return live.view.kind === 'draft' || showList()
+    },
     refreshList: () => { void sessions.reload() },
+    draftSnapshot,
+    appendDraftLink(expected, link) {
+      return sameComposer(expected, draftSnapshot()) && composerTextRef.current?.append(expected.inputGeneration, link) === true
+    },
+    clearDraftLink: targetKey => composerTextRef.current?.clearBusinessLink(targetKey),
   }))
 
   const agentCatalog = directory.data ?? EMPTY_AGENTS
@@ -281,7 +308,7 @@ export function ConversationChatPanel({
   ) : null
 
   const detailPanel = view.kind === 'list' ? null : (
-    <ConversationDetail key={composerIdentity}
+    <ConversationDetail key={composerIdentity} composerTextRef={composerTextRef}
       conversation={activeItem ?? listItem({ id: 'draft', agent_id: '', status: 'active' }, t('conv.new'))}
       composerIdentity={String(composerIdentity)}
       turns={turns}

@@ -1,12 +1,16 @@
 import { withRequestedPrompt } from '@/lib/conversationDraft'
+import { appendBusinessLink, type ConfirmedBusinessLink } from '@/lib/openWithDraft'
 import {
   memo,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
+  type SetStateAction,
 } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -372,7 +376,14 @@ export function ConversationPanelExpandButton({
   )
 }
 
+export type ComposerTextHandle = {
+  snapshot(): { generation: number; text: string } | null
+  append(expectedGeneration: number, link: ConfirmedBusinessLink): boolean
+  clearBusinessLink(targetKey: string): void
+}
+
 export function ConversationDetail({
+  composerTextRef,
   conversation,
   composerIdentity = conversation.id,
   turns,
@@ -400,6 +411,7 @@ export function ConversationDetail({
   onSend,
   onOpenAnnotation,
 }: {
+  composerTextRef?: Ref<ComposerTextHandle>
   conversation: ConversationListItem
   composerIdentity?: string
   turns: ConversationTurn[]
@@ -439,7 +451,16 @@ export function ConversationDetail({
     async (signal) => (await listPromptShortcuts(signal)).data,
     [],
   )
-  const [composer, setComposer] = useState('')
+  const [composer, setComposerValue] = useState('')
+  const composerText = useRef({ text: '', generation: 0 })
+  const businessLinks = useRef(new Map<string, string>())
+  const setComposer = useCallback((next: SetStateAction<string>) => {
+    const previous = composerText.current
+    const text = typeof next === 'function' ? next(previous.text) : next
+    if (previous.text === text) return
+    composerText.current = { text, generation: previous.generation + 1 }
+    setComposerValue(text)
+  }, [])
   const appliedPrompt = useRef<{ text: string } | null>(null)
   const [composerExpanded, setComposerExpanded] = useState(false)
   const [sending, setSending] = useState(false)
@@ -470,6 +491,38 @@ export function ConversationDetail({
   })
   const [dragOverPanel, setDragOverPanel] = useState(false)
   const composerReadOnly = agentControl.kind === 'session' && Boolean(agentControl.readOnly)
+  useImperativeHandle(composerTextRef, () => {
+    const available = () => !composerReadOnly && !connecting && !interactionBusy && !submissionRef.current
+    return {
+      snapshot: () => available() ? composerText.current : null,
+      append(expectedGeneration, link) {
+        if (!available() || composerText.current.generation !== expectedGeneration) return false
+        const text = composerText.current.text
+        if (!text.split(/\s+/).includes(link.href)) {
+          setComposer(appendBusinessLink(text, link.href))
+          businessLinks.current.set(link.targetKey, link.href)
+        }
+        setMention(null)
+        dismissedMentionStartRef.current = null
+        editorRef.current?.focus({ preventScroll: true })
+        return true
+      },
+      clearBusinessLink(targetKey) {
+        const href = businessLinks.current.get(targetKey)
+        if (!href) return
+        businessLinks.current.delete(targetKey)
+        // Remove our own exact URL, leaving surrounding user text and other prefills alone.
+        setComposer(previous => {
+          const start = previous.lastIndexOf(href)
+          if (start < 0) return previous
+          const end = start + href.length
+          if ((start > 0 && !/\s/.test(previous[start - 1])) || (end < previous.length && !/\s/.test(previous[end]))) return previous
+          const lineStart = start > 0 && previous[start - 1] === '\n' ? start - 1 : start
+          return previous.slice(0, lineStart) + previous.slice(end)
+        })
+      },
+    }
+  })
   const {
     scrollRef,
     contentRef,
@@ -578,6 +631,7 @@ export function ConversationDetail({
     setSending(false)
     followLatest()
     setComposer('')
+    businessLinks.current.clear()
     // Reset prompt consumption with the draft, including StrictMode effect replay.
     appliedPrompt.current = null
     setComposerRefs([])
@@ -589,7 +643,7 @@ export function ConversationDetail({
     dismissedMentionStartRef.current = null
     setDragOverPanel(false)
     failedDraft.current = null
-  }, [composerIdentity, followLatest])
+  }, [composerIdentity, followLatest, setComposer])
 
   useEffect(
     () => () => {
@@ -626,7 +680,7 @@ export function ConversationDetail({
       editorRef.current?.focus({ preventScroll: true })
       editorRef.current?.setCaret(prompt.length)
     })
-  }, [])
+  }, [setComposer])
 
   useEffect(() => {
     if (!isNewConversation || !isEmpty || !requestedShortcutLabel) return
@@ -644,7 +698,7 @@ export function ConversationDetail({
     setMention(null)
     requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
     onPromptApplied?.()
-  }, [isNewConversation, isEmpty, requestedPrompt, onPromptApplied])
+  }, [isNewConversation, isEmpty, requestedPrompt, onPromptApplied, setComposer])
 
   function addImages(files: FileList | readonly File[] | null) {
     if (!files || composerReadOnly || connecting || interactionBusy || submissionRef.current) return

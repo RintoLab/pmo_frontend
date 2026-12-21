@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   ConversationChatPanel,
@@ -6,9 +6,12 @@ import {
 } from '@/components/chat/ConversationChatPanel'
 import { ConversationDock } from '@/components/chat/ConversationDock'
 import type { ComposerResourceRef, ResourceMentionContext } from '@/components/chat/ResourceMentionMenu'
+import { openWithDraft, type OpenWithDraftRequest, type OpenWithDraftResult } from '@/lib/openWithDraft'
 
 export type ChatWindowHandle = {
   openWithReference: (resource: ComposerResourceRef, prompt?: string) => Promise<boolean>
+  openWithDraft: (request: OpenWithDraftRequest) => Promise<OpenWithDraftResult>
+  clearDraftLink: (targetKey: string) => void
 }
 
 function mentionContextForPath(pathname: string): ResourceMentionContext {
@@ -42,13 +45,21 @@ export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>,
     }
   })
   const hidden = isDocumentWorkspacePath(pathname) || pathname === '/conversations'
+  const dockEpoch = useRef(0)
+  const dockAvailable = useRef(false)
+  useLayoutEffect(() => {
+    dockAvailable.current = panelOpen && !hidden
+    dockEpoch.current++
+    return () => { dockAvailable.current = false }
+  }, [pathname, panelOpen, hidden])
 
   useEffect(() => {
     onOpenChange?.(panelOpen && !hidden)
   }, [panelOpen, hidden, onOpenChange])
 
   function setPanelOpen(open: boolean) {
-    if (!open && panelRef.current?.showList() === false) return
+    if (!open && panelRef.current?.hideDock() === false) return
+    if (!open) dockAvailable.current = false
     if (open) panelRef.current?.refreshList()
     setPanelOpenState(open)
     try {
@@ -78,6 +89,15 @@ export function ChatWindow({ ref, onOpenChange }: { ref?: Ref<ChatWindowHandle>,
       setPanelOpen(true)
       return true
     },
+    openWithDraft(request) {
+      const epoch = dockEpoch.current
+      const available = () => dockAvailable.current && dockEpoch.current === epoch
+      return openWithDraft({
+        snapshot: () => available() ? panelRef.current?.draftSnapshot() ?? null : null,
+        append: (expected, link) => available() && panelRef.current?.appendDraftLink(expected, link) === true,
+      }, request)
+    },
+    clearDraftLink: targetKey => panelRef.current?.clearDraftLink(targetKey),
   }))
 
   if (hidden) return null
