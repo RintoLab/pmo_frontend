@@ -8,7 +8,7 @@ import { createServer } from 'vite'
 const html = `<!doctype html><html><body><div id="root"></div><script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Routes, Route } from 'react-router-dom';
 import { WorksetListPage } from '/src/pages/worksets/WorksetListPage.tsx';
 import { WorksetPage } from '/src/pages/worksets/WorksetPage.tsx';
 import { LegacyWorksetRedirect } from '/src/pages/worksets/LegacyWorksetRedirect.tsx';
@@ -19,8 +19,7 @@ import { DocReaderSettingsProvider } from '/src/hooks/useDocReaderSettings.tsx';
 import { ThemeProvider } from '/src/theme/ThemeProvider.tsx';
 import '/src/index.css';
 const h = React.createElement;
-createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
-  h(I18nContext.Provider, {value: {locale: 'en-US', setLocale() {}, t: (key, params) => translate('en-US', key, params)}},
+const fixture = h(I18nContext.Provider, {value: {locale: 'en-US', setLocale() {}, t: (key, params) => translate('en-US', key, params)}},
   h(ThemeProvider, null, h(DocReaderSettingsProvider, null, h(FlashProvider, null,
     h('main', {style: {padding: 24}}, h(Routes, null,
       h(Route, {path: '/worksets', element: h(WorksetListPage)}),
@@ -28,7 +27,8 @@ createRoot(document.getElementById('root')).render(h(BrowserRouter, null,
       h(Route, {path: '/worksets/:worksetId/documents/:documentId', element: h(WorksetPage)}),
       h(Route, {path: '/worksets/:worksetId/prototypes/:prototypeId', element: h(WorksetPage)}),
       h(Route, {path: '/reviews/*', element: h(LegacyWorksetRedirect)})
-    )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))))));
+    )), h('footer', {className: 'workbench-status flex'}, h(FlashViewport))))));
+createRoot(document.getElementById('root')).render(h(RouterProvider, {router: createBrowserRouter([{path:'*', element: fixture}])}));
 </script></body></html>`
 
 const server = await createServer({
