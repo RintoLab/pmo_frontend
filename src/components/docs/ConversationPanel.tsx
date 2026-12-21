@@ -1,12 +1,16 @@
 import { withRequestedPrompt } from '@/lib/conversationDraft'
+import { appendBusinessLink, removeBusinessPrefill, type DraftLinkMatch, type ConfirmedBusinessLink } from '@/lib/openWithDraft'
 import {
   memo,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
+  type SetStateAction,
 } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -372,7 +376,14 @@ export function ConversationPanelExpandButton({
   )
 }
 
+export type ComposerTextHandle = {
+  snapshot(): { generation: number; text: string } | null
+  append(expectedGeneration: number, link: ConfirmedBusinessLink): boolean
+  clearBusinessLink(target: DraftLinkMatch): void
+}
+
 export function ConversationDetail({
+  composerTextRef,
   conversation,
   composerIdentity = conversation.id,
   turns,
@@ -400,6 +411,7 @@ export function ConversationDetail({
   onSend,
   onOpenAnnotation,
 }: {
+  composerTextRef?: Ref<ComposerTextHandle>
   conversation: ConversationListItem
   composerIdentity?: string
   turns: ConversationTurn[]
@@ -439,7 +451,18 @@ export function ConversationDetail({
     async (signal) => (await listPromptShortcuts(signal)).data,
     [],
   )
-  const [composer, setComposer] = useState('')
+  const [composer, setComposerValue] = useState('')
+  const composerText = useRef({ text: '', generation: 0 })
+  const businessLinks = useRef(new Map<string, string>())
+  const unsentBusinessLinks = useRef(new Set<string>())
+  const revokedBusinessLinks = useRef(new Set<string>())
+  const setComposer = useCallback((next: SetStateAction<string>) => {
+    const previous = composerText.current
+    const text = typeof next === 'function' ? next(previous.text) : next
+    if (previous.text === text) return
+    composerText.current = { text, generation: previous.generation + 1 }
+    setComposerValue(text)
+  }, [])
   const appliedPrompt = useRef<{ text: string } | null>(null)
   const [composerExpanded, setComposerExpanded] = useState(false)
   const [sending, setSending] = useState(false)
@@ -470,6 +493,34 @@ export function ConversationDetail({
   })
   const [dragOverPanel, setDragOverPanel] = useState(false)
   const composerReadOnly = agentControl.kind === 'session' && Boolean(agentControl.readOnly)
+  useImperativeHandle(composerTextRef, () => {
+    const available = () => !composerReadOnly && !connecting && !interactionBusy && !submissionRef.current
+    return {
+      snapshot: () => available() ? composerText.current : null,
+      append(expectedGeneration, link) {
+        if (!available() || composerText.current.generation !== expectedGeneration) return false
+        const text = composerText.current.text
+        if (!text.split(/\s+/).includes(link.href)) {
+          setComposer(appendBusinessLink(text, link.href))
+          businessLinks.current.set(link.targetKey, link.href)
+          revokedBusinessLinks.current.delete(link.href)
+        }
+        setMention(null)
+        dismissedMentionStartRef.current = null
+        editorRef.current?.focus({ preventScroll: true })
+        return true
+      },
+      clearBusinessLink(targetKey) {
+        for (const [key, href] of businessLinks.current) {
+          if (typeof targetKey === 'string' ? key !== targetKey : !targetKey(key)) continue
+          businessLinks.current.delete(key)
+          revokedBusinessLinks.current.add(href)
+          setComposer(previous => removeBusinessPrefill(previous, href))
+          if (failedDraft.current) failedDraft.current.text = removeBusinessPrefill(failedDraft.current.text, href)
+        }
+      },
+    }
+  })
   const {
     scrollRef,
     contentRef,
@@ -578,6 +629,9 @@ export function ConversationDetail({
     setSending(false)
     followLatest()
     setComposer('')
+    businessLinks.current.clear()
+    unsentBusinessLinks.current.clear()
+    revokedBusinessLinks.current.clear()
     // Reset prompt consumption with the draft, including StrictMode effect replay.
     appliedPrompt.current = null
     setComposerRefs([])
@@ -589,7 +643,7 @@ export function ConversationDetail({
     dismissedMentionStartRef.current = null
     setDragOverPanel(false)
     failedDraft.current = null
-  }, [composerIdentity, followLatest])
+  }, [composerIdentity, followLatest, setComposer])
 
   useEffect(
     () => () => {
@@ -626,7 +680,7 @@ export function ConversationDetail({
       editorRef.current?.focus({ preventScroll: true })
       editorRef.current?.setCaret(prompt.length)
     })
-  }, [])
+  }, [setComposer])
 
   useEffect(() => {
     if (!isNewConversation || !isEmpty || !requestedShortcutLabel) return
@@ -644,7 +698,7 @@ export function ConversationDetail({
     setMention(null)
     requestAnimationFrame(() => editorRef.current?.focus({ preventScroll: true }))
     onPromptApplied?.()
-  }, [isNewConversation, isEmpty, requestedPrompt, onPromptApplied])
+  }, [isNewConversation, isEmpty, requestedPrompt, onPromptApplied, setComposer])
 
   function addImages(files: FileList | readonly File[] | null) {
     if (!files || composerReadOnly || connecting || interactionBusy || submissionRef.current) return
@@ -692,6 +746,7 @@ export function ConversationDetail({
   async function submit(retry = false) {
     if (submissionRef.current || interactionBusy) return
     const failed = failedDraft.current
+    if (retry && [...unsentBusinessLinks.current].some(href => revokedBusinessLinks.current.has(href))) return
     // Explicit retry uses the original payload. Preserve anything typed since failure.
     if (retry && (!failed || failed.text !== composer || failed.refs !== composerRefs || failed.attachments !== composerAttachments)) {
       try { await onRetrySend?.() } catch { /* Controller owns the visible failure. */ }
@@ -714,6 +769,7 @@ export function ConversationDetail({
       item.status === 'ready' ? [{ type: 'attachment', id: item.resKey }] : [],
     )
     const submission = {}
+    if (!retry) unsentBusinessLinks.current = new Set([...businessLinks.current.values()].filter(href => body.split(/\s+/).includes(href)))
     const sentAttachments = composerAttachmentsRef.current
     submissionRef.current = submission
     followLatest()
@@ -736,8 +792,9 @@ export function ConversationDetail({
     } catch {
       // 切换话题/卸载后，不把旧消息恢复到另一个话题的输入框。
       if (submissionRef.current === submission) {
-        failedDraft.current = { text: composer, refs: composerRefs, attachments: sentAttachments }
-        setComposer(composer)
+        const restored = [...revokedBusinessLinks.current].reduce(removeBusinessPrefill, composer)
+        failedDraft.current = { text: restored, refs: composerRefs, attachments: sentAttachments }
+        setComposer(restored)
         setComposerRefs(composerRefs)
         composerAttachmentsRef.current = sentAttachments
         setComposerAttachments(sentAttachments)

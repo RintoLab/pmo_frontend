@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Bell, BookOpen, ClipboardList, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -6,6 +6,10 @@ import { ChatWindow } from '@/components/chat'
 import type { ChatWindowHandle } from '@/components/chat/ChatWindow'
 import type { ComposerResourceRef } from '@/components/chat/ResourceMentionMenu'
 import { ConversationLauncherContext, ConversationOpenContext } from '@/hooks/ConversationLauncherContext'
+import { BusinessDraftChatContext } from '@/hooks/BusinessDraftChatContext'
+import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
+import { clearWorksetDrafts } from '@/pages/worksets/worksetDraft'
+import type { DraftLinkMatch, OpenWithDraftRequest } from '@/lib/openWithDraft'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { GlobalSearchButton } from '@/components/GlobalSearch'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -48,6 +52,15 @@ export function AppShell() {
   const openConversation = useCallback(async (resource: ComposerResourceRef, prompt?: string) => {
     return await chatRef.current?.openWithReference(resource, prompt) ?? false
   }, [])
+  const businessDraftChat = useMemo(() => ({
+    openWithDraft: async (request: OpenWithDraftRequest) => await chatRef.current?.openWithDraft(request) ?? 'unavailable' as const,
+    clearDraftLink: (targetKey: DraftLinkMatch) => chatRef.current?.clearDraftLink(targetKey),
+  }), [])
+  const credentialLoss = useDraftBookCredentialLoss()
+  useLayoutEffect(() => credentialLoss?.subscribe(() => {
+    clearWorksetDrafts()
+    businessDraftChat.clearDraftLink(() => true)
+  }), [credentialLoss, businessDraftChat])
   const { t } = useI18n()
   const { pathname, search } = useLocation()
   const librarySibling = /^\/(skills|facts)(\/|$)/i.test(pathname)
@@ -128,6 +141,7 @@ export function AppShell() {
   return (
     <DocReaderSettingsProvider>
       <ConversationLauncherContext value={openConversation}>
+        <BusinessDraftChatContext value={businessDraftChat}>
         <ConversationOpenContext value={chatOpen}>
           <RequirementCardsProvider>
             <WorkbenchContext value={{
@@ -179,7 +193,7 @@ export function AppShell() {
                         {isFullBleed || isWorksetList ? <Outlet /> : (
                           <div className={isPrototype
                             ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-auto'
-                            : cn('min-w-0 px-3 pt-4 sm:px-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
+                            : cn('min-w-0 px-3 pt-4 sm:px-4 has-[.business-reader]:h-full has-[.business-reader]:pb-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
                             <Outlet />
                           </div>
                         )}
@@ -203,6 +217,7 @@ export function AppShell() {
             </WorkbenchContext>
           </RequirementCardsProvider>
         </ConversationOpenContext>
+        </BusinessDraftChatContext>
       </ConversationLauncherContext>
     </DocReaderSettingsProvider>
   )

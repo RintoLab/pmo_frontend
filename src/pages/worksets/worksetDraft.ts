@@ -16,6 +16,16 @@ export function readWorksetDraft(id: string): WorksetDraft | null {
   return null
 }
 
+export function clearWorksetDrafts() {
+  try {
+    const prefixes = [key(''), legacyKey('')]
+    for (let index = sessionStorage.length - 1; index >= 0; index--) {
+      const entry = sessionStorage.key(index)
+      if (entry && prefixes.some(prefix => entry.startsWith(prefix))) sessionStorage.removeItem(entry)
+    }
+  } catch { /* Storage may be disabled. */ }
+}
+
 export function storeWorksetDraft(id: string, draft: WorksetDraft | null) {
   try {
     if (draft) sessionStorage.setItem(key(id), JSON.stringify(draft))

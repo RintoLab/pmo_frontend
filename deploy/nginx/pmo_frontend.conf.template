@@ -10,10 +10,26 @@ map $http_upgrade $pmo_frontend_connection_upgrade {
     ""      close;
 }
 
+# An over-budget request line is rejected before /api/ can disable logging.
+# Retain the 414 status in the access log, never the partial request target.
+map $status $pmo_frontend_logged_request {
+    414     "[request line too long]";
+    default $request;
+}
+
+log_format pmo_frontend_combined '$remote_addr - $remote_user [$time_local] '
+                                 '"$pmo_frontend_logged_request" $status $body_bytes_sent '
+                                 '"$http_referer" "$http_user_agent"';
+
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
     server_name _;
+
+    # Match Bandit's 16 KiB HTTP/1 budget: a percent-encoded 4,096-byte
+    # business query plus its cursor can need up to 14,418 request-line bytes.
+    large_client_header_buffers 4 16k;
+    access_log /var/log/nginx/access.log pmo_frontend_combined;
 
     root __DEPLOY_ROOT__/current;
     index index.html;

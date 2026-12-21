@@ -46,7 +46,8 @@ export function validateCatalog(catalog: McpTokenCatalog): Pick<Snapshot, 'cells
 }
 
 export function snapshot(catalog: McpTokenCatalog, list: McpTokenList): Snapshot | null {
-  if (catalog.catalog_version !== list.catalog_version || !list.complete) return null
+  if (typeof catalog.catalog_version !== 'string' || !catalog.catalog_version.trim() ||
+    catalog.catalog_version !== list.catalog_version || !list.complete) return null
   const byId = new Map(list.tokens.map(t => [t.id, t]))
   const validated = validateCatalog(catalog)
   if (!validated || byId.size !== list.tokens.length) return null
