@@ -2,20 +2,24 @@ import { useI18n } from '@/i18n/context'
 import { isAction, type Action } from './permissions'
 
 const actions: Record<Action, [string, string]> = {
+  'tool:document-list_categories': ['列举文档分类', 'List document categories'],
+  'tool:document-set_category': ['设置或清空文档分类', 'Set or clear a document category'],
+  'tool:document-list_revisions': ['列举已发布版本', 'List published revisions'],
+  'tool:document-search': ['检索获权文档；仍需目标读权', 'Search documents you can read; target read permission still required'],
   'tool:document-list': ['列举文档', 'List documents'],
   'tool:document-show': ['详情与版本索引（适用时含直接标签）', 'Details and version index with applicable direct labels'],
-  'tool:document-get_content': ['正文、历史与各作者工作稿', 'Content, history and all authors’ working copies'],
+  'tool:document-get_content': ['正文、历史与获权的各作者工作稿', 'Content, history and permitted working copies'],
   'tool:document-list_proposals': ['提案列表', 'List proposals'],
   'tool:document-get_proposal': ['提案差异或快照', 'Proposal diff or snapshot'],
   'tool:document-list_backlinks': ['反链及来源摘录', 'Backlinks and source excerpts'],
   'resource_template:rinto://document/{id}': ['文档地址：当前正文与适用的直接标签', 'Document URI: current content and applicable direct labels'],
   'resource_template:rinto://block/{id}': ['块地址', 'Block URI'],
   'resource_template:rinto://proposal/{id}': ['提案地址', 'Proposal URI'],
-  'tool:document-create': ['创建文档（含初始正文、用途与归属）', 'Create documents with content, purpose and ownership'],
-  'tool:document-update_content': ['改标题与增删正文块（正式文档保存本人工作稿）', 'Edit titles and blocks; save own working copy on formal documents'],
+  'tool:document-create': ['创建文档并写入首版；指定独立分类另需绑定权', 'Create the first version; assigning a category also requires bind access'],
+  'tool:document-update_content': ['编辑标题和正文；独立文档未锁即发布、锁定仅存本人稿', 'Edit titles and content; unlocked independent documents publish immediately, locked ones save your working copy'],
   'tool:document-bind_label': ['绑定文档标签', 'Bind document labels'],
   'tool:document-unbind_label': ['解绑文档标签', 'Unbind document labels'],
-  'tool:document-classify': ['改变用途或需求归属', 'Change purpose or requirement'],
+  'tool:document-classify': ['调整需求文档用途或归属（非独立分类）', 'Change requirement purpose or association, not library categories'],
   'tool:document-pin_proposal': ['显式固定提案并取得差异（非批准）', 'Pin proposals and get diffs, not approval'],
   'tool:document-list_annotations': ['列举批注', 'List annotations'],
   'tool:document-get_annotation': ['批注及回复、锚定文本', 'Annotations, replies and anchor text'],
@@ -81,6 +85,9 @@ const actions: Record<Action, [string, string]> = {
 
 const labels: Record<string, [string, string]> = {
   document: ['文档', 'Documents'],
+  document_category: ['文档分类', 'Document categories'],
+  document_history: ['文档历史', 'Document history'],
+  document_search: ['文档检索', 'Document search'],
   annotation: ['批注', 'Annotations'],
   requirement: ['需求', 'Requirements'],
   draft_book: ['草稿本', 'Draft books'],

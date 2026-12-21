@@ -4,6 +4,9 @@
  * 批注见 annotations.ts；提案与提交见 proposals.ts。
  */
 import { api } from '@/api/client'
+import { ApiError } from '@/api/errors'
+import { getActiveLocale, translate } from '@/i18n'
+import { nativeActionPermissions } from '@/lib/pendingResolutions'
 import {
   isDemoAnnotationDoc,
   mockGetDocumentRevision,
@@ -11,17 +14,97 @@ import {
   mockListDocumentRevisions,
 } from '@/api/mock/documents'
 import { parseTask } from '@/api/tasks'
+import { invalidDocumentResponse } from '@/lib/documentPolicy'
 import type { DataResponse, ListResponse } from '@/types/api'
 import type {
   Document,
   DocumentCreateInput,
   DocumentDetail,
   DocumentListFilter,
+  DocumentKind,
   DocumentMetadataInput,
   DocRevision,
   DocRevisionSummary,
 } from '@/types/docs'
 import type { Task } from '@/types/tasks'
+import type { CategoryInput, DocumentCategory, DocumentDetailProjection, DocumentProjection, NativeScope, PublishedContentProjection, PublishLockInput, RequirementHead, RequirementMetadataPrecondition, RevisionScopeProjection, ScopeTransferInput } from '@/types/documentPolicy'
+
+export async function getDocumentProjection(id: string, signal?: AbortSignal) {
+  const response = await api.get<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, signal)
+  if (response?.data?.id !== id || response.data.latest_revision?.document_id !== id) throw invalidDocumentResponse()
+  return response
+}
+
+export type NativeDocumentInput = { title: string; markdown: string; category_id?: string | null }
+
+export function previewNativeDocument(input: NativeDocumentInput, signal?: AbortSignal) {
+  return api.post<DataResponse<{ blocks: { content: string; position: number; role: 'title' | 'body' }[] }>>(
+    '/documents/preview_blocks', { ...input, scope: 'native' }, signal,
+  )
+}
+
+export function createNativeDocument(input: NativeDocumentInput, signal?: AbortSignal) {
+  return api.post<DataResponse<DocumentDetailProjection>>('/documents', { ...input, scope: 'native' }, signal)
+}
+
+export function listDocumentCategories(signal?: AbortSignal) {
+  return api.get<ListResponse<DocumentCategory>>('/document-categories', signal)
+}
+
+export function createDocumentCategory(input: CategoryInput) {
+  return api.post<DataResponse<DocumentCategory>>('/document-categories', input)
+}
+
+export function updateDocumentCategory(id: string, input: Partial<CategoryInput>) {
+  return api.patch<DataResponse<DocumentCategory>>(`/document-categories/${encodeURIComponent(id)}`, input)
+}
+
+export function deleteDocumentCategory(id: string) {
+  return api.delete(`/document-categories/${encodeURIComponent(id)}`)
+}
+
+export function setNativeDocumentCategory(id: string, input: NativeScope & { category_id: string | null }) {
+  return api.patch<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, input)
+}
+
+export async function setDocumentPublishLock(id: string, input: PublishLockInput, head?: PublishedContentProjection) {
+  if (!input.locked && (head?.scope !== 'native' || !nativeActionPermissions(head)?.unlock ||
+      head.document_id !== id || head.revision_id !== input.base_revision_id || head.current_revision_id !== input.base_revision_id ||
+      head.scope_binding_id !== input.scope_binding_id || head.publish_mode !== 'manual' || !head.locked || !input.expected_locked)) {
+    throw new ApiError({ status: 409, code: 'unlock_permission_unavailable', message: translate(getActiveLocale(), 'docReview.refreshBase') })
+  }
+  const result = await api.put<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}/publish-lock`, input)
+  const data = result?.data
+  if (data?.scope !== 'native' || data.id !== id || data.scope_binding_id !== input.scope_binding_id ||
+      data.locked !== input.locked || data.latest_revision?.id !== input.base_revision_id) throw invalidDocumentResponse()
+  return result
+}
+
+export function listRequirementDocumentCandidates(id: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ scope: 'requirement_candidates', requirement_id: id })
+  return api.get<ListResponse<DocumentProjection>>(`/documents?${query}`, signal)
+}
+
+export function transferDocument(id: string, input: ScopeTransferInput) {
+  return api.patch<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, input)
+}
+
+/** Change a requirement document's purpose without including a scope transfer. */
+export function updateRequirementDocumentKind(id: string, input: RequirementMetadataPrecondition & { kind: DocumentKind }) {
+  return api.patch<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}`, input)
+}
+
+export function formalizeRequirementDocument(id: string, input: RequirementHead) {
+  return api.post<DataResponse<DocumentDetailProjection>>(`/documents/${encodeURIComponent(id)}/formalize`, input)
+}
+
+export async function fileRequirementBreakdown(id: string, input: RequirementHead): Promise<ListResponse<Task>> {
+  const { data } = await api.post<ListResponse<unknown>>(`/documents/${encodeURIComponent(id)}/file_breakdown`, input)
+  return { data: data.flatMap(row => {
+    const task = parseTask(row)
+    return task ? [task] : []
+  }) }
+}
 
 function listPath(filter: DocumentListFilter = {}): string {
   const params = new URLSearchParams()
@@ -158,13 +241,17 @@ export async function getRevision(
   docId: string,
   revisionId: string,
   signal?: AbortSignal,
-): Promise<DataResponse<DocRevision>> {
+): Promise<DataResponse<DocRevision & Partial<RevisionScopeProjection>>> {
   if (isDemoAnnotationDoc(docId)) {
     void signal
     return { data: await mockGetDocumentRevision(docId, revisionId) }
   }
-  return api.get<DataResponse<DocRevision>>(
+  const response = await api.get<DataResponse<DocRevision & Partial<RevisionScopeProjection>>>(
     `/documents/${encodeURIComponent(docId)}/revisions/${encodeURIComponent(revisionId)}`,
     signal,
   )
+  if (response?.data?.document_id !== docId || response.data.id !== revisionId || !Array.isArray(response.data.blocks)) {
+    throw invalidDocumentResponse()
+  }
+  return response
 }

@@ -20,7 +20,19 @@ export function documentLibrarySearch(params: URLSearchParams): DocumentLibraryQ
   }
 }
 
-type SearchChanges = Partial<Record<'q' | 'kind' | 'status' | 'pin' | 'label_ids' | 'label_match' | 'sort' | 'page', string>>
+export function nativeLibrarySearch(params: URLSearchParams) {
+  const { pin, labelIds, labelMatch, sort, limit, offset, name } = documentLibrarySearch(params)
+  const category = params.get('category_id')
+  const locked = params.get('locked')
+  return {
+    pin, labelIds, labelMatch, sort, limit, offset, q: name,
+    categoryId: category === 'none' ? null : category || undefined,
+    archived: params.get('archived') === 'true',
+    locked: locked === 'true' ? true : locked === 'false' ? false : undefined,
+  }
+}
+
+type SearchChanges = Partial<Record<'q' | 'category_id' | 'locked' | 'archived' | 'kind' | 'status' | 'pin' | 'label_ids' | 'label_match' | 'sort' | 'page', string>>
 export function changeLibrarySearch(params: URLSearchParams, changes: SearchChanges) {
   const next = new URLSearchParams(params)
   next.delete('project')

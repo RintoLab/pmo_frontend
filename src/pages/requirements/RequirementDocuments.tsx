@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { FileText, Link2, Upload } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { listDocuments, updateDocumentMetadata } from '@/api/documents'
+import { listRequirementDocumentCandidates, transferDocument } from '@/api/documents'
+import { scopePrecondition } from '@/lib/documentPolicy'
 import { DocumentImportModal } from '@/components/docs/DocumentImportModal'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -58,15 +59,23 @@ function LinkDocumentModal({ requirement, onClose, onLinked }: {
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const query = useAsync(async (signal) => (await listDocuments({ requirementId: 'none' }, signal)).data, [])
+  const query = useAsync(async (signal) => (await listRequirementDocumentCandidates(requirement.id, signal)).data, [requirement.id])
+  const selectedDoc = query.status === 'success' ? query.data?.find(doc => doc.id === selected) : null
+  const origin = selectedDoc ? scopePrecondition(selectedDoc) : null
+  const canLink = Boolean(selectedDoc?.scope === 'native' && origin?.scope === 'native' &&
+    !selectedDoc.archived_at && selectedDoc.locked === false && selectedDoc.publish_mode === 'direct' &&
+    selectedDoc.latest_revision.id)
 
   async function link(event: React.FormEvent) {
     event.preventDefault()
-    if (!selected || busy) return
+    if (!canLink || !selectedDoc || origin?.scope !== 'native' || busy) return
     setBusy(true)
     setError(null)
     try {
-      await updateDocumentMetadata(selected, { requirement_id: requirement.id })
+      await transferDocument(selectedDoc.id, {
+        ...origin, expected_requirement_id: null, base_revision_id: selectedDoc.latest_revision.id,
+        expected_mode: 'direct', requirement_id: requirement.id,
+      })
       await onLinked()
       onClose()
     } catch (err) {
@@ -83,13 +92,13 @@ function LinkDocumentModal({ requirement, onClose, onLinked }: {
       <Field label={t('requirements.documents.select')}>
         <Select value={selected} onValueChange={setSelected} disabled={busy || query.status !== 'success'} options={[
           { value: '', label: t('requirements.documents.select') },
-          ...(query.data ?? []).map((doc) => ({ value: doc.id, label: `${documentTitle(doc)} · ${t(`docs.kind.${doc.kind}`)}` })),
+          ...(query.data ?? []).map((doc) => ({ value: doc.id, label: `${(doc.latest_revision.title || doc.id)}` })),
         ]} />
       </Field>
       {query.data?.length === 0 ? <p className="text-sm text-muted-foreground">{t('requirements.documents.noneAvailable')}</p> : null}
       <div className="flex justify-end gap-2">
         <Button disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
-        <Button type="submit" variant="primary" loading={busy} disabled={!selected || query.status !== 'success'}>{t('common.confirm')}</Button>
+        <Button type="submit" variant="primary" loading={busy} disabled={!canLink}>{t('common.confirm')}</Button>
       </div>
     </form>
   </Modal>

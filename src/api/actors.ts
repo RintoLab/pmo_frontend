@@ -12,6 +12,10 @@ export function findHumanProfile(actors: readonly Actor[]) {
   return actors.find((actor) => actor.kind === 'human' && actor.source === 'human')
 }
 
+export function getCurrentActor(signal?: AbortSignal) {
+  return api.get<DataResponse<Actor>>('/actors/me', signal)
+}
+
 export function listActors(signal?: AbortSignal) {
   return api.get<ListResponse<Actor>>('/actors', signal)
 }

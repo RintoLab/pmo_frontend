@@ -38,9 +38,10 @@ export interface DocBlock {
 /** API 原始 block 形状（GET document / revision） */
 export type ApiDocumentBlock = {
   block_id: string
-  actor_id: string
+  actor_id: string | null
   content: string
   position: number
+  role?: 'title' | 'body'
 }
 
 /** 修订摘要（列表项；不含 blocks） */
@@ -51,6 +52,8 @@ export interface DocRevisionSummary {
   change_summary: string | null
   /** 修订链上的上一版；不是文档树 parent */
   parent_id: string | null
+  /** Legacy revisions may have no authenticated creator recorded. */
+  creator_id?: string | null
   inserted_at: string
 }
 
@@ -75,6 +78,9 @@ export interface Document {
   id: string
   kind: DocumentKind
   requirement_id: string | null
+  /** Only populated by the server. Missing means the old projection cannot authorize a scoped write. */
+  scope?: 'native' | 'requirement'
+  scope_binding_id?: string | null
   /** 是否置顶；置顶文档优先显示。 */
   pin: boolean
   /** 文档被认到什么程度（勿与拆解 attempt 的 status 混淆） */

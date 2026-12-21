@@ -9,7 +9,8 @@ import { createServer } from 'vite'
 const server = await createServer({ configFile: false, cacheDir: 'node_modules/.vite-document-library',
   plugins: [react(), tailwindcss()], resolve: { alias: { '@': resolve('src') } }, server: { host: '127.0.0.1', port: 0 } })
 const labels = [1, 2].map(n => ({ id: `0193a000-0000-7000-8000-00000000000${n}`, property_id: '00000000-0000-7000-8000-000000000010', position: n - 1, name: 'area', value: n === 1 ? 'api' : 'web' }))
-const doc = { id: 'late', kind: 'spec', status: 'draft', pin: false, requirement_id: null,
+const doc = { id: 'late', scope: 'native', scope_binding_id: null, pin: false, category_id: null,
+  locked: false, publish_mode: 'direct', archived_at: null,
   latest_revision: { id: 'r1', title: 'Server page two', inserted_at: null, change_summary: null } }
 let browser
 try {
@@ -30,7 +31,7 @@ try {
       reads.push(Object.fromEntries(searchParams))
       if (fail) return route.fulfill({ status: 503, json: { message: 'Fixture unavailable' } })
       const secondPage = searchParams.get('offset') === '20'
-      if (searchParams.get('name') === 'Changed filter') {
+      if (searchParams.get('q') === 'Changed filter') {
         await heldNewFilter.promise
         return route.fulfill({ json: { data: [{ ...doc, id: 'changed', latest_revision: { ...doc.latest_revision, title: 'Fresh filter result' } }], total: 1 } })
       }
@@ -62,13 +63,13 @@ try {
   })
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const text = value => page.getByText(value, { exact: true }).waitFor()
-  const path = `/documents?project=old&q=API&fleeting=1&kind=spec&pin=false&page=2&label_ids=${labels.map(l => l.id)}&label_match=all&sort=title_asc`
+  const path = `/documents?project=old&q=API&fleeting=1&kind=spec&category_id=none&locked=false&pin=false&page=2&label_ids=${labels.map(l => l.id)}&label_match=all&sort=title_asc`
   await page.goto(new URL(path, server.resolvedUrls.local[0]).href)
   await text('Page 2 of 2'); await text('21 documents'); await text('Server page two')
   await button('ALL', scope).waitFor()
   const initialCandidateReads = candidateReads // StrictMode may mount twice in development.
   const first = reads.at(-1)
-  assert.deepEqual(first, { status: 'draft', pin: 'false', name: 'API', kind: 'spec', label_ids: labels.map(l => l.id).join(','), label_match: 'all', sort: 'title_asc', limit: '20', offset: '20' })
+  assert.deepEqual(first, { scope: 'native', archived: 'false', locked: 'false', category_id: 'none', pin: 'false', q: 'API', label_ids: labels.map(l => l.id).join(','), label_match: 'all', sort: 'title_asc', limit: '20', offset: '20' })
   assert.equal(new URL(page.url()).searchParams.has('project'), false)
   async function startHeldPinRefresh() {
     heldPinRefresh = Promise.withResolvers()
@@ -84,7 +85,7 @@ try {
   assert.equal(await button('ALL', scope).getAttribute('aria-pressed'), 'true')
   await button('Clear', scope).click()
   await text('21 documents')
-  assert.deepEqual(reads.at(-1), { label_ids: first.label_ids, label_match: 'all', sort: 'title_asc', limit: '20', offset: '0' })
+  assert.deepEqual(reads.at(-1), { scope: 'native', archived: 'false', label_ids: first.label_ids, label_match: 'all', sort: 'title_asc', limit: '20', offset: '0' })
   assert.deepEqual(await page.getByRole('heading', { level: 3 }).allTextContents(), ['Zulu', 'Alpha'])
   await Promise.all([page.waitForResponse(r => r.url().includes('label_match=any')), button('ANY', scope).click()])
   fail = true
@@ -118,7 +119,7 @@ try {
   try {
     await startHeldPinRefresh()
     await Promise.all([
-      waitsForLibraryRead(params => params.get('name') === 'Changed filter'),
+      waitsForLibraryRead(params => params.get('q') === 'Changed filter'),
       scope.getByRole('searchbox', { name: 'Filter by name' }).fill('Changed filter'),
     ])
     await page.getByText('Server page two', { exact: true }).waitFor({ state: 'hidden' })

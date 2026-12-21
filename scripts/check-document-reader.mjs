@@ -34,7 +34,7 @@ const blocks = [
 const title = 'PMO MCP Agent Token：身份、能力范围与管理契约'
 const revision = { id: 'r1', document_id: 'reader', title, parent_id: null, change_summary: null, inserted_at: date }
 const doc = {
-  id: 'reader', requirement_id: 'requirement', kind: 'rfc', status: 'draft',
+  id: 'reader', scope: 'requirement', scope_binding_id: 'binding', content_format: 'legacy', publish_mode: 'direct', requirement_id: 'requirement', kind: 'rfc', status: 'draft',
   archived_at: null, latest_revision: { ...revision, blocks },
 }
 const base = '/api/v1/documents/reader'
@@ -104,11 +104,15 @@ try {
         return reply(doc)
       }
       if (pathname === `${base}/formalize`) {
+        assert.deepEqual(request.postDataJSON(), {scope: 'requirement', scope_binding_id: 'binding', expected_requirement_id: 'requirement', base_revision_id: 'r1'})
         doc.status = 'formal'
+        doc.publish_mode = 'manual'
         return reply(doc)
       }
       if (pathname === `${base}/file_breakdown`) {
+        assert.equal(request.postDataJSON().expected_requirement_id, doc.requirement_id)
         doc.status = 'applied'
+        doc.publish_mode = 'read_only'
         return reply([])
       }
       if (pathname === `${base}/proposals/p1/pin`) {
@@ -126,15 +130,19 @@ try {
       }
       return route.fulfill({ status: 404, json: { error: 'unexpected_write' } })
     }
-    if (pathname === '/api/v1/documents/library') return route.fulfill({ json: { data: [{ ...doc, pin: false, requirement_id: null }], total: 1 } })
+    if (pathname === '/api/v1/documents/library') return route.fulfill({ json: { data: [{ id: doc.id, latest_revision: revision, pin: false, scope: 'native', scope_binding_id: null, locked: doc.status === 'formal', category_id: null, publish_mode: doc.publish_mode, archived_at: null }], total: 1 } })
     if (pathname === '/api/v1/documents/label-candidates') return reply([])
+    if (pathname === '/api/v1/actors/me') return reply(actor)
+    const context = { document_id: doc.id, scope: doc.scope, scope_binding_id: doc.scope_binding_id, requirement_id: doc.requirement_id,
+      status: doc.status, current_revision_id: revision.id, publish_mode: doc.publish_mode, content_format: doc.content_format }
     if (pathname === base) { detailReads++; return reply(doc) }
     if (pathname === `${base}/revisions`) return reply([revision])
     if (pathname === `${base}/revisions/r1`) return reply(doc.latest_revision)
     if (pathname === `${base}/content` && searchParams.get('working_copy') === 'true') {
-      return reply({ working_copies: [{ base_revision_id: revision.id, title, blocks, version: 1, pending: [] }] })
+      return reply({ ...context, working_copies: searchParams.get('actor_id') === 'me'
+        ? [{ id: null, actor_id: actor.id, persisted: false, base_revision_id: revision.id, title, blocks, version: null, pending: [] }] : [] })
     }
-    if (pathname === `${base}/proposals`) return reply([proposal], { current_revision_id: revision.id })
+    if (pathname === `${base}/proposals`) return reply(doc.status === 'formal' ? [proposal] : [], { ...context, proposal_count: doc.status === 'formal' ? 1 : 0, pending_count: 0 })
     if (pathname === `${base}/proposals/p1`) return reply(proposal)
     if (pathname === `${base}/annotations`) return reply(notes.filter(note =>
       !searchParams.has('confirmed') || (note.confirmed_at === null) === (searchParams.get('confirmed') === 'false')))
@@ -153,12 +161,12 @@ try {
   }
   const hasFocus = locator => locator.evaluate(element => element === document.activeElement)
   const waitForCount = (selector, count) => page.waitForFunction(({ selector, count }) => document.querySelectorAll(selector).length === count, { selector, count })
-  await page.goto(new URL('/documents?q=Agent&status=draft', server.resolvedUrls.local[0]).href)
+  await page.goto(new URL('/documents?q=Agent&locked=false', server.resolvedUrls.local[0]).href)
   await page.getByRole('link', { name: new RegExp(`^${title}`) }).press('Enter')
   await page.waitForURL('**/documents/reader')
   const documentsCrumb = page.getByRole('navigation', { name: 'Workbench path' }).getByRole('link', { name: 'Documents' })
   await documentsCrumb.click()
-  await page.waitForURL('**/documents?q=Agent&status=draft')
+  await page.waitForURL('**/documents?q=Agent&locked=false')
   await loadReader()
   const nav = page.getByRole('navigation', { name: 'Document navigation' })
   const read = button('Read', nav)
@@ -322,8 +330,9 @@ try {
   await screenshot('documents-v8-implemented-mobile')
 
   doc.status = 'formal'
+  doc.publish_mode = 'manual'
   doc.archived_at = null
-  const formalList = '/documents?q=Agent&status=formal'
+  const formalList = '/documents?q=Agent&locked=true'
   await page.goto(new URL(formalList, server.resolvedUrls.local[0]).href)
   await page.getByRole('link', { name: new RegExp(`^${title}`) }).press('Enter')
   await page.waitForURL('**/documents/reader')
@@ -348,7 +357,7 @@ try {
   assert.equal(await changes.getAttribute('aria-current'), 'page')
   assert.equal(await annotationEntry.getAttribute('aria-expanded'), 'false')
   const drawer = page.locator('#workbench-context')
-  const reviewToolbar = await bounds(page.locator('main button').filter({ hasText: 'Publish selected (0)' }))
+  const reviewToolbar = await bounds(page.locator('main button').filter({ hasText: 'Preview result' }))
   const drawerBox = await bounds(drawer)
   assert.equal(await drawer.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), {
     x: drawerBox.x + drawerBox.width - 8,
@@ -358,7 +367,7 @@ try {
   await annotationEntry.press('Enter')
   await rail.waitFor()
   await review.getByRole('checkbox').check()
-  assert.equal(await button('Publish selected (1)', review).isEnabled(), true)
+  assert.equal(await button('Preview result', review).isEnabled(), true)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
   await showContext.press('Enter')
   assert.equal(await annotationEntry.getAttribute('aria-expanded'), 'true')

@@ -80,11 +80,13 @@ function HeadingBlock({
   content,
   level,
   id,
+  contentStart,
   presentation,
 }: {
   content: string
   level: number
   id?: string
+  contentStart?: number
   presentation: BlockPresentation
 }) {
   const clamped = Math.min(Math.max(level, 1), 6)
@@ -92,6 +94,8 @@ function HeadingBlock({
   return (
     <Tag
       id={id}
+      data-source-start={contentStart}
+      data-source-end={contentStart == null ? undefined : contentStart + content.length}
       className={cn(
         'scroll-mt-5 font-serif font-bold text-heading',
         HEADING_STYLE[clamped],
@@ -333,7 +337,7 @@ function TypedBlock({
   headingId,
   presentation,
 }: {
-  block: RenderableBlock & { kind: BlockKind }
+  block: RenderableBlock & { kind: BlockKind; contentStart?: number }
   headingId?: string
   presentation: BlockPresentation
 }) {
@@ -344,6 +348,7 @@ function TypedBlock({
           content={block.content}
           level={block.heading_level ?? 2}
           id={headingId}
+          contentStart={block.contentStart}
           presentation={presentation}
         />
       )
@@ -360,7 +365,8 @@ function TypedBlock({
     case 'paragraph':
     default:
       return (
-        <p className="my-2 leading-relaxed">
+        <p className="my-2 leading-relaxed" data-source-start={block.contentStart}
+          data-source-end={block.contentStart == null ? undefined : block.contentStart + block.content.length}>
           <InlineMarkdown text={block.content} {...presentation} />
         </p>
       )

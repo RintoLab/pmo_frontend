@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
-import { textareaSelection } from '@/lib/documentReview'
-import type { Annotation, AnnotationSelection, AnnotationTarget, DocumentProposal } from '@/types/docs'
+import { textareaSelection, type ExactQuote } from '@/lib/documentReview'
+import type { Annotation, AnnotationTarget, DocumentProposal } from '@/types/docs'
 
 export function DiscussionSnapshot({ docId, annotation }: { docId: string; annotation: Annotation }) {
   const t = useT()
@@ -35,12 +35,13 @@ export function ProposalDiscussionComposer({ proposal, onCreate, onClose }: {
   const t = useT()
   const [body, setBody] = useState('')
   const [side, setSide] = useState<'before' | 'after' | ''>('')
-  const [selection, setSelection] = useState<AnnotationSelection>()
+  // null is an unrepresentable non-empty selection; undefined means no range was chosen.
+  const [selection, setSelection] = useState<ExactQuote | null>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
   return <form className="space-y-2 rounded-md border border-border bg-card p-2" onSubmit={async (event) => {
     event.preventDefault()
-    if (!body.trim() || busy) return
+    if (!body.trim() || busy || selection === null) return
     setBusy(true)
     setError(false)
     try {
@@ -65,13 +66,14 @@ export function ProposalDiscussionComposer({ proposal, onCreate, onClose }: {
     {side && <Textarea key={side} readOnly value={proposal[side] ?? ''} rows={2} aria-label={t('docReview.optionalRange')}
       onSelect={(event) => {
         const { selectionStart, selectionEnd } = event.currentTarget
-        setSelection(selectionStart === selectionEnd ? undefined : textareaSelection(proposal[side] ?? '', selectionStart, selectionEnd))
+        setSelection(selectionStart === selectionEnd ? undefined : textareaSelection(proposal[side] ?? '', selectionStart, selectionEnd) ?? null)
       }} />}
     <Textarea value={body} required rows={3} aria-label={t('ann.compose.placeholder')}
       onChange={(event) => setBody(event.target.value)} />
+    {selection === null && <Alert variant="warning">{t('docReview.unlocatableSelection')}</Alert>}
     {error && <Alert variant="error">{t('common.saveFailed')}</Alert>}
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" type="submit" loading={busy} disabled={!body.trim()}>{t('ann.compose.submit')}</Button>
+      <Button size="sm" type="submit" loading={busy} disabled={!body.trim() || selection === null}>{t('ann.compose.submit')}</Button>
       <Button size="sm" type="button" variant="ghost" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
     </div>
   </form>

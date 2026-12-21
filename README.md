@@ -61,7 +61,7 @@ pnpm dev
 - **明确补全才扩权**：单枚或完整可管理清单（含筛选外 Agent，不含个人）按每枚已经占有的格补齐，含过去有意未授项，无整批撤销。管理接口需匹配 r8.2；后端未证明旧写已隔离、限制名单已核实时不得开放。仅当前枚确定未写的专用拒绝可继续；404、超时或回读不符表示结果未确认，停止后续，刷新并重新核对，不自动重试或回滚。
 - **验证**：`pnpm build && node scripts/check-mcp-tokens.mjs` 默认本地夹具、Chromium；可设 `CHROME_PATH`、`SCREENSHOT_DIR`。真实模式与 `node scripts/check-planning-grants.mjs` 分别使用全新一次性隔离库（清单为空，已建 human 和启用的合成 Multica Agent，按后端手册先排空并隔离旧写、核实限制、确认 isolated 模式）。仅在受信测试进程设置 `MCP_TEST_ISOLATED=yes`、`MCP_TEST_BACKEND=http://127.0.0.1:<实际映射端口>` 和该代次 `MCP_TEST_WEB_BEARER`。脚本会签发、改权和撤销，测试后销毁各自专用实例和卷。不输出凭据或留存网络录制。`check-mcp-tokens` 可另设同库同代次另一回环节点 `MCP_TEST_NODE_A`（同样格式），由 A 验 2025-11-25 两组握手及 2026-07-28 无会话对照，网页经 B 改权；未设则不测旧会话。重启失效与退役旧凭据须另验。
 - **参与者**：人 / AI persona，以及四个系统角色槽位（标题 / 拆解 / 估算 / 批注）
-- **文档**：顶层资源，独立文档库与需求关联文档分离；支持 Markdown 导入、软归档、修订列表
+- **文档**：顶层资源，独立文档库与需求关联文档分离；支持 Markdown 导入、软归档、修订列表。Web 审阅只支持在当前文档上预览并确认选发。跨文档原子批量选发当前仅暴露 REST `POST /api/v1/commits`（`action=preview` 后 `action=publish`），没有 Web 或 MCP 批量选发入口。
 - **批注与话题**：阅读器高亮、划选建批注、确认 / 取消确认、人类与 AI 回复；
   话题走 WebSocket，支持流式、附件、@资源引用
 - **提案 / 争用 / 提交**：正文段落标记待提交改动与争用，可对比、裁决、

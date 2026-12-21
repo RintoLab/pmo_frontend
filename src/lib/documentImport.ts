@@ -81,6 +81,11 @@ export function parseImportDocument(
   }
 }
 
+/** D2 keeps the source verbatim; the filename is just an editable title default. */
+export function parseNativeDocumentImport(source: string, filename: string): ParsedImportDocument {
+  return { title: fileStem(filename), markdown: source }
+}
+
 export function isSupportedImportFile(filename: string): boolean {
   const lower = filename.toLowerCase()
   return SUPPORTED_EXTENSIONS.some((extension) => lower.endsWith(extension))

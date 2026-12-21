@@ -24,13 +24,13 @@ function requestUrl(call: unknown[]): URL {
 }
 
 describe('global search query', () => {
-  it.each(['document', 'block', 'annotation'] as const)('includes requirement artifacts when searching %s', async (type) => {
+  it.each(['document', 'block', 'annotation'] as const)('requests independent-document scope when searching %s', async (type) => {
     const fetcher = respond({ data: [] })
     await searchResources('hello', type, signal)
     expect(fetcher).toHaveBeenCalledTimes(1)
     const url = requestUrl(fetcher.mock.calls[0])
     expect(url.pathname).toBe('/api/v1/search')
-    expect(Object.fromEntries(url.searchParams)).toEqual({ q: 'hello', type, limit: '20', requirement_id: 'all' })
+    expect(Object.fromEntries(url.searchParams)).toEqual({ q: 'hello', type, limit: '20', scope: 'native' })
   })
 
   it('sends no document filters when searching tasks', async () => {

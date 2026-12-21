@@ -72,6 +72,7 @@ export function SelectionActionMenu({
   visible,
   anchorRect,
   busy = false,
+  authorLoading = false,
   onAction,
   onCopy,
   onClear,
@@ -80,6 +81,7 @@ export function SelectionActionMenu({
   visible: boolean
   anchorRect: DOMRect | null
   busy?: boolean
+  authorLoading?: boolean
   onAction: (kind: SelectionAction) => void
   onCopy: () => void
   onClear: () => void
@@ -95,6 +97,8 @@ export function SelectionActionMenu({
   const onClearRef = useRef(onClear)
   const onDeleteRef = useRef(onDelete)
   const busyRef = useRef(busy)
+  const authorLoadingRef = useRef(authorLoading)
+  authorLoadingRef.current = authorLoading
   onActionRef.current = onAction
   onCopyRef.current = onCopy
   onClearRef.current = onClear
@@ -167,8 +171,7 @@ export function SelectionActionMenu({
       }
 
       const kind = SHORTCUT_ACTION[e.code] ?? SHORTCUT_ACTION[e.key]
-      if (!kind) return
-      if (busyRef.current) return
+      if (!kind || busyRef.current || authorLoadingRef.current) return
 
       e.preventDefault()
       e.stopPropagation()
@@ -232,7 +235,7 @@ export function SelectionActionMenu({
             key={item.kind}
             type="button"
             data-ann-kind={item.kind}
-            disabled={busy}
+            disabled={busy || authorLoading}
             title={hint}
             aria-keyshortcuts={item.shortcut}
             aria-label={hint}

@@ -53,7 +53,7 @@ export function sortByDocumentOrder(
       // 整段锚定用 -1，排在同段落里那些有选区的批注前面
       const needle = a.selected_text?.trim()
       const found = needle ? a.anchor_quote.indexOf(needle) : -1
-      const offset = needle && found >= 0 ? found : -1
+      const offset = ann.selection?.start ?? (needle && found >= 0 ? new TextEncoder().encode(a.anchor_quote.slice(0, found)).length : -1)
       if (block < best.block || (block === best.block && offset < best.offset)) {
         best = { block, offset }
       }
@@ -217,6 +217,7 @@ export function normalizeSelectionText(text: string): string {
 
 export type TextMarkSpec = {
   needle: string
+  sourceRange?: { source: string; start: number; end: number }
   className: string
   /** 点击 mark 时用于定位批注（同跨度多条时取「代表」id） */
   annotationId?: string
@@ -279,8 +280,40 @@ export function annotationMarkClass(
   return `${base} doc-ann-mark--${tone}`
 }
 
+/** Only legacy marks without a range may rely on first occurrence. */
+function markOffset(root: HTMLElement, rendered: string, target: string, range: TextMarkSpec['sourceRange']) {
+  if (!range) return rendered.indexOf(target)
+  const { source, start, end } = range
+  const bytes = new TextEncoder().encode(source)
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start || end > bytes.length) return -1
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  try {
+    if (normalizeSelectionText(decoder.decode(bytes.subarray(start, end))) !== target) return -1
+    let through = decoder.decode(bytes.subarray(0, end)).replace(/\r\n?/g, '\n')
+    if (normalizeSelectionText(source) !== rendered) {
+      // A hidden link destination can match a unique visible quote. For a
+      // multi-segment block, only map through a whole, unchanged source span.
+      const text = source.replace(/\r\n?/g, '\n')
+      const from = decoder.decode(bytes.subarray(0, start)).replace(/\r\n?/g, '\n').length
+      const segment = Array.from(root.querySelectorAll<HTMLElement>('[data-source-start][data-source-end]')).find(el => {
+        const lo = Number(el.dataset.sourceStart), hi = Number(el.dataset.sourceEnd)
+        return lo <= from && through.length <= hi && text.slice(lo, hi) === el.textContent
+      })
+      if (!segment) return -1
+      const prefix = root.ownerDocument.createRange()
+      prefix.selectNodeContents(root)
+      prefix.setEndBefore(segment)
+      through = prefix.toString() + through.slice(Number(segment.dataset.sourceStart))
+    }
+    const prefix = normalizeSelectionText(through)
+    return prefix.endsWith(target) ? prefix.length - target.length : -1
+  } catch {
+    return -1
+  }
+}
+
 /**
- * 在 root 内把 needle 的首次出现包进 <mark class="...">。
+ * 在 root 内把确切引文包进 <mark class="...">。
  * 返回 cleanup。匹配时忽略多余空白差异。
  * 已包在 mark[data-ann-mark] 内的文本不再二次匹配，避免 idle/focus 叠套。
  */
@@ -290,6 +323,7 @@ export function wrapTextHighlight(
   className: string,
   annotationId?: string,
   annotationIds?: string[],
+  sourceRange?: TextMarkSpec['sourceRange'],
 ): () => void {
   const target = normalizeSelectionText(needle)
   if (!target) return () => {}
@@ -329,7 +363,7 @@ export function wrapTextHighlight(
   const trimmed = norm.trim()
   if (!trimmed) return () => {}
   const lead = norm.length - norm.trimStart().length
-  const idx = trimmed.indexOf(target)
+  const idx = markOffset(root, trimmed, target, sourceRange)
   if (idx < 0) return () => {}
   const from = lead + idx
   const to = from + target.length
@@ -445,6 +479,7 @@ export function wrapTextHighlights(
         spec.className,
         spec.annotationId,
         spec.annotationIds,
+        spec.sourceRange,
       ),
     )
   }

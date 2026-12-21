@@ -1,14 +1,20 @@
 import { GitCommitHorizontal, LoaderCircle, RotateCw } from 'lucide-react'
-import { listProposals } from '@/api/proposals'
+import { Link } from 'react-router-dom'
+import { invalidDocumentResponse } from '@/lib/documentPolicy'
+import { proposalCounts } from './documentProjection'
+import { listScopedProposals } from '@/api/proposals'
 import { Badge } from '@/components/ui/badge'
 import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 
-export function DocumentChangesBadge({ documentId }: { documentId: string }) {
+export function DocumentChangesBadge({ documentId, state }: { documentId: string; state?: unknown }) {
   const { t } = useI18n()
   const changesQuery = useAsync(
-    async (signal) =>
-      (await listProposals(documentId, signal)).data.length,
+    async (signal) => {
+      const counts = proposalCounts((await listScopedProposals(documentId, undefined, signal)).meta)
+      if (!counts) throw invalidDocumentResponse()
+      return counts
+    },
     [documentId],
   )
 
@@ -38,12 +44,15 @@ export function DocumentChangesBadge({ documentId }: { documentId: string }) {
     )
   }
 
-  if (changesQuery.data === 0) return null
+  if (!changesQuery.data.proposals && !changesQuery.data.pending) return null
 
   return (
-    <Badge variant="warning" className="gap-1">
-      <GitCommitHorizontal aria-hidden className="size-3" />
-      {t('proposal.bar.changes', { n: changesQuery.data })}
-    </Badge>
+    <Link to={`/documents/${encodeURIComponent(documentId)}/review`} state={state} className="rounded-full focus-visible:ring-2 focus-visible:ring-primary">
+      <Badge variant="warning" className="gap-1">
+        <GitCommitHorizontal aria-hidden className="size-3" />
+        {t('proposal.bar.changes', { n: changesQuery.data.proposals })}
+        {changesQuery.data.pending > 0 && <> · {t('pub.pending', { n: changesQuery.data.pending })}</>}
+      </Badge>
+    </Link>
   )
 }
