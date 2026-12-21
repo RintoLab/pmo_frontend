@@ -1,9 +1,9 @@
 // Integration smoke for a fresh disposable, local PMO backend (MIX_ENV=test).
 // DRAFT_BOOK_QA_ORIGIN=http://127.0.0.1:PORT DRAFT_BOOK_QA_ISOLATED=yes
-// DRAFT_BOOK_QA_MCP_FILE points to the isolated seed's JSON {exact,directory}.
+// DRAFT_BOOK_QA_MCP_FILE points to the isolated seed's JSON {exact,directory,legacy}.
 // No actor grants are mutated by this script and no requests are sent to production.
 import assert from 'node:assert/strict'
-import { readFile, writeFile, access } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import { join, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
@@ -45,6 +45,17 @@ function payload(call) {
 }
 let browser, releaseLate, releaseStorage
 const bounded = (promise, message) => Promise.race([promise, wait(12000, undefined, { ref: false }).then(() => { throw new Error(message) })])
+let credentialStep = 0
+async function credential(action) {
+  assert.ok(revokeFlag, 'The isolated launcher must provide the credential control flag')
+  const command = `${action}:${++credentialStep}`
+  await writeFile(revokeFlag, command)
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (await readFile(`${revokeFlag}.ready`, 'utf8').catch(() => '') === command) return
+    await wait(75)
+  }
+  assert.fail(`The isolated credential did not ${action}`)
+}
 try {
   const title = '期限 QA primary manuscript'
   const book = (await http('/worksets', 'POST', { title: 'Isolated DraftBook QA' })).data
@@ -354,20 +365,115 @@ try {
   await bounded(delivered.promise, 'The old A response did not finish')
   assert.equal(await page.getByRole('heading', { name: updated.title, exact: true }).count(), 0, 'Late A response must not restore the initial A snapshot')
 
-  assert.ok(revokeFlag, 'The isolated launcher must provision an ActorToken rotation flag')
-  await writeFile(revokeFlag, 'rotate isolated ActorToken')
-  let rotated = false
-  for (let attempt = 0; attempt < 40 && !rotated; attempt++) {
-    rotated = await access(`${revokeFlag}.ready`).then(() => true, () => false)
-    if (!rotated) await wait(100)
+  const deniedPage = page.getByText('You no longer have access to this version.', { exact: true })
+  const directoryPanel = page.locator('nav[aria-label="Draft book contents"]')
+  async function workspaceCleared() {
+    await deniedPage.waitFor()
+    assert.equal(await page.locator('.business-reader, .workset-editor').count(), 0)
+    assert.equal(await directoryPanel.count(), 0)
   }
-  assert.ok(rotated, 'Test backend should rotate its ActorToken')
+  await credential('rotate')
   await button('Markdown source').click()
-  await page.getByText('You no longer have access to this version.', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('heading', { name: next.title, exact: true }).count(), 0)
-  assert.equal(await page.getByRole('navigation', { name: 'Draft book contents' }).count(), 0)
+  await workspaceCleared()
+
+  async function openBusinessSearch() {
+    await page.getByRole('contentinfo').getByRole('button', { name: 'Global search', exact: true }).click()
+    await global.getByLabel('Search in').selectOption('business')
+    return global.getByRole('combobox', { name: /Enter keywords/ })
+  }
+  async function closeSearch() {
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await global.waitFor({ state: 'hidden' })
+  }
+  const currentHit = global.locator('strong').filter({ hasText: next.title })
+  for (const via of ['query', 'hit']) {
+    await credential('restore')
+    await page.goto(new URL(currentPath, origin).href)
+    await page.getByRole('heading', { name: next.title, exact: true }).waitFor()
+    const queryInput = await openBusinessSearch()
+    if (via === 'hit') {
+      await queryInput.fill('期限')
+      await currentHit.waitFor()
+    }
+    await credential('rotate')
+    const unauthorized = page.waitForResponse(response => response.status() === 401 && new URL(response.url()).pathname ===
+      (via === 'query' ? '/api/v1/business-search' : `/api/v1${currentPath}/revisions/${next.revision_id}`))
+    if (via === 'hit') await currentHit.click()
+    else await queryInput.fill('期限')
+    await unauthorized
+    await closeSearch()
+    await workspaceCleared()
+  }
+
+  await credential('restore')
+  const legacyPath = `/worksets/${tokens.legacy.book_id}/documents/${tokens.legacy.document_id}`
+  await page.goto(new URL(legacyPath, origin).href)
+  await page.getByRole('heading', { name: 'Legacy latest fixture' }).waitFor()
+  await button('History').click()
+  await history.getByText('Legacy version two source', { exact: true }).waitFor()
+  await credential('rotate')
+  const legacyDenied = page.waitForResponse(response => response.status() === 401 && new URL(response.url()).pathname.startsWith(`/api/v1${legacyPath}/revisions/`))
+  await history.getByRole('button', { name: /^Version 1/ }).click()
+  await legacyDenied
+  await history.waitFor({ state: 'hidden' })
+  await workspaceCleared()
+  assert.ok(!(await page.locator('body').textContent()).includes('Legacy version two source'))
+
+  // The isolated backend's commit hook rotates the real credential before Authority.write can project the receipt.
+  for (const [operation, method, suffix] of [['create', 'POST', path], ['save', 'PATCH', currentPath], ['annotation', 'POST', '/annotations']]) {
+    await credential('restore')
+    await page.goto(new URL(currentPath, origin).href)
+    await page.locator('.business-reader header h1').waitFor()
+    const marker = `QA revoke after committed ${operation}`
+    let submit
+    if (operation === 'create') {
+      await button('New draft book document').click()
+      const createDialog = page.getByRole('dialog', { name: 'New draft book document' })
+      await createDialog.getByLabel('Document title').fill(marker)
+      submit = button('Create', createDialog)
+    } else if (operation === 'save') {
+      await button('Edit').click()
+      await page.getByLabel('Document title').fill(marker)
+      submit = button('Save')
+    } else {
+      await button('Annotate version').click()
+      await input.fill(marker)
+      submit = button('Post')
+    }
+    const matchesWrite = request => request.method() === method && new URL(request.url()).pathname.endsWith(suffix)
+    let writeCount = 0
+    const countWrite = request => { if (matchesWrite(request)) writeCount++ }
+    page.on('request', countWrite)
+    const accepted = page.waitForResponse(response => matchesWrite(response.request()))
+    const recheck = page.waitForResponse(response => response.status() === 401 && response.request().method() === 'GET' &&
+      [`/api/v1/worksets/${book.id}`, `/api/v1/worksets/${book.id}/prototypes`].includes(new URL(response.url()).pathname))
+    await submit.click()
+    const receipt = await accepted
+    assert.equal(receipt.status(), operation === 'save' ? 200 : 201)
+    assert.deepEqual(await receipt.json(), { data: { result: 'committed' } })
+    await page.getByText('Submitted. You no longer have access to its details.', { exact: true }).waitFor()
+    await recheck
+    await workspaceCleared()
+    assert.equal(writeCount, 1, 'A redacted receipt must never cause another write')
+    assert.equal(new URL(page.url()).pathname, currentPath, 'Do not guess a target from an access-redacted receipt')
+    page.off('request', countWrite)
+    await credential('restore')
+    if (operation === 'create') {
+      const freshBook = (await http(`/worksets/${book.id}`)).data
+      assert.equal(freshBook.documents.filter(item => item.title === marker).length, 1)
+    } else if (operation === 'save') {
+      const refreshed = (await http(currentPath)).data
+      assert.equal(refreshed.title, marker)
+      assert.equal(refreshed.version, next.version + 1)
+    } else {
+      const refreshed = (await http(currentPath)).data
+      const notes = (await http(`${currentPath}/revisions/${refreshed.revision_id}/annotations`)).data
+      assert.equal(notes.filter(note => note.content === marker).length, 1)
+    }
+  }
   assert.deepEqual(errors, [])
-  console.log('Paired Chromium: actual long manuscript, selected UTF-8 discussion, narrow reply, normalization confirmation, independent diff, exact search navigation, read-only r8.4 picker, delayed A→B→A and directory/body clearing after actual credential rotation.')
+  console.log('Paired Chromium: real ActorToken 401 via source, business query/hit and legacy history; real post-commit redaction on create/save/annotation, fresh read required and never replayed. Original A→B→A, history/search and r8.4 checks passed.')
 } finally {
   releaseLate?.()
   releaseStorage?.()

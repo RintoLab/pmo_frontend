@@ -63,21 +63,41 @@ issue = fn grants ->
   }, log: false, telemetry_event: nil)
   token
 end
-fixture = %{exact: issue.(keys.(~w(get_revision list_annotations))), directory: issue.(keys.(~w(list_revisions)))}
+{:ok, legacy_book} = RintoPMO.Reviews.create_review(%{title: "Legacy authorization QA"})
+{:ok, legacy} = RintoPMO.LegacyDraftFixture.create(legacy_book.id, %{title: "Legacy initial fixture", markdown: "Legacy version one source"})
+{:ok, _} = RintoPMO.Reviews.update_document(legacy_book.id, legacy.id, %{title: "Legacy latest fixture", markdown: "Legacy version two source", base_version: 1})
+fixture = %{exact: issue.(keys.(~w(get_revision list_annotations))), directory: issue.(keys.(~w(list_revisions))),
+  legacy: %{book_id: legacy_book.id, document_id: legacy.id}}
+
+# Rotate only on the writer's SQL COMMIT, after the durable change and before
+# the real Web authority code builds the receipt. Test-only synthetic markers
+# identify the exact transaction; ordinary reads and fixture setup do not arm it.
+rotate = fn -> Application.put_env(:rinto_pmo, Actors, token: Base.url_encode64(:crypto.strong_rand_bytes(32))) end
+actor_config = Application.fetch_env!(:rinto_pmo, Actors)
+markers = ["QA revoke after committed create", "QA revoke after committed save", "QA revoke after committed annotation"]
+:ok = :telemetry.attach("draftbook-paired-receipt", [:rinto_pmo, :repo, :query], fn _, _, metadata, _ ->
+  case String.downcase(metadata.query) do
+    "commit" -> if Process.delete(:draftbook_paired_rotate), do: rotate.()
+    "rollback" -> Process.delete(:draftbook_paired_rotate)
+    _ -> if Enum.any?(metadata[:params] || [], &(&1 in markers)), do: Process.put(:draftbook_paired_rotate, true)
+  end
+end, nil)
 {:ok, {{127, 0, 0, 1}, api_port}} = Endpoint.server_info(:http)
 File.write!(System.fetch_env!("QA_MCP_FILE"), Jason.encode!(fixture))
 File.write!(System.fetch_env!("QA_API_PORT_FILE"), Integer.to_string(api_port))
 
-# Rotate only this test endpoint's ActorToken when the paired browser is ready.
-# A private scratch file is the trigger, never a new public HTTP route.
+# A private scratch file switches the test credential; no extra HTTP route.
 flag = System.fetch_env!("QA_REVOKE_FLAG")
-Enum.reduce_while(Stream.interval(50), nil, fn _, _ ->
-  if File.exists?(flag) do
-    Application.put_env(:rinto_pmo, Actors, token: Base.url_encode64(:crypto.strong_rand_bytes(32)))
-    File.write!(flag <> ".ready", "rotated")
-    {:halt, :ok}
-  else
-    {:cont, nil}
+Enum.each(Stream.interval(50), fn _ ->
+  case File.read(flag) do
+    {:ok, "restore:" <> _ = cmd} ->
+      Application.put_env(:rinto_pmo, Actors, actor_config)
+      File.rm!(flag)
+      File.write!(flag <> ".ready", cmd)
+    {:ok, "rotate:" <> _ = cmd} ->
+      rotate.()
+      File.rm!(flag)
+      File.write!(flag <> ".ready", cmd)
+    _ -> :ok
   end
 end)
-Process.sleep(:infinity)
