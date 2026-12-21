@@ -2,7 +2,9 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, use
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
-import { archiveWorkset, createWorksetDocument, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
+import { archiveWorkset, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
+import { createDraftBookItem } from '@/api/draftBookBusiness'
+import { writeProblem } from '@/lib/businessRevision'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -51,6 +53,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   }, [worksetId])
   const [editing, setEditing] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [createUnknown, setCreateUnknown] = useState(false)
   const [archiving, setArchiving] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -59,6 +62,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const prototypeTrigger = useRef<HTMLButtonElement>(null)
   const currentRow = useRef<HTMLDivElement>(null)
   const activePath = useRef<string | null>(null)
+  const routeGeneration = useRef(0)
   const successfulCreate = useRef<CreateFocus | null>(null)
   const [createFocus, setCreateFocus] = useState<CreateFocus | null>(null)
   const readOnlyHint = useId()
@@ -68,8 +72,9 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
 
   useLayoutEffect(() => {
     activePath.current = pathname
+    routeGeneration.current++
     return () => { activePath.current = null }
-  }, [pathname])
+  }, [pathname, locationKey])
 
   useEffect(() => {
     if (upload && upload.path !== pathname) setUpload(null)
@@ -213,7 +218,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
           <Button ref={createDocumentButton} size="icon" variant="ghost" className="size-7 text-primary max-[640px]:size-11"
             aria-label={t('worksets.newDocument')} title={t(archived ? 'worksets.creationDisabled' : 'worksets.newDocument')}
             aria-describedby={archived ? readOnlyHint : undefined} disabled={archived}
-            onClick={() => { setTitle(''); setError(''); setCreating(true) }}><Plus aria-hidden className="size-4" /></Button>
+            onClick={() => { setTitle(''); setError(''); setCreateUnknown(false); setCreating(true) }}><Plus aria-hidden className="size-4" /></Button>
         </div>
         {workset.documents.map((doc) => <NavLink end key={doc.id} to={`${worksetPath}/documents/${doc.id}`} state={listState} className={directoryLink} onClick={onDirectorySelect}>
           <FileText aria-hidden /><span className="min-w-0 wrap-anywhere">{doc.title}</span>
@@ -271,18 +276,27 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       onCloseAutoFocus={(event) => onCreateCloseAutoFocus(event, createDocumentButton.current)}>
       <form className="flex flex-col gap-4" onSubmit={async (event) => {
         event.preventDefault()
-        if (busy || !title.trim()) return
+        if (busy || createUnknown || !title.trim()) return
+        const route = routeGeneration.current
+        const stillHere = () => activePath.current === pathname && routeGeneration.current === route
         setBusy(true); setError('')
         try {
-          const { data } = await createWorksetDocument(worksetId, { title: title.trim(), markdown: '' })
+          const result = await createDraftBookItem(worksetId, { title: title.trim(), markdown: '' })
+          if (!stillHere()) return
+          if (result.kind === 'committed') { setCreating(false); flash.success(t('draftBusiness.committed')); return }
           await query.reload()
-          openCreatedContent(`${worksetPath}/documents/${data.id}`, () => setCreating(false), '?edit=true')
-        } catch (err) { setError(err instanceof ApiError ? err.summary : t('common.saveFailed')) }
-        finally { setBusy(false) }
+          if (!stillHere()) return
+          openCreatedContent(`${worksetPath}/documents/${result.id}`, () => setCreating(false), '?edit=true')
+        } catch (err) {
+          if (!stillHere()) return
+          const unknown = writeProblem(err) === 'unknown'
+          setCreateUnknown(unknown)
+          setError(unknown ? t('draftBusiness.unknown') : err instanceof ApiError ? err.summary : t('common.saveFailed'))
+        } finally { setBusy(false) }
       }}>
         {error ? <Alert variant="error">{error}</Alert> : null}
-        <Field label={t('worksets.documentTitle')}><TextInput value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} disabled={busy} required autoFocus /></Field>
-        <Button type="submit" variant="primary" loading={busy} disabled={!title.trim()}>{t('common.create')}</Button>
+        <Field label={t('worksets.documentTitle')}><TextInput value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} disabled={busy || createUnknown} required autoFocus /></Field>
+        <Button type="submit" variant="primary" loading={busy} disabled={!title.trim() || createUnknown}>{t('common.create')}</Button>
       </form>
     </Modal>
     <ConfirmDialog open={archiving} title={t('worksets.archive')} loading={busy} onCancel={() => setArchiving(false)} onConfirm={() => void archive()}>{t('worksets.archiveConfirm')}</ConfirmDialog>

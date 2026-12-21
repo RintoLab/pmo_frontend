@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState, type RefCallback, type RefObj
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
+import { draftBookRevisionPath, listDraftBookDiscussions, readDraftBookCurrent, readDraftBookExact } from '@/api/draftBookBusiness'
+import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
+import { readChainProblem } from '@/lib/businessRevision'
+import { DraftBookBusinessPanel } from './DraftBookBusinessPanel'
 import { getWorksetDocument, getWorksetRevision, listWorksetRevisions, updateWorksetDocument } from '@/api/worksets'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { Alert } from '@/components/ui/alert'
@@ -21,11 +25,40 @@ import { documentDraft, readWorksetDraft, storeWorksetDraft } from './worksetDra
 type DocumentPanelProps = { worksetId: string; archived: boolean; headingRef?: RefCallback<HTMLHeadingElement>; onSaved: () => Promise<void> }
 
 export function WorksetDocumentPanel(props: DocumentPanelProps & { documentId: string }) {
+  const [params] = useSearchParams()
+  const revisionId = params.get('revision')
+  const rootId = params.get('annotation') ?? undefined
+  return <ReadWorksetDocument {...props} key={JSON.stringify([props.worksetId, props.documentId, revisionId, rootId])} revisionId={revisionId} rootId={rootId} />
+}
+
+function ReadWorksetDocument(props: DocumentPanelProps & { documentId: string; revisionId: string | null; rootId?: string }) {
   const { t } = useI18n()
-  const query = useAsync(async (signal) => (await getWorksetDocument(props.worksetId, props.documentId, signal)).data, [props.worksetId, props.documentId])
+  const { worksetId, documentId, revisionId, rootId } = props
+  const chat = useBusinessDraftChat()
+  const query = useAsync(async signal => {
+    const target = { bookId: worksetId, itemId: documentId }
+    if (revisionId === null) return readDraftBookCurrent(target, signal)
+    const exact = await readDraftBookExact(target, revisionId, signal)
+    if (rootId !== undefined && (exact.format !== 'dedicated' || !(await listDraftBookDiscussions(exact.revision, signal)).some(row => row.id === rootId))) {
+      throw new ApiError({ status: 404, code: 'not_found', message: t('draftBusiness.rootUnavailable') })
+    }
+    return exact
+  }, [worksetId, documentId, revisionId, rootId])
+  useEffect(() => {
+    if (!query.error || readChainProblem(query.error) !== 'access-lost' || (rootId !== undefined && query.error.status !== 401)) return
+    const id = query.data?.revision?.revisionId ?? revisionId
+    if (id && [worksetId, documentId, id].every(value => /^[A-Za-z0-9_-]+$/.test(value))) {
+      chat?.clearDraftLink(draftBookRevisionPath({ bookId: worksetId, itemId: documentId, revisionId: id }))
+    }
+  }, [chat, worksetId, documentId, revisionId, rootId, query.data, query.error])
   if (query.error) return <Alert variant="error">{query.error.summary}<Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
-  if (!query.data) return <Spinner />
-  return <DocumentEditor {...props} initial={query.data} />
+  if (query.status !== 'success') return <Spinner />
+  const snapshot = query.data
+  if (snapshot.revision && (snapshot.format === 'dedicated' || revisionId !== null)) {
+    return <DraftBookBusinessPanel {...props} key={snapshot.revision.revisionId} snapshot={snapshot} fixed={revisionId !== null} rootId={rootId} onReload={query.reload} />
+  }
+  return <DocumentEditor {...props} initial={{ ...snapshot.content, id: documentId, workset_id: worksetId,
+    version: snapshot.revision?.version ?? ('version' in snapshot ? snapshot.version : 0), inserted_at: snapshot.insertedAt, updated_at: snapshot.insertedAt }} />
 }
 
 function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: DocumentPanelProps & { initial: WorksetDocument }) {
@@ -47,10 +80,17 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
   }, [headingRef])
   const [discarding, setDiscarding] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [committedWithoutDetails, setCommittedWithoutDetails] = useState(false)
+  const activity = useRef<AbortController | null>(null)
   const [conflict, setConflict] = useState(false)
   const [latest, setLatest] = useState<WorksetDocument | null>(null)
   const dirty = draft.title !== current.title || draft.markdown !== current.markdown
 
+  useEffect(() => {
+    const mounted = new AbortController()
+    activity.current = mounted
+    return () => mounted.abort()
+  }, [])
   useEffect(() => { storeWorksetDraft(initial.id, dirty ? draft : null) }, [initial.id, dirty, draft])
   useEffect(() => {
     if (!dirty) return
@@ -62,15 +102,22 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
   async function save(baseVersion = draft.base_version) {
     if (busy || archived || !draft.title.trim()) return
     setBusy(true)
+    const signal = activity.current?.signal
     try {
       const { data } = await updateWorksetDocument(worksetId, current.id, { ...draft, title: draft.title.trim(), base_version: baseVersion })
+      if (signal?.aborted) return
+      if ('result' in data && data.result === 'committed') {
+        setDraft(documentDraft(current)); setCommittedWithoutDetails(true)
+        return
+      }
       setCurrent(data); setDraft(documentDraft(data)); setEditing(false); setPreview(false); setConflict(false); setLatest(null)
       setParams((previous) => { const next = new URLSearchParams(previous); next.delete('edit'); return next }, { replace: true, state })
       await onSaved()
     } catch (err) {
+      if (signal?.aborted) return
       flash.error(err instanceof ApiError ? err.summary : t('common.saveFailed'))
       if (err instanceof ApiError && err.code === 'stale_review_document') { setConflict(true); setLatest(null) }
-    } finally { setBusy(false) }
+    } finally { if (!signal?.aborted) setBusy(false) }
   }
 
   async function refresh() {
@@ -87,6 +134,7 @@ function DocumentEditor({ worksetId, initial, archived, headingRef, onSaved }: D
     setDraft(documentDraft(current)); setEditing(false); setDiscarding(false); setConflict(false); setLatest(null)
   }
 
+  if (committedWithoutDetails) return <Alert>{t('draftBusiness.committed')}</Alert>
   const editMode = editing && !archived
   return <section className="workset-editor flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-3 sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">

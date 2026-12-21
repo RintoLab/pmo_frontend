@@ -13,6 +13,7 @@ type RailProps = Omit<BusinessDiscussionRailProps, 'onReply'> & {
   onToggleClosed?: (id: string) => void
   actions?: ReactNode
   composer?: ReactNode
+  renderAttachments?: (rootId: string, text: string, replyId?: string) => ReactNode
 }
 
 type ReaderProps = {
@@ -102,7 +103,7 @@ function Author({ entry }: { entry: Pick<VisibleDiscussion, 'author' | 'createdA
 }
 
 export function BusinessDiscussionRail({ id, revision, list, open, onOpenChange, replyTarget, replyForm,
-  onReply, onCloseReply, onOpenDiscussion, onRetry, onToggleClosed, actions, composer }: RailProps & { id: string }) {
+  onReply, onCloseReply, onOpenDiscussion, onRetry, onToggleClosed, actions, composer, renderAttachments }: RailProps & { id: string }) {
   const t = useT()
   const button = useRef<HTMLButtonElement>(null)
   const replyButton = useRef<HTMLButtonElement | null>(null)
@@ -164,9 +165,11 @@ export function BusinessDiscussionRail({ id, revision, list, open, onOpenChange,
               {item.anchor.kind === 'selection' ? item.anchor.selection.quote : t('ann.locateInDoc')}
             </button>
             <p className="whitespace-pre-wrap">{item.text}</p>
+            {renderAttachments?.(item.id, item.text)}
             {item.replies.map(entry => <div key={entry.id} className="mt-2 border-t border-border pt-2 pl-3">
               <Author entry={entry} />
               <p className="whitespace-pre-wrap">{entry.text}</p>
+              {renderAttachments?.(item.id, entry.text, entry.id)}
             </div>)}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
               {item.closed ? <span className="text-xs text-muted-foreground">{t('businessReader.closed')}</span>

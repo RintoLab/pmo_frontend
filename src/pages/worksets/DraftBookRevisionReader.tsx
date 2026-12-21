@@ -1,0 +1,295 @@
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { ApiError } from '@/api/errors'
+import {
+  createDraftBookDiscussion, draftBookRevisionPath, listDraftBookDiscussions, readDraftBookAttachment,
+  readDraftBookExact, replyDraftBookDiscussion, setDraftBookDiscussionClosed, type DraftBookRevision,
+} from '@/api/draftBookBusiness'
+import { BlockView } from '@/components/docs/BlockView'
+import { BusinessReader } from '@/components/docs/BusinessReader'
+import { Alert } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { TextArea } from '@/components/ui/field'
+import { useAsync } from '@/hooks/useAsync'
+import { useBusinessRail } from '@/hooks/useBusinessRail'
+import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
+import { useI18n } from '@/i18n/context'
+import {
+  readChainProblem, sameRevision, submitConfirmedSegments, writeProblem,
+  type DiscussionAnchor, type DiscussionList,
+} from '@/lib/businessRevision'
+import type { VisibleDiscussion } from '@/lib/businessRevisionView'
+import { renderedQuoteSegments, type BlockQuoteSegment } from '@/lib/documentReview'
+
+type RevisionReaderProps = {
+  document: DraftBookRevision
+  initialRoot?: string
+  archived: boolean
+  actions?: ReactNode
+  headingRef?: Ref<HTMLHeadingElement>
+  onAccessLost: (result: 'lost' | 'committed') => void
+}
+type Compose = { kind: 'new'; anchor?: DiscussionAnchor; segments?: readonly BlockQuoteSegment[] } | { kind: 'reply'; id: string }
+
+function exactExcerpt(text: string, selected: Extract<DiscussionAnchor, { kind: 'selection' }>['selection']) {
+  const bytes = new TextEncoder().encode(text)
+  if (selected.end > bytes.length) return null
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  try {
+    const excerpt = decoder.decode(bytes.subarray(selected.start, selected.end))
+    return excerpt === selected.quote ? [decoder.decode(bytes.subarray(0, selected.start)), excerpt, decoder.decode(bytes.subarray(selected.end))] : null
+  } catch { return null }
+}
+
+function attachmentIds(content: string) {
+  return [...new Set([...content.matchAll(/rinto:\/\/attachment\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![\w/-])/gi)].map(match => match[1]))]
+}
+
+/** Mounted by the exact revision owner; discussion, reply, visibility and selection cannot move to a later view. */
+export function DraftBookRevisionReader({ document, initialRoot, archived, actions, headingRef, onAccessLost }: RevisionReaderProps) {
+  const { revision } = document
+  const { t, locale } = useI18n()
+  const rail = useBusinessRail()
+  const { onOpenChange } = rail
+  const chat = useBusinessDraftChat()
+  const privateBody = document.format === 'dedicated'
+  const current = useRef<AbortController | null>(null)
+  const busy = useRef(false)
+  const confirm = useRef<((accepted: boolean) => void) | null>(null)
+  const nodes = useRef(new Map<string, HTMLElement>())
+  const content = useRef<HTMLDivElement>(null)
+  const [source, setSource] = useState(false)
+  const [located, setLocated] = useState<DiscussionAnchor | null>(null)
+  const [compose, setCompose] = useState<Compose | null>(null)
+  const [input, setInput] = useState('')
+  const [pending, setPending] = useState(false)
+  const [resultUnknown, setResultUnknown] = useState(false)
+  const [mayWrite, setMayWrite] = useState(true)
+  const [message, setMessage] = useState('')
+  const [asking, setAsking] = useState(false)
+  const targetKey = draftBookRevisionPath(revision)
+  const showList = privateBody && (rail.open || Boolean(initialRoot))
+  const annotations = useAsync(signal => showList ? listDraftBookDiscussions(revision, signal) : Promise.resolve(null), [showList])
+
+  useEffect(() => {
+    const activity = new AbortController()
+    current.current = activity
+    return () => {
+      activity.abort()
+      confirm.current?.(false)
+      confirm.current = null
+    }
+  }, [])
+
+  function loseAccess(result: 'lost' | 'committed' = 'lost') {
+    chat?.clearDraftLink(targetKey)
+    current.current?.abort()
+    setInput(''); setCompose(null); setLocated(null)
+    onAccessLost(result)
+  }
+
+  async function revalidate(signal: AbortSignal) {
+    try {
+      const reread = await readDraftBookExact(revision, revision.revisionId, signal)
+      return sameRevision(reread.revision, revision)
+    } catch (error) {
+      if (!signal.aborted && readChainProblem(error) === 'access-lost') loseAccess()
+      throw error
+    }
+  }
+
+  useEffect(() => {
+    if (annotations.error?.status === 401) loseAccess()
+    else if (annotations.error && readChainProblem(annotations.error) === 'access-lost') {
+      // A denial on the discussion route alone isn't necessarily loss of full-text access.
+      const activity = current.current
+      if (activity) void revalidate(activity.signal).catch(() => undefined)
+    }
+    // Only the error transition starts this recheck.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annotations.error])
+
+  useEffect(() => {
+    if (initialRoot) onOpenChange(true)
+  }, [initialRoot, onOpenChange])
+
+  useEffect(() => {
+    if (annotations.status !== 'success' || !initialRoot) return
+    const anchor = annotations.data?.find(item => item.id === initialRoot)?.anchor
+    if (anchor) { setLocated(anchor); setSource(true) }
+    else setMessage(t('draftBusiness.rootUnavailable'))
+  }, [annotations.status, annotations.data, initialRoot, t])
+
+  useEffect(() => {
+    if (!located || located.kind === 'revision') return
+    const node = nodes.current.get(located.blockId)
+    node?.focus({ preventScroll: true })
+    node?.scrollIntoView({ block: 'nearest' })
+  }, [located, source])
+
+  function startCompose(target: Compose) {
+    if (busy.current || compose && input.trim()) return
+    setCompose(target); setInput(''); setMessage(''); setResultUnknown(false); rail.onOpenChange(true)
+  }
+  function cancelCompose() { if (!busy.current) { setCompose(null); setInput(''); setResultUnknown(false) } }
+
+  function beginSelection() {
+    const selection = window.getSelection()
+    if (!selection?.rangeCount) return
+    const range = selection.getRangeAt(0)
+    if (!content.current?.contains(range.startContainer) || !content.current.contains(range.endContainer)) {
+      setSource(true); setMessage(t('draftBusiness.reselect')); return
+    }
+    const segments = renderedQuoteSegments(range, document.blocks.flatMap(block => {
+      const element = nodes.current.get(block.id)
+      return element ? [{ block_id: block.id, source: block.content, element }] : []
+    }))
+    if (!segments.length || segments.some(segment => !segment.selection)) {
+      setSource(true); setMessage(t('draftBusiness.reselect')); return
+    }
+    startCompose({ kind: 'new', segments })
+  }
+
+  async function perform(operation: (signal: AbortSignal) => Promise<'update' | 'committed' | 'partial' | 'unknown'>) {
+    const activity = current.current
+    if (!activity || activity.signal.aborted || archived || !mayWrite || busy.current || resultUnknown) return
+    busy.current = true; setPending(true); setMessage('')
+    try {
+      if (!await revalidate(activity.signal) || activity.signal.aborted) return
+      const result = await operation(activity.signal)
+      if (activity.signal.aborted) return
+      if (result === 'committed') { loseAccess('committed'); return }
+      if (result === 'unknown') setResultUnknown(true)
+      else { setCompose(null); setInput('') }
+      await annotations.reload()
+    } catch (error) {
+      if (activity.signal.aborted) return
+      const kind = writeProblem(error)
+      if (error instanceof ApiError && error.status === 401) { loseAccess(); return }
+      if (kind === 'not-authorized') {
+        setMayWrite(false)
+        await revalidate(activity.signal).catch(() => undefined)
+      }
+      if (activity.signal.aborted) return
+      setMessage(kind === 'unknown' ? t('draftBusiness.unknown') : error instanceof ApiError ? error.summary : t('common.saveFailed'))
+      if (kind === 'unknown') { setResultUnknown(true); void annotations.reload() }
+    } finally { busy.current = false; if (!activity.signal.aborted) setPending(false) }
+  }
+
+  function submit() {
+    const value = input.trim()
+    if (!value || !compose) return
+    const confirmed = compose
+    void perform(async signal => {
+      if (confirmed.kind === 'reply') return await replyDraftBookDiscussion(revision, confirmed.id, value) === 'committed' ? 'committed' : 'update'
+      if (!confirmed.segments) return (await createDraftBookDiscussion(revision, confirmed.anchor ?? { kind: 'revision' }, value)).kind === 'committed' ? 'committed' : 'update'
+      const results = await submitConfirmedSegments(revision, confirmed.segments,
+        (target, anchor) => createDraftBookDiscussion(target, anchor, value), () => !signal.aborted)
+      if (results?.some(item => item.kind === 'committed')) return 'committed'
+      const denied = results?.some(item => item.kind === 'not-authorized')
+      if (denied) { setMayWrite(false); await revalidate(signal).catch(() => undefined) }
+      if (signal.aborted) return 'partial'
+      setMessage(results?.map((item, i) => t('draftBusiness.segmentResult', { n: i + 1,
+        result: t(item.kind === 'created' ? 'draftBusiness.posted' : item.kind === 'unknown' ? 'draftBusiness.unknown'
+          : item.kind === 'not-submitted' ? 'draftBusiness.notPosted' : 'common.saveFailed') })).join(' · ') ?? t('draftBusiness.reselect'))
+      return results?.some(item => item.kind === 'unknown') ? 'unknown' : 'partial'
+    })
+  }
+
+  async function openChat() {
+    const activity = current.current
+    if (!activity || !chat) return
+    try {
+      const result = await chat.openWithDraft({
+        authorize: async () => {
+          if (activity.signal.aborted || !await revalidate(activity.signal)) return null
+          return { href: new URL(targetKey, window.location.origin).href, targetKey, authorizationGeneration: 0 }
+        },
+        confirmAppend: () => new Promise(resolve => { confirm.current = resolve; setAsking(true) }),
+      })
+      if (!activity.signal.aborted && (result === 'unavailable' || result === 'changed')) setMessage(t('draftBusiness.chatUnavailable'))
+    } catch (error) { if (!activity.signal.aborted) setMessage(error instanceof ApiError ? error.summary : t('draftBusiness.chatUnavailable')) }
+  }
+
+  async function download(id: string, location?: { rootId: string; replyId?: string }) {
+    const activity = current.current
+    if (!activity || activity.signal.aborted) return
+    try {
+      const data = await readDraftBookAttachment(revision, id, activity.signal, location)
+      if (activity.signal.aborted) return
+      const url = URL.createObjectURL(data)
+      const link = documentElement(url, id)
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 0)
+    } catch (error) {
+      if (activity.signal.aborted) return
+      if (readChainProblem(error) === 'access-lost') await revalidate(activity.signal).catch(() => undefined)
+      if (!activity.signal.aborted) setMessage(t('draftBusiness.attachmentFailed'))
+    }
+  }
+
+  const fileLinks = (text: string, location?: { rootId: string; replyId?: string }) => attachmentIds(text).map((id, i) =>
+    <Button key={id} size="sm" onClick={() => void download(id, location)}>{t('draftBusiness.attachment', { n: i + 1 })}</Button>)
+  const discussionList: DiscussionList<VisibleDiscussion> = !showList ? { kind: 'unavailable' }
+    : annotations.status === 'success' && annotations.data ? { kind: 'ready', items: annotations.data }
+      : annotations.error ? { kind: readChainProblem(annotations.error) === 'access-lost' ? 'not-authorized' : 'failed' }
+        : { kind: 'loading' }
+  const canWrite = privateBody && !archived && mayWrite
+  const form = compose && canWrite ? <form onSubmit={event => { event.preventDefault(); submit() }} className="flex flex-col gap-2">
+    {compose.kind === 'new' && compose.segments && <ol className="list-decimal pl-5">{compose.segments.map(s => <li key={s.block_id} className="whitespace-pre-wrap">{s.selection?.quote}</li>)}</ol>}
+    <TextArea aria-label={t('draftBusiness.comment')} rows={3} value={input} onChange={event => setInput(event.target.value)} disabled={pending || resultUnknown} />
+    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!input.trim() || resultUnknown} loading={pending}>{t('draftBusiness.post')}</Button>
+      {compose.kind === 'new' && <Button onClick={cancelCompose} disabled={pending}>{t('common.cancel')}</Button>}</div>
+  </form> : undefined
+
+  return <>
+    <BusinessReader panesRef={rail.panesRef} headingRef={headingRef} title={document.content.title}
+      metadata={<><strong>{t('worksets.version', { n: revision.version })}</strong><time dateTime={document.insertedAt}>{new Date(document.insertedAt).toLocaleString(locale)}</time>{document.author}</>}
+      actions={actions} toolbar={<>
+        <Button size="sm" aria-pressed={source} onClick={() => setSource(!source)}>{t('draftBusiness.source')}</Button>
+        {canWrite && <Button size="sm" disabled={pending} onMouseDown={event => event.preventDefault()} onClick={beginSelection}>{t('draftBusiness.annotateSelection')}</Button>}
+        {privateBody && <Button size="sm" disabled={asking} onClick={() => void openChat()}>{t('draftBusiness.chat')}</Button>}
+      </>}
+      discussion={privateBody ? {
+        revision, open: rail.open, onOpenChange: rail.onOpenChange, list: discussionList,
+        replyTarget: compose?.kind === 'reply' ? { revision, rootId: compose.id } : null, onCloseReply: cancelCompose,
+        onReply: canWrite ? id => startCompose({ kind: 'reply', id }) : undefined,
+        onRetry: () => void annotations.reload(),
+        onToggleClosed: canWrite && !pending ? id => {
+          const item = annotations.status === 'success' && annotations.data?.find(row => row.id === id)
+          if (item) void perform(async () => await setDraftBookDiscussionClosed(revision, id, !item.closed) === 'committed' ? 'committed' : 'update')
+        } : undefined,
+        actions: canWrite && <Button size="sm" disabled={pending} onClick={() => startCompose({ kind: 'new' })}>{t('draftBusiness.annotateVersion')}</Button>,
+        composer: compose?.kind === 'new' ? form : undefined, replyForm: compose?.kind === 'reply' ? form : undefined,
+        onOpenDiscussion: id => {
+          const item = annotations.status === 'success' && annotations.data?.find(row => row.id === id)
+          if (item) { setSource(true); setLocated(item.anchor) }
+        },
+        renderAttachments: (rootId, text, replyId) => fileLinks(text, { rootId, replyId }),
+      } : undefined}>
+      {message && <Alert>{message}</Alert>}
+      <div ref={content}>
+        {privateBody ? document.blocks.filter(block => source || block.role !== 'title').map(block => {
+          const active = located && located.kind !== 'revision' && located.blockId === block.id ? located : null
+          const marked = active?.kind === 'selection' ? exactExcerpt(block.content, active.selection) : null
+          return <div key={block.id} className={active ? 'rounded bg-primary-soft' : undefined}>
+            <div ref={node => { if (node) nodes.current.set(block.id, node); else nodes.current.delete(block.id) }} tabIndex={-1}>
+              {source ? <pre className="whitespace-pre-wrap wrap-anywhere font-mono text-sm">{marked ? <>{marked[0]}<mark>{marked[1]}</mark>{marked[2]}</> : block.content}</pre>
+                : <BlockView block={{ content: block.content }} renderLinks={false} />}
+            </div>
+            {source && canWrite && <Button size="sm" variant="ghost" disabled={pending} onClick={() => startCompose({ kind: 'new', anchor: { kind: 'block', blockId: block.id } })}>{t('draftBusiness.annotateBlock')}</Button>}
+            {!source && fileLinks(block.content)}
+          </div>
+        }) : source ? <pre className="whitespace-pre-wrap">{document.content.markdown}</pre> : <BlockView block={{ content: document.content.markdown }} renderLinks={false} />}
+      </div>
+    </BusinessReader>
+    {asking && <ConfirmDialog open title={t('draftBusiness.appendChat')} onCancel={() => { confirm.current?.(false); confirm.current = null; setAsking(false) }}
+      onConfirm={() => { confirm.current?.(true); confirm.current = null; setAsking(false) }}>{t('draftBusiness.appendChatHint')}</ConfirmDialog>}
+  </>
+}
+
+function documentElement(url: string, id: string) {
+  const anchor = document.createElement('a')
+  anchor.href = url; anchor.download = id
+  return anchor
+}

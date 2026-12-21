@@ -5,6 +5,9 @@ import { Modal } from '@/components/ui/modal'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/api/errors'
+import { draftBookRevisionPath, readBusinessSearch, readDraftBookExact } from '@/api/draftBookBusiness'
+import { businessSearchController, businessSearchQuery, type BusinessSearchHit, type BusinessSearchState } from '@/lib/businessSearch'
+import { readChainProblem, sameRevision } from '@/lib/businessRevision'
 import { useT } from '@/i18n/context'
 import { documentSearchDestination, searchDestination, searchResources, searchTypes, type SearchHit, type SearchType } from '@/lib/globalSearch'
 import { implicitShortcuts, shortcutAriaKeys } from '@/lib/globalSearchShortcut'
@@ -90,15 +93,33 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
   const resolving = useRef<AbortController | null>(null)
   const [recording, setRecording] = useState(false)
   const [text, setText] = useState('')
-  const [type, setType] = useState<SearchType | 'all'>('all')
+  const [type, setType] = useState<SearchType | 'all' | 'business'>('all')
+  const [bookSource, setBookSource] = useState(true)
+  const [business, setBusiness] = useState<BusinessSearchState>({ kind: 'idle' })
+  const businessSearch = useMemo(() => businessSearchController(readBusinessSearch, next => {
+    if (next.kind !== 'ready') setSelected(0)
+    setBusiness(next)
+  }), [])
   const [hits, setHits] = useState<(SearchHit & { scope: SearchType })[]>([])
   const [selected, setSelected] = useState(0)
   const [message, setMessage] = useState('')
   const query = text.trim()
+  const isBusiness = type === 'business'
+  const page = isBusiness && business.kind === 'ready' ? business.page : null
+  const resultCount = isBusiness ? page?.items.length ?? 0 : hits.length
   useEffect(() => () => resolving.current?.abort(), [])
   useEffect(() => {
+    if (!isBusiness) return
+    const params = businessSearchQuery(query, bookSource ? ['draft_book_item'] : [])
+    const timer = params && setTimeout(() => { void businessSearch.setQuery(params) }, 300)
+    return () => {
+      if (timer) clearTimeout(timer)
+      businessSearch.clear()
+    }
+  }, [isBusiness, query, bookSource, businessSearch])
+  useEffect(() => {
     setHits([]); setSelected(0); setMessage('')
-    if (!query || address.test(query)) return
+    if (isBusiness || !query || address.test(query)) return
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       setMessage(t('common.loading'))
@@ -119,7 +140,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       setMessage([warning, incomplete && t('globalSearch.incomplete')].filter(Boolean).join(' ') || (results.length ? '' : t('globalSearch.empty')))
     }, 300)
     return () => { clearTimeout(timer); controller.abort() }
-  }, [query, type, t])
+  }, [query, type, isBusiness, t])
 
   async function openResource(value: string, hit?: SearchHit & { scope: SearchType }) {
     resolving.current?.abort()
@@ -135,38 +156,83 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       close(); navigate(path)
     } catch (error) { if (!controller.signal.aborted) setMessage(error instanceof ApiError ? error.summary : t('globalSearch.failed')) }
   }
-  function update(value: string) { resolving.current?.abort(); setText(value) }
+  async function openBusinessHit(hit: BusinessSearchHit) {
+    resolving.current?.abort()
+    const controller = new AbortController()
+    resolving.current = controller
+    setMessage(t('common.loading'))
+    try {
+      const snapshot = await readDraftBookExact(hit.revision, hit.revision.revisionId, controller.signal)
+      if (controller.signal.aborted) return
+      if (!sameRevision(snapshot.revision, hit.revision) || snapshot.format !== 'dedicated') {
+        businessSearch.clear(); setMessage(t('draftBusiness.hitUnavailable')); return
+      }
+      restoreFocus.current = false
+      close(); navigate(draftBookRevisionPath(hit.revision))
+    } catch (error) {
+      if (controller.signal.aborted) return
+      if (readChainProblem(error) === 'access-lost') businessSearch.clear()
+      setMessage(t('draftBusiness.hitUnavailable'))
+    }
+  }
+  function update(value: string) {
+    resolving.current?.abort(); setMessage('')
+    if (isBusiness && value.trim() !== query) businessSearch.clear()
+    setText(value)
+  }
+  const businessMessage = business.kind === 'denied' ? t('draftBusiness.searchDenied')
+    : business.kind === 'failed' ? t('globalSearch.searchFailed')
+      : business.kind === 'loading' ? t('common.loading')
+        : page ? t('draftBusiness.searchCount', { n: page.total, source: page.counts.draft_book_item })
+          : !bookSource ? t('draftBusiness.chooseSource') : query && !businessSearchQuery(query, ['draft_book_item']) ? t('draftBusiness.queryLength') : ''
   return <Modal open title={t('globalSearch.title')} onClose={close} onOpenAutoFocus={e => { e.preventDefault(); input.current?.focus() }}
     onCloseAutoFocus={e => {
       e.preventDefault()
       if (restoreFocus.current && opener?.isConnected) opener.focus({ preventScroll: true })
     }}
     onEscapeKeyDown={e => { if (recording || text) { e.preventDefault(); if (recording) setRecording(false); else update(''); input.current?.focus() } }}>
-    <Input ref={input} role="combobox" aria-expanded={!!hits.length} aria-controls="global-results" aria-activedescendant={hits.length ? `global-hit-${selected}` : undefined}
+    <Input ref={input} role="combobox" aria-expanded={resultCount > 0} aria-controls="global-results" aria-activedescendant={resultCount ? `global-hit-${Math.min(selected, resultCount - 1)}` : undefined}
       aria-label={t('globalSearch.hint')} placeholder={t('globalSearch.hint')} value={text} onChange={e => update(e.target.value)} onKeyDown={e => {
         if (e.nativeEvent.isComposing) return
         const ctrl = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey
         const step = e.key === 'ArrowDown' || (ctrl && e.key === 'n') ? 1 : e.key === 'ArrowUp' || (ctrl && e.key === 'p') ? -1 : 0
-        if (step && hits.length) {
-          e.preventDefault(); const next = (selected + step + hits.length) % hits.length
+        if (step && resultCount) {
+          e.preventDefault(); const next = (Math.min(selected, resultCount - 1) + step + resultCount) % resultCount
           setSelected(next); document.getElementById(`global-hit-${next}`)?.scrollIntoView({ block: 'nearest' })
         } else if (e.key === 'Enter') {
           e.preventDefault()
+          if (isBusiness) {
+            const hit = page?.items[Math.min(selected, resultCount - 1)]
+            if (hit) void openBusinessHit(hit)
+            return
+          }
           const hit = address.test(query) ? undefined : hits[selected]
           const value = hit?.uri ?? (address.test(query) ? query : '')
           if (value) void openResource(value, hit)
         }
       }} />
-    <label>{t('globalSearch.scope')} <select value={type} onChange={e => { resolving.current?.abort(); setType(e.target.value as typeof type); input.current?.focus() }}>
+    <label>{t('globalSearch.scope')} <select value={type} onChange={e => {
+      resolving.current?.abort(); businessSearch.clear(); setHits([]); setMessage(''); setSelected(0)
+      setType(e.target.value as typeof type); input.current?.focus()
+    }}>
       {(['all', ...searchTypes] as const).map(item => <option key={item} value={item}>{t(`globalSearch.${item}`)}</option>)}
+      <option value="business">{t('draftBusiness.searchScope')}</option>
     </select></label>
-    <p role="status">{message}</p>
-    <ul role="listbox" aria-label={t('globalSearch.title')} id="global-results" className="max-h-[45vh] overflow-y-auto">{hits.map((hit, i) => <li key={`${hit.uri}:${hit.revision_id ?? ''}:${i}`} id={`global-hit-${i}`} role="option" aria-selected={selected === i}
+    {isBusiness && <label className="flex items-center gap-2"><input type="checkbox" checked={bookSource} onChange={event => {
+      resolving.current?.abort(); businessSearch.clear(); setMessage(''); setBookSource(event.target.checked)
+    }} />{t('draftBusiness.searchSource')}</label>}
+    <p role="status">{message || (isBusiness ? businessMessage : '')}</p>
+    <ul role="listbox" aria-label={t('globalSearch.title')} id="global-results" className="max-h-[45vh] overflow-y-auto">{isBusiness ? page?.items.map((hit, i) =>
+      <li key={`${hit.revision.bookId}:${hit.revision.itemId}:${hit.revision.revisionId}`} id={`global-hit-${i}`} role="option" aria-selected={Math.min(selected, resultCount - 1) === i}
+        className="cursor-pointer border-b p-2 aria-selected:bg-muted" onMouseDown={e => e.preventDefault()} onClick={() => void openBusinessHit(hit)}>
+        <small>{t('worksets.version', { n: hit.revision.version })}</small> <strong>{hit.title}</strong><span className="block line-clamp-2">{hit.excerpt}</span>
+      </li>) : hits.map((hit, i) => <li key={`${hit.uri}:${hit.revision_id ?? ''}:${i}`} id={`global-hit-${i}`} role="option" aria-selected={selected === i}
       className="cursor-pointer border-b p-2 aria-selected:bg-muted" onMouseDown={e => e.preventDefault()} onClick={() => void openResource(hit.uri, hit)}>
       <small>{t(`globalSearch.${hit.scope}`)}</small> <strong>{hit.title || hit.uri}</strong>
       {hit.scope !== 'task' && hit.revision_id && <small className="block break-all text-muted-foreground">{hit.revision_id}{hit.block_id && <> · {hit.block_id}</>}</small>}
       {hit.excerpt && <span className="block line-clamp-2">{hit.excerpt}</span>}
     </li>)}</ul>
+    {page?.nextCursor && <Button size="sm" loading={business.kind === 'ready' && business.loadingMore} onClick={() => { setMessage(''); void businessSearch.more() }}>{t('draftBusiness.moreResults')}</Button>}
     <Button variant="ghost" className="max-w-full whitespace-normal text-left [overflow-wrap:anywhere]" aria-pressed={recording}
       onBlur={() => setRecording(false)} onClick={() => setRecording(true)} onKeyDown={e => {
       if (!recording || e.key === 'Tab' || e.key === 'Escape') return
