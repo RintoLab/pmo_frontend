@@ -6,7 +6,10 @@ alias RintoPMOWeb.Endpoint
 port = System.fetch_env!("QA_PG_PORT") |> String.to_integer()
 Application.put_env(:rinto_pmo, Repo, Keyword.merge(Application.fetch_env!(:rinto_pmo, Repo), port: port, hostname: "127.0.0.1", pool_size: 8))
 Application.put_env(:rinto_pmo_web, :mcp_allowed_hosts, ["127.0.0.1", "localhost"])
-Application.put_env(:rinto_pmo_web, Endpoint, Keyword.merge(Application.fetch_env!(:rinto_pmo_web, Endpoint), server: true, http: [ip: {127, 0, 0, 1}, port: 0]))
+endpoint_config = Application.fetch_env!(:rinto_pmo_web, Endpoint)
+# Override only the listener address; retain the backend's real Bandit limits.
+http = Keyword.merge(Keyword.fetch!(endpoint_config, :http), ip: {127, 0, 0, 1}, port: 0)
+Application.put_env(:rinto_pmo_web, Endpoint, Keyword.merge(endpoint_config, server: true, http: http))
 {:ok, _, _} = Ecto.Migrator.with_repo(Repo, fn repo ->
   Ecto.Migrator.run(repo, Application.app_dir(:rinto_pmo, "priv/repo/migrations"), :up, all: true)
 end)

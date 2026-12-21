@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run from any directory. Requires Docker pgvector/pgvector:pg17, mise-managed
 # Elixir/OTP, cached Mix deps in the exact backend checkout, and Playwright Chromium.
+# DRAFT_BOOK_QA_NGINX=yes also checks the shipped config with its cached pinned image (Linux host networking).
 # DRAFT_BOOK_QA_BACKEND=/path/to/pmo_backend DRAFT_BOOK_QA_EXPECTED_BACKEND=<full SHA> \
 #   DRAFT_BOOK_QA_ISOLATED=yes bash scripts/run-draftbook-business-paired.sh
 set -euo pipefail
@@ -44,4 +45,8 @@ for ((i=0; i<45; i++)); do
 done
 [[ -s "$work/port" ]] || { echo 'Isolated backend did not become ready' >&2; exit 2; }
 cd "$frontend"
-DRAFT_BOOK_QA_ORIGIN="http://127.0.0.1:$(< "$work/port")" DRAFT_BOOK_QA_MCP_FILE="$work/mcp.json" DRAFT_BOOK_QA_REVOKE_FLAG="$work/revoke" DRAFT_BOOK_QA_STORAGE_FILES="$work/storage" node scripts/check-draftbook-business-paired.mjs
+export DRAFT_BOOK_QA_ORIGIN="http://127.0.0.1:$(< "$work/port")"
+DRAFT_BOOK_QA_MCP_FILE="$work/mcp.json" DRAFT_BOOK_QA_REVOKE_FLAG="$work/revoke" DRAFT_BOOK_QA_STORAGE_FILES="$work/storage" node scripts/check-draftbook-business-paired.mjs
+if [[ ${DRAFT_BOOK_QA_NGINX:-} == yes ]]; then
+  node scripts/check-draftbook-search-nginx.mjs
+fi
