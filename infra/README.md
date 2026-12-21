@@ -2,6 +2,8 @@
 
 [`Dockerfile`](sandbox/Dockerfile) 固定 linux/amd64、非 root 的 Node 24.10.0 工具链；[`compose.yaml`](sandbox/compose.yaml) 是 Web 运行参考；[`frontend.env.example`](sandbox/frontend.env.example) 只供配置首建参考。**构建 Web 不需令牌、API 或 MinIO；运行仍依赖同实例 API 和 MinIO。** 这不是 Vite 开发/预览服务，也不是整套沙箱。资源分配和实例操作使用 Sandbox Skill；API、验库、授权与原库桶配对见 [后端 `infra/README.md`](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/infra/README.md) 的 API 一节，实际取用按配对提交核对。
 
+正式镜像构建、Nginx 模板与发布脚本位于 [`release/`](release/README.md)；开发、测试、独立 QA 和 Sandbox 部件不得依赖 `infra/release/`。
+
 ## 准备制品
 
 在获准的隔离准备网络中，仅放行必要的依赖下载，不接入口、不挂业务配置。用专属、干净且可写的同版工作树（安装会写临时文件），排除 `.env*`、`public/config.json`、`public/runtime-config.js` 和旧产物；准备空的、专属的 `node_modules` 和 `dist` 目录。以下从前端仓根运行，挂载源为已核对权限的绝对路径，`PMO_FRONTEND_IMAGE` 为实例专用本地标签。

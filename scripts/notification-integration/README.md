@@ -31,7 +31,7 @@ node scripts/check-publish-webhooks.mjs
 node scripts/check-workbench-topbar.mjs
 ```
 
-Run `node scripts/check-notification-proxy-logs.mjs` on a local Linux Docker host with the Dockerfile's pinned Nginx image present. It uses the production template and a loopback HTTP fixture to check that 200 / 401 / malformed JSON 400 do not expose synthetic query or authorization markers in Nginx logs. A non-API control must still log. This is not a Phoenix logging or deployment check.
+Run `node scripts/check-notification-proxy-logs.mjs` on a local Linux Docker host with `infra/release/Dockerfile`'s pinned Nginx image present. It uses the production template and a loopback HTTP fixture to check that 200 / 401 / malformed JSON 400 do not expose synthetic query or authorization markers in Nginx logs. A non-API control must still log. This is not a Phoenix logging or deployment check.
 
 These are **not** API acceptance tests. Settings includes the Agent scenarios, partial Bot registration, stale responses and recovery. A 422 can be corrected in the same draft. A 503 or lost acknowledgment requires a fresh read before another decision. A failed read after a successful write only needs a read retry. Do not infer success from a duplicate name.
 
