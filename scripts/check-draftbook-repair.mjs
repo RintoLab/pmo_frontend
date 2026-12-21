@@ -28,6 +28,9 @@ let holdNextA = false, heldA, releaseA, lateDelivered
 let failTail = true, denyHistory = false, denySource = false, denyComparisonSide = false, denyWrite = false
 let searchStatus = 200, hitStatus = 200, createCommitted = false, holdDirectory, freshBody = false
 const writes = [], reads = []
+const lateSearch = { requested: Promise.withResolvers(), release: Promise.withResolvers(), attempted: Promise.withResolvers() }
+const mixedSearch = { slow: Promise.withResolvers(), release401: Promise.withResolvers(), releaseSuccess: Promise.withResolvers(), attempted: Promise.withResolvers() }
+const lookup404 = 'rinto://document/01936f2a-1c4e-7c3a-9f1b-2d4e6a8b0c1d'
 let browser
 try {
   await server.listen()
@@ -49,6 +52,34 @@ try {
       if (holdDirectory) await holdDirectory
       return reply({ id: 'book', title: 'Fixture book', description: '', status: 'open', archived_at: null,
         inserted_at: stamp, updated_at: stamp, documents: ['a','b'].map(id => ({ id, workset_id: 'book', title: title(id), version: 5, inserted_at: stamp, updated_at: stamp })) })
+    }
+    if (path === '/api/v1/references/resolve' && request.postDataJSON()?.uris?.[0] === lookup404) return fail(404, 'not_found')
+    if (path === '/api/v1/search') {
+      const params = new URL(request.url()).searchParams
+      const type = params.get('type')
+      const result = title => reply([{ uri: lookup404, title, document_id: 'ordinary-document', revision_id: 'ordinary-revision' }])
+      switch (params.get('q')) {
+        case 'local denial': return type === 'document' ? fail(403, 'forbidden') : type === 'block' ? result('Authorized sibling result') : reply([])
+        case 'obsolete ordinary query':
+          lateSearch.requested.resolve()
+          await lateSearch.release.promise
+          await fail(401, 'unauthorized').catch(() => {})
+          lateSearch.attempted.resolve()
+          return
+        case 'current ordinary query': return result('Current authorized result')
+        case 'mixed credential status':
+          if (type === 'document') { await mixedSearch.release401.promise; return fail(401, 'unauthorized') }
+          if (type === 'block') return result('Early authorized result must not leak')
+          if (type === 'task') {
+            mixedSearch.slow.resolve()
+            await mixedSearch.releaseSuccess.promise
+            await result('Late authorized result must not leak').catch(() => {})
+            mixedSearch.attempted.resolve()
+            return
+          }
+          return fail(404, 'not_found')
+        default: return reply([])
+      }
     }
     if (path === '/api/v1/business-search') return searchStatus !== 200 ? fail(searchStatus, searchStatus === 401 ? 'unauthorized' : 'forbidden') : reply({
       applied_sources: ['draft_book_item'], source_counts: { draft_book_item: 1 }, total: 1, next_cursor: null,
@@ -185,16 +216,72 @@ try {
   await button('Confirm', page.getByRole('dialog', { name: 'Append the version link?' })).click()
   await page.waitForFunction(() => document.querySelector('.workbench-chat [role="textbox"]')?.textContent.includes('revision=a5'))
   const global = page.getByRole('dialog', { name: 'Global search' })
-  async function businessSearch() {
+  async function openSearch(scope) {
     await button('Global search', page.getByRole('contentinfo')).click()
-    await global.getByLabel('Search in').selectOption('business')
-    await global.getByRole('combobox', { name: /Enter keywords/ }).fill('fixture')
+    const scopeControl = global.getByLabel('Search in')
+    if (scope) await scopeControl.selectOption(scope)
+    else assert.equal(await scopeControl.inputValue(), 'all')
+    return global.getByRole('combobox', { name: /Enter keywords/ })
   }
+  async function businessSearch() { await (await openSearch('business')).fill('fixture') }
   async function closeSearch() {
     await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
     await global.waitFor({ state: 'hidden' })
   }
   const directory = page.locator('nav[aria-label="Draft book contents"]')
+  const searchDenied = global.getByText('You do not have access to search this source.', { exact: true })
+  await (await openSearch()).fill('local denial')
+  await global.getByText('Authorized sibling result', { exact: true }).waitFor()
+  await closeSearch()
+  assert.ok(await heading('a').isVisible())
+  assert.match(await message.innerText(), /revision=a5/)
+
+  const direct = await openSearch()
+  const missing = page.waitForResponse(response => response.status() === 404 && new URL(response.url()).pathname === '/api/v1/references/resolve')
+  await direct.fill(lookup404)
+  await direct.press('Enter')
+  await missing
+  await closeSearch()
+  assert.ok(await heading('a').isVisible())
+  assert.match(await message.innerText(), /revision=a5/)
+
+  const documentSearch = await openSearch('document')
+  await documentSearch.fill('obsolete ordinary query')
+  await lateSearch.requested.promise
+  await documentSearch.fill('current ordinary query')
+  await global.getByText('Current authorized result', { exact: true }).waitFor()
+  lateSearch.release.resolve()
+  await lateSearch.attempted.promise
+  assert.ok(await global.getByText('Current authorized result', { exact: true }).isVisible())
+  await closeSearch()
+  assert.ok(await heading('a').isVisible())
+  assert.match(await message.innerText(), /revision=a5/)
+
+  const receivedEarly = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return response.status() === 200 && url.pathname === '/api/v1/search' && url.searchParams.get('type') === 'block' && url.searchParams.get('q') === 'mixed credential status'
+  })
+  await (await openSearch()).fill('mixed credential status')
+  await receivedEarly
+  await mixedSearch.slow.promise
+  mixedSearch.release401.resolve()
+  // The workspace must already be cleared without waiting for the slow successful scope.
+  await searchDenied.waitFor()
+  assert.equal(await directory.count(), 0)
+  assert.equal(await page.locator('.business-reader').count(), 0)
+  mixedSearch.releaseSuccess.resolve()
+  await mixedSearch.attempted.promise
+  assert.equal(await global.getByRole('listbox').getByRole('option').count(), 0)
+  await closeSearch()
+  assert.equal(await message.innerText(), 'Keep manually typed text')
+
+  await go('/worksets/book/documents/a')
+  await heading('a').waitFor()
+  if (!(await message.isVisible())) await page.getByText(session.title, { exact: true }).click()
+  await message.fill('Keep manually typed text')
+  await button('Bring to chat').click()
+  await button('Confirm', page.getByRole('dialog', { name: 'Append the version link?' })).click()
+  await page.waitForFunction(() => document.querySelector('.workbench-chat [role="textbox"]')?.textContent.includes('revision=a5'))
   const entry = global.getByRole('option', { name: /Fixture manuscript B/ })
   searchStatus = 403
   await businessSearch()
@@ -295,9 +382,12 @@ try {
   assert.ok(await directory.isVisible())
   assert.equal(await page.getByText(tail, { exact: true }).count(), 0)
   assert.equal(reads.filter(([method, path]) => method === 'POST' && path === api).length, createRequests + 1)
-  console.log('DraftBook repair passed: draft ownership, partial 422, stale A→B→A, selective/global loss with typed chat preserved, and redacted receipt isolation until a fresh authorized read.')
+  console.log('DraftBook repair passed: draft ownership, partial 422, stale A→B→A, direct/local/late denial and mixed all-scope credential loss with typed chat preserved, and redacted receipt isolation until fresh authorized reads.')
 } finally {
   releaseA?.()
+  lateSearch.release.resolve()
+  mixedSearch.release401.resolve()
+  mixedSearch.releaseSuccess.resolve()
   await browser?.close()
   await server.close()
 }

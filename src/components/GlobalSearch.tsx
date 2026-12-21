@@ -112,15 +112,26 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
   const isBusiness = type === 'business'
   const page = isBusiness && business.kind === 'ready' ? business.page : null
   const resultCount = isBusiness ? page?.items.length ?? 0 : hits.length
-  useEffect(() => () => resolving.current?.abort(), [])
-  useLayoutEffect(() => credentialLoss?.subscribe(() => {
+  const cancelPending = useCallback(() => {
     resolving.current?.abort()
     ordinaryQuery.current?.abort()
     if (businessTimer.current !== null) clearTimeout(businessTimer.current)
     businessSearch.clear()
+  }, [businessSearch])
+  const clearForCredentialLoss = useCallback(() => {
+    cancelPending()
     setHits([])
     setMessage(t('draftBusiness.searchDenied'))
-  }), [credentialLoss, businessSearch, t])
+  }, [cancelPending, t])
+  const reportUnauthorized = useCallback((error: unknown, signal: AbortSignal) => {
+    if (signal.aborted || !(error instanceof ApiError) || error.status !== 401) return false
+    if (credentialLoss) credentialLoss.report(error)
+    else clearForCredentialLoss()
+    return true
+  }, [credentialLoss, clearForCredentialLoss])
+  useLayoutEffect(() => credentialLoss?.subscribe(clearForCredentialLoss), [credentialLoss, clearForCredentialLoss])
+  useLayoutEffect(() => () => { resolving.current?.abort(); ordinaryQuery.current?.abort() }, [])
+  function dismiss() { cancelPending(); close() }
   useEffect(() => {
     if (!isBusiness) return
     const params = businessSearchQuery(query, bookSource ? ['draft_book_item'] : [])
@@ -142,8 +153,15 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       setMessage(t('common.loading'))
       const scopes = type === 'all' ? searchTypes : [type]
       const responses = await Promise.allSettled(scopes.map(async scope => {
-        const result = await searchResources(query, scope, controller.signal)
-        return { index: result.index_status, hits: result.data.map(hit => ({ ...hit, scope })) }
+        try {
+          const result = await searchResources(query, scope, controller.signal)
+          return { index: result.index_status, hits: result.data.map(hit => ({ ...hit, scope })) }
+        } catch (error) {
+          // A 401 belongs to the credential, not just one source. Stop the
+          // batch immediately so a slower success cannot repopulate results.
+          reportUnauthorized(error, controller.signal)
+          throw error
+        }
       }))
       if (controller.signal.aborted) return
       const results = responses.flatMap(response => response.status === 'fulfilled' ? response.value.hits : [])
@@ -157,7 +175,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       setMessage([warning, incomplete && t('globalSearch.incomplete')].filter(Boolean).join(' ') || (results.length ? '' : t('globalSearch.empty')))
     }, 300)
     return () => { clearTimeout(timer); controller.abort(); ordinaryQuery.current = null }
-  }, [query, type, isBusiness, t])
+  }, [query, type, isBusiness, reportUnauthorized, t])
 
   async function openResource(value: string, hit?: SearchHit & { scope: SearchType }) {
     resolving.current?.abort()
@@ -170,8 +188,11 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       if (controller.signal.aborted) return
       if (!path) { setMessage(t('globalSearch.invalid')); return }
       restoreFocus.current = false
-      close(); navigate(path)
-    } catch (error) { if (!controller.signal.aborted) setMessage(error instanceof ApiError ? error.summary : t('globalSearch.failed')) }
+      dismiss(); navigate(path)
+    } catch (error) {
+      if (controller.signal.aborted || reportUnauthorized(error, controller.signal)) return
+      setMessage(error instanceof ApiError ? error.summary : t('globalSearch.failed'))
+    }
   }
   async function openBusinessHit(hit: BusinessSearchHit) {
     resolving.current?.abort()
@@ -185,19 +206,16 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
         businessSearch.clear(); setMessage(t('draftBusiness.hitUnavailable')); return
       }
       restoreFocus.current = false
-      close(); navigate(draftBookRevisionPath(hit.revision))
+      dismiss(); navigate(draftBookRevisionPath(hit.revision))
     } catch (error) {
-      if (controller.signal.aborted) return
-      if (error instanceof ApiError && error.status === 401) {
-        credentialLoss?.report(error)
-        businessSearch.clear()
-      } else if (readChainProblem(error) === 'access-lost') businessSearch.clear()
+      if (controller.signal.aborted || reportUnauthorized(error, controller.signal)) return
+      if (readChainProblem(error) === 'access-lost') businessSearch.clear()
       setMessage(t('draftBusiness.hitUnavailable'))
     }
   }
   function update(value: string) {
     resolving.current?.abort(); setMessage('')
-    if (isBusiness && value.trim() !== query) businessSearch.clear()
+    if (value.trim() !== query) { cancelPending(); setHits([]); setSelected(0) }
     setText(value)
   }
   const businessMessage = business.kind === 'denied' || business.kind === 'unauthenticated' ? t('draftBusiness.searchDenied')
@@ -205,7 +223,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       : business.kind === 'loading' ? t('common.loading')
         : page ? t('draftBusiness.searchCount', { n: page.total, source: page.counts.draft_book_item })
           : !bookSource ? t('draftBusiness.chooseSource') : query && !businessSearchQuery(query, ['draft_book_item']) ? t('draftBusiness.queryLength') : ''
-  return <Modal open title={t('globalSearch.title')} onClose={close} onOpenAutoFocus={e => { e.preventDefault(); input.current?.focus() }}
+  return <Modal open title={t('globalSearch.title')} onClose={dismiss} onOpenAutoFocus={e => { e.preventDefault(); input.current?.focus() }}
     onCloseAutoFocus={e => {
       e.preventDefault()
       if (restoreFocus.current && opener?.isConnected) opener.focus({ preventScroll: true })
@@ -232,14 +250,14 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
         }
       }} />
     <label>{t('globalSearch.scope')} <select value={type} onChange={e => {
-      resolving.current?.abort(); businessSearch.clear(); setHits([]); setMessage(''); setSelected(0)
+      cancelPending(); setHits([]); setMessage(''); setSelected(0)
       setType(e.target.value as typeof type); input.current?.focus()
     }}>
       {(['all', ...searchTypes] as const).map(item => <option key={item} value={item}>{t(`globalSearch.${item}`)}</option>)}
       <option value="business">{t('draftBusiness.searchScope')}</option>
     </select></label>
     {isBusiness && <label className="flex items-center gap-2"><input type="checkbox" checked={bookSource} onChange={event => {
-      resolving.current?.abort(); businessSearch.clear(); setMessage(''); setBookSource(event.target.checked)
+      cancelPending(); setMessage(''); setBookSource(event.target.checked)
     }} />{t('draftBusiness.searchSource')}</label>}
     <p role="status">{message || (isBusiness ? businessMessage : '')}</p>
     <ul role="listbox" aria-label={t('globalSearch.title')} id="global-results" className="max-h-[45vh] overflow-y-auto">{isBusiness ? page?.items.map((hit, i) =>

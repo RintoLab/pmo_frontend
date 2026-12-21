@@ -376,9 +376,11 @@ try {
   await button('Markdown source').click()
   await workspaceCleared()
 
-  async function openBusinessSearch() {
+  async function openSearch(scope) {
     await page.getByRole('contentinfo').getByRole('button', { name: 'Global search', exact: true }).click()
-    await global.getByLabel('Search in').selectOption('business')
+    const control = global.getByLabel('Search in')
+    if (scope) await control.selectOption(scope)
+    else assert.equal(await control.inputValue(), 'all', 'Exercise the untouched default scope')
     return global.getByRole('combobox', { name: /Enter keywords/ })
   }
   async function closeSearch() {
@@ -391,7 +393,7 @@ try {
     await credential('restore')
     await page.goto(new URL(currentPath, origin).href)
     await page.getByRole('heading', { name: next.title, exact: true }).waitFor()
-    const queryInput = await openBusinessSearch()
+    const queryInput = await openSearch('business')
     if (via === 'hit') {
       await queryInput.fill('期限')
       await currentHit.waitFor()
@@ -402,6 +404,27 @@ try {
     if (via === 'hit') await currentHit.click()
     else await queryInput.fill('期限')
     await unauthorized
+    await closeSearch()
+    await workspaceCleared()
+  }
+
+  for (const [scope, value, authPath] of [
+    [undefined, '期限', '/api/v1/search'],
+    ['document', '期限', '/api/v1/search'],
+    [undefined, `rinto://draft_book/${book.id}`, '/api/v1/references/resolve'],
+    [undefined, `/draft-books/${book.id}`, `/api/v1/references/target/draft_book/${book.id}`],
+  ]) {
+    await credential('restore')
+    await page.goto(new URL(currentPath, origin).href)
+    await page.getByRole('heading', { name: next.title, exact: true }).waitFor()
+    await credential('rotate')
+    const queryInput = await openSearch(scope)
+    const unauthorized = page.waitForResponse(response => response.status() === 401 && new URL(response.url()).pathname === authPath)
+    await queryInput.fill(value)
+    if (authPath !== '/api/v1/search') await queryInput.press('Enter')
+    await unauthorized
+    await global.getByText('You do not have access to search this source.', { exact: true }).waitFor()
+    assert.equal(await global.getByRole('listbox').getByRole('option').count(), 0)
     await closeSearch()
     await workspaceCleared()
   }
@@ -473,7 +496,7 @@ try {
     }
   }
   assert.deepEqual(errors, [])
-  console.log('Paired Chromium: real ActorToken 401 via source, business query/hit and legacy history; real post-commit redaction on create/save/annotation, fresh read required and never replayed. Original A→B→A, history/search and r8.4 checks passed.')
+  console.log('Paired Chromium: real ActorToken 401 via source, default/document search, URI/stable direct resolution, business query/hit and legacy history; real post-commit redaction on create/save/annotation, fresh read required and never replayed. Original A→B→A, history/search and r8.4 checks passed.')
 } finally {
   releaseLate?.()
   releaseStorage?.()
