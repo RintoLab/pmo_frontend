@@ -26,6 +26,27 @@ export function editDraft(editor: DraftEditor, input: DraftInput): DraftEditor {
   return { ...editor, input }
 }
 
+/** Map one textarea edit back onto the original source without rewriting untouched CRLF/CR. */
+export function applyMarkdownTextareaEdit(previous: string, next: string): string {
+  if (!previous.includes('\r')) return next
+  const displayed = previous.replace(/\r\n?/g, '\n')
+  if (displayed === next) return previous
+  let left = 0
+  let right = 0
+  while (left < displayed.length && left < next.length && displayed[left] === next[left]) left++
+  while (right < displayed.length - left && right < next.length - left && displayed[displayed.length - right - 1] === next[next.length - right - 1]) right++
+  let original = 0
+  let prefixEnd = 0
+  let suffixStart = 0
+  const displayEnd = displayed.length - right
+  for (let offset = 0; offset <= displayEnd; offset++) {
+    if (offset === left) prefixEnd = original
+    if (offset === displayEnd) { suffixStart = original; break }
+    original += previous[original] === '\r' && previous[original + 1] === '\n' ? 2 : 1
+  }
+  return previous.slice(0, prefixEnd) + next.slice(left, next.length - right) + previous.slice(suffixStart)
+}
+
 export function markDraftConflict(editor: DraftEditor): DraftEditor {
   const { source, base, input } = editor
   return { source, base, input, stage: 'conflict' }

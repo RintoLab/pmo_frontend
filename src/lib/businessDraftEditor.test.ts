@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import {
-  confirmDraftBase, draftSaveInput, editDraft, markDraftConflict, markDraftUnknown,
+  applyMarkdownTextareaEdit, confirmDraftBase, draftSaveInput, editDraft, markDraftConflict, markDraftUnknown,
   showConflictVersion, startDraftEditor, type DraftSnapshot,
 } from './businessDraftEditor'
 
@@ -33,6 +33,12 @@ it('preserves original CRLF on a title-only patch and distinguishes clear from o
   expect(draftSaveInput(editDraft(editor, { ...editor.input, title: ' title ' }))).toEqual({ base_version: 5, title: 'title' })
   expect(draftSaveInput(editDraft(editor, { ...editor.input, markdown: '' }))).toEqual({ base_version: 5, markdown: '' })
   expect(draftSaveInput(markDraftUnknown(editor))).toBeNull()
+})
+
+it('preserves untouched CRLF and CR when editing normalized textarea values', () => {
+  expect(applyMarkdownTextareaEdit('甲🙂\r\n乙\r丙', '甲🙂\n乙\n丙')).toBe('甲🙂\r\n乙\r丙')
+  expect(applyMarkdownTextareaEdit('甲🙂\r\n乙\r丙', '甲🙂\n改\n丙')).toBe('甲🙂\r\n改\r丙')
+  expect(applyMarkdownTextareaEdit('甲🙂\r\n乙\r丙', '新增\n甲🙂\n乙\n丙')).toBe('新增\n甲🙂\r\n乙\r丙')
 })
 
 it('will not start or confirm a draft using another business object', () => {
