@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
 import { TASK_PRIORITIES } from '@/types/tasks'
 import { formatPriority } from '@/components/board/format'
+import { useFlash } from '@/components/ui/flashContext'
 import { createRequirement, listRequirements, listRequirementLabels, searchRequirements } from '@/api/requirements'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
@@ -35,6 +36,7 @@ export type RequirementListWorkbench = { active: boolean; search: string; openRe
 export function RequirementListPage({ embedded = false, workbench }: { embedded?: boolean; workbench?: RequirementListWorkbench }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
+  const flash = useFlash()
   const [routeParams, setSearchParams] = useSearchParams()
   const searchParams = workbench ? new URLSearchParams(workbench.search) : routeParams
   const useAll = !!workbench
@@ -132,10 +134,11 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
 
   const createModal = <Modal open={creating} title={t('requirements.new')} onClose={() => !busy && setCreating(false)}>
       {creating ? <RequirementForm creating initial={{ title: '', description: '' }} onBusyChange={setBusy} onCancel={() => setCreating(false)} onSubmit={async (input) => {
-        const { data } = await createRequirement(input)
+        const result = await createRequirement(input)
         setCreating(false)
         cards.changed()
-        cards.open({ id: data.id, title: data.title })
+        if (result.result === 'committed') { flash.success(t('draftBusiness.committed')); return }
+        cards.open({ id: result.id, title: result.title })
       }} /> : null}
     </Modal>
 

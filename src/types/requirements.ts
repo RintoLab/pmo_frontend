@@ -33,8 +33,6 @@ export interface RequirementInput {
   description: string
 }
 
-export type RequirementUpdateInput = Partial<RequirementInput> & { status?: never }
-
 /** Parent assignment is supported on creation only. */
 export type RequirementCreateInput = RequirementInput & { parent_id?: string | null }
 

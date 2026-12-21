@@ -18,8 +18,12 @@ function entries(value: unknown): [string, string][] {
 }
 
 /** Stage bytes only. The caller still needs to save/post the returned business reference. */
-export async function uploadDraftBookFile(bookId: string, target: DraftBookUploadTarget, file: File, signal: AbortSignal) {
-  const wire = await api.post<unknown>(`/worksets/${encodeURIComponent(bookId)}/attachments/uploads`, {
+export function uploadDraftBookFile(bookId: string, target: DraftBookUploadTarget, file: File, signal: AbortSignal) {
+  return stageBusinessAttachment(`/worksets/${encodeURIComponent(bookId)}/attachments/uploads`, target, file, signal)
+}
+
+export async function stageBusinessAttachment(path: string, target: Readonly<Record<string, string | number | undefined>>, file: File, signal: AbortSignal) {
+  const wire = await api.post<unknown>(path, {
     target, filename: file.name, content_type: file.type || 'application/octet-stream',
   }, signal)
   signal.throwIfAborted()

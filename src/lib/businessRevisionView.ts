@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { readChainProblem, sameRevision, type DiscussionAnchor, type DiscussionList, type RevisionIdentity } from './businessRevision'
+import { readChainProblem, sameBusinessObject, sameRevision, type DiscussionAnchor, type DiscussionList, type BusinessRevisionIdentity } from './businessRevision'
 
 export type VisibleDiscussion = Readonly<{
   id: string
@@ -14,11 +14,11 @@ export type VisibleDiscussion = Readonly<{
 
 /** `count` is derived by the view from `ready` only, not from a denied or pending list. */
 export type BusinessDiscussionRailProps = Readonly<{
-  revision: RevisionIdentity
+  revision: BusinessRevisionIdentity
   open: boolean
   onOpenChange: (open: boolean) => void
   list: DiscussionList<VisibleDiscussion>
-  replyTarget: { revision: RevisionIdentity; rootId: string } | null
+  replyTarget: { revision: BusinessRevisionIdentity; rootId: string } | null
   onOpenDiscussion: (id: string) => void
   onReply: (id: string) => void
   onCloseReply: () => void
@@ -26,7 +26,7 @@ export type BusinessDiscussionRailProps = Readonly<{
 }>
 
 export type BusinessComparisonSide = Readonly<{
-  revision: RevisionIdentity
+  revision: BusinessRevisionIdentity
   title: string
   source: string
 }>
@@ -36,13 +36,13 @@ export type BusinessComparisonView =
   | { kind: 'loading' | 'unavailable' | 'failed' }
   | { kind: 'ready'; before: BusinessComparisonSide; after: BusinessComparisonSide }
 
-export async function readBusinessComparison(
-  before: RevisionIdentity,
-  after: RevisionIdentity,
-  readExact: (revision: RevisionIdentity, signal: AbortSignal) => Promise<BusinessComparisonSide>,
+export async function readBusinessComparison<R extends BusinessRevisionIdentity>(
+  before: R,
+  after: R,
+  readExact: (revision: R, signal: AbortSignal) => Promise<BusinessComparisonSide>,
   signal: AbortSignal,
 ): Promise<BusinessComparisonView> {
-  if (signal.aborted || before.source !== after.source || before.bookId !== after.bookId || before.itemId !== after.itemId) return { kind: 'unavailable' }
+  if (signal.aborted || !sameBusinessObject(before, after)) return { kind: 'unavailable' }
   const reads = new AbortController()
   const active = AbortSignal.any([signal, reads.signal])
   try {
