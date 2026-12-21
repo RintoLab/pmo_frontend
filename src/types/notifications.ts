@@ -25,18 +25,8 @@ export interface InboundSource {
 }
 export type TargetKind = 'bot' | 'webhook' | 'persistent'
 
-export interface PersistentTarget {
+interface TargetFields {
   id: string
-  name: string
-  kind: 'persistent'
-  ready: boolean
-  ruleCount?: number
-}
-
-export interface Target {
-  id: string
-  name: string
-  kind: TargetKind
   ready: boolean
   addressHint?: string
   botId?: string
@@ -44,6 +34,16 @@ export interface Target {
   ruleCount?: number
   lastTest?: TestResult | null
 }
+
+export interface PersistentTarget extends TargetFields {
+  name: string
+  kind: 'persistent'
+}
+
+export type Target = PersistentTarget | (TargetFields & {
+  name: string | null
+  kind: 'bot' | 'webhook'
+})
 export interface RuleInput {
   name: string
   enabled: boolean

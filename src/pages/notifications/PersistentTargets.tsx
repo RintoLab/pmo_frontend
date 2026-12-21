@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { useT } from '@/i18n/context'
 import { persistentChannelName } from '@/lib/persistentChannelName'
-import type { Target } from '@/types/notifications'
+import type { PersistentTarget } from '@/types/notifications'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
 import { panel, Section, small, Status } from './shared'
 import type { PersistentTargetCreation } from './usePersistentTargetCreation'
@@ -15,7 +15,7 @@ const notice = 'space-y-1 rounded-md border border-primary/25 bg-primary/5 p-3 [
 const touch = 'max-sm:min-h-11 whitespace-normal'
 
 export function PersistentTargets({ channels, stale, readError, creation, reload, onDelete }: {
-  channels: Target[]
+  channels: PersistentTarget[]
   stale: boolean
   readError: string
   creation: PersistentTargetCreation
@@ -188,7 +188,7 @@ function CreateDialog({ creation, stale, readError, close, restoreFocus }: {
 }
 
 function ChannelCard({ channel, stale, onDelete, cardRef }: {
-  channel: Target
+  channel: PersistentTarget
   stale: boolean
   onDelete: (request: DeleteRequest) => void
   cardRef?: Ref<HTMLElement>

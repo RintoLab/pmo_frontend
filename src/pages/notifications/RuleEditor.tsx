@@ -12,7 +12,7 @@ import { storedPmoInput } from '@/lib/notificationSelection'
 import { writeUncertain } from '@/api/notificationRules'
 import type { Rule } from '@/types/notifications'
 import { RetiredInputs } from './Rules'
-import { blankRule, draftFor, sourceName, eventKey, eventName, eventScope, eventScopeKey, draftGroups, scopeSnapshot, giteaSource, needsSplitRule, ruleOptions, targetKindLabel, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
+import { blankRule, draftFor, sourceName, eventKey, eventName, eventScope, eventScopeKey, draftGroups, scopeSnapshot, giteaSource, needsSplitRule, ruleOptions, targetDisplayName, targetKindLabel, type EventKey, type InboundSource, type RuleInput, type Target } from './model'
 import { modalClass, small, Status } from './shared'
 
 function Choices({
@@ -217,7 +217,7 @@ export function RuleEditor({
           {value.events.length ? '→ ' : t('notifications.noActive')}
           {value.targetIds.map(id => {
             const target = available.find(x => x.id === id)
-            return target ? `${t(targetKindLabel[target.kind])} · ${target.name}` : id
+            return target ? `${t(targetKindLabel[target.kind])} · ${targetDisplayName(target)}` : id
           }).join(' / ') || '—'}
         </span>
         <Status value={value.enabled ? 'enabled' : 'disabled'} />
@@ -426,7 +426,7 @@ export function RuleEditor({
                             })
                           }
                         />
-                        <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{x.name}</span>
+                        <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{targetDisplayName(x)}</span>
                         <Status value={x.ready ? 'ready' : 'unavailable'} />
                       </label>
                     ))}

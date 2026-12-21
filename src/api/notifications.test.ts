@@ -71,8 +71,19 @@ describe('persistent targets', () => {
     expect(matchPersistentTarget(list.slice(0, 2), raw)).toBeUndefined()
   })
 
+  it('preserves both unnamed legacy types and a valid persistent channel in one list', async () => {
+    const hook = { ...data.targets.targets[0], channel: 'webhook', name: null, ready: false, rule_count: 0 }
+    const bot = { ...data.targets.targets[1], channel: 'feishu', name: null, ready: true, rule_count: undefined }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ targets: [hook, { ...ack, rule_count: 2 }, bot] })))
+    const targets = await notifications.targets(signal)
+    expect(targets).toHaveLength(3)
+    expect(targets[0]).toMatchObject({ id: hook.id, kind: 'webhook', name: null, ready: false, ruleCount: 0 })
+    expect(targets[1]).toEqual({ id, kind: 'persistent', name: 'Ops', ready: true, ruleCount: 2 })
+    expect(targets[2]).toMatchObject({ id: bot.id, kind: 'bot', name: null, ready: true, ruleCount: undefined })
+  })
+
   it.each([
-    { channel: 'webhook' }, { version_id: 'not-the-id' }, { id: 'invalid' }, { name: 'ops' },
+    { channel: 'webhook' }, { version_id: 'not-the-id' }, { id: 'invalid' }, { name: 'ops' }, { name: null },
     { last_test: {} }, { enabled: false, ready: false }, { host: 'example.test' },
   ])('treats an unusable 201 as an unknown result: %j', async patch => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...ack, ...patch }, { status: 201 })))
@@ -112,7 +123,13 @@ describe('persistent targets', () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
-  it.each([ack, { ...ack, channel: 'unsupported', rule_count: 1 }])('rejects untrustworthy list data: %j', async target => {
+  it.each([
+    ack, { ...ack, channel: 'unsupported', rule_count: 1 },
+    { ...ack, name: null, rule_count: 1 },
+    { ...ack, name: null, channel: 'unsupported', rule_count: 1 },
+    { ...data.targets.targets[0], name: undefined }, { ...data.targets.targets[0], name: 123 },
+    { ...data.targets.targets[0], name: null, ready: 'false' }, { ...data.targets.targets[0], name: null, id: '' },
+  ])('rejects untrustworthy list data: %j', async target => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ targets: [target] })))
     await expect(notifications.targets(signal)).rejects.toMatchObject({ code: 'invalid_targets' })
   })

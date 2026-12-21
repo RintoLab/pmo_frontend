@@ -34,9 +34,13 @@ async function check(browser, locale) {
   const page = await browser.newPage({ locale, colorScheme: zh ? 'light' : 'dark', viewport: { width: 1260, height: 840 } })
   page.setDefaultTimeout(5000)
   const errors = [], writes = []
+  const legacyId = id(24)
+  const legacyRule = { ...rule, id: id(25), latest: null, name: 'Legacy', target_ids: [legacyId] }
   const targets = [channel(1, 'ops', 1), { id: id(2), name: 'ops', channel: 'webhook', ready: true },
-    channel(3, 'archive'), { id: id(4), name: 'Team', channel: 'feishu', ready: true, bot_id: id(5), binding_version: 1 }]
-  const rules = [rule, { ...rule, id: id(20), latest: null, enabled: false, name: 'Conflict', target_ids: [id(1), id(4)] }]
+    channel(3, 'archive'), { id: id(4), name: 'Team', channel: 'feishu', ready: true, bot_id: id(5), binding_version: 1 },
+    { id: legacyId, version_id: legacyId, name: null, channel: 'webhook', enabled: false, ready: false,
+      host: null, bot_id: null, binding_version: null, last_test: null, rule_count: 1 }]
+  const rules = [rule, { ...rule, id: id(20), latest: null, enabled: false, name: 'Conflict', target_ids: [id(1), id(4)] }, legacyRule]
   let unauthorized = true, denyCopy = false, retryPending = false
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', async route => {
@@ -86,6 +90,11 @@ async function check(browser, locale) {
       rules[0] = { ...rules[0], enabled: request.postDataJSON().enabled }
       return send(rules[0])
     }
+    if (path === `rules/${legacyRule.id}` && method === 'PATCH') {
+      const index = rules.findIndex(row => row.id === legacyRule.id)
+      rules[index] = { ...rules[index], enabled: request.postDataJSON().enabled }
+      return send(rules[index])
+    }
     if (path === `rules/${rule.id}/deliveries/${id(12)}/retry` && method === 'POST') {
       retryPending = true
       return send({ delivery_id: id(12), state: 'pending' }, 202)
@@ -122,6 +131,14 @@ async function check(browser, locale) {
   await page.getByText(zh ? /检查 PMO 访问凭据/ : /Check your PMO access/).waitFor()
   assert(await add.isDisabled())
   await button(zh ? '重新读取' : 'Try again').click()
+  await article('ops').waitFor()
+  const legacyCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: legacyId, exact: true }) })
+  await legacyCard.getByText(zh ? '不可用' : 'Unavailable', { exact: true }).waitFor()
+  await legacyCard.getByText(zh ? '1 条规则引用' : 'Rules: 1', { exact: true }).waitFor()
+  await button(zh ? '编辑 Webhook' : 'Edit webhook', legacyCard).click()
+  // ID is display-only and must not be saved as a synthesized name.
+  assert.equal(await dialog.getByRole('textbox').first().inputValue(), '')
+  await cancel.click()
   await add.click()
   const field = dialog.getByRole('textbox')
   await focus(field)
@@ -267,9 +284,14 @@ async function check(browser, locale) {
   assert.equal(await inputs.count(), 4)
   assert.equal(await group.getByRole('checkbox', { checked: true }).count(), 0)
   const persistent = group.getByRole('group', { name: zh ? '持久化' : 'Persistent', exact: true })
+  const legacyOption = group.getByRole('group', { name: zh ? '出站 Webhook' : 'Outbound webhook', exact: true })
+    .getByRole('checkbox', { name: new RegExp(legacyId) })
   for (let i = 0; i < events.length; i++) {
     await inputs.nth(i).check()
     if (i === 0) {
+      await legacyOption.waitFor()
+      assert(await legacyOption.isDisabled())
+      assert.equal(await legacyOption.isChecked(), false)
       await persistent.getByRole('checkbox', { name: /ops/ }).check()
       await bot.check()
     }
@@ -286,9 +308,22 @@ async function check(browser, locale) {
   await article('All changes').waitFor()
   assert.deepEqual(writes.slice(8), [['POST', 'rules', { name: 'All changes', enabled: true,
     inputs: events.map(({ type }) => ({ type, source_id: null })), target_ids: [id(1)] }]])
+  const legacyRow = article('Legacy')
+  await legacyRow.getByText(legacyId, { exact: true }).waitFor()
+  await button(/编辑规则|Edit rule/, legacyRow).click()
+  await legacyOption.waitFor()
+  assert(await legacyOption.isChecked())
+  assert(await legacyOption.isEnabled(), 'An existing unavailable target must remain removable')
+  await cancel.click()
+  const legacyToggle = legacyRow.getByRole('switch')
+  await legacyToggle.click()
+  await legacyRow.locator('[role=switch][aria-checked=false]').waitFor()
+  assert(await legacyToggle.isDisabled(), 'An unavailable legacy target must not become ready on refresh')
+  await legacyRow.getByText(legacyId, { exact: true }).waitFor()
+  assert.deepEqual(writes.slice(9), [['PATCH', `rules/${legacyRule.id}`, { enabled: false }]])
   assert.deepEqual(errors, [])
   await page.close()
-  console.log(`PASS ${locale}: target focus, byte limits, clipboard, deletion, rule conflict and recovery, history and receipt`)
+  console.log(`PASS ${locale}: mixed legacy list, target focus, byte limits, clipboard, deletion, rule conflict and recovery, history and receipt`)
 }
 
 let browser

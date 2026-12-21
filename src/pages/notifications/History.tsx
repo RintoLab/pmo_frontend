@@ -7,7 +7,7 @@ import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { notifications } from '@/api/notifications'
 import { writeUncertain } from '@/api/notificationRules'
-import { canRetryDelivery, deliveryChannelLabel, eventName, isEnqueued, type InboundSource, type Rule, type Trigger, type Delivery, type Target } from './model'
+import { canRetryDelivery, deliveryChannelLabel, eventName, isEnqueued, targetDisplayName, type InboundSource, type Rule, type Trigger, type Delivery, type Target } from './model'
 import { EnqueuedHint, ReadState, Status, small } from './shared'
 import { useResource } from './useResource'
 import { RuleFlow } from './Rules'
@@ -91,7 +91,7 @@ function TargetResult({
         )}
       </div>
       {!row.name && targetsKnown && target && !missingBot && (
-        <p className={small}>{t('notifications.currentTargetName')} · <span className="whitespace-pre-wrap">{target.name}</span></p>
+        <p className={small}>{t('notifications.currentTargetName')} · <span className="whitespace-pre-wrap">{targetDisplayName(target)}</span></p>
       )}
       {missingBot && (
         <div className={small}>

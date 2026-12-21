@@ -14,7 +14,7 @@ import { NotifyError } from '../settings/notify/NotifyError'
 import { useNotifyBots } from '../settings/notify/useNotifyBots'
 import { DeleteBotDialog } from './DeleteBotDialog'
 import { DeleteResourceButton, type DeleteRequest } from './DeleteResourceDialog'
-import type { Rule, Target } from './model'
+import { targetDisplayName, type Rule, type Target } from './model'
 import { panel, Section, small, Status } from './shared'
 import { PersistentTargets } from './PersistentTargets'
 import type { PersistentTargetCreation } from './usePersistentTargetCreation'
@@ -192,8 +192,8 @@ export function Targets({
   }
   const hooks = targets.filter((x) => x.kind === 'webhook')
   const bindings = targets.filter((x) => x.kind === 'bot')
-  const refCount = (count: number) =>
-    !stale && <p className={small}>{t('notifications.refCount', { n: count })}</p>
+  const refCount = (count?: number) =>
+    !stale && count !== undefined && <p className={small}>{t('notifications.refCount', { n: count })}</p>
   return (
     <div className="space-y-6">
       <Section
@@ -218,8 +218,10 @@ export function Targets({
         {bots.refreshing && <p role="status">{t('common.loading')}</p>}
         {!bots.error && bots.bots?.length === 0 && <p className={small}>{t('notifications.noTargets')}</p>}
         <div className="grid gap-3 min-[980px]:grid-cols-2">
-          {bots.bots?.map((bot) => (
-            <div className="space-y-1" key={bot.id}>
+          {bots.bots?.map((bot) => {
+            const references = bindings.filter(target => target.botId === bot.id).map(target => target.ruleCount)
+            const count = references.every(n => n !== undefined) ? references.reduce((sum, n) => sum + n, 0) : undefined
+            return <div className="space-y-1" key={bot.id}>
               <NotifyBotCard
                 bot={bot}
                 stale={!!bots.error}
@@ -240,11 +242,9 @@ export function Targets({
                   </Button>
                 }
               />
-              {refCount(
-                targets.filter((x) => x.botId === bot.id).reduce((n, x) => n + (x.ruleCount ?? 0), 0),
-              )}
+              {refCount(count)}
             </div>
-          ))}
+          })}
         </div>
       </Section>
       {bindings.length > 0 && (
@@ -252,8 +252,9 @@ export function Targets({
           <p className={small}>{t('notifications.feishuTargetsHint')}</p>
           <div className="grid gap-3 min-[980px]:grid-cols-2">
             {bindings.map((target) => {
-              const name = target.bindingVersion === undefined ? target.name : t('notifications.feishuTargetName', {
-                name: target.name, version: target.bindingVersion,
+              const displayName = targetDisplayName(target)
+              const name = target.bindingVersion === undefined ? displayName : t('notifications.feishuTargetName', {
+                name: displayName, version: target.bindingVersion,
               })
               return (
                 <article key={target.id} aria-label={name} className={`${panel} space-y-3`}>
@@ -261,7 +262,7 @@ export function Targets({
                     <h3 className="m-0 break-all text-sm">{name}</h3>
                     <Status value={target.ready ? 'ready' : 'unavailable'} />
                   </div>
-                  {refCount(target.ruleCount ?? 0)}
+                  {refCount(target.ruleCount)}
                   <DeleteResourceButton kind="target" resource={{ id: target.id, name }} disabled={stale} onDelete={onDelete} />
                 </article>
               )
@@ -280,24 +281,27 @@ export function Targets({
       >
         {!stale && !hooks.length && <p className={small}>{t('notifications.noTargets')}</p>}
         <div className="grid gap-3 min-[980px]:grid-cols-2">
-          {hooks.map((x) => (
-            <article key={x.id} className={`${panel} space-y-3`}>
-              <div className="flex flex-wrap items-center gap-2">
-                <Webhook className="size-4 text-primary" />
-                <h3 className="m-0 break-all text-sm">{x.name}</h3>
-                <Status value={x.ready ? 'ready' : 'unavailable'} />
-              </div>
-              {x.addressHint && <code className="break-all text-xs">{x.addressHint}</code>}
-              {refCount(x.ruleCount ?? 0)}
-              <HookTest target={x} stale={stale} reload={reload} />
-              <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" disabled={stale} onClick={(e) => open('webhook', e.currentTarget, x)}>
-                  {t('notifications.editHook')}
-                </Button>
-                <DeleteResourceButton kind="target" resource={x} disabled={stale} onDelete={onDelete} />
-              </div>
-            </article>
-          ))}
+          {hooks.map((x) => {
+            const name = targetDisplayName(x)
+            return (
+              <article key={x.id} className={`${panel} space-y-3`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Webhook className="size-4 text-primary" />
+                  <h3 className="m-0 break-all text-sm">{name}</h3>
+                  <Status value={x.ready ? 'ready' : 'unavailable'} />
+                </div>
+                {x.addressHint && <code className="break-all text-xs">{x.addressHint}</code>}
+                {refCount(x.ruleCount)}
+                <HookTest target={x} stale={stale} reload={reload} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" disabled={stale} onClick={(e) => open('webhook', e.currentTarget, x)}>
+                    {t('notifications.editHook')}
+                  </Button>
+                  <DeleteResourceButton kind="target" resource={{ id: x.id, name }} disabled={stale} onDelete={onDelete} />
+                </div>
+              </article>
+            )
+          })}
         </div>
       </Section>
       <PersistentTargets channels={targets.filter(target => target.kind === 'persistent')} stale={stale}

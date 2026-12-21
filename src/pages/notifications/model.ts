@@ -138,6 +138,11 @@ export const targetKindLabel: Record<TargetKind, MessageKey> = {
   bot: 'notifications.bot', webhook: 'notifications.hook', persistent: 'notifications.persistent.title',
 }
 
+// Keep legacy null names as data; the display fallback must not prefill edit forms.
+export function targetDisplayName(target: Pick<Target, 'id' | 'name'>) {
+  return target.name ?? target.id
+}
+
 export function deliveryChannelLabel(channel: string, t: (key: MessageKey) => string) {
   if (channel === 'feishu') return t(targetKindLabel.bot)
   if (channel === 'webhook' || channel === 'persistent') return t(targetKindLabel[channel])

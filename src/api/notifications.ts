@@ -65,7 +65,8 @@ function decodeListedTarget(value: unknown): Target {
   if (!isObject(value)) throw malformed('invalid_targets')
   if (value.channel === 'persistent') return decodePersistentTarget(value, 'list')
   if ((value.channel !== 'feishu' && value.channel !== 'webhook') || typeof value.id !== 'string' ||
-    !value.id || typeof value.name !== 'string' || typeof value.ready !== 'boolean') throw malformed('invalid_targets')
+    !value.id || (value.name !== null && typeof value.name !== 'string') || typeof value.ready !== 'boolean')
+    throw malformed('invalid_targets')
   return {
     id: value.id,
     kind: value.channel === 'feishu' ? 'bot' : 'webhook',

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { translate, type LocaleId, type MessageKey } from '@/i18n'
 import data from '../../../scripts/notification-integration/management.json'
-import { isEnqueued, canRetryDelivery, capabilitiesKnown, draftFor, draftGroups, scopeSnapshot, eventScopeKey, eventKey, eventName, eventScope, needsSplitRule, ruleOptions, sourceName } from './model'
+import type { Rule, Selection, Target } from '@/types/notifications'
+import { isEnqueued, canRetryDelivery, capabilitiesKnown, editable, targetDisplayName, draftFor, draftGroups, scopeSnapshot, eventScopeKey, eventKey, eventName, eventScope, needsSplitRule, ruleOptions, sourceName } from './model'
 
 describe('rule input options', () => {
   const source = 'external/gitea'
@@ -74,6 +75,22 @@ describe('notification channel compatibility', () => {
     expect(needsSplitRule(events, [{ kind: 'persistent' }, { kind: 'webhook' }])).toBe(false)
     expect(needsSplitRule(events, [{ kind: 'persistent' }, { kind: 'bot' }])).toBe(true)
     expect(needsSplitRule([agent, { ...agent, type: 'conversation.stage_completed' }], [{ kind: 'bot' }])).toBe(false)
+  })
+})
+
+describe('legacy target identity in a mixed list', () => {
+  it('uses the ID for display without invalidating an existing rule or changing target readiness', () => {
+    const old: Target = { id: 'legacy-hook', name: null, kind: 'webhook', ready: false }
+    const queue: Target = { id: 'queue', name: 'Ops', kind: 'persistent', ready: true }
+    const active: Selection[] = [{ source: 'pmo', sourceId: null, type: 'requirement.created' }]
+    const rule: Rule = { id: 'old-rule', name: 'Release', enabled: true, active, retired: [], targetIds: [old.id] }
+    expect(targetDisplayName(old)).toBe(old.id)
+    expect(targetDisplayName(queue)).toBe('Ops')
+    expect(editable(rule, active, [queue, old])).toBe(true)
+    expect(editable(rule, active, [queue])).toBe(false)
+    expect(draftFor(rule).targetIds).toEqual([old.id])
+    expect(old).toMatchObject({ name: null, kind: 'webhook', ready: false })
+    expect(needsSplitRule(active, [old, queue])).toBe(false)
   })
 })
 
