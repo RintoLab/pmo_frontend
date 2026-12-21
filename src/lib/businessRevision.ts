@@ -152,7 +152,7 @@ export type SegmentOutcome = Readonly<{ blockId: string } & (
 export async function submitConfirmedSegments(
   revision: RevisionIdentity,
   segments: readonly BlockQuoteSegment[],
-  submit: (revision: RevisionIdentity, anchor: DiscussionAnchor) => Promise<DiscussionReceipt>,
+  submit: (revision: RevisionIdentity, anchor: Extract<DiscussionAnchor, { kind: 'selection' }>) => Promise<DiscussionReceipt>,
   mayContinue: () => boolean,
 ): Promise<SegmentOutcome[] | null> {
   const targets = revisionQuoteTargets(revision.revisionId, segments)

@@ -15,6 +15,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
 import { useDraftBookUnsaved, useDraftBookWorkspace } from '@/hooks/draftBookWorkspace'
+import { useDraftBookUploads } from '@/hooks/useDraftBookUploads'
 import { useI18n } from '@/i18n/context'
 import {
   applyMarkdownTextareaEdit, confirmDraftBase, draftSaveInput, editDraft, markDraftConflict, markDraftUnknown, showConflictVersion, startDraftEditor,
@@ -24,6 +25,7 @@ import { readChainProblem, sameRevision, writeProblem, type RevisionIdentity } f
 import { readBusinessComparison } from '@/lib/businessRevisionView'
 import type { WorksetRevisionSummary } from '@/types/worksets'
 import { DraftBookRevisionReader } from './DraftBookRevisionReader'
+import { DraftBookAttachmentPicker } from './DraftBookAttachmentPicker'
 
 export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onReload, onSaved, headingRef }: {
   snapshot: DraftBookRevision
@@ -56,7 +58,8 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     return headingRef?.(node)
   }, [headingRef])
   const back = draftBookRevisionPath(revision).split('?')[0]
-  useDraftBookUnsaved(Boolean(editor && (pending || editor.stage !== 'editing' ||
+  const uploads = useDraftBookUploads(revision.bookId, onHistoryReadError)
+  useDraftBookUnsaved(Boolean(editor && (uploads.entries.length || pending || editor.stage !== 'editing' ||
     editor.input.title !== editor.base.content.title || editor.input.markdown !== editor.base.content.markdown)))
 
   useLayoutEffect(() => {
@@ -76,7 +79,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
   function removePrivateData(result: 'lost' | 'committed', error?: ApiError) {
     mounted.current?.abort()
     chat?.clearDraftLink(key => key.startsWith(`${back}?`))
-    setEditor(null); setInHistory(false); setNormalized(undefined); setError(''); setAccess(result)
+    uploads.clear(); setEditor(null); setInHistory(false); setNormalized(undefined); setError(''); setAccess(result)
     if (result === 'lost' && error) workspace?.loseAccess(error)
   }
 
@@ -132,8 +135,10 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
   }
 
   async function save(current: DraftEditor) {
-    const input = draftSaveInput(current)
-    if (!input || !canEdit || !current.input.title.trim()) return
+    const files = uploads.submission()
+    if (!files || !canEdit || !current.input.title.trim()) return
+    const input = draftSaveInput(editDraft(current, { ...current.input, markdown: files.withAttachments(current.input.markdown) }))
+    if (!input) return
     await withRead(async ({ signal }) => {
       let result
       try { result = await saveDraftBookRevision(current.base.revision, input) }
@@ -154,7 +159,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
         return
       }
       if (signal.aborted) return
-      setEditor(null); clearEditParam()
+      uploads.clear(); setEditor(null); clearEditParam()
       if (result === 'committed') { removePrivateData('committed'); return }
       if (result === 'unchanged' && sameRevision(current.base.revision, snapshot.revision)) return
       // A directory refresh failure cannot turn an accepted write into a retryable error.
@@ -163,7 +168,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     })
   }
 
-  function cancelEditor() { setEditor(null); setDiscard(false); setNormalized(undefined); setError(''); clearEditParam() }
+  function cancelEditor() { uploads.clear(); setEditor(null); setDiscard(false); setNormalized(undefined); setError(''); clearEditParam() }
 
   if (access !== 'allowed') return <Alert>{t(access === 'committed' ? 'draftBusiness.committed' : 'draftBusiness.accessLost')}</Alert>
   const diff = editor?.stage === 'conflict' && editor.latest ? {
@@ -182,6 +187,8 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
           onChange={event => setEditor(editDraft(editor, { ...editor.input, title: event.target.value }))} /></Field>
         <Field label={t('worksets.markdown')}><TextArea rows={18} disabled={frozen} value={editor.input.markdown} className="font-mono"
           onChange={event => setEditor(editDraft(editor, { ...editor.input, markdown: applyMarkdownTextareaEdit(editor.input.markdown, event.target.value) }))} /></Field>
+        <DraftBookAttachmentPicker queue={uploads} disabled={frozen || editor.stage !== 'editing'}
+          onSelect={files => uploads.add(files, { document_id: revision.itemId, base_version: editor.base.revision.version })} />
         {editor.stage === 'conflict' && <div className="flex flex-col items-start gap-2">
           <Button loading={pending} disabled={!canEdit} onClick={() => loadLatest(editor)}>{t('worksets.loadLatest')}</Button>
           {diff && editor.latest && <><BusinessComparison view={diff} />
@@ -193,7 +200,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
         })}>{t('worksets.loadLatest')}</Button>}
         <div className="flex flex-wrap gap-2">
           <Button disabled={pending} onClick={() => setDiscard(true)}>{t('common.cancel')}</Button>
-          <Button type="submit" variant="primary" loading={pending} disabled={frozen || editor.stage !== 'editing' || !editor.input.title.trim()}><Save aria-hidden />{t('common.save')}</Button>
+          <Button type="submit" variant="primary" loading={pending} disabled={frozen || uploads.blocked || editor.stage !== 'editing' || !editor.input.title.trim()}><Save aria-hidden />{t('common.save')}</Button>
         </div>
       </form>
     </section> : <>
@@ -211,7 +218,10 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
       onClose={() => { if (!pending) setInHistory(false) }} onReadError={onHistoryReadError} onCopy={canEdit ? copyFrom : undefined} />}
     {normalized !== undefined && editor && <ConfirmDialog open danger={false} title={t('draftBusiness.normalization')} confirmLabel={t('draftBusiness.useNormalized')}
       onCancel={() => setNormalized(undefined)} onConfirm={() => {
-        setEditor(editDraft(editor, { ...editor.input, markdown: normalized })); setNormalized(undefined)
+        const markdown = uploads.submission()?.fromPreview(normalized)
+        if (markdown === undefined) setError(t('common.saveFailed'))
+        else setEditor(editDraft(editor, { ...editor.input, markdown }))
+        setNormalized(undefined)
       }}><span className="block max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">{normalized}</span></ConfirmDialog>}
     {discard && <ConfirmDialog open title={t('worksets.discard')} onCancel={() => setDiscard(false)} onConfirm={cancelEditor}>{t('worksets.discardConfirm')}</ConfirmDialog>}
   </>

@@ -22,6 +22,7 @@ import { useFlash } from '@/components/ui/flashContext'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
+import { useDraftBookUploads } from '@/hooks/useDraftBookUploads'
 import { useI18n } from '@/i18n/context'
 import { listPrototypes, type PrototypeSummary } from '@/api/worksetPrototypes'
 import { PreviewRefresh, PrototypeActions } from './PrototypeActions'
@@ -29,6 +30,7 @@ import { usePrototypePreview } from './usePrototypePreview'
 import { PrototypePanel } from './PrototypePanel'
 import { PrototypeUpload } from './PrototypeUpload'
 import { WorksetDocumentPanel } from './WorksetDocumentPanel'
+import { DraftBookAttachmentPicker } from './DraftBookAttachmentPicker'
 import { WorksetForm } from './WorksetForm'
 
 export function WorksetPage() {
@@ -69,6 +71,14 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
+  const createUploads = useDraftBookUploads(worksetId, (error, signal) => {
+    if (error.status === 401) handleReadLoss.current(error)
+    else void getWorkset(worksetId, signal).catch(cause => {
+      if (!signal.aborted && cause instanceof ApiError && readChainProblem(cause) === 'access-lost') handleReadLoss.current(cause)
+    })
+  })
+  const { clear: clearCreateUploads } = createUploads
+  const closeCreate = useCallback(() => { clearCreateUploads(); setCreating(false) }, [clearCreateUploads])
   const createDocumentButton = useRef<HTMLButtonElement>(null)
   const prototypeTrigger = useRef<HTMLButtonElement>(null)
   const currentRow = useRef<HTMLDivElement>(null)
@@ -104,9 +114,12 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       const linkPrefix = `/worksets/${encodeURIComponent(worksetId)}/documents/`
       chat?.clearDraftLink(key => error.status === 401 || key.startsWith(linkPrefix))
       clearDirectory(); clearPrototypes()
-      setReadLoss(error); setUpload(null); setEditing(false); setCreating(false); setArchiving(false); setTitle(''); setError('')
+      closeCreate(); setReadLoss(error); setUpload(null); setEditing(false); setArchiving(false); setTitle(''); setError('')
     },
-  }), [chat, clearDirectory, clearPrototypes, t, worksetId])
+  }), [chat, clearDirectory, clearPrototypes, closeCreate, t, worksetId])
+  const creatingWithFiles = creating && createUploads.entries.length > 0
+  useLayoutEffect(() => creatingWithFiles ? workspace.registerDirty({}) : undefined, [creatingWithFiles, workspace])
+  useLayoutEffect(() => { closeCreate() }, [locationKey, closeCreate])
   handleReadLoss.current = workspace.loseAccess
   useEffect(() => {
     const prevent = (event: BeforeUnloadEvent) => {
@@ -328,23 +341,26 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     <Modal open={editing} title={t('worksets.edit')} onClose={() => { if (!busy) setEditing(false) }}>
       {editing ? <WorksetForm initial={workset} onBusyChange={setBusy} onCancel={() => setEditing(false)} onSubmit={async (input) => { await updateWorkset(worksetId, input); setEditing(false); await reloadDirectory() }} /> : null}
     </Modal>
-    <Modal open={creating} title={t('worksets.newDocument')} onClose={() => { if (!busy) setCreating(false) }}
+    <Modal open={creating} title={t('worksets.newDocument')} onClose={() => { if (!busy) closeCreate() }}
       onCloseAutoFocus={(event) => onCreateCloseAutoFocus(event, createDocumentButton.current)}>
       <form className="flex flex-col gap-4" onSubmit={async (event) => {
         event.preventDefault()
-        if (busy || createUnknown || !title.trim()) return
+        const files = createUploads.submission()
+        if (!files || accessLost.current || busy || createUnknown || !title.trim()) return
         const route = routeGeneration.current
         const stillHere = () => activePath.current === pathname && routeGeneration.current === route
         setBusy(true); setError('')
         try {
-          const result = await createDraftBookItem(worksetId, { title: title.trim(), markdown: '' })
-          if (!stillHere()) return
-          if (result.kind === 'committed') { setCreating(false); flash.success(t('draftBusiness.committed')); return }
+          const result = await createDraftBookItem(worksetId, { title: title.trim(), markdown: files.withAttachments('') })
+          if (!stillHere() || accessLost.current) return
+          if (result.kind === 'committed') { closeCreate(); flash.success(t('draftBusiness.committed')); return }
+          clearCreateUploads()
           await reloadDirectory()
           if (!stillHere() || accessLost.current) return
-          openCreatedContent(`${worksetPath}/documents/${result.id}`, () => setCreating(false), '?edit=true')
+          openCreatedContent(`${worksetPath}/documents/${result.id}`, closeCreate, '?edit=true')
         } catch (err) {
-          if (!stillHere()) return
+          if (!stillHere() || accessLost.current) return
+          if (err instanceof ApiError && err.status === 401) { workspace.loseAccess(err); return }
           const unknown = writeProblem(err) === 'unknown'
           setCreateUnknown(unknown)
           setError(unknown ? t('draftBusiness.unknown') : err instanceof ApiError ? err.summary : t('common.saveFailed'))
@@ -352,7 +368,8 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
       }}>
         {error ? <Alert variant="error">{error}</Alert> : null}
         <Field label={t('worksets.documentTitle')}><TextInput value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} disabled={busy || createUnknown} required autoFocus /></Field>
-        <Button type="submit" variant="primary" loading={busy} disabled={!title.trim() || createUnknown}>{t('common.create')}</Button>
+        <DraftBookAttachmentPicker queue={createUploads} disabled={busy || createUnknown || archived} onSelect={files => createUploads.add(files, {})} />
+        <Button type="submit" variant="primary" loading={busy} disabled={createUploads.blocked || !title.trim() || createUnknown || archived}>{t('common.create')}</Button>
       </form>
     </Modal>
     <ConfirmDialog open={archiving} title={t('worksets.archive')} loading={busy} onCancel={() => setArchiving(false)} onConfirm={() => void archive()}>{t('worksets.archiveConfirm')}</ConfirmDialog>

@@ -15,6 +15,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useBusinessRail } from '@/hooks/useBusinessRail'
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
 import { useDraftBookUnsaved, useDraftBookWorkspace } from '@/hooks/draftBookWorkspace'
+import { useDraftBookUploads } from '@/hooks/useDraftBookUploads'
 import { useI18n } from '@/i18n/context'
 import {
   readChainProblem, sameRevision, submitConfirmedSegments, writeProblem,
@@ -22,6 +23,7 @@ import {
 } from '@/lib/businessRevision'
 import type { VisibleDiscussion } from '@/lib/businessRevisionView'
 import { renderedQuoteSegments, type BlockQuoteSegment } from '@/lib/documentReview'
+import { DraftBookAttachmentPicker } from './DraftBookAttachmentPicker'
 
 type RevisionReaderProps = {
   document: DraftBookRevision
@@ -71,10 +73,14 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, suspe
   const [mayWrite, setMayWrite] = useState(true)
   const [message, setMessage] = useState('')
   const [asking, setAsking] = useState(false)
-  const [normalized, setNormalized] = useState<string>()
+  const [normalized, setNormalized] = useState<{ display: string; text: string }>()
+  const uploads = useDraftBookUploads(revision.bookId, error => {
+    if (error.status === 401) loseAccess('lost', error)
+    else if (current.current) void revalidate(current.current.signal).catch(() => undefined)
+  })
   const targetKey = draftBookRevisionPath(revision)
   const showList = privateBody && (rail.open || Boolean(initialRoot))
-  useDraftBookUnsaved(Boolean(compose && input.length))
+  useDraftBookUnsaved(Boolean(compose && (input.length || uploads.entries.length)))
   const annotations = useAsync(signal => showList ? listDraftBookDiscussions(revision, signal) : Promise.resolve(null), [showList], {
     clearOnError: true,
     onError: error => {
@@ -101,7 +107,7 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, suspe
   function loseAccess(result: 'lost' | 'committed' = 'lost', error?: ApiError) {
     chat?.clearDraftLink(targetKey)
     current.current?.abort()
-    setInput(''); setCompose(null); setLocated(null); setNormalized(undefined)
+    uploads.clear(); setInput(''); setCompose(null); setLocated(null); setNormalized(undefined)
     onAccessLost(result, error)
   }
 
@@ -148,10 +154,12 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, suspe
   function startCompose(target: Compose) {
     if (busy.current || suspended) return
     if (compose?.kind === 'reply' && target.kind === 'reply' && compose.id === target.id) return
-    if (compose && input && workspace?.mayReplaceDraft() === false) return
-    setCompose(target); setInput(''); setMessage(''); setResultUnknown(false); rail.onOpenChange(true)
+    if (compose && (input || uploads.entries.length) && workspace?.mayReplaceDraft() === false) return
+    uploads.clear(); setCompose(target); setInput(''); setMessage(''); setResultUnknown(false); setNormalized(undefined); rail.onOpenChange(true)
   }
-  function cancelCompose() { if (!busy.current) { setCompose(null); setInput(''); setResultUnknown(false); setNormalized(undefined) } }
+  function cancelCompose() {
+    if (!busy.current) { uploads.clear(); setCompose(null); setInput(''); setResultUnknown(false); setNormalized(undefined) }
+  }
 
   function beginSelection() {
     const selection = window.getSelection()
@@ -180,12 +188,17 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, suspe
       if (activity.signal.aborted) return
       if (result === 'committed') { loseAccess('committed'); return }
       if (ownsDraft && result === 'unknown') setResultUnknown(true)
-      else if (ownsDraft && result === 'update') { setCompose(null); setInput('') }
+      else if (ownsDraft && result === 'update') { uploads.clear(); setCompose(null); setInput('') }
       await annotations.reload()
     } catch (error) {
       if (activity.signal.aborted) return
       const preview = ownsDraft ? draftBookNormalization(error, 'content') : undefined
-      if (preview !== undefined) { setNormalized(preview); return }
+      if (preview !== undefined) {
+        const text = uploads.submission()?.fromPreview(preview)
+        if (text === undefined) setMessage(t('common.saveFailed'))
+        else setNormalized({ display: preview, text })
+        return
+      }
       const kind = writeProblem(error)
       if (error instanceof ApiError && error.status === 401) { loseAccess('lost', error); return }
       if (kind === 'not-authorized') {
@@ -199,14 +212,16 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, suspe
   }
 
   function submit() {
-    const value = input
-    if (!value.trim() || !compose) return
+    const files = uploads.submission()
+    if (!files || !compose || (!input.trim() && !uploads.entries.length)) return
     const confirmed = compose
+    const value = files.withAttachments(input)
     void perform(async signal => {
       if (confirmed.kind === 'reply') return await replyDraftBookDiscussion(revision, confirmed.id, value) === 'committed' ? 'committed' : 'update'
       if (!confirmed.segments) return (await createDraftBookDiscussion(revision, confirmed.anchor ?? { kind: 'revision' }, value)).kind === 'committed' ? 'committed' : 'update'
-      const results = await submitConfirmedSegments(revision, confirmed.segments,
-        (target, anchor) => createDraftBookDiscussion(target, anchor, value), () => !signal.aborted)
+      const segments = confirmed.segments
+      const results = await submitConfirmedSegments(revision, segments,
+        (target, anchor) => createDraftBookDiscussion(target, anchor, files.withAttachments(input, anchor.blockId)), () => !signal.aborted)
       if (results?.some(item => item.kind === 'committed')) return 'committed'
       const unauthorized = results?.find(item => item.kind === 'not-authorized' && item.error instanceof ApiError && item.error.status === 401)
       if (unauthorized?.kind === 'not-authorized' && unauthorized.error instanceof ApiError) { loseAccess('lost', unauthorized.error); return 'partial' }
@@ -215,19 +230,23 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, suspe
       if (denied) { setMayWrite(false); await revalidate(signal).catch(() => undefined) }
       if (signal.aborted) return 'partial'
       const unknown = results?.some(item => item.kind === 'unknown')
-      const previews = results?.flatMap((item, index) => {
-        const text = item.kind === 'invalid' ? draftBookNormalization(item.error, 'content') : undefined
-        return text === undefined ? [] : [{ index, text }]
+      const previews = results?.flatMap(item => {
+        const display = item.kind === 'invalid' ? draftBookNormalization(item.error, 'content') : undefined
+        return display === undefined ? [] : [{ display, text: files.fromPreview(display, item.blockId) }]
       }) ?? []
       const firstPreview = previews[0]
-      // Keep only unsuccessful targets. A successful segment must never be resubmitted with the retained input.
-      if (results && !unknown) setCompose({ kind: 'new', segments: confirmed.segments.filter((_, index) => results[index].kind !== 'created') })
-      const needsPreview = firstPreview && !denied && !unknown && previews.every(item => item.text === firstPreview.text)
-      if (needsPreview) setNormalized(firstPreview.text)
+      // Successful segments keep their own bindings and are never resubmitted with the retained input.
+      if (results && !unknown) {
+        const posted = new Set(results.filter(item => item.kind === 'created').map(item => item.blockId))
+        setCompose({ kind: 'new', segments: segments.filter(segment => !posted.has(segment.block_id)) })
+      }
+      const preview = firstPreview?.text !== undefined && !denied && !unknown && previews.every(item => item.text === firstPreview.text)
+        ? { display: firstPreview.display, text: firstPreview.text } : undefined
+      if (preview) setNormalized(preview)
       setMessage(results?.map((item, i) => t('draftBusiness.segmentResult', { n: i + 1,
         result: t(item.kind === 'created' ? 'draftBusiness.posted' : item.kind === 'unknown' ? 'draftBusiness.unknown'
           : item.kind === 'not-submitted' ? 'draftBusiness.notPosted' : 'common.saveFailed') })).join(' · ') ?? t('draftBusiness.reselect'))
-      return unknown ? 'unknown' : needsPreview ? 'preview' : 'partial'
+      return unknown ? 'unknown' : preview ? 'preview' : 'partial'
     }, true)
   }
 
@@ -277,7 +296,11 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, suspe
   const form = compose && canWrite ? <form onSubmit={event => { event.preventDefault(); submit() }} className="flex flex-col gap-2">
     {compose.kind === 'new' && compose.segments && <ol className="list-decimal pl-5">{compose.segments.map(s => <li key={s.block_id} className="whitespace-pre-wrap">{s.selection?.quote}</li>)}</ol>}
     <TextArea aria-label={t('draftBusiness.comment')} rows={3} value={input} onChange={event => setInput(event.target.value)} disabled={frozen || resultUnknown} />
-    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!input.trim() || resultUnknown || suspended} loading={pending}>{t('draftBusiness.post')}</Button>
+    <DraftBookAttachmentPicker queue={uploads} disabled={frozen || resultUnknown} onSelect={files => uploads.add(files, {
+      document_id: revision.itemId, revision_id: revision.revisionId,
+      ...(compose.kind === 'reply' ? { annotation_id: compose.id } : {}),
+    }, compose.kind === 'new' ? compose.segments?.map(segment => segment.block_id) : undefined)} />
+    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={uploads.blocked || (!input.trim() && !uploads.entries.length) || resultUnknown || suspended} loading={pending}>{t('draftBusiness.post')}</Button>
       {compose.kind === 'new' && <Button onClick={cancelCompose} disabled={pending}>{t('common.cancel')}</Button>}</div>
   </form> : undefined
 
@@ -323,8 +346,8 @@ export function DraftBookRevisionReader({ document, initialRoot, archived, suspe
       </div>
     </BusinessReader>
     {normalized !== undefined && compose && <ConfirmDialog open danger={false} title={t('draftBusiness.normalization')} confirmLabel={t('draftBusiness.useNormalized')}
-      onCancel={() => setNormalized(undefined)} onConfirm={() => { setInput(normalized); setNormalized(undefined) }}>
-      <span className="block max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">{normalized}</span>
+      onCancel={() => setNormalized(undefined)} onConfirm={() => { setInput(normalized.text); setNormalized(undefined) }}>
+      <span className="block max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">{normalized.display}</span>
     </ConfirmDialog>}
     {asking && <ConfirmDialog open title={t('draftBusiness.appendChat')} onCancel={() => { confirm.current?.(false); confirm.current = null; setAsking(false) }}
       onConfirm={() => { confirm.current?.(true); confirm.current = null; setAsking(false) }}>{t('draftBusiness.appendChatHint')}</ConfirmDialog>}
