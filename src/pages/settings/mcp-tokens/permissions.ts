@@ -1,7 +1,7 @@
-// Independent allowlist for r8.4. Validate the server's cells before displaying
+// Independent allowlist for r8.5. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
-export const mappingVersion = 'r8.4'
-export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'draft_book', 'fact', 'habit', 'case', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const mappingVersion = 'r8.5'
+export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'habit', 'case', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -28,6 +28,9 @@ export const approved = [
   { resource: 'draft_book', operation: 'read', capability_keys: ['tool:draft_book-list', 'resource_template:rinto://draft_book/{id}', 'tool:draft_book-show_document'] },
   { resource: 'draft_book', operation: 'write', capability_keys: ['tool:draft_book-create', 'tool:draft_book-update', 'tool:draft_book-document_create', 'tool:draft_book-document_update', 'tool:draft_book-prototype_create', 'tool:draft_book-prototype_append_files'] },
   { resource: 'draft_book', operation: 'special', capability_keys: ['tool:draft_book-archive', 'tool:draft_book-restore'] },
+  { resource: 'draft_book_history', operation: 'read', capability_keys: ['tool:draft_book-list_revisions', 'tool:draft_book-get_revision'] },
+  { resource: 'draft_book_annotation', operation: 'read', capability_keys: ['tool:draft_book-list_annotations'] },
+  { resource: 'draft_book_annotation', operation: 'write', capability_keys: ['tool:draft_book-create_annotation', 'tool:draft_book-reply_annotation'] },
   { resource: 'fact', operation: 'read', capability_keys: ['tool:fact-list', 'tool:fact-show', 'tool:fact-list_candidates', 'resource_template:rinto://fact/{id}'] },
   { resource: 'fact', operation: 'write', capability_keys: ['tool:fact-register', 'tool:fact-propose_correction'] },
   { resource: 'fact', operation: 'bind', capability_keys: ['tool:fact-bind_label', 'tool:fact-unbind_label'] },

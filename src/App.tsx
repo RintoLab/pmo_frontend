@@ -26,10 +26,11 @@ import { PlanningPage } from '@/pages/planning/PlanningPage'
 import { WorksetListPage } from '@/pages/worksets/WorksetListPage'
 import { WorksetPage } from '@/pages/worksets/WorksetPage'
 import { LegacyWorksetRedirect } from '@/pages/worksets/LegacyWorksetRedirect'
+import { DraftBookCredentialBoundary } from '@/hooks/draftBookWorkspace'
 
 export default function App() {
   return (
-    <GlobalSearch><Routes>
+    <DraftBookCredentialBoundary><GlobalSearch><Routes>
       <Route path="r/*" element={<StableReferencePage />} />
       {/* Redirect before mounting the card provider so it consumes deep links only at the destination. */}
       <Route path="requirements" element={<RequirementsRedirect />} />
@@ -78,7 +79,7 @@ export default function App() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-    </Routes></GlobalSearch>
+    </Routes></GlobalSearch></DraftBookCredentialBoundary>
   )
 }
 

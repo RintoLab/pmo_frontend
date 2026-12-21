@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
 
@@ -23,6 +23,7 @@ function toApiError(err: unknown): ApiError {
 export function useAsync<T>(
   loader: (signal: AbortSignal) => Promise<T>,
   deps: unknown[] = [],
+  options?: { clearOnError?: boolean; onError?: (error: ApiError) => void },
 ) {
   const [state, setState] = useState<AsyncState<T>>({
     status: 'loading',
@@ -31,12 +32,15 @@ export function useAsync<T>(
   })
   const loaderRef = useRef(loader)
   loaderRef.current = loader
+  const optionsRef = useRef(options)
+  optionsRef.current = options
   const abortRef = useRef<AbortController | null>(null)
 
   const run = useCallback(async () => {
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    const options = optionsRef.current
 
     setState((prev) => ({
       status: 'loading',
@@ -51,9 +55,17 @@ export function useAsync<T>(
       }
     } catch (err) {
       if (controller.signal.aborted) return
-      setState((prev) => ({ status: 'error', data: prev.data, error: toApiError(err) }))
+      const error = toApiError(err)
+      options?.onError?.(error)
+      if (!controller.signal.aborted) {
+        setState((prev) => ({ status: 'error', data: options?.clearOnError ? null : prev.data, error }))
+      }
     }
   }, [])
+
+  // Close the previous request before events can observe the next committed scope.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => () => abortRef.current?.abort(), deps)
 
   useEffect(() => {
     void run()
@@ -76,5 +88,9 @@ export function useAsync<T>(
     setState({ status: 'success', data, error: null })
   }
 
-  return { ...state, reload: run, updateData, replaceData }
+  const clear = useCallback(() => {
+    abortRef.current?.abort()
+    setState({ status: 'idle', data: null, error: null })
+  }, [])
+  return { ...state, reload: run, updateData, replaceData, clear }
 }
