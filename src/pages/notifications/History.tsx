@@ -7,8 +7,8 @@ import { formatDateTime } from '@/lib/format'
 import { notifyErrorCode } from '@/api/feishuNotify'
 import { notifications } from '@/api/notifications'
 import { writeUncertain } from '@/api/notificationRules'
-import { eventName, type InboundSource, type Rule, type Trigger, type Delivery, type Target } from './model'
-import { ReadState, Status, small } from './shared'
+import { canRetryDelivery, deliveryChannelLabel, eventName, isEnqueued, targetDisplayName, type InboundSource, type Rule, type Trigger, type Delivery, type Target } from './model'
+import { EnqueuedHint, ReadState, Status, small } from './shared'
 import { useResource } from './useResource'
 import { RuleFlow } from './Rules'
 import { EventEvidence } from './EventEvidence'
@@ -33,17 +33,15 @@ function TargetResult({
   const { t, locale } = useI18n()
   const flash = useFlash()
   const [working, setWorking] = useState(false)
-  const channelName =
-    row.channel === 'feishu'
-      ? t('notifications.bot')
-      : row.channel === 'webhook'
-        ? t('notifications.hook')
-        : row.channel
-  const target = targets.find((x) => x.id === row.targetId)
+  const retrying = useRef(false)
+  const channelName = deliveryChannelLabel(row.channel, t)
+  const target = targets.find(x => x.id === row.targetId)
   const missingBot = targetsKnown && row.channel === 'feishu' && !target?.ready
-  const canRetry = row.state === 'failed' && !row.uncertain && eventType !== 'conversation.stage_completed' &&
-    (row.channel === 'webhook' || (targetsKnown && !!target?.ready))
+  const canRetry = canRetryDelivery(row, eventType, targetsKnown ? target : undefined)
+  const enqueued = isEnqueued(row.channel, row.state, row.uncertain)
   async function retry() {
+    if (busy || retrying.current || !canRetry) return
+    retrying.current = true
     setWorking(true)
     try {
       await notifications.retry(ruleId, row.id)
@@ -51,16 +49,17 @@ function TargetResult({
       reload()
     } catch (e) {
       const code = notifyErrorCode(e)
-      flash.error(writeUncertain(e) ? t('notifications.retryUnknown')
-        : code === 'not_retryable' ? t('notifications.retryUnavailable') : code)
+      flash.error(writeUncertain(e) ? t(row.channel === 'persistent' ? 'notifications.persistent.retryUnknown' : 'notifications.retryUnknown')
+        : code === 'not_retryable' || code === 'not_found' ? t('notifications.retryUnavailable') : code)
       reload() // A conflicting retry may have been accepted from another session.
     } finally {
+      retrying.current = false
       setWorking(false)
     }
   }
-  const status =
+  const status = enqueued ? 'enqueued' :
     row.state === 'succeeded'
-      ? 'success'
+      ? row.channel === 'persistent' ? 'unknown' : 'success'
       : row.state === 'failed'
         ? 'failed'
         : row.state === 'pending'
@@ -92,7 +91,7 @@ function TargetResult({
         )}
       </div>
       {!row.name && targetsKnown && target && !missingBot && (
-        <p className={small}>{t('notifications.currentTargetName')} · <span>{target.name}</span></p>
+        <p className={small}>{t('notifications.currentTargetName')} · <span className="whitespace-pre-wrap">{targetDisplayName(target)}</span></p>
       )}
       {missingBot && (
         <div className={small}>
@@ -100,19 +99,20 @@ function TargetResult({
         </div>
       )}
       <p className={small}>
-        {t('notifications.targetId')} · <code>{row.targetId}</code>
-        <span className="block">{t('notifications.versionId')} · <code>{row.versionId}</code></span>
+        {t('notifications.targetId')} · <code dir="ltr" className="select-text">{row.targetId}</code>
+        <span className="block">{t('notifications.versionId')} · <code dir="ltr" className="select-text">{row.versionId}</code></span>
       </p>
+      {enqueued && <EnqueuedHint />}
       {row.uncertain && <p>{t('notifications.uncertain')}</p>}
       {row.nextAttemptAt && <p>{t('notifications.nextAttempt', { time: formatDateTime(row.nextAttemptAt, locale) })}</p>}
       {row.reason && <p className={`${small} break-all`}>{row.reason}</p>}
-      <ol className={small}>
+      <ol className={`${small} space-y-1`}>
         {row.log?.map((a) => (
           <li key={a.number} className="flex flex-wrap items-center gap-2">
             <strong>#{a.number}</strong>
             <time>{formatDateTime(a.finished_at ?? a.started_at, locale)}</time>
             <span>
-              {a.state === 'succeeded'
+              {isEnqueued(row.channel, a.state) ? t('notifications.enqueued') : a.state === 'succeeded'
                 ? t('notifications.success')
                 : a.state === 'failed'
                   ? t('notifications.failed')

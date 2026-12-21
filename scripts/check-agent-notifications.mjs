@@ -24,7 +24,7 @@ export async function checkAgentNotifications({ page, dialog, button, scope, nam
   await scope('PMO').check()
   await scope(/需求状态变更/).check()
   await save.click()
-  await dialog.getByText(/请将飞书 Bot 通知拆分/).waitFor()
+  await dialog.getByText('需求事件仅支持持久化目标和出站 Webhook。请取消勾选飞书 Bot，或将其他事件的飞书通知拆到另一条规则。', { exact: true }).waitFor()
   assert.equal(registrations.length, 0)
   await scope('PMO').uncheck()
   await save.click()
