@@ -43,7 +43,7 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     const locate = first.getByRole('button', { name: /查看差异|View differences/ }).first()
     await locate.click()
     await focused(read)
-    assert.equal(await switches.count(), 35)
+    assert.equal(await switches.count(), 38)
     // The four additional r8.3 grants are independent and not preselected on an old token.
     for (const index of [4, 5, 6, 7]) assert.equal(await switches.nth(index).getAttribute('aria-checked'), 'false')
     assert.match(await read.getAttribute('aria-label'), /文档 · 读|Documents · Read/)
@@ -51,10 +51,10 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     await focused(search)
     await press('Tab')
     await focused(read)
-    assert.equal(await dialog.locator('.grant-cell').count(), 60)
+    assert.equal(await dialog.locator('.grant-cell').count(), 64)
     assert.equal(await read.getAttribute('aria-checked'), 'true')
     assert.match(await read.evaluate(el => document.getElementById(el.getAttribute('aria-describedby')).textContent), /部分|subset/)
-    for (let i = 0; i < 35; i++) {
+    for (let i = 0; i < 38; i++) {
       const cell = switches.nth(i)
       const original = await cell.getAttribute('aria-checked')
       const before = await dialog.locator('.grant-row').evaluateAll(rows => rows.map(el => el.offsetHeight))
@@ -66,6 +66,20 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
       assert.equal(await cell.getAttribute('aria-checked'), original)
       assert.equal(await save.isDisabled(), true)
     }
+    const mark = dialog.getByRole('checkbox', { name: zh ? '标记待删（不删除）' : 'Mark pending deletion (does not delete)', exact: true })
+    const unmark = dialog.getByRole('checkbox', { name: zh ? '撤销待删标记' : 'Clear pending deletion', exact: true })
+    await mark.check()
+    assert.equal(await unmark.isChecked(), false)
+    await search.fill(zh ? '案例' : 'Cases')
+    assert.equal(await mark.isChecked(), true)
+    assert.equal(await unmark.isChecked(), false)
+    await save.click()
+    const reviewMark = dialog.getByText(zh ? /新增：.*标记待删（不删除）/ : /Adding:.*Mark pending deletion/)
+    await reviewMark.waitFor()
+    assert.equal(await dialog.getByText(zh ? /新增：.*撤销待删标记/ : /Adding:.*Clear pending deletion/).count(), 0)
+    await press('Escape')
+    await mark.uncheck()
+    assert.equal(await save.isDisabled(), true)
     for (const [term, count] of [['Annotation',2],['Issue',3],[zh ? '提案' : 'Proposal',4],['no-matching-cell',0]]) {
       await search.fill(term)
       assert.equal(await switches.count(), count)

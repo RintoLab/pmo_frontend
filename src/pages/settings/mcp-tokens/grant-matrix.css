@@ -107,6 +107,8 @@
   /* Leave room for the sticky header on keyboard / difference navigation. */
   scroll-margin-block: 64px 6px;
 }
+.grant-key { scroll-margin-block: 64px 6px; }
+.grant-key:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .grant-switch:disabled { cursor: not-allowed; }
 .grant-switch:enabled:hover { background: var(--bg-elevated); }
 .grant-switch:focus { outline: 2px solid currentColor; outline-offset: -2px; }
