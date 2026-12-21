@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { checkPending } from './check-pending-resolutions.mjs'
 import { preview } from 'vite'
 
 const date = '2026-12-20T08:00:00Z'
@@ -265,27 +266,17 @@ try {
   assert.equal(await page.getByText('Draft', { exact: true }).count(), 0)
   await lock('Lock publication'); await dialog.waitFor({ state: 'hidden' })
   assert.deepEqual(writes.at(-1).input, { ...expectedHead(native), expected_locked: false, locked: true })
+  // The legacy fixture cannot authorize unlock or pending resolution. Use the
+  // same locked scenario with the complete v3 wire contract for those assertions.
+  await go()
+  await button('Expand document info').click()
+  assert.equal(await button('Unlock publication').count(), 0)
+  await checkPending({ page, go, shot, button, review, dialog, editor })
   copies = [copy]
-  await lock('Unlock publication')
-  await dialog.getByRole('link').waitFor()
-  await shot('blocked-1440')
-  await dialog.getByRole('link').click()
-  await review.getByText(/7 days → 30 days/).waitFor()
-  assert.equal(await review.getByRole('checkbox').count(), 0)
-  assert.equal(await review.getByText('Edit my working copy').count(), 0)
-  await page.setViewportSize({ width: 390, height: 844 }); await shot('pending-390')
-  await page.setViewportSize({ width: 1440, height: 900 })
   await edit(); assert.equal(await editor.inputValue(), title)
   await editor.fill('Mine'); await button('Save working copy').click(); await editor.waitFor({ state: 'hidden' })
   assert.deepEqual(writes.at(-1).input, { ...expectedHead(locked), intent: 'proposal_only', expected_mode: 'manual', working_copy_id: null, working_copy_version: 0, title: 'Mine', block_ops: [] })
-  copies = [{ ...copy, actor_id: owner.id, id: 'mine' }]
-  await go('/documents/doc/review?copy=mine'); await review.getByText('Edit my working copy').click()
-  await page.getByRole('checkbox', { name: /Mark resolved/ }).check()
-  await button('Save working copy').click(); await editor.waitFor({ state: 'hidden' })
-  assert.deepEqual(writes.at(-1).input, { ...expectedHead(locked), intent: 'proposal_only', expected_mode: 'manual', working_copy_id: 'mine', working_copy_version: 4, resolve_pending_ids: ['lost'], block_ops: [] })
   copies = []
-  await lock('Unlock publication'); await dialog.waitFor({ state: 'hidden' })
-  assert.equal(writes.at(-1).input.locked, false)
   doc = locked; proposals = [proposal, { ...proposal, id: 'p2', operation: 'update', block_id: 'b', before: body, after: 'Keep 30 days' }]
   await page.setViewportSize({ width: 1024, height: 800 })
   await go('/documents/doc/review')
@@ -324,7 +315,11 @@ try {
   copies = [copy]
   for (const record of [{ ...requirement, status: 'applied' }, { ...locked, archived_at: date }]) {
     doc = { ...record, publish_mode: 'read_only' }
-    await go('/documents/doc/review?copy=copy-other'); await review.getByText(/7 days → 30 days/).waitFor()
+    await go('/documents/doc/review?copy=copy-other')
+    if (record.scope === 'native') {
+      await review.getByText(/Access could not be verified/).waitFor()
+      assert.equal(await review.getByText(/7 days → 30 days/).count(), 0)
+    } else await review.getByText(/7 days → 30 days/).waitFor()
     assert.equal(await previewButton.count(), 0); assert.equal(await button('Edit content').count(), 0)
   }
   await go()

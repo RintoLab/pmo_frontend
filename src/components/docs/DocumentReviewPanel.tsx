@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { previewPublication, publishPreview } from '@/api/proposals'
 import { confirmPublication, documentWriteFailure, invalidDocumentResponse, publicationEntry } from '@/lib/documentPolicy'
 import { previewPlan, publishedVersion, type Remaining } from './publicationReceipt'
+import type { ResolutionAccess } from './useResolutionAccess'
 import { SavedWorkingCopies } from './SavedWorkingCopies'
 import type { ContentContext, PublicationEntry, PublicationPreview, PublicationResult } from '@/types/documentPolicy'
 import { ApiError } from '@/api/errors'
@@ -17,7 +18,8 @@ import type { Actor } from '@/types/api'
 import type { Annotation, DocBlock, ReviewProposal } from '@/types/docs'
 
 export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, loading, error, archived, actors, blocks,
-  initialProposalId, context, counts, annotations, generation, onCommit, onRefresh, onDiscuss, onSelectionChange }: {
+  initialProposalId, context, counts, access, annotations, generation, onCommit, onRefresh, onDiscuss, onSelectionChange }: {
+  access: ResolutionAccess | null
   docId: string
   proposals: ReviewProposal[]
   visibleRevision: string
@@ -120,7 +122,7 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
       <h1 className="mb-2 font-serif text-2xl font-semibold">{t('proposal.review.title')}</h1>
       <p className="mb-4 text-sm text-muted-foreground">{t(readOnly ? 'pub.readOnly' : counts?.pending && !counts.proposals ? 'pub.untouched' : 'docReview.publishHint')}</p>
       <p className="text-sm [overflow-wrap:anywhere]">{base} · {counts ? <>{t('proposal.bar.changes', { n: counts.proposals })} · {t('pub.pending', { n: counts.pending })}</> : t('docs.changes.unknown')}</p>
-      {validBase && <SavedWorkingCopies context={context} actors={actors} readOnly={readOnly} generation={generation} />}
+      {validBase && <SavedWorkingCopies access={access} context={context} actors={actors} readOnly={readOnly} generation={generation} />}
       <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-2 border-y border-border bg-background py-2">
         <Button variant="secondary" size="sm" disabled={loading || busy} onClick={() => { setPreview(null); setUncertain(false); void onRefresh() }}>{t('docReview.refresh')}</Button>
         {!readOnly && <Button variant="primary" size="sm" loading={busy} disabled={!entry || !!conflicts.size || loading || !!error}

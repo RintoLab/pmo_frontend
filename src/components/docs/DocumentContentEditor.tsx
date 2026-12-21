@@ -1,27 +1,33 @@
-import { useEffect, useImperativeHandle, useState, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { getCurrentActor } from '@/api/actors'
 import { getMyEditingBaseline, writeDocumentContent } from '@/api/documentContent'
 import { ApiError } from '@/api/errors'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Modal } from '@/components/ui/modal'
+import { ownPendingSaveAttempt } from '@/lib/ownPendingSave'
+import { markPending, type ResolutionAccess } from './useResolutionAccess'
+import { OriginalChange, SourceIdentity } from './ResolutionDetails'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import { scopedContentUpdate } from '@/lib/documentReview'
-import { documentWriteFailure, invalidDocumentResponse } from '@/lib/documentPolicy'
+import { restrictedDocumentAccess, documentWriteFailure, invalidDocumentResponse } from '@/lib/documentPolicy'
 import type { DocumentProjection, ScopedContentUpdateResult } from '@/types/documentPolicy'
 import { editingSession, matchesDocument } from './documentProjection'
 
 type EditorProps = {
+  access?: ResolutionAccess | null
+  restrictedAccess?: boolean
   docId: string
   document: DocumentProjection | null
   refreshing?: boolean
   leaveGuard?: Ref<() => boolean>
   refreshDocument?: () => Promise<unknown>
   onClose: () => void
-  onSaved: (result: ScopedContentUpdateResult) => Promise<unknown>
+  onSaved: (result: ScopedContentUpdateResult, resolved: boolean) => Promise<unknown>
 }
 
 export function DocumentContentEditor(props: EditorProps) {
@@ -34,6 +40,9 @@ export function DocumentContentEditor(props: EditorProps) {
     if (!value) throw invalidDocumentResponse()
     return value
   }, [docId])
+  useEffect(() => {
+    if (restrictedDocumentAccess(session.error)) props.access?.clear()
+  }, [session.error, props.access])
   return <section className="min-h-0 flex-1 overflow-y-auto bg-background">
     <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-7">
       <h1 className="font-serif text-2xl font-semibold">{t('docReview.edit')}</h1>
@@ -50,7 +59,7 @@ export function DocumentContentEditor(props: EditorProps) {
   </section>
 }
 
-function EditForm({ docId, document, refreshing, leaveGuard, session, onSaved, onReload, onClose }: EditorProps & {
+function EditForm({ docId, document, access, restrictedAccess, refreshing, leaveGuard, session, onSaved, onReload, onClose }: EditorProps & {
   session: NonNullable<ReturnType<typeof editingSession>>
   onReload: () => Promise<unknown>
 }) {
@@ -64,13 +73,28 @@ function EditForm({ docId, document, refreshing, leaveGuard, session, onSaved, o
   const [busy, setBusy] = useState(false)
   const [reset, setReset] = useState(false)
   const input = scopedContentUpdate(read, title, blocks, resolve, format)
+  const [checking, setChecking] = useState(false)
+  const [denied, setDenied] = useState(false)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const saving = useRef(false)
+  const baseline = { read, actorId: original.actor_id }
+  const withItems = read.scope === 'native' && resolve.length > 0
+  const attempt = input && withItems ? ownPendingSaveAttempt(docId, input, baseline) : null
+  const restricted = denied || restrictedAccess || !document || (access && access.actor !== original.actor_id) ||
+    document.scope_binding_id !== read.scope_binding_id || document.scope !== read.scope
+  const unavailable = withItems && (!attempt || restricted || access?.uncertain ||
+    (access && !access.permissions.save_own_pending_with_receipt))
   const changed = !!input
-  const stale = issue?.stale || !document || document.archived_at != null || !matchesDocument(document, read)
+  const stale = issue?.stale || restricted || !document || document.archived_at != null || !matchesDocument(document, read)
   const empty = read.scope === 'requirement' ? !title.trim() || blocks.some(b => !b.content.trim())
     : !title.trim() && !blocks.some(b => b.content.trim())
 
   const canLeave = () => !busy && (!changed || window.confirm(t('docReview.discardConfirm')))
-  useImperativeHandle(leaveGuard, () => canLeave)
+  useImperativeHandle(leaveGuard, () => () => {
+    if (!checking) return canLeave()
+    setChecking(false)
+    return false
+  })
 
   useEffect(() => {
     if (!changed) return
@@ -85,12 +109,19 @@ function EditForm({ docId, document, refreshing, leaveGuard, session, onSaved, o
     setBlocks(next)
   }
 
-  async function save() {
-    if (busy || !input || empty || stale || refreshing) return
+  async function save(confirmed = false) {
+    if (saving.current || busy || !input || empty || stale || refreshing || unavailable) return
+    if (withItems && !confirmed) { setChecking(true); return }
+    const receiptScope = withItems ? access?.scope.capture() : undefined
+    saving.current = true
+    const mark = (sent: boolean) => {
+      if (withItems) markPending(original.actor_id, docId, read.scope_binding_id, resolve, sent)
+    }
+    mark(true)
     setBusy(true)
     setIssue(null)
     try {
-      const result = await writeDocumentContent(docId, input)
+      const result = await writeDocumentContent(docId, input, baseline)
       const valid = formal ? result?.outcome === 'working_copy_saved' &&
         (result.current_revision_id === read.current_revision_id || (format === 'legacy' && result.current_revision_id === undefined)) &&
         result.working_copy?.base_revision_id === read.current_revision_id &&
@@ -108,13 +139,35 @@ function EditForm({ docId, document, refreshing, leaveGuard, session, onSaved, o
           throw invalidDocumentResponse()
         }
       }
-      await onSaved(result)
+      mark(false)
+      // The per-item receipt belongs only to the exact native save checked above.
+      if (receiptScope?.aborted) {
+        setIssue({ message: t('resolve.restricted'), stale: true })
+        return
+      }
+      await onSaved(result, withItems)
       onClose()
     } catch (err) {
       const failure = documentWriteFailure(err)
-      setIssue({ message: failure === 'unknown' ? t('pub.unknown') : err instanceof ApiError ? err.summary : t('common.saveFailed'),
-        stale: failure !== 'rejected' })
+      if (failure !== 'unknown') mark(false)
+      if (receiptScope?.aborted) {
+        setIssue({ message: t('resolve.restricted'), stale: true })
+        return
+      }
+      if (restrictedDocumentAccess(err)) {
+        setDenied(true)
+        access?.clear()
+      }
+      if (withItems && failure === 'unknown') access?.report({ kind: 'unknown', ids: resolve })
+      if (withItems && failure !== 'unknown' && !restrictedDocumentAccess(err)) {
+        setResolve([])
+        void access?.refresh()
+      }
+      setIssue({ message: failure === 'unknown' ? t(withItems ? 'resolve.unknown' : 'pub.unknown') : err instanceof ApiError ? err.summary : t('common.saveFailed'),
+        stale: withItems || failure !== 'rejected' })
     } finally {
+      saving.current = false
+      setChecking(false)
       setBusy(false)
     }
   }
@@ -141,16 +194,38 @@ function EditForm({ docId, document, refreshing, leaveGuard, session, onSaved, o
     <Button type="button" variant="secondary" disabled={busy} onClick={() => setBlocks([...blocks, {
       block_id: crypto.randomUUID(), content: '',
     }])}><Plus aria-hidden />{t('docReview.addBlock')}</Button>
-    {original.pending.length > 0 && <fieldset className="space-y-2 rounded border border-border p-3">
+    {!restricted && original.pending.length > 0 && <fieldset className="space-y-2 rounded border border-border p-3">
       <legend className="px-1 text-sm font-semibold">{t('docReview.pending')}</legend>
       <p className="text-xs text-muted-foreground">{t('docReview.pendingHint')}</p>
-      {original.pending.map((pending) => <label key={pending.id} className="block text-sm">
+      {original.pending.map((pending) => <label key={pending.id} className="block text-sm [overflow-wrap:anywhere]">
         <input type="checkbox" disabled={busy} checked={resolve.includes(pending.id)} className="me-2 accent-primary"
           onChange={(event) => setResolve(event.target.checked ? [...resolve, pending.id] : resolve.filter((id) => id !== pending.id))} />
-        {t('docReview.pendingDone')} · {pending.reason}
-        <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2">{pending.before ?? '—'} → {pending.after ?? '—'}</pre>
+        {t('docReview.pendingDone')} · {pending.id} · {pending.reason}
+        <pre className="whitespace-pre-wrap rounded bg-muted p-2 [overflow-wrap:anywhere]">{pending.before ?? '—'} → {pending.after ?? '—'}</pre>
       </label>)}
     </fieldset>}
+    {unavailable && !issue && <Alert variant="warning">{t('resolve.unavailable')}</Alert>}
+    {checking && attempt && !restricted && <Modal open wide title={t('resolve.saveTitle')}
+      onOpenAutoFocus={event => { event.preventDefault(); cancel.current?.focus() }}
+      onClose={() => setChecking(false)}
+      headerExtra={<p className="text-sm [overflow-wrap:anywhere]">{t('resolve.saveHint')} · {original.id} v{original.version}</p>}
+      footer={<>
+        <Button ref={cancel} onClick={() => setChecking(false)}>{t(busy ? 'common.close' : 'common.cancel')}</Button>
+        <Button variant="primary" loading={busy} disabled={!!unavailable || stale || refreshing} onClick={() => void save(true)}>
+          {t('resolve.save')}
+        </Button>
+      </>}>
+      {busy && <p role="status">{t('resolve.sent')}</p>}
+      {Array.from(attempt.sources.values(), item => <section key={item.id} className="mb-3 space-y-2 rounded border p-3 text-sm [overflow-wrap:anywhere]">
+        <h3 className="font-semibold">{t('resolve.conflict')} · {item.id}</h3>
+        <SourceIdentity source={item} />
+        <OriginalChange source={item} />
+        <Button size="sm" disabled={busy} onClick={() => {
+          setResolve(resolve.filter(id => id !== item.id))
+          setChecking(false)
+        }}>{t('resolve.uncheck')}</Button>
+      </section>)}
+    </Modal>}
     {(issue || stale) && <Alert variant={stale ? 'warning' : 'error'} title={issue?.message ?? t('pub.editingLost')}>
       {stale && <div className="space-y-2">
         <p>{t('docReview.editConflict')}</p>
@@ -161,7 +236,7 @@ function EditForm({ docId, document, refreshing, leaveGuard, session, onSaved, o
       </div>}
     </Alert>}
     <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-border bg-background py-2">
-      <Button type="submit" loading={busy} disabled={empty || !changed || !!stale || refreshing}>
+      <Button type="submit" loading={busy} disabled={empty || !changed || !!stale || !!unavailable || refreshing}>
         {t(formal ? 'docReview.saveCopy' : 'docReview.publishDraft')}
       </Button>
       <Button type="button" variant="ghost" disabled={busy} onClick={() => {

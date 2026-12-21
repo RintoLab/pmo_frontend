@@ -64,6 +64,11 @@ import {
 import { ReaderSettings } from '@/components/docs/ReaderSettings'
 import { BlockReviewPreview } from '@/components/docs/BlockReviewPreview'
 import { DiscussionSnapshot, ProposalDiscussionComposer } from '@/components/docs/DiscussionTarget'
+import { Button } from '@/components/ui/button'
+import { ResolutionRecord } from '@/components/docs/ResolutionDetails'
+import { ResolutionHistory, ResolutionNotice } from '@/components/docs/ResolutionHistory'
+import { useResolutionAccess } from '@/components/docs/useResolutionAccess'
+import { restrictedDocumentAccess } from '@/lib/documentPolicy'
 import { NativeDocumentControls } from '@/components/docs/NativeDocumentControls'
 import { matchesDocument, nativeStatusKey, projectionOf, proposalCounts } from '@/components/docs/documentProjection'
 import { RevisionLocation } from '@/components/docs/RevisionLocation'
@@ -240,7 +245,14 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const [mode, setMode] = useState<Mode>(linkedRevisionId ? 'history' : 'read')
   const editorGuard = useRef<(() => boolean) | null>(null)
   // Links, programmatic search navigation and history POP all go through the data router.
-  useBlocker(() => editorGuard.current?.() === false)
+  const dismissResolution = useRef<(() => void) | null>(null)
+  useBlocker(() => {
+    if (dismissResolution.current) {
+      dismissResolution.current()
+      return true
+    }
+    return editorGuard.current?.() === false
+  })
   function canLeave() {
     if (editorGuard.current?.() === false) return false
     // A local mode switch may also remove an edit query param. Confirm only once.
@@ -434,6 +446,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     const row = { document_id: docId, ...meta }
     return matchesDocument(projection, row) ? row : null
   }, [projection, docId, meta, proposalsQuery.error])
+  const { access, fallback, restricted } = useResolutionAccess(isDemo || doc?.id !== docId ? null : projectionOf(doc), doc, reloadReview,
+    restrictedDocumentAccess(docQuery.error) || restrictedDocumentAccess(proposalsQuery.error), dismissResolution)
   const counts = reviewContext && meta ? proposalCounts(meta) : null
   const liveProposals = useMemo(() => {
     if (!reviewContext || proposalReviewRevisionId !== currentRevisionId) return []
@@ -1295,6 +1309,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     return (
       <div className="mx-auto w-full max-w-[1360px] px-5 pt-7">
         {!isDemo && <WorkbenchLocation ancestors={[{ label: t('nav.documents'), to: listBack }]} current={docId} />}
+        {access && <ResolutionNotice access={access} fresh={false} />}
         <Alert variant="error" title={t('common.loadFailed')}>
           {docQuery.error?.summary}
           <div className="mt-2 flex gap-2">
@@ -1488,6 +1503,8 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                 <DocumentInfoCount label={t('docs.info.revisions')} count={revisions.length} />
               </button>
             )}
+            {access?.canRead && <button type="button" className={pageNavClass}
+              onClick={() => { dismissMobilePanel?.(); access.showHistory() }}>{t('resolve.history')}</button>}
             {canReview && (
               <button type="button" aria-current={reviewMode ? 'page' : undefined} className={pageNavClass}
                 onClick={() => {
@@ -1521,7 +1538,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                   {statusText}
                 </Badge>
               )}
-              {projection?.scope === 'native' ? <NativeDocumentControls doc={projection} reload={reloadReview}
+              {projection?.scope === 'native' ? <NativeDocumentControls key={access?.key ?? docId} access={access} doc={projection} reload={reloadReview}
                 disabled={readOnly || activePage !== 'read' || docQuery.status !== 'success'} />
                 : (isDemo || projection?.scope === 'requirement') && <DocumentClassification document={doc}
                   readOnly={isDemo || readOnly || activePage !== 'read' || docQuery.status !== 'success'} onUpdated={reloadReview} />}
@@ -1573,9 +1590,15 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         </WorkbenchStatusEnd>
       )}
       <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
+      {access?.canRead && access.history && <ResolutionHistory access={access} />}
+      {fallback && <div role="status" className="max-h-[40dvh] overflow-auto p-3">
+        {fallback.map(row => <ResolutionRecord key={row.pending_id} row={row} />)}
+        {t('resolve.refresh')} <Button onClick={reloadReview}>{t('resolve.retryRead')}</Button>
+      </div>}
+      {access && <ResolutionNotice access={access} fresh={!!counts && docQuery.status === 'success' && proposalsQuery.status === 'success'} />}
       {reviewMode && !isDemo ? (
         <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
-          <DocumentReviewPanel docId={docId}
+          <DocumentReviewPanel access={access} docId={docId}
             proposals={liveProposals} base={proposalReviewRevisionId}
             visibleRevision={currentRevisionId} loading={proposalsQuery.status === 'loading' || docQuery.status === 'loading'}
             error={proposalsQuery.error?.summary ?? docQuery.error?.summary ?? null}
@@ -1638,10 +1661,13 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       </div>
 
       {mode === 'edit' && !isDemo ? (
-        <DocumentContentEditor key={locationKey} leaveGuard={editorGuard} docId={docId} refreshDocument={reloadReview} document={projection} refreshing={docQuery.status === 'loading'}
+        <DocumentContentEditor restrictedAccess={restricted} access={access} key={locationKey} leaveGuard={editorGuard} docId={docId} refreshDocument={reloadReview} document={projection} refreshing={docQuery.status === 'loading'}
           onClose={() => { editorGuard.current = null; setMode('read'); if (linkedEdit) navigate(pagePath, { replace: true, state: listState }) }}
-          onSaved={async (result) => {
-            flash.success(result.outcome === 'unchanged' ? t('pub.unchanged') : result.outcome === 'published'
+          onSaved={async (result, resolved) => {
+            if (resolved && result.outcome === 'working_copy_saved' && result.pending_resolutions?.length) {
+              access?.report({ kind: 'success', rows: result.pending_resolutions })
+              flash.success(t('resolve.saved_by_author'))
+            } else flash.success(result.outcome === 'unchanged' ? t('pub.unchanged') : result.outcome === 'published'
               ? t('docReview.draftSaved') + ' · ' + result.revision.id
               : result.working_copy.id ? t('docReview.copySaved') + ' · v' + result.working_copy.version : t('pub.cleared'))
             await reloadReview()
