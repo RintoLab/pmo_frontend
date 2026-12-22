@@ -102,7 +102,8 @@ try {
       return json(snapshot(rid))
     }
     if (path === '/business-search') {
-      const sources = searchParams.get('sources')?.split(',') ?? []
+      // This B fixture has only book and requirement rows; model the effective source intersection.
+      const sources = (searchParams.get('sources')?.split(',') ?? []).filter(source => source === 'draft_book_item' || source === 'requirement_body')
       const cursor = searchParams.get('cursor')
       searches.push([sources, cursor])
       const requirement = { source: 'requirement_body', id: req, body_revision_id: head, title, excerpt: 'Requirement hit' }
