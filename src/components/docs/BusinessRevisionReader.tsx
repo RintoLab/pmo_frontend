@@ -105,6 +105,8 @@ export function BusinessRevisionReader({ document, operations, targetKey, versio
   const [source, setSource] = useState(false)
   const [located, setLocated] = useState<DiscussionAnchor | null>(null)
   const [compose, setCompose] = useState<Compose | null>(null)
+  const [replacement, setReplacement] = useState<Compose | null>(null)
+  const composeForm = useRef<HTMLFormElement>(null)
   const [input, setInput] = useState('')
   const [pending, setPending] = useState(false)
   const [resultUnknown, setResultUnknown] = useState(false)
@@ -149,7 +151,7 @@ export function BusinessRevisionReader({ document, operations, targetKey, versio
   function loseAccess(result: 'lost' | 'committed' = 'lost', error?: ApiError) {
     chat?.clearDraftLink(targetKey)
     current.current?.abort()
-    uploads.clear(); setInput(''); setCompose(null); setLocated(null); setNormalized(undefined)
+    uploads.clear(); setInput(''); setCompose(null); setReplacement(null); setLocated(null); setNormalized(undefined)
     onAccessLost(result, error)
   }
 
@@ -193,13 +195,26 @@ export function BusinessRevisionReader({ document, operations, targetKey, versio
   }, [located, source])
 
   function startCompose(target: Compose) {
-    if (busy.current || suspended) return
+    if (busy.current || suspended || archived || !mayWrite) return
     if (compose?.kind === 'reply' && target.kind === 'reply' && compose.id === target.id) return
-    if (compose && (input || uploads.entries.length) && workspace?.mayReplaceDraft() === false) return
+    if (dirty) {
+      if (revision.source === 'requirement_body') {
+        // Leave the active target, text and upload queue alone until acceptance.
+        setReplacement(target)
+        return
+      }
+      if (workspace?.mayReplaceDraft() === false) return
+    }
+    replaceCompose(target)
+  }
+  function replaceCompose(target: Compose) {
+    setReplacement(null)
+    if (current.current?.signal.aborted !== false || busy.current || suspended || archived || !mayWrite) return
+    if (target.kind === 'reply' && (annotations.status !== 'success' || !annotations.data?.some(row => row.id === target.id && !row.closed))) return
     uploads.clear(); setCompose(target); setInput(''); setMessage(''); setResultUnknown(false); setNormalized(undefined); rail.onOpenChange(true)
   }
   function cancelCompose() {
-    if (!busy.current) { uploads.clear(); setCompose(null); setInput(''); setResultUnknown(false); setNormalized(undefined) }
+    if (!busy.current) { uploads.clear(); setCompose(null); setReplacement(null); setInput(''); setResultUnknown(false); setNormalized(undefined) }
   }
 
   function beginSelection() {
@@ -335,7 +350,7 @@ export function BusinessRevisionReader({ document, operations, targetKey, versio
   const canWrite = privateBody && !archived && mayWrite
   const frozen = pending || suspended
   const upload = compose && operations.upload?.(compose.kind === 'reply' ? compose.id : undefined)
-  const form = compose && canWrite ? <form onSubmit={event => { event.preventDefault(); submit() }} className="flex flex-col gap-2">
+  const form = compose && canWrite ? <form ref={composeForm} onSubmit={event => { event.preventDefault(); submit() }} className="flex flex-col gap-2">
     {compose.kind === 'new' && compose.segments && <ol className="list-decimal pl-5">{compose.segments.map(s => <li key={s.block_id} className="whitespace-pre-wrap">{s.selection?.quote}</li>)}</ol>}
     <TextArea aria-label={t('draftBusiness.comment')} rows={3} value={input} onChange={event => setInput(event.target.value)} disabled={frozen || resultUnknown} />
     {upload && <DraftBookAttachmentPicker queue={uploads} disabled={frozen || resultUnknown} onSelect={files => uploads.add(files, upload,
@@ -388,6 +403,14 @@ export function BusinessRevisionReader({ document, operations, targetKey, versio
         }) : source ? <pre className="whitespace-pre-wrap">{document.content.markdown}</pre> : <BlockView block={{ content: document.content.markdown }} renderLinks={false} />}
       </div>
     </BusinessReader>
+    {replacement && canWrite && <ConfirmDialog open title={t('requirementBody.discard')}
+      onCancel={() => setReplacement(null)} onConfirm={() => replaceCompose(replacement)}
+      onCloseAutoFocus={event => {
+        const input = composeForm.current?.querySelector<HTMLTextAreaElement>('textarea:not(:disabled)')
+        if (input) { event.preventDefault(); input.focus() }
+      }}>
+      {t('draftBusiness.discardBeforeSwitch')}
+    </ConfirmDialog>}
     {normalized !== undefined && compose && <ConfirmDialog open danger={false} title={t('draftBusiness.normalization')} confirmLabel={t('draftBusiness.useNormalized')}
       onCancel={() => setNormalized(undefined)} onConfirm={() => { setInput(normalized.text); setNormalized(undefined) }}>
       <span className="block max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">{normalized.display}</span>
