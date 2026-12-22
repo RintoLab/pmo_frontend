@@ -12,6 +12,12 @@ const reqPath = `/requirements/${req}`
 const spec = { id: 'spec', kind: 'spec', latest_revision: { id: 'associated', title: '退款申请期限' } }
 let title = '退款申请期限', description = '甲🙂甲🙂', head = 'r1'
 let patches = [], searches = [], reads = [], revoked = false, expirePage = true, priority = 3
+let detailFailure, creatable = false
+const originalCreate = '[Read it](https://example.invalid/synthetic-reference)'
+const normalizedCreate = '[Read it](rinto://document/01912345-0000-7000-8000-000000000004)'
+const attachmentKey = '01912345-0000-7000-8000-000000000005.txt'
+const creates = [], uploadTargets = []
+let uploadWrites = 0
 const snapshot = (rid = head) => ({
   id: req, body_revision_id: rid, parent_body_revision_id: rid === 'r3' ? 'r2' : null,
   current: rid === head, inserted_at: stamp, creator_id: null, content_source: 'dedicated',
@@ -22,7 +28,7 @@ const notes = [{ annotation_id: root, body_revision_id: 'r3', confirmed_at: null
   content: '第二处说明', block_id: 'block-1', selection: { start: 7, end: 14 }, selected_text: '甲🙂', replies: [] }]
 const row = () => ({ id: req, parent_id: null, child_count: 0, priority, workload: { task_count: 0, remaining_task_count: 0,
   unplanned_requirement_count: 0, estimate: { total: null, remaining: null, unestimated_tasks: 0, unestimated_tasks_remaining: 0 } },
-  title, description, status: 'done', status_sequence: 2, archived_at: null, stage: null, inserted_at: stamp, updated_at: stamp,
+  title, description, status: creatable ? 'backlog' : 'done', status_sequence: 2, archived_at: null, stage: null, inserted_at: stamp, updated_at: stamp,
   tracking: { kind: 'leaf', as_of: stamp, status_since: stamp, effective_minutes: 0, estimate: null }, documents: [spec], multica_issues: [] })
 
 let browser
@@ -41,6 +47,10 @@ try {
     const { pathname, searchParams } = url
     if (url.origin !== base.origin) return route.abort()
     if (pathname === '/config.json') return route.fulfill({ json: { apiToken: 'synthetic-token', resourceLinkAllowedHosts: [] } })
+    if (pathname === '/synthetic-upload' && request.method() === 'PUT') {
+      uploadWrites++
+      return route.fulfill({ status: 204 })
+    }
     if (!pathname.startsWith('/api/v1/')) return route.continue()
     const path = pathname.slice('/api/v1'.length)
     const json = data => route.fulfill({ json: { data } })
@@ -64,7 +74,14 @@ try {
           fragments: rev.blocks.map(block => ({ position: block.position, role: block.role, block_id: block.block_id,
             start_byte: 0, end_byte: Buffer.byteLength(block.content), text: block.content })) })
       }
+      if (detailFailure === 'network') return route.abort('failed')
+      if (detailFailure) return fail(detailFailure, detailFailure === 403 ? 'forbidden' : detailFailure === 404 ? 'not_found' : 'fixture_refresh_unavailable')
       return json(row())
+    }
+    if (path === `${reqPath}/body/attachments/uploads` && request.method() === 'POST') {
+      uploadTargets.push(request.postDataJSON().target)
+      return json({ res_key: attachmentKey, uri: `rinto://attachment/${attachmentKey}`,
+        upload: { method: 'PUT', url: new URL('/synthetic-upload', base).href, headers: {} } })
     }
     if (path === `${reqPath}/body/revisions`) return json([snapshot('r3')])
     if (path.startsWith(`${reqPath}/body/revisions/`)) {
@@ -97,7 +114,14 @@ try {
       return json({ applied_sources: sources, total: 2, source_counts: { draft_book_item: 1, requirement_body: 1 }, items: [cursor ? requirement : draft],
         next_cursor: cursor ? null : 'opaque' })
     }
-    if (path === '/requirements' && !searchParams.has('parent_id')) return json([row()])
+    if (path === '/requirements' && request.method() === 'POST') {
+      const input = request.postDataJSON()
+      creates.push(input)
+      if (input.description !== normalizedCreate) return route.fulfill({ status: 422,
+        json: { error: 'content_preview_required', details: { markdown: normalizedCreate } } })
+      return route.fulfill({ status: 201, json: { data: { id: req, title: input.title } } })
+    }
+    if (path === '/requirements' && searchParams.get('parent_id') !== req) return json([row()])
     return json([])
   })
 
@@ -112,11 +136,16 @@ try {
   await reader.getByRole('button', { name: 'Edit content', exact: true }).click()
   await reader.getByRole('textbox', { name: 'Title', exact: true }).fill('New local title')
   await page.getByRole('button', { name: /^Priority: P2/ }).click()
+  detailFailure = 503
   await page.getByRole('menuitemradio', { name: /^P1 / }).click()
-  await page.getByRole('button', { name: /^Priority: P1/ }).waitFor()
+  await button('Retry').waitFor()
   assert.deepEqual(patches.shift(), { priority: 2 })
-  assert.equal(await reader.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), 'New local title')
+  assert.equal(await reader.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), 'New local title', '503 must not unmount the workbench draft')
   head = 'r2'; description = '甲🙂甲🙂\n\nConcurrent description'
+  detailFailure = undefined
+  await button('Retry').click()
+  await page.getByRole('button', { name: /^Priority: P1/ }).waitFor()
+  assert.equal(await reader.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), 'New local title')
   await button('Save').click()
   await button('Confirm new base').waitFor()
   assert.deepEqual(patches, [{ title: 'New local title', base_body_revision_id: 'r1' }])
@@ -147,6 +176,30 @@ try {
   await button('Post').click()
   await reader.getByText('New annotation on the second occurrence', { exact: true }).waitFor()
   assert.deepEqual(postedAnchor, { start: 7, end: 14, quote: '甲🙂' })
+
+  const replies = reader.locator('.business-discussion li')
+  const replyTo = text => replies.filter({ hasText: text }).getByRole('button', { name: 'Reply', exact: true })
+  const reply = reader.locator('.business-reply')
+  await replyTo('第二处说明').click()
+  await reply.getByRole('textbox', { name: 'Discussion text' }).fill('Unsent reply for the first thread')
+  await reply.locator('input[type=file]').setInputFiles({ name: 'fixture-reply.txt', mimeType: 'text/plain', buffer: Buffer.from('synthetic') })
+  await reply.getByText('Uploaded · not yet saved').waitFor()
+  assert.deepEqual(uploadTargets, [{ body_revision_id: 'r3', annotation_id: root }])
+  assert.equal(uploadWrites, 1)
+  const discard = page.getByRole('dialog', { name: 'Discard unsaved content?' })
+  for (const switchTarget of [replyTo('New annotation on the second occurrence'), button('Annotate version')]) {
+    await switchTarget.click()
+    await discard.getByRole('button', { name: 'Cancel', exact: true }).click()
+    assert.equal(await reply.getByRole('textbox', { name: 'Discussion text' }).inputValue(), 'Unsent reply for the first thread')
+    assert.equal(await reply.locator('blockquote').textContent(), '第二处说明')
+    await reply.getByText('fixture-reply.txt').waitFor()
+  }
+  await replyTo('New annotation on the second occurrence').click()
+  await discard.getByRole('button', { name: 'Confirm', exact: true }).click()
+  assert.equal(await reply.locator('blockquote').textContent(), 'New annotation on the second occurrence')
+  assert.equal(await reply.getByRole('textbox', { name: 'Discussion text' }).inputValue(), '')
+  assert.equal(await reply.getByText('fixture-reply.txt').count(), 0)
+  assert.equal(uploadWrites, 1, 'switching must not re-stage the discarded upload')
   await page.setViewportSize({ width: 390, height: 820 })
   assert.ok(await reader.evaluate(element => element.clientWidth > 0 && element.scrollWidth <= element.clientWidth + 1))
 
@@ -170,8 +223,83 @@ try {
   await page.getByText(/submitted.*no longer/i).waitFor()
   assert.equal(await page.getByRole('textbox', { name: 'Title', exact: true }).count(), 0)
   assert.equal(await page.getByText('Concurrent description', { exact: true }).count(), 0)
+
+  // The card dialog uses the same editor. A network error on the metadata
+  // refresh retains the draft, but a confirmed access loss clears it.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  revoked = false
+  await page.goto(new URL(`/?view=requirements&requirement=${req}`, base).href)
+  const card = page.getByRole('dialog')
+  await card.getByRole('button', { name: 'Edit title', exact: true }).click()
+  const cardTitle = card.getByRole('textbox', { name: 'Title', exact: true })
+  await cardTitle.fill('Unsent card title')
+  await card.getByRole('button', { name: /^Priority: P1/ }).click()
+  detailFailure = 'network'
+  await page.getByRole('menuitemradio', { name: /^P2 / }).click()
+  await card.getByRole('button', { name: 'Retry', exact: true }).waitFor()
+  assert.equal(await cardTitle.inputValue(), 'Unsent card title')
+  head = 'r4'
+  detailFailure = undefined
+  await card.getByRole('button', { name: 'Retry', exact: true }).click()
+  await card.getByRole('button', { name: /^Priority: P2/ }).waitFor()
+  assert.equal(await cardTitle.inputValue(), 'Unsent card title')
+  await card.getByRole('button', { name: 'Save', exact: true }).click()
+  await card.getByRole('button', { name: 'Confirm new base', exact: true }).waitFor()
+  assert.deepEqual(patches.at(-1), { title: 'Unsent card title', base_body_revision_id: 'r3' })
+  await card.getByRole('button', { name: /^Priority: P2/ }).click()
+  detailFailure = 403
+  await page.getByRole('menuitemradio', { name: /^P1 / }).click()
+  await card.getByText('You no longer have access to this version.').waitFor()
+  assert.equal(await cardTitle.count(), 0)
+  assert.equal(await card.getByRole('button', { name: 'Retry', exact: true }).count(), 0)
+  detailFailure = undefined
+
+  await page.goto(new URL(reqPath, base).href)
+  await reader.getByRole('button', { name: 'Edit content', exact: true }).click()
+  await reader.getByRole('textbox', { name: 'Title', exact: true }).fill('Unsent workbench title')
+  await page.getByRole('button', { name: /^Priority: P1/ }).click()
+  detailFailure = 404
+  await page.getByRole('menuitemradio', { name: /^P2 / }).click()
+  await page.getByText('You no longer have access to this version.').waitFor()
+  assert.equal(await reader.getByRole('textbox', { name: 'Title', exact: true }).count(), 0)
+  assert.equal(await button('Retry').count(), 0)
+  detailFailure = undefined
+
+  async function checkCreate(name, parentId) {
+    const form = page.getByRole('dialog', { name, exact: true })
+    const preview = page.getByRole('dialog', { name: 'Review normalized Markdown' })
+    const descriptionInput = form.getByRole('textbox', { name: /^Description/ })
+    const create = form.getByRole('button', { name: 'Create', exact: true })
+    const first = creates.length
+    const title = parentId ? 'New child' : 'New root'
+    await form.getByRole('textbox', { name: 'Title', exact: true }).fill(title)
+    await descriptionInput.fill(originalCreate)
+    await create.click()
+    await preview.getByText(normalizedCreate, { exact: true }).waitFor()
+    await preview.getByRole('button', { name: 'Cancel', exact: true }).click()
+    assert.equal(await descriptionInput.inputValue(), originalCreate)
+    assert.equal(creates.length, first + 1)
+    await create.click()
+    await preview.getByRole('button', { name: 'Use this text without submitting', exact: true }).click()
+    assert.equal(await descriptionInput.inputValue(), normalizedCreate)
+    assert.equal(creates.length, first + 2, 'accepting the preview must not send a write')
+    await create.click()
+    await form.waitFor({ state: 'hidden' })
+    assert.deepEqual(creates.slice(first), [originalCreate, originalCreate, normalizedCreate].map(description => ({
+      title, description, priority: 3, ...(parentId ? { parent_id: parentId } : {}),
+    })))
+  }
+  await page.goto(new URL('/?view=requirements', base).href)
+  await button('New requirement').click()
+  await checkCreate('New requirement')
+  creatable = true
+  await page.goto(new URL(reqPath, base).href)
+  await page.getByRole('button', { name: /^Sub-requirements/ }).click()
+  await button('Add sub-requirement').click()
+  await checkCreate('Add sub-requirement', req)
+
   assert.deepEqual(errors, [])
-  console.log('Requirement body browser: default/current, conflict and base confirmation, real parent, repeated Unicode anchor, two-source refresh, committed without details')
+  console.log('Requirement body browser: current/history, conflict/base, selection, two-source refresh, priority refresh failure and denial, discussion target protection, root/child normalization')
 } finally {
   await browser?.close()
   await server.close()
