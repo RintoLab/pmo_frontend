@@ -25,7 +25,7 @@ export function BusinessComparison({ view }: { view: BusinessComparisonView }) {
       {(['before', 'after'] as const).map(side => {
         const { title, revision } = ready[side]
         const old = side === 'before'
-        const label = `${t(old ? 'doc.diff.before' : 'doc.diff.after')} · v${revision.version}`
+        const label = `${t(old ? 'doc.diff.before' : 'doc.diff.after')} · ${revision.source === 'draft_book_item' ? `v${revision.version}` : revision.revisionId}`
         return <section key={side} aria-label={label} className="min-w-0 rounded-md border border-border p-3 wrap-anywhere">
           <h3 className="flex flex-wrap items-center gap-2 font-sans text-sm font-semibold">
             {label}

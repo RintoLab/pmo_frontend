@@ -4,6 +4,7 @@ import { useRequirementCards } from '@/hooks/RequirementCardsContext'
 import { ClipboardList, GitBranch, Plus } from 'lucide-react'
 import { requirementAncestry } from '@/lib/requirementAncestry'
 import { useAsync } from '@/hooks/useAsync'
+import { useFlash } from '@/components/ui/flashContext'
 import { createRequirement, listRequirements } from '@/api/requirements'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -26,6 +27,7 @@ export function RequirementsTab(props: TabProps) {
 export function RequirementsTabContent({ parent, onOpen, query }: TabProps & { query: ReturnType<typeof useDirectRequirements> }) {
   const { t } = useI18n()
   const cards = useRequirementCards()
+  const flash = useFlash()
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const needsAncestors = !!parent?.parent_id && !parent.archived_at && isOpenRequirement(parent.status)
@@ -71,11 +73,12 @@ export function RequirementsTabContent({ parent, onOpen, query }: TabProps & { q
           onCancel={() => setCreating(false)}
           onSubmit={async (input) => {
             if (!canCreate) return
-            const { data } = await createRequirement({ ...input, ...(parent ? { parent_id: parent.id } : {}) })
+            const result = await createRequirement({ ...input, ...(parent ? { parent_id: parent.id } : {}) })
             setCreating(false)
             cards.changed()
-            if (onOpen) onOpen(data.id)
-            else cards.open({ id: data.id, title: data.title })
+            if (result.result === 'committed') { flash.success(t('draftBusiness.committed')); return }
+            if (onOpen) onOpen(result.id)
+            else cards.open({ id: result.id, title: result.title })
           }}
         /> : null}
       </Modal>

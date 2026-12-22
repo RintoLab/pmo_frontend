@@ -1,7 +1,7 @@
-// Independent allowlist for r8.4. Validate the server's cells before displaying
+// Independent allowlist for r8.5. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
-export const mappingVersion = 'r8.4'
-export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'habit', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const mappingVersion = 'r8.5'
+export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'habit', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -25,6 +25,9 @@ export const approved = [
   { resource: 'requirement', operation: 'read', capability_keys: ['tool:requirement_list', 'resource_template:rinto://requirement/{id}'] },
   { resource: 'requirement', operation: 'write', capability_keys: ['tool:requirement_create', 'tool:requirement_update'] },
   { resource: 'requirement', operation: 'special', capability_keys: ['tool:requirement_transition', 'tool:requirement_set_estimate', 'tool:requirement-schedule', 'tool:bind_requirement_issue'] },
+  { resource: 'requirement_history', operation: 'read', capability_keys: ['tool:requirement-list_revisions', 'tool:requirement-get_revision'] },
+  { resource: 'requirement_annotation', operation: 'read', capability_keys: ['tool:requirement-list_annotations'] },
+  { resource: 'requirement_annotation', operation: 'write', capability_keys: ['tool:requirement-create_annotation', 'tool:requirement-reply_annotation'] },
   { resource: 'draft_book', operation: 'read', capability_keys: ['tool:draft_book-list', 'resource_template:rinto://draft_book/{id}', 'tool:draft_book-show_document'] },
   { resource: 'draft_book', operation: 'write', capability_keys: ['tool:draft_book-create', 'tool:draft_book-update', 'tool:draft_book-document_create', 'tool:draft_book-document_update', 'tool:draft_book-prototype_create', 'tool:draft_book-prototype_append_files'] },
   { resource: 'draft_book', operation: 'special', capability_keys: ['tool:draft_book-archive', 'tool:draft_book-restore'] },

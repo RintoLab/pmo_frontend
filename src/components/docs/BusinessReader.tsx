@@ -20,6 +20,7 @@ type ReaderProps = {
   panesRef?: Ref<HTMLDivElement>
   title: ReactNode
   headingRef?: Ref<HTMLHeadingElement>
+  bodyRef?: Ref<HTMLDivElement>
   metadata: ReactNode
   actions?: ReactNode
   toolbar?: ReactNode
@@ -28,7 +29,7 @@ type ReaderProps = {
 }
 
 /** A bounded workbench surface. Content, selection and authorization belong to the caller. */
-export function BusinessReader({ panesRef, title, headingRef, metadata, actions, toolbar, discussion, children }: ReaderProps) {
+export function BusinessReader({ panesRef, title, headingRef, bodyRef, metadata, actions, toolbar, discussion, children }: ReaderProps) {
   const titleText = useRef<HTMLSpanElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [truncated, setTruncated] = useState(false)
@@ -79,7 +80,7 @@ export function BusinessReader({ panesRef, title, headingRef, metadata, actions,
       {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
     </header>
     <div ref={panesRef} className="business-panes flex min-h-0 flex-1 flex-col">
-      <div role="region" aria-labelledby={headingId} tabIndex={0} className="min-h-0 min-w-0 flex-1 overflow-auto py-3">
+      <div ref={bodyRef} role="region" aria-labelledby={headingId} tabIndex={0} className="min-h-0 min-w-0 flex-1 overflow-auto py-3">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {toolbar}
           {discussion && <Button size="sm" variant={discussion.open ? 'secondary' : 'ghost'} className="ml-auto"
@@ -122,13 +123,14 @@ export function BusinessDiscussionRail({ id, revision, list, open, onOpenChange,
   }, [open, activeId])
   const Icon = open ? ChevronDown : ChevronUp
   const panelId = `${id}-panel`
+  const version = revision.source === 'draft_book_item' ? revision.version : revision.revisionId
   return <aside id={id} aria-label={t('ann.sidebar.label')} data-open={open}
     className="business-discussion flex min-h-0 min-w-0 flex-col border-border text-sm wrap-anywhere">
     <div className="flex shrink-0 items-center gap-1">
       <button ref={button} type="button" aria-controls={panelId} aria-expanded={open}
         className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-1.5 text-left font-semibold text-heading hover:text-primary"
         onClick={() => onOpenChange(!open)}>
-        <span>{t('ann.sidebar.title')} · v{revision.version}</span>
+        <span>{t('ann.sidebar.title')} · {revision.source === 'draft_book_item' && 'v'}{version}</span>
         {items && <span className="text-xs font-normal text-muted-foreground">{t('ann.sidebar.total', { n: items.length })}</span>}
         <Icon aria-hidden className="ml-auto size-4" />
       </button>
@@ -143,7 +145,7 @@ export function BusinessDiscussionRail({ id, revision, list, open, onOpenChange,
       </div> : !list.items.length ? <p role="status" className="py-3 text-muted-foreground">{t('ann.empty.title')}</p> : <>
         {active && <section ref={reply} key={active.id} className="business-reply mb-2 rounded-md border border-border bg-background p-2">
           <div className="flex flex-wrap items-center justify-between gap-x-2">
-            <strong>{t('businessReader.replyTo', { author: active.author || t('businessReader.unknown'), n: revision.version })}</strong>
+            <strong>{t('businessReader.replyTo', { author: active.author || t('businessReader.unknown'), n: version })}</strong>
             <Button variant="ghost" size="sm" onClick={() => {
               onCloseReply()
               const previous = replyButton.current

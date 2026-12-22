@@ -9,7 +9,7 @@ function fixtures() {
   const actor = { id: 'agent', name: 'Twin', kind: 'agent' as const }
   const human = { ...actor, id: 'human', kind: 'human' as const }
   const catalog: McpTokenCatalog = {
-    catalog_version: 'v', mapping_version: 'r8.4', completion_enabled: true,
+    catalog_version: 'v', mapping_version: 'r8.5', completion_enabled: true,
     actors: [actor, human], tools: [], prompts: [], resources: [], resource_templates: [],
     cells: approved.map(cell => ({ ...cell, capability_keys: [...cell.capability_keys] })),
   }
@@ -108,7 +108,7 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   // Non-conflicting, non-retired aliases are tolerated by validateCatalog (empty aliases is a backend publication contract).
   const withAlias = structuredClone(data.catalog)
   withAlias.tools.find(t => t.key === 'tool:link-convert')!.aliases = ['custom-legacy-note']
-  expect(validateCatalog(withAlias)?.cells).toHaveLength(38)
+  expect(validateCatalog(withAlias)?.cells).toHaveLength(41)
 
   // Emergency unpublish: remove tool:link-convert from both tools and cells -> valid 34-cell subset.
   const unpublished = structuredClone(data.catalog)
@@ -117,7 +117,7 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   unpublished.cells = unpublished.cells.filter(cell => cell.resource !== 'reference')
   const validated = validateCatalog(unpublished)
   expect(validated).not.toBeNull()
-  expect(validated!.cells).toHaveLength(37)
+  expect(validated!.cells).toHaveLength(40)
   expect(validated!.directory.has('tool:link-convert')).toBe(false)
   expect(validated!.cells.some(c => c.resource === 'reference')).toBe(false)
 
@@ -150,7 +150,7 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
     { token: defensiveUnprojected, reason: 'unknown_key' },
   ])
 
-  // Republishing with a fresh generation restores 38 cells and normal editability.
+  // Republishing with a fresh generation restores 41 cells and normal editability.
   const republished = structuredClone(data.catalog)
   republished.catalog_version = 'v-republished'
   const restoredToken: McpCredential = {
@@ -160,7 +160,7 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   const restored = snapshot(republished, {
     tokens: [restoredToken], catalog_version: 'v-republished', complete: true,
   })!
-  expect(restored.cells).toHaveLength(38)
+  expect(restored.cells).toHaveLength(41)
   expect(editBlock(restored, restoredToken)).toBeNull()
 })
 

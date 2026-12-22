@@ -5,7 +5,7 @@ import { RequirementCard } from './RequirementCard'
 import { requirementDetailPath, requirementListOrigin } from './requirementWorkspaceLocation'
 import { getRequirementById } from '@/api/requirements'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
-import { MarkdownContent } from '@/components/docs/MarkdownContent'
+import { RequirementBodyPanel } from './RequirementBodyPanel'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -22,17 +22,21 @@ export function RequirementReferencePage() {
   const location = useLocation()
   const navigate = useNavigate()
   const origin = requirementListOrigin(location)
-  if (!workbench) return <RequirementDetail key={requirementId} id={requirementId} />
-  const view = new URLSearchParams(location.search).get('view')
-  const initialSection = view === 'unestimated' ? 'gaps' : view === 'children' ? 'children' : 'default'
-  return <RequirementCard key={`${requirementId}:${initialSection}`} target={{ id: requirementId }} page={{
-    initialSection,
+  const params = new URLSearchParams(location.search)
+  const revisionId = params.get('revision')
+  const fixed = revisionId === null ? undefined : { revisionId, rootId: params.get('annotation') ?? undefined }
+  const key = JSON.stringify([requirementId, fixed])
+  if (!workbench) return <RequirementDetail key={key} id={requirementId} fixed={fixed} />
+  const view = params.get('view')
+  const initialSection = fixed ? 'default' : view === 'unestimated' ? 'gaps' : view === 'children' ? 'children' : 'default'
+  return <RequirementCard key={`${key}:${initialSection}`} target={{ id: requirementId }} page={{
+    initialSection, fixed,
     onBack: () => { if (origin) navigate(-origin.depth); else navigate('/') },
     onOpen: (id, destination) => navigate(requirementDetailPath(id, destination), { state: origin ? { requirementList: { ...origin, depth: origin.depth + 1 } } : undefined }),
   }} />
 }
 
-function RequirementDetail({ id }: { id: string }) {
+function RequirementDetail({ id, fixed }: { id: string; fixed?: { revisionId: string; rootId?: string } }) {
   const t = useT()
   const query = useAsync(async signal => (await getRequirementById(id, signal)).data, [id])
   if (query.error) return <Alert variant="error">{query.error.summary} <Button onClick={() => void query.reload()}>{t('common.retry')}</Button></Alert>
@@ -46,7 +50,7 @@ function RequirementDetail({ id }: { id: string }) {
       <ReferenceCopyMenu type="requirement" id={requirement.id} />
     </header>
     {requirement.archived_at && <Alert>{t('requirements.archivedNotice')}</Alert>}
-    <MarkdownContent text={requirement.description} />
+    <RequirementBodyPanel id={id} archived={!!requirement.archived_at} fixed={fixed} onSaved={() => void query.reload()} />
     <RequirementLifecyclePanel requirement={requirement} />
     {requirement.documents.length > 0 && <section>
       <h2>{t('requirements.documents.title')}</h2>

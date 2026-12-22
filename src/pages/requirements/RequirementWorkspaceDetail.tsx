@@ -1,5 +1,6 @@
-import { Activity, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Activity, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Settings2, TriangleAlert } from 'lucide-react'
+import { useBlocker } from 'react-router-dom'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Alert } from '@/components/ui/alert'
@@ -25,30 +26,43 @@ import { RequirementsTabContent } from './RequirementsTab'
 import { useDirectRequirements } from './useDirectRequirements'
 import { LifecycleQuery, StatusHistory } from './RequirementLifecycleHistory'
 import { RequirementTimeValue } from './RequirementWorkbenchTree'
-import { RequirementPriorityLabel, RequirementStatusLabel } from './RequirementListIndicators'
+import { RequirementStatusLabel } from './RequirementListIndicators'
+import { RequirementBodyPanel, type BodyEditRequest } from './RequirementBodyPanel'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import type { ApiError } from '@/api/errors'
 
 type Section = 'default' | 'children' | 'gaps' | 'manage' | 'history' | { documentId: string } | { referenceId: string }
 
-export function RequirementWorkspaceDetail({ requirement, title, actions, description, workflow, related, documents, confirmation, errorPanel, initialSection, onBack, onOpen }: {
+export function RequirementWorkspaceDetail({ requirement, title, actions, description, workflow, related, documents, confirmation, errorPanel, initialSection, priorityControl,
+  fixed, editRequest, onCloseEditor, onBodySaved, onBodyAccessLost, onDirtyChange, onBack, onOpen }: {
   requirement: RequirementDetail; title: ReactNode; actions: ReactNode; description: ReactNode; workflow: ReactNode;
-  related: ReactNode; documents: ReactNode; confirmation: ReactNode; errorPanel: ReactNode;
-  initialSection: 'default' | 'children' | 'gaps'; onBack: () => void; onOpen: OpenRequirement
+  related: ReactNode; documents: ReactNode; confirmation: ReactNode; errorPanel: ReactNode; priorityControl: ReactNode
+  initialSection: 'default' | 'children' | 'gaps'; fixed?: { revisionId: string; rootId?: string }
+  editRequest: BodyEditRequest | null; onCloseEditor: () => void; onBodySaved: () => void
+  onBodyAccessLost: (result: 'lost' | 'committed', error?: ApiError) => void; onDirtyChange: (dirty: boolean) => void
+  onBack: () => void; onOpen: OpenRequirement
 }) {
   const { t, locale } = useI18n()
   const workbench = useContext(WorkbenchContext)
   const children = useDirectRequirements(requirement.id)
   const parent = useAsync(async signal => requirement.parent_id ? (await getRequirementById(requirement.parent_id, signal)).data : null, [requirement.parent_id])
   const owned = [...requirement.documents].sort((a, b) => documentTitle(a).localeCompare(documentTitle(b), locale) || a.id.localeCompare(b.id))
-  const [selection, setSection] = useState<Section>(() => initialSection === 'default' && owned[0] ? { documentId: owned[0].id } : initialSection)
+  const [selection, setSection] = useState<Section>(initialSection)
+  const [pending, setPending] = useState<{ leave: () => void } | null>(null)
+  const bodyDirty = useRef(false)
+  const blocker = useBlocker(() => bodyDirty.current)
+  const [outlineTarget, setOutlineTarget] = useState<HTMLDivElement | null>(null)
+  const onBodyDirty = useCallback((dirty: boolean) => { bodyDirty.current = dirty; onDirtyChange(dirty) }, [onDirtyChange])
+  useLayoutEffect(() => { if (editRequest) setSection('default') }, [editRequest])
   const references = useAsync(async signal => (await listRequirementReferences(requirement.id, signal)).data, [requirement.id, requirement.documents.map(d => d.latest_revision.id).join(',')])
   const targets = references.status === 'success' ? references.data : []
   const reference = typeof selection === 'object' && 'referenceId' in selection ? targets.find(d => d.id === selection.referenceId) : undefined
   const doc = typeof selection === 'object' && 'documentId' in selection ? owned.find(d => d.id === selection.documentId) : undefined
   const section = (selection === 'gaps' && requirement.tracking.kind !== 'aggregate') || (typeof selection === 'object' && !doc && !reference) ? 'default' : selection
-  const selectedDoc = section === 'default' ? owned[0] : doc
+  const selectedDoc = doc
   const label = reference ? reference.title : selectedDoc ? documentTitle(selectedDoc) : t(section === 'gaps' ? 'requirements.workbench.unestimatedLeaves'
     : section === 'children' ? 'requirements.children.title' : section === 'history' ? 'requirements.lifecycle.statusHistory'
-    : section === 'manage' ? 'requirements.workbench.manage' : 'requirements.workbench.ownedDocs')
+    : section === 'manage' ? 'requirements.workbench.manage' : 'requirementBody.title')
   const reader = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const pendingFocus = useRef(false)
@@ -60,7 +74,15 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
       heading.current?.focus({ preventScroll: true })
     }
   }, [mobilePanelOpen])
+  function guardLeave(leave: () => void) {
+    if (bodyDirty.current) setPending({ leave }); else leave()
+  }
   function select(next: Section) {
+    if (next === section) return
+    guardLeave(() => selectSection(next))
+  }
+  function selectSection(next: Section) {
+    if (next !== 'default') onCloseEditor()
     setSection(next)
     if (reader.current) reader.current.scrollTop = 0
     if (mobilePanelOpen) {
@@ -82,8 +104,8 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
   const childProgress = childRows?.length ? `${childRows.filter(child => child.status === 'done').length} / ${childRows.length}` : undefined
   const ancestor = parent.data
   return <>
-    <WorkbenchLocation current={label} rootLabel={t('requirements.title')} onWorkspaceSelect={onBack} ancestors={[
-      ...(ancestor ? [{ label: ancestor.title, onSelect: () => onOpen(ancestor.id, 'children') }] : []),
+    <WorkbenchLocation current={label} rootLabel={t('requirements.title')} onWorkspaceSelect={() => guardLeave(onBack)} ancestors={[
+      ...(ancestor ? [{ label: ancestor.title, onSelect: () => guardLeave(() => onOpen(ancestor.id, 'children')) }] : []),
       { label: requirement.title, currentContext: true },
     ]} />
     <WorkbenchPanel>
@@ -97,7 +119,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
         <section className="space-y-2 pl-2">
           <div className="flex items-center justify-between gap-1"><h2 className="text-sm"><MenuSectionLabel>{t('requirements.workbench.basic')}</MenuSectionLabel></h2>
             <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs tabular-nums">
-              <RequirementPriorityLabel priority={requirement.priority} />
+              {priorityControl}
               {requirement.tracking.kind === 'leaf' && requirement.tracking.estimate ? <>
                 <span aria-hidden>·</span><span title={t('requirements.lifecycle.difficulty', { points: requirement.tracking.estimate.difficulty })}><span className="sr-only">{t('task.difficulty')} </span>{requirement.tracking.estimate.difficulty}</span>
               </> : null}
@@ -108,6 +130,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
           <p className="flex justify-between gap-1 text-xs text-muted-foreground">{t('requirements.meta.updated')} <time dateTime={requirement.updated_at} title={formatDateTime(requirement.updated_at, locale)}>{requirementUpdatedTime(requirement.updated_at, locale)}</time></p>
         </section>
         <nav aria-label={t('requirements.workbench.sections')} className="mt-2 border-t border-border pt-2 [&>*+*]:mt-2 [&>*+*]:border-t [&>*+*]:border-border [&>*+*]:pt-2">
+          <h2>{entry(t('requirementBody.title'), 'default', section === 'default')}</h2>
           <RequirementMenuGroup title={t('requirements.workbench.ownedDocs')} count={owned.length} empty={t('requirements.workbench.emptyDocs')}>
             {owned.map(d => <li key={d.id}>{entry(documentTitle(d), { documentId: d.id }, selectedDoc?.id === d.id, <Badge variant="muted">{t(`docs.kind.${d.kind}`)}</Badge>)}</li>)}
           </RequirementMenuGroup>
@@ -125,17 +148,20 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
             </RequirementMenuGroup> : null}
           <h2>{entry(t('requirements.lifecycle.statusHistory'), 'history', section === 'history')}</h2>
         </nav>
+        <div ref={setOutlineTarget} />
       </div>
     </WorkbenchPanel>
     <article ref={reader} className="min-h-0 flex-1 overflow-auto" aria-labelledby="requirement-page-title">
-      <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
+      <div className={section === 'default' ? 'mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-3 p-4 sm:p-6' : 'mx-auto max-w-4xl space-y-4 p-4 sm:p-6'}>
         <h1 ref={heading} id="requirement-page-title" tabIndex={-1} className="break-words text-xl font-semibold text-heading">{label}</h1>
         {errorPanel}
         {parent.error ? <Alert variant="error">{parent.error.summary}<Button onClick={() => void parent.reload()}>{t('common.retry')}</Button></Alert> : null}
         {requirement.archived_at ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
         {selectedDoc ? <RequirementDocumentReader key={`${selectedDoc.id}:${selectedDoc.latest_revision.id}`} id={selectedDoc.id} requirementId={requirement.id} /> : null}
         {reference ? <RequirementDocumentReader key={reference.id} id={reference.id} /> : null}
-        {section === 'default' && !selectedDoc ? <p>{t('requirements.workbench.noDocs')}</p> : null}
+        {section === 'default' && <RequirementBodyPanel id={requirement.id} archived={!!requirement.archived_at} fixed={fixed}
+          editRequest={editRequest} onCloseEditor={onCloseEditor} onSaved={onBodySaved} onAccessLost={onBodyAccessLost} onDirtyChange={onBodyDirty}
+          outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} />}
         {section === 'children' ? <RequirementsTabContent parent={requirement} onOpen={onOpen} query={children} /> : null}
         {section === 'gaps' ? <UnestimatedLeaves requirement={requirement} onOpen={onOpen} /> : null}
         {section === 'history' ? <RequirementLog requirement={requirement} /> : null}
@@ -150,6 +176,12 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
       </div>
     </article>
     {confirmation}
+    {(pending || blocker.state === 'blocked') && <ConfirmDialog open title={t('requirementBody.discard')} onCancel={() => { setPending(null); blocker.reset?.() }}
+      onConfirm={() => {
+        setPending(null)
+        if (blocker.state === 'blocked') blocker.proceed()
+        else pending?.leave()
+      }}>{t('draftBusiness.discardBeforeSwitch')}</ConfirmDialog>}
   </>
 }
 

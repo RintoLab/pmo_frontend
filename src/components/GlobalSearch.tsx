@@ -5,8 +5,10 @@ import { Modal } from '@/components/ui/modal'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/api/errors'
-import { draftBookRevisionPath, readBusinessSearch, readDraftBookExact } from '@/api/draftBookBusiness'
-import { businessSearchController, businessSearchQuery, type BusinessSearchHit, type BusinessSearchState } from '@/lib/businessSearch'
+import { draftBookRevisionPath, readDraftBookExact } from '@/api/draftBookBusiness'
+import { readExactRequirementBody, requirementRevisionPath } from '@/api/requirementBody'
+import { readBusinessSearch } from '@/api/businessSearch'
+import { availableBusinessSources, businessSearchController, businessSearchQuery, hitKey, type BusinessSource, type BusinessSearchHit, type BusinessSearchState } from '@/lib/businessSearch'
 import { readChainProblem, sameRevision } from '@/lib/businessRevision'
 import { useT } from '@/i18n/context'
 import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
@@ -97,11 +99,12 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
   const [recording, setRecording] = useState(false)
   const [text, setText] = useState('')
   const [type, setType] = useState<SearchType | 'all' | 'business'>('all')
-  const [bookSource, setBookSource] = useState(true)
+  const [sources, setSources] = useState<readonly BusinessSource[]>(availableBusinessSources)
+  const sourceLabel = (source: BusinessSource) => t(source === 'draft_book_item' ? 'draftBusiness.searchSource' : 'requirementBody.title')
   const [business, setBusiness] = useState<BusinessSearchState>({ kind: 'idle' })
   const credentialLoss = useDraftBookCredentialLoss()
   const businessSearch = useMemo(() => businessSearchController(readBusinessSearch, next => {
-    if (next.kind !== 'ready') setSelected(0)
+    if (next.kind !== 'ready') { resolving.current?.abort(); setSelected(0); setMessage('') }
     setBusiness(next)
     if (next.kind === 'unauthenticated') credentialLoss?.report(next.error)
   }), [credentialLoss])
@@ -134,7 +137,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
   function dismiss() { cancelPending(); close() }
   useEffect(() => {
     if (!isBusiness) return
-    const params = businessSearchQuery(query, bookSource ? ['draft_book_item'] : [])
+    const params = businessSearchQuery(query, sources)
     const timer = params ? setTimeout(() => { void businessSearch.setQuery(params) }, 300) : null
     businessTimer.current = timer
     return () => {
@@ -142,7 +145,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       businessTimer.current = null
       businessSearch.clear()
     }
-  }, [isBusiness, query, bookSource, businessSearch])
+  }, [isBusiness, query, sources, businessSearch])
   useEffect(() => {
     setHits([]); setSelected(0); setMessage('')
     if (isBusiness || !query || address.test(query)) return
@@ -200,13 +203,16 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
     resolving.current = controller
     setMessage(t('common.loading'))
     try {
-      const snapshot = await readDraftBookExact(hit.revision, hit.revision.revisionId, controller.signal)
+      const revision = hit.revision
+      const snapshot = revision.source === 'draft_book_item'
+        ? await readDraftBookExact(revision, revision.revisionId, controller.signal)
+        : await readExactRequirementBody(revision, controller.signal)
       if (controller.signal.aborted) return
       if (!sameRevision(snapshot.revision, hit.revision) || snapshot.format !== 'dedicated') {
         businessSearch.clear(); setMessage(t('draftBusiness.hitUnavailable')); return
       }
       restoreFocus.current = false
-      dismiss(); navigate(draftBookRevisionPath(hit.revision))
+      dismiss(); navigate(revision.source === 'draft_book_item' ? draftBookRevisionPath(revision) : requirementRevisionPath(revision))
     } catch (error) {
       if (controller.signal.aborted || reportUnauthorized(error, controller.signal)) return
       if (readChainProblem(error) === 'access-lost') businessSearch.clear()
@@ -221,8 +227,8 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
   const businessMessage = business.kind === 'denied' || business.kind === 'unauthenticated' ? t('draftBusiness.searchDenied')
     : business.kind === 'failed' ? t('globalSearch.searchFailed')
       : business.kind === 'loading' ? t('common.loading')
-        : page ? t('draftBusiness.searchCount', { n: page.total, source: page.counts.draft_book_item })
-          : !bookSource ? t('draftBusiness.chooseSource') : query && !businessSearchQuery(query, ['draft_book_item']) ? t('draftBusiness.queryLength') : ''
+        : page ? `${t('requirementBody.searchTotal', { n: page.total })} · ${page.appliedSources.map(source => `${sourceLabel(source)}: ${page.counts[source]}`).join(' · ')}`
+          : !sources.length ? t('draftBusiness.chooseSource') : query && !businessSearchQuery(query, sources) ? t('draftBusiness.queryLength') : ''
   return <Modal open title={t('globalSearch.title')} onClose={dismiss} onOpenAutoFocus={e => { e.preventDefault(); input.current?.focus() }}
     onCloseAutoFocus={e => {
       e.preventDefault()
@@ -256,14 +262,15 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       {(['all', ...searchTypes] as const).map(item => <option key={item} value={item}>{t(`globalSearch.${item}`)}</option>)}
       <option value="business">{t('draftBusiness.searchScope')}</option>
     </select></label>
-    {isBusiness && <label className="flex items-center gap-2"><input type="checkbox" checked={bookSource} onChange={event => {
-      cancelPending(); setMessage(''); setBookSource(event.target.checked)
-    }} />{t('draftBusiness.searchSource')}</label>}
+    {isBusiness && <div className="flex flex-wrap gap-3">{availableBusinessSources.map(source => <label className="flex items-center gap-2" key={source}>
+      <input type="checkbox" checked={sources.includes(source)} onChange={event => {
+        cancelPending(); setMessage(''); setSources(event.target.checked ? [...sources, source] : sources.filter(item => item !== source))
+      }} />{sourceLabel(source)}</label>)}</div>}
     <p role="status">{message || (isBusiness ? businessMessage : '')}</p>
     <ul role="listbox" aria-label={t('globalSearch.title')} id="global-results" className="max-h-[45vh] overflow-y-auto">{isBusiness ? page?.items.map((hit, i) =>
-      <li key={`${hit.revision.bookId}:${hit.revision.itemId}:${hit.revision.revisionId}`} id={`global-hit-${i}`} role="option" aria-selected={Math.min(selected, resultCount - 1) === i}
+      <li key={`${hitKey(hit)}:${hit.revision.revisionId}`} id={`global-hit-${i}`} role="option" aria-selected={Math.min(selected, resultCount - 1) === i}
         className="cursor-pointer border-b p-2 aria-selected:bg-muted" onMouseDown={e => e.preventDefault()} onClick={() => void openBusinessHit(hit)}>
-        <small>{t('worksets.version', { n: hit.revision.version })}</small> <strong>{hit.title}</strong><span className="block line-clamp-2">{hit.excerpt}</span>
+        <small>{sourceLabel(hit.revision.source)} · {hit.revision.source === 'draft_book_item' ? t('worksets.version', { n: hit.revision.version }) : hit.revision.revisionId}</small> <strong>{hit.title}</strong><span className="block line-clamp-2">{hit.excerpt}</span>
       </li>) : hits.map((hit, i) => <li key={`${hit.uri}:${hit.revision_id ?? ''}:${i}`} id={`global-hit-${i}`} role="option" aria-selected={selected === i}
       className="cursor-pointer border-b p-2 aria-selected:bg-muted" onMouseDown={e => e.preventDefault()} onClick={() => void openResource(hit.uri, hit)}>
       <small>{t(`globalSearch.${hit.scope}`)}</small> <strong>{hit.title || hit.uri}</strong>

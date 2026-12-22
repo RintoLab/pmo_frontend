@@ -3,7 +3,6 @@ import { ApiError } from './errors'
 import type { DraftInput, DraftSnapshot } from '@/lib/businessDraftEditor'
 import { readChainProblem, sameRevision, type DiscussionAnchor, type DiscussionReceipt, type RevisionIdentity } from '@/lib/businessRevision'
 import type { VisibleDiscussion } from '@/lib/businessRevisionView'
-import type { BusinessSearchPage, BusinessSearchQuery } from '@/lib/businessSearch'
 
 export type DraftBookTarget = Readonly<{ bookId: string; itemId: string }>
 export type DraftBookBlock = Readonly<{ id: string; role: 'title' | 'body'; content: string }>
@@ -222,21 +221,4 @@ export async function saveDraftBookRevision(rev: RevisionIdentity, input: Partia
 export function readDraftBookAttachment(rev: RevisionIdentity, attachmentId: string, signal: AbortSignal, location?: { rootId: string; replyId?: string }) {
   const path = location ? rootPath(rev, location.rootId) + (location.replyId ? `/replies/${identifier(location.replyId)}` : '') : historyPath(rev, rev.revisionId)
   return apiBlob(`${path}/attachments/${identifier(attachmentId)}/content`, signal)
-}
-
-export async function readBusinessSearch(query: BusinessSearchQuery, next: string | null, signal: AbortSignal): Promise<BusinessSearchPage> {
-  const params = new URLSearchParams({ q: query.q, sources: query.sources.join(','), limit: String(query.limit) })
-  if (next !== null) params.set('cursor', next)
-  const data = object(await read(`/business-search?${params}`, signal))
-  const applied = list(data.applied_sources)
-  if (applied.length !== 1 || applied[0] !== 'draft_book_item') return invalid()
-  return {
-    appliedSources: ['draft_book_item'], counts: { draft_book_item: integer(object(data.source_counts).draft_book_item) },
-    total: integer(data.total), nextCursor: cursor(data.next_cursor),
-    items: list(data.items).map(raw => {
-      const hit = object(raw)
-      if (hit.source !== 'draft_book_item') return invalid()
-      return { revision: identity({ bookId: identifier(hit.draft_book_id), itemId: identifier(hit.document_id) }, hit.revision_id, hit.version), title: string(hit.title), excerpt: string(hit.excerpt) }
-    }),
-  }
 }
