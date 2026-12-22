@@ -126,9 +126,16 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
   }, [dirty])
   useEffect(() => {
     if (!editRequest || pendingEdit.current === editRequest) return
-    pendingEdit.current = editRequest
-    void edit(editRequest.field)
-    // Each request is consumed once; changing the read or priority does not reopen it.
+    // The card can mount with an edit request already present. Do not consume
+    // it in an effect setup that Strict Mode tears down before the read completes.
+    // Changing the read or priority does not reopen the editor.
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled || pendingEdit.current === editRequest) return
+      pendingEdit.current = editRequest
+      void edit(editRequest.field)
+    })
+    return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRequest])
 

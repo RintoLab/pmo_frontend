@@ -5,7 +5,7 @@ import { listPromptShortcuts } from '@/api/promptShortcuts'
 import { archiveRequirement, getRequirementById, listRequirements } from '@/api/requirements'
 import { writeRequirementBody } from '@/api/requirementBody'
 import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
-import { writeProblem } from '@/lib/businessRevision'
+import { readChainProblem, writeProblem } from '@/lib/businessRevision'
 import { useRequirementCards, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
 import { useConversationLauncher, useConversationOpen } from '@/hooks/ConversationLauncherContext'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
@@ -55,18 +55,21 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
   }, [chatOpen, alongsideChat])
   const { t, locale } = useI18n()
   const shortcutsQuery = useAsync(async (signal) => (await listPromptShortcuts(signal)).data, [])
-  const query = useAsync(async (signal) => {
-    const { data: requirement } = await getRequirementById(id, signal)
-    const parent = !page && requirement.parent_id
-      ? (await getRequirementById(requirement.parent_id, signal)).data
-      : null
-    return { requirement, parent }
-  }, [id, cards.revision, !!page], { clearOnError: true, onError: error => {
-    if (error.status === 401) credential?.report(error)
-  } })
+  const [restricted, setRestricted] = useState<'lost' | 'committed'>()
+  // A refresh after a priority write must not unmount a still-authorized body editor.
+  // Only a definitive denial of this requirement clears its last successful snapshot.
+  const query = useAsync(async signal => restricted ? null : { requirement: (await getRequirementById(id, signal)).data },
+    [id, cards.revision], { onError: error => {
+      if (readChainProblem(error) === 'access-lost') forgetRequirement('lost', error)
+    } })
+  const parentId = !page ? query.data?.requirement.parent_id : null
+  const parentQuery = useAsync(async signal => parentId ? (await getRequirementById(parentId, signal)).data : null,
+    [parentId, cards.revision], { clearOnError: true, onError: error => {
+      // A scoped denial of the parent does not revoke the child's read access.
+      if (error.status === 401) forgetRequirement('lost', error)
+    } })
   const [prioritizing, setPrioritizing] = useState(false)
   const [editRequest, setEditRequest] = useState<BodyEditRequest | null>(null)
-  const [restricted, setRestricted] = useState<'lost' | 'committed'>()
   const credential = useDraftBookCredentialLoss()
   const bodyDirty = useRef(false)
   const priorityActive = useRef(false)
@@ -78,12 +81,20 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
   }, [id])
   const onDirtyChange = useCallback((dirty: boolean) => { bodyDirty.current = dirty }, [])
   const clearQuery = query.clear
-  useLayoutEffect(() => credential?.subscribe(() => { clearQuery(); setRestricted(old => old ?? 'lost') }), [clearQuery, credential])
+  const clearParent = parentQuery.clear
+  useLayoutEffect(() => credential?.subscribe(() => {
+    activity.current?.abort()
+    clearQuery(); clearParent(); setEditRequest(null); setRestricted(old => old ?? 'lost')
+  }), [clearQuery, clearParent, credential])
   function openEditor(field: EditField) { if (!bodyDirty.current) setEditRequest({ field }) }
   function closeEditor() { setEditRequest(null) }
   function onBodyAccessLost(result: 'lost' | 'committed', error?: ApiError) {
     if (page?.fixed && error?.status !== 401 && result !== 'committed') return
-    query.clear(); closeEditor(); setRestricted(result)
+    forgetRequirement(result, error)
+  }
+  function forgetRequirement(result: 'lost' | 'committed', error?: ApiError) {
+    activity.current?.abort()
+    clearQuery(); clearParent(); closeEditor(); setRestricted(result)
     if (error?.status === 401) credential?.report(error)
   }
   const [confirmArchive, setConfirmArchive] = useState(false)
@@ -171,7 +182,8 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
     {query.status === 'loading' ? <Spinner /> : null}
   </Modal>
 
-  const { requirement, parent } = query.data
+  const { requirement } = query.data
+  const parent = parentId && parentQuery.data?.id === parentId ? parentQuery.data : null
   const writable = !requirement.archived_at
   const editable = writable
   const canUseActiveActions = writable && isOpenRequirement(requirement.status)
