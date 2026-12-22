@@ -12,7 +12,8 @@ import { LibraryPanel } from './LibraryPanel'
 
 import type { useLibraryFilters } from './useLibraryFilters'
 
-export function LibraryFilterPanel({ filters, labels }: {
+export function LibraryFilterPanel({ filters, labels, effectiveOnly = false }: {
+  effectiveOnly?: boolean
   filters: ReturnType<typeof useLibraryFilters>
   labels: LibraryLabel[] | null
 }) {
@@ -21,7 +22,7 @@ export function LibraryFilterPanel({ filters, labels }: {
   return (
     <LibraryPanel>
       <div className="grid grid-cols-1 gap-3 border-t border-border px-3 py-4">
-        <Field label={t('knowledge.confirmationFilter')}>
+        {!effectiveOnly && <><Field label={t('knowledge.confirmationFilter')}>
           <Select className="w-full" aria-label={t('knowledge.confirmationFilter')}
             value={filters.confirmed === undefined ? 'all' : String(filters.confirmed)}
             onValueChange={value => filters.setFilter('confirmed', value)}
@@ -36,7 +37,7 @@ export function LibraryFilterPanel({ filters, labels }: {
             options={[
               all, { value: 'false', label: t('knowledge.active') }, { value: 'true', label: t('knowledge.archived') },
             ]} />
-        </Field>
+        </Field></>}
         {labels && <RequirementLabelFilter
           candidates={labels}
           ids={filters.labelIds}

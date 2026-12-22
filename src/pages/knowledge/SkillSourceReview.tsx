@@ -2,6 +2,7 @@ import { useContext, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { ScrollText } from 'lucide-react'
 import type { SkillSource } from '@/api/knowledge'
+import { knowledgeRevisionPath } from '@/api/knowledgeRevisions'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { Badge } from '@/components/ui/badge'
@@ -95,9 +96,9 @@ export function SkillSourceReview({ source, row, retry }: { source: SkillSource;
         {source.review_needed && <SourceReviewBadge />}
         {data?.archived && <Badge variant="muted">{t('knowledge.archived')}</Badge>}
       </div>
-      <Link className="text-sm" to={`/habits/${encodeURIComponent(source.habit_id)}?view=current`}>
-        {t('knowledge.skill.openHabit')}
-      </Link>
+      {data && <Link className="text-sm" to={knowledgeRevisionPath(data.covered.revision)}>
+        {t('knowledge.c.fixedHabit')}
+      </Link>}
     </div>
     {(!row || row.status === 'loading') && <KnowledgeLoading />}
     {row?.status === 'error' && <KnowledgeError error={row.error} retry={retry} />}

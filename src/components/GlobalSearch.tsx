@@ -5,6 +5,7 @@ import { Modal } from '@/components/ui/modal'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/api/errors'
+import { knowledgeRevisionPath, readKnowledgeExact } from '@/api/knowledgeRevisions'
 import { draftBookRevisionPath, readDraftBookExact } from '@/api/draftBookBusiness'
 import { readExactRequirementBody, requirementRevisionPath } from '@/api/requirementBody'
 import { readBusinessSearch } from '@/api/businessSearch'
@@ -100,7 +101,8 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
   const [text, setText] = useState('')
   const [type, setType] = useState<SearchType | 'all' | 'business'>('all')
   const [sources, setSources] = useState<readonly BusinessSource[]>(availableBusinessSources)
-  const sourceLabel = (source: BusinessSource) => t(source === 'draft_book_item' ? 'draftBusiness.searchSource' : 'requirementBody.title')
+  const sourceLabel = (source: BusinessSource) => t({ draft_book_item: 'draftBusiness.searchSource', requirement_body: 'requirementBody.title',
+    fact: 'knowledge.facts', habit: 'knowledge.habits' }[source] as 'draftBusiness.searchSource' | 'requirementBody.title' | 'knowledge.facts' | 'knowledge.habits')
   const [business, setBusiness] = useState<BusinessSearchState>({ kind: 'idle' })
   const credentialLoss = useDraftBookCredentialLoss()
   const businessSearch = useMemo(() => businessSearchController(readBusinessSearch, next => {
@@ -206,13 +208,17 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
       const revision = hit.revision
       const snapshot = revision.source === 'draft_book_item'
         ? await readDraftBookExact(revision, revision.revisionId, controller.signal)
-        : await readExactRequirementBody(revision, controller.signal)
+        : revision.source === 'requirement_body'
+          ? await readExactRequirementBody(revision, controller.signal)
+          : await readKnowledgeExact(revision, controller.signal)
       if (controller.signal.aborted) return
-      if (!sameRevision(snapshot.revision, hit.revision) || snapshot.format !== 'dedicated') {
+      if (!sameRevision(snapshot.revision, revision) ||
+          ((revision.source === 'draft_book_item' || revision.source === 'requirement_body') && snapshot.format !== 'dedicated')) {
         businessSearch.clear(); setMessage(t('draftBusiness.hitUnavailable')); return
       }
       restoreFocus.current = false
-      dismiss(); navigate(revision.source === 'draft_book_item' ? draftBookRevisionPath(revision) : requirementRevisionPath(revision))
+      dismiss(); navigate(revision.source === 'draft_book_item' ? draftBookRevisionPath(revision) :
+        revision.source === 'requirement_body' ? requirementRevisionPath(revision) : knowledgeRevisionPath(revision))
     } catch (error) {
       if (controller.signal.aborted || reportUnauthorized(error, controller.signal)) return
       if (readChainProblem(error) === 'access-lost') businessSearch.clear()
@@ -225,6 +231,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
     setText(value)
   }
   const businessMessage = business.kind === 'denied' || business.kind === 'unauthenticated' ? t('draftBusiness.searchDenied')
+    : business.kind === 'request-too-long' ? t('knowledge.c.searchTooLong')
     : business.kind === 'failed' ? t('globalSearch.searchFailed')
       : business.kind === 'loading' ? t('common.loading')
         : page ? `${t('requirementBody.searchTotal', { n: page.total })} · ${page.appliedSources.map(source => `${sourceLabel(source)}: ${page.counts[source]}`).join(' · ')}`

@@ -29,9 +29,13 @@ export async function readBusinessSearch(query: BusinessSearchQuery, next: strin
     items: list(data.items).map(raw => {
       const hit = object(raw)
       const kind = source(hit.source)
-      return { title: text(hit.title), excerpt: text(hit.excerpt), revision: kind === 'draft_book_item'
-        ? { source: kind, bookId: id(hit.draft_book_id), itemId: id(hit.document_id), revisionId: id(hit.revision_id), version: integer(hit.version, 1) }
-        : { source: kind, requirementId: id(hit.id), revisionId: id(hit.body_revision_id) } }
+      const projection = { title: text(hit.title), excerpt: text(hit.excerpt) }
+      switch (kind) {
+        case 'draft_book_item': return { ...projection, revision: { source: kind, bookId: id(hit.draft_book_id), itemId: id(hit.document_id), revisionId: id(hit.revision_id), version: integer(hit.version, 1) } }
+        case 'requirement_body': return { ...projection, revision: { source: kind, requirementId: id(hit.id), revisionId: id(hit.body_revision_id) } }
+        case 'fact': return { ...projection, revision: { source: kind, id: id(hit.id), revisionId: id(hit.revision_id) } }
+        case 'habit': return { ...projection, revision: { source: kind, id: id(hit.id), revisionId: id(hit.revision_id), contentSeq: integer(hit.content_seq, 1) } }
+      }
     }),
   }
 }

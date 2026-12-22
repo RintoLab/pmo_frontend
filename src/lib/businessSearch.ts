@@ -1,7 +1,7 @@
 import { ApiError } from '@/api/errors'
 import { businessObjectKey, readChainProblem, revisionRequestOwner, type BusinessRevisionIdentity } from './businessRevision'
 
-export const availableBusinessSources = ['draft_book_item', 'requirement_body'] as const
+export const availableBusinessSources = ['draft_book_item', 'requirement_body', 'fact', 'habit'] as const
 export type BusinessSource = typeof availableBusinessSources[number]
 export type BusinessSearchQuery = Readonly<{ q: string; sources: readonly BusinessSource[]; limit: number }>
 export type BusinessSearchHit = Readonly<{ revision: BusinessRevisionIdentity; title: string; excerpt: string }>
@@ -14,7 +14,7 @@ export type BusinessSearchPage = Readonly<{
 }>
 
 export type BusinessSearchState =
-  | { kind: 'idle' | 'loading' | 'denied' }
+  | { kind: 'idle' | 'loading' | 'denied' | 'request-too-long' }
   | { kind: 'unauthenticated'; error: ApiError }
   | { kind: 'failed'; error?: unknown }
   | { kind: 'ready'; page: BusinessSearchPage; loadingMore: boolean }
@@ -90,6 +90,9 @@ export function businessSearchController(read: ReadSearchPage, publish: (state: 
       if (problem === 'access-lost') {
         cursors.clear()
         update(error instanceof ApiError && error.status === 401 ? { kind: 'unauthenticated', error } : { kind: 'denied' })
+      } else if (error instanceof ApiError && error.status === 414) {
+        cursors.clear()
+        update({ kind: 'request-too-long' })
       } else if (problem === 'search-changed' && canRestart) {
         await load(conditions, undefined, false)
       } else {
