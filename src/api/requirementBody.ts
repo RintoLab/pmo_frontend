@@ -40,6 +40,11 @@ export function requirementRevisionPath(revision: RequirementRevisionIdentity, r
   return `${requirementPath(revision.requirementId)}?${params}`
 }
 
+export function requirementRevisionDraftMatch(requirementId: string) {
+  const prefix = `${requirementPath(requirementId)}?revision=`
+  return (targetKey: string) => targetKey.startsWith(prefix)
+}
+
 function invalid(): never {
   throw new ApiError({ status: 200, code: 'invalid_json', message: 'Invalid requirement body response' })
 }

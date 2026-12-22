@@ -436,6 +436,7 @@ export default {
   'requirements.meta.title': '需求信息',
   'requirements.meta.parent': '父需求',
   'requirements.meta.root': '顶层需求',
+  'requirements.meta.parentUnavailable': '父需求详情不可用',
   'requirements.meta.created': '创建于',
   'requirements.meta.updated': '更新于',
   'requirements.new': '新建需求',

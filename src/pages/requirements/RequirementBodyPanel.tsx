@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   createRequirementDiscussion, listRequirementBodyRevisions, normalizedRequirementDescription,
   readCurrentRequirementBody, readExactRequirementBody, readRequirementAttachment, readRequirementDiscussions,
-  replyRequirementDiscussion, requirementPath, requirementRevisionPath, setRequirementDiscussionClosed, uploadRequirementAttachment, writeRequirementBody,
+  replyRequirementDiscussion, requirementPath, requirementRevisionDraftMatch, requirementRevisionPath, setRequirementDiscussionClosed, uploadRequirementAttachment, writeRequirementBody,
   type BodySummary, type CurrentRequirementBody, type ExactRequirementBody,
 } from '@/api/requirementBody'
 import { ApiError } from '@/api/errors'
@@ -99,7 +99,7 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
   function forget(result: Access, error?: ApiError) {
     active.current?.abort()
     stop.current(); clearUploads()
-    chat?.clearDraftLink(key => key.startsWith(`${requirementPath(id)}?`))
+    chat?.clearDraftLink(requirementRevisionDraftMatch(id))
     setDraft(null); setHistory(false); setNormalized(undefined); setReceipt(undefined); setMatchedFields([]); setMessage(''); setAccess(result)
     onAccessLost?.(result, error)
     if (error?.status === 401) credential?.report(error)
@@ -112,7 +112,7 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
   }, [])
   useLayoutEffect(() => credential?.subscribe(() => {
     active.current?.abort(); stop.current(); clearUploads(); setAccess('lost'); setDraft(null); setHistory(false); setNormalized(undefined); setMatchedFields([]); setReceipt(undefined)
-    chat?.clearDraftLink(key => key.startsWith(`${requirementPath(id)}?`))
+    chat?.clearDraftLink(requirementRevisionDraftMatch(id))
   }), [id, chat, credential, clearUploads])
   useLayoutEffect(() => {
     onDirtyChange?.(dirty)
@@ -225,7 +225,7 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
   const loseFromExact = (result: Access, error?: ApiError) => {
     if (!history && !fixed || result === 'committed' || error?.status === 401) forget(result, error)
     else {
-      chat?.clearDraftLink(key => key.startsWith(`${requirementPath(id)}?`))
+      chat?.clearDraftLink(requirementRevisionDraftMatch(id))
       setAccess('lost')
       setHistory(false); stop.current()
     }

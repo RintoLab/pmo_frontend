@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { listRequirementBodyRevisions, readCurrentRequirementBody, readExactRequirementBody, uploadRequirementAttachment, writeRequirementBody } from './requirementBody'
+import { listRequirementBodyRevisions, readCurrentRequirementBody, readExactRequirementBody, requirementRevisionDraftMatch, requirementRevisionPath, uploadRequirementAttachment, writeRequirementBody } from './requirementBody'
 import { readBusinessSearch } from './businessSearch'
 
 const signal = () => new AbortController().signal
@@ -18,6 +18,15 @@ const error = (status: number, code: string) => new Response(JSON.stringify({ co
 const rev = { source: 'requirement_body', requirementId: 'req', revisionId: 'r2' } as const
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('matches only version prefill keys belonging to the affected requirement', () => {
+  const match = requirementRevisionDraftMatch('req')
+  expect(match(requirementRevisionPath(rev))).toBe(true)
+  expect(match(requirementRevisionPath({ ...rev, revisionId: 'r1' }, 'note'))).toBe(true)
+  expect(match(requirementRevisionPath({ ...rev, requirementId: 'req-other' }))).toBe(false)
+  expect(match('/requirements/req?view=children')).toBe(false)
+  expect(match('/worksets/book/documents/req?revision=r2')).toBe(false)
+})
 
 it('discards a full current chain when the head moves, starts without cursor and preserves UTF-8 source bytes', async () => {
   const fetch = vi.fn().mockImplementationOnce(() => json(currentPage('r1', [fragment(0, '旧'), fragment(1, '旧行')], 'old')))

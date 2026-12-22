@@ -3,7 +3,8 @@ import { Archive, ArrowLeft, CalendarPlus, Clock, Ellipsis, GitBranch, Loader2, 
 import { ApiError } from '@/api/errors'
 import { listPromptShortcuts } from '@/api/promptShortcuts'
 import { archiveRequirement, getRequirementById, listRequirements } from '@/api/requirements'
-import { writeRequirementBody } from '@/api/requirementBody'
+import { requirementRevisionDraftMatch, writeRequirementBody } from '@/api/requirementBody'
+import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
 import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
 import { readChainProblem, writeProblem } from '@/lib/businessRevision'
 import { useRequirementCards, type RequirementCardTarget } from '@/hooks/RequirementCardsContext'
@@ -71,6 +72,7 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
   const [prioritizing, setPrioritizing] = useState(false)
   const [editRequest, setEditRequest] = useState<BodyEditRequest | null>(null)
   const credential = useDraftBookCredentialLoss()
+  const chat = useBusinessDraftChat()
   const bodyDirty = useRef(false)
   const priorityActive = useRef(false)
   const activity = useRef<AbortController | null>(null)
@@ -94,6 +96,7 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
   }
   function forgetRequirement(result: 'lost' | 'committed', error?: ApiError) {
     activity.current?.abort()
+    chat?.clearDraftLink(requirementRevisionDraftMatch(id))
     clearQuery(); clearParent(); closeEditor(); setRestricted(result)
     if (error?.status === 401) credential?.report(error)
   }
@@ -183,7 +186,7 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
   </Modal>
 
   const { requirement } = query.data
-  const parent = parentId && parentQuery.data?.id === parentId ? parentQuery.data : null
+  const parent = parentQuery.status === 'success' && parentId && parentQuery.data?.id === parentId ? parentQuery.data : null
   const writable = !requirement.archived_at
   const editable = writable
   const canUseActiveActions = writable && isOpenRequirement(requirement.status)
@@ -320,7 +323,15 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
             <dl className="space-y-4 text-[0.82rem]">
               <div className="space-y-1.5">
                 <dt className="flex items-center gap-2 text-muted-foreground"><GitBranch aria-hidden className="size-3.5" />{t('requirements.meta.parent')}</dt>
-                <dd className="pl-5.5">{parent ? <button type="button" disabled={busy || !!editRequest} onClick={() => cards.open({ id: parent.id, title: parent.title })} className="cursor-pointer break-words text-left text-foreground hover:text-primary disabled:cursor-default">{parent.title}</button> : <span className="text-muted-foreground">{t('requirements.meta.root')}</span>}</dd>
+                <dd className="pl-5.5">
+                  {requirement.parent_id === null ? <span className="text-muted-foreground">{t('requirements.meta.root')}</span>
+                    : parent ? <button type="button" disabled={busy || !!editRequest} onClick={() => cards.open({ id: parent.id, title: parent.title })}
+                      className="cursor-pointer break-words text-left text-foreground hover:text-primary disabled:cursor-default">{parent.title}</button>
+                      : <span className="text-muted-foreground">{t(parentQuery.status === 'error' || parentQuery.status === 'success'
+                        ? 'requirements.meta.parentUnavailable' : 'common.loading')}</span>}
+                  {parentId && parentQuery.error && readChainProblem(parentQuery.error) !== 'access-lost' &&
+                    <Button size="sm" variant="ghost" onClick={() => void parentQuery.reload()}>{t('common.retry')}</Button>}
+                </dd>
               </div>
               <div className="space-y-1.5">
                 <dt className="flex items-center gap-2 text-muted-foreground"><CalendarPlus aria-hidden className="size-3.5" />{t('requirements.meta.created')}</dt>

@@ -438,6 +438,7 @@ const dict: Record<MessageKey, string> = {
   'requirements.meta.title': 'Details',
   'requirements.meta.parent': 'Parent requirement',
   'requirements.meta.root': 'Top-level requirement',
+  'requirements.meta.parentUnavailable': 'Parent details unavailable',
   'requirements.meta.created': 'Created',
   'requirements.meta.updated': 'Updated',
   'requirements.new': 'New requirement',
