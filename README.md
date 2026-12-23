@@ -123,7 +123,9 @@ services:
 
 `/habits/:id`、`/skills/:id`、`/facts?fact=…&evidence=…` 按资源 ID 读取。旧项目级 Fact 列表、检索及项目书签不再支持，不转换为标签或全库查询。Web 不再调用旧知识 REST。
 
-运行 `pnpm build && node scripts/check-knowledge-confirmation.mjs` 验证前端行为。该浏览器回归使用模拟 HTTP 数据，不连接真实后端。可用 `CHROME_PATH` 指定 Chromium，用 `WORKBENCH_SCREENSHOTS` 指定已有的截图目录。
+C 批用 `node scripts/check-knowledge-revisions.mjs` 验证生效/管理/确版拆分、双差异、冲突重读、旧卡、确版讨论、四源分页与 414。它以真实浏览器运行应用，但 HTTP 是冻结协议的合成件，不构成双仓联验。`scripts/check-knowledge-confirmation.mjs` 保留为 A+B 旧接口/视觉基线回归；其默认进入待审等断言不适用于 C。
+
+真实四源联验先在**一次性本机隔离**的 A+B+C 后端写入合成夹具（用独立关键词，各来源一项），再用 `RINTO35_QA_ISOLATED=yes RINTO35_QA_ORIGIN=http://127.0.0.1:<端口> RINTO35_QA_TERM=<夹具关键词> RINTO35_QA_ACTOR=<合成令牌> node scripts/check-knowledge-paired.mjs`。脚本只把浏览器 HTTP 转发到这台回环 API，业务搜索请求固定 `limit=1`，用真实游标、实际计数和确版入口，禁止业务写入。414 实际逐跳、候选变更/并发、记录配版和回执裁剪由后端隔离验证补证。可用 `CHROME_PATH` 指定 Chromium。
 
 ## 聊天图片隔离联调（RINTO-151）
 
@@ -142,10 +144,10 @@ RINTO-25 按 R2.2 §3、§4、§8（固定修订 `01a225f3-e0c4-7eb6-a911-b5a78a
 
 ## 发布
 
-生产容器从本仓根目录执行 `docker build -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。`/r/:type/:id` 加载 SPA，浏览器用现有 API 客户端向后端请求 `target_path`。成功后用目标页替换当前历史记录；失败留在入口页，不读取资源。公网入口不得把 `/r/` 代理至 Phoenix，也不要代注入 Bearer 或将 token 写入 URL。按后端 `deploy/stable-references.md` 配置 `RINTO_FRONTEND_ORIGIN`。部署参数在容器启动时生效，见上面的 Compose 片段。
+生产容器从本仓根目录执行 `docker build -f infra/release/Dockerfile -t pmo-frontend:trial .`。镜像内是 Vite 静态产物和 Nginx，不运行开发服务器；`/api/` 和 `/socket` 代理至 Compose 服务 `api:4000`。`/r/:type/:id` 加载 SPA，浏览器用现有 API 客户端向后端请求 `target_path`。成功后用目标页替换当前历史记录；失败留在入口页，不读取资源。公网入口不得把 `/r/` 代理至 Phoenix，也不要代注入 Bearer 或将 token 写入 URL。按后端 `deploy/stable-references.md` 配置 `RINTO_FRONTEND_ORIGIN`。部署参数在容器启动时生效，见上面的 Compose 片段。
 
 稳定入口的浏览器复验：`node scripts/check-document-reader.mjs` 使用隔离 HTTP 样例；`node scripts/check-stable-reference-live.mjs` 使用真实后端。在**一次性空库**与本地回环 API 上运行后者：先 `pnpm build`，设置 `REFERENCE_SANDBOX=1`、`API_PROXY_TARGET=http://127.0.0.1:<后端端口>`、沙箱 `API_TOKEN`、未占用的 `REFERENCE_PORT` 及本地 TLS 文件 `REFERENCE_KEY` / `REFERENCE_CERT`。后端 `RINTO_FRONTEND_ORIGIN` 须为 `https://127.0.0.1:<REFERENCE_PORT>`。脚本创建全部六类合成对象并经 MCP `link-convert` 产出稳定地址，从另一站点的普通链接逐一打开，检查 `no-store` 无重定向落点、刷新和后退，再验 401 及删除块后的 404（并确认删块后 `link-convert` 仍可纯格式转换），结束时撤销临时沙箱 MCP Token。不会连接 Multica 或改写已有 issue。
 
 Gitea Actions 无需发布开关。推送到 `main`（含合并 PR）会在测试和构建通过后更新 `latest`，请在合并前确认。推送匹配 `VERSION` 的 Git tag `vX.Y.Z` 会在测试和构建通过后发布同名版本镜像，不更新 `latest`。普通分支、PR、引用删除和不匹配的发版 tag 均不发布。**bump 版本要同时改 `VERSION` 和 `package.json`**。将正式版本日志中的 `Deploy image: …@sha256:…` 和后端镜像引用成对交给管理员现有的 Compose 管理流程。Actions 不连目标机；更新 `latest` 不部署，也不影响已运行的容器。
 
-发布任务在 `node-24.10` 验证、测试和编译；`image-builder` 接收编译产物，打包并直接推送镜像，不编译或部署。前后端共用的 `compose.yaml`、Actions 配置项、隔离复验和切换／回退步骤见后端仓库的 [Compose 操作说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/deploy/compose/README.md)。
+发布任务在 `node-24.10` 验证、测试和编译；`image-builder` 接收编译产物，打包并直接推送镜像，不编译或部署。前后端共用的 `infra/release/compose.yaml`、Actions 配置项、隔离复验和切换／回退步骤见后端仓库的 [Compose 操作说明](https://gitea.kenton.wang/Rinto/pmo_backend/src/branch/main/infra/release/README.md)。

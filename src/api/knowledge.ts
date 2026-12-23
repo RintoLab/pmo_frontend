@@ -1,9 +1,7 @@
-import { isId, isLabels, type Label } from './labels'
+import { isLabels, type Label } from './labels'
 import { api, apiRequest } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
-
-import { caseText, object, type CaseText } from './cases'
 
 export type SourceAudit = {
   channel: string
@@ -133,27 +131,13 @@ export async function listKnowledge<T extends LibraryTab>(tab: T, filters: Libra
   return data
 }
 
-export async function getKnowledge<T extends LibraryTab>(tab: T, id: string, signal?: AbortSignal,
-  selection?: { revisionId: string | null }) {
+export async function getKnowledge<T extends LibraryTab>(tab: T, id: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ tab, id })
-  if (selection && selection.revisionId !== null) query.set('revision_id', selection.revisionId)
-  const data = await apiRequest<{
-    tab: T; detail: LibraryDetail[T]; labels: LibraryLabel[]; changes: KnowledgeChange[];
-    selected_revision?: SelectedRevision | null; cases?: CaseText[]
-  }>(`/knowledge-library?${query}`, { signal, cache: 'no-store' })
+  const data = await api.get<{ tab: T; detail: LibraryDetail[T]; labels: LibraryLabel[]; changes: KnowledgeChange[] }>(
+    `/knowledge-library?${query}`, signal,
+  )
   if (data?.tab !== tab || data.detail?.id !== id || !isLabels(data.labels) ||
     !Array.isArray(data.changes) || !canDisplayDetail(tab, data.detail)) invalidResponse()
-  if (selection) {
-    const selected = data.selected_revision
-    if (!(selected === null || isSelectedRevision(selected)) ||
-      (selection.revisionId !== null && selected?.revision_id !== selection.revisionId) ||
-      ('cases' in data && (!selected || !Array.isArray(data.cases)))) invalidResponse()
-    if (data.cases) {
-      const cases = data.cases.map(caseText)
-      if (new Set(cases.map(row => row.id)).size !== cases.length) invalidResponse()
-      return { ...data, cases }
-    }
-  }
   return data
 }
 
@@ -244,24 +228,6 @@ export type FactApproval = RevisionApproval & { fact_id: string }
 export type HabitApproval = Omit<RevisionApproval, 'statement'> & { habit_id: string; body: string; content_seq: number }
 export type RevisionSnapshot = RevisionApproval & { content_seq?: number }
 export type KnowledgeKind = 'fact' | 'habit'
-export const selectionFields = ['revision_id', 'classification', 'current_revision_id', 'pending_revision_id',
-  'base_revision_id', 'archived_at', 'reviewable'] as const
-export type SelectedRevision = Pick<RevisionSnapshot, typeof selectionFields[number]>
-
-function isSelectedRevision(x: unknown): x is SelectedRevision {
-  return object(x) && isId(x.revision_id) && classifications.some(v => v === x.classification) &&
-    [x.current_revision_id, x.pending_revision_id, x.base_revision_id].every(v => v === null || isId(v)) &&
-    isTimestampOrNull(x.archived_at) && typeof x.reviewable === 'boolean' &&
-    (x.reviewable === (x.classification === 'current_pending')) &&
-    (!x.reviewable || x.archived_at === null && x.revision_id === x.pending_revision_id) &&
-    (x.classification !== 'current_confirmed' || x.revision_id === x.current_revision_id)
-}
-
-export function matchesSelection(meta: SelectedRevision | null | undefined, snapshot: RevisionSnapshot,
-  compared: boolean, base: RevisionSnapshot | null) {
-  return !!meta && selectionFields.every(field => meta[field] === snapshot[field]) &&
-    (!compared || !snapshot.reviewable || (base?.revision_id ?? null) === snapshot.base_revision_id)
-}
 
 function checkApproval(data: RevisionApproval, revisionId: string) {
   if (data.revision_id !== revisionId || !classifications.includes(data.classification) ||

@@ -8,10 +8,16 @@ export type Page<T> = { items: T[]; next_cursor: string | null }
 export type CaseSummary = { id: string; revision_id: string; title: string; pending_delete: boolean }
 export type CaseText = CaseSummary & { markdown: string }
 export type KnowledgeTarget = 'facts' | 'habits'
-export type KnowledgePeer = {
-  id: string; revision_id: string; status: 'confirmed' | 'pending'; subject: string | null;
-  applies_to: string | null; statement: string; evidence: string | null; content_seq?: number
+type KnowledgePeerBase = {
+  id: string; type: 'fact' | 'habit'; revision_id: string; status: 'confirmed' | 'pending'; content_seq?: number
 }
+export type DedicatedKnowledgePeer = KnowledgePeerBase & {
+  content_source: 'dedicated'; title: string; markdown: string
+}
+export type LegacyKnowledgePeer = KnowledgePeerBase & {
+  content_source: 'legacy'; subject: string | null; applies_to: string | null; statement: string; evidence: string | null
+}
+export type KnowledgePeer = DedicatedKnowledgePeer | LegacyKnowledgePeer
 export type CaseDetail = CaseText & {
   creator_id: string | null; inserted_at: string; labels: Label[];
   facts?: KnowledgePeer[]; habits?: KnowledgePeer[]
@@ -60,8 +66,13 @@ function page<T>(x: unknown, parse: (item: unknown) => T): Page<T> {
   return { items: array(x.items, parse), next_cursor: x.next_cursor }
 }
 
+const physicalFields = ['document_id', 'content_document_id', 'document_revision_id'] as const
+const legacyOnlyFields = ['subject', 'applies_to', 'statement', 'evidence'] as const
+const dedicatedOnlyFields = ['title', 'markdown'] as const
+const hasAny = (x: Record<string, unknown>, keys: readonly string[]) => keys.some(key => key in x)
+
 function summary(x: unknown): CaseSummary {
-  if (!object(x) || !isId(x.id) || !isId(x.revision_id) || !str(x.title) || typeof x.pending_delete !== 'boolean') invalidCaseResponse()
+  if (!object(x) || hasAny(x, physicalFields) || !isId(x.id) || !isId(x.revision_id) || !str(x.title) || typeof x.pending_delete !== 'boolean') invalidCaseResponse()
   return { id: x.id, revision_id: x.revision_id, title: x.title, pending_delete: x.pending_delete }
 }
 
@@ -71,14 +82,30 @@ export function caseText(x: unknown): CaseText {
 }
 
 function reversePeer(x: unknown, habit: boolean): KnowledgePeer {
-  if (!object(x) || !isId(x.id) || !isId(x.revision_id) || (x.status !== 'confirmed' && x.status !== 'pending') ||
-      x.type !== (habit ? 'habit' : 'fact') || !nullableText(x.subject) ||
-      !nullableText(x.applies_to) || !str(x.statement) || !nullableText(x.evidence)) invalidCaseResponse()
-  const row: KnowledgePeer = { id: x.id, revision_id: x.revision_id, status: x.status, subject: x.subject,
-    applies_to: x.applies_to, statement: x.statement, evidence: x.evidence }
-  if (!habit) return row
-  if (!count(x.content_seq) || !x.content_seq) invalidCaseResponse()
-  return { ...row, content_seq: x.content_seq }
+  const expectedType = habit ? 'habit' : 'fact'
+  if (!object(x) || hasAny(x, physicalFields) || 'cases' in x || !isId(x.id) || !isId(x.revision_id) ||
+      (x.status !== 'confirmed' && x.status !== 'pending') || x.type !== expectedType) invalidCaseResponse()
+  let seq: number | undefined
+  if (habit) {
+    if (!count(x.content_seq) || !x.content_seq) invalidCaseResponse()
+    seq = x.content_seq
+  }
+  const base: KnowledgePeerBase = { id: x.id, type: expectedType, revision_id: x.revision_id, status: x.status, ...(seq === undefined ? {} : { content_seq: seq }) }
+  if (x.content_source === 'dedicated') {
+    if (hasAny(x, legacyOnlyFields) || !str(x.title) || !str(x.markdown)) invalidCaseResponse()
+    return { ...base, content_source: 'dedicated', title: x.title, markdown: x.markdown }
+  }
+  if (x.content_source === 'legacy') {
+    if (hasAny(x, dedicatedOnlyFields) || !nullableText(x.subject) || !nullableText(x.applies_to) || !str(x.statement) || !nullableText(x.evidence)) invalidCaseResponse()
+    return { ...base, content_source: 'legacy', subject: x.subject, applies_to: x.applies_to, statement: x.statement, evidence: x.evidence }
+  }
+  invalidCaseResponse()
+}
+
+function distinctPeers(value: unknown, habit: boolean): KnowledgePeer[] {
+  const rows = array(value, peer => reversePeer(peer, habit))
+  if (new Set(rows.map(row => row.id)).size !== rows.length) invalidCaseResponse()
+  return rows
 }
 
 function blocks(value: unknown) {
@@ -111,8 +138,8 @@ export function getCase(id: string, signal?: AbortSignal) {
   return request(path(id), 200, (x): CaseDetail => {
     if (!object(x) || x.id !== id || !nullableId(x.creator_id) || !str(x.inserted_at) || !isLabels(x.labels)) invalidCaseResponse()
     return { ...caseText(x), creator_id: x.creator_id, inserted_at: x.inserted_at, labels: x.labels,
-      ...('facts' in x ? { facts: array(x.facts, peer => reversePeer(peer, false)) } : {}),
-      ...('habits' in x ? { habits: array(x.habits, peer => reversePeer(peer, true)) } : {}) }
+      ...('facts' in x ? { facts: distinctPeers(x.facts, false) } : {}),
+      ...('habits' in x ? { habits: distinctPeers(x.habits, true) } : {}) }
   }, { signal })
 }
 
@@ -176,7 +203,7 @@ function impactPeer(group: ImpactGroup, x: unknown): ImpactPeer {
     const label = options[0]
     return { id: label.id, title: `${label.name}: ${label.value}` }
   }
-  if (!object(x) || !isId(x.id) || !('title' in x || 'subject' in x) ||
+  if (!object(x) || hasAny(x, physicalFields) || !isId(x.id) || !('title' in x || 'subject' in x) ||
       'title' in x && !nullableText(x.title) || 'subject' in x && !nullableText(x.subject) ||
       !str(x.status)) invalidCaseResponse()
   return { id: x.id, title: nullableText(x.title) ? x.title : undefined,

@@ -9,23 +9,48 @@ export type RevisionIdentity = Readonly<{
   version: number
 }>
 
+export type RequirementRevisionIdentity = Readonly<{
+  source: 'requirement_body'
+  requirementId: string
+  revisionId: string
+}>
+export type KnowledgeKind = 'fact' | 'habit'
+export type KnowledgeObject = Readonly<{ source: KnowledgeKind; id: string }>
+export type KnowledgeRevisionIdentity = Readonly<{ id: string; revisionId: string } & (
+  | { source: 'fact' }
+  | { source: 'habit'; contentSeq: number }
+)>
+export type BusinessRevisionIdentity = RevisionIdentity | RequirementRevisionIdentity | KnowledgeRevisionIdentity
+
 export type RevisionScope = Readonly<{
   principal: string
   authorizationGeneration: number
-  revision: RevisionIdentity
+  revision: BusinessRevisionIdentity
   view: 'reader' | 'history' | 'comparison' | 'editor' | 'discussion'
-  otherRevision?: RevisionIdentity
+  otherRevision?: BusinessRevisionIdentity
   rootId?: string
 }>
 
-export function sameRevision(a: RevisionIdentity, b: RevisionIdentity) {
-  return a.source === b.source && a.bookId === b.bookId && a.itemId === b.itemId &&
-    a.revisionId === b.revisionId && a.version === b.version
+export function businessObjectKey(revision: BusinessRevisionIdentity) {
+  if (revision.source === 'draft_book_item') return [revision.source, revision.bookId, revision.itemId] as const
+  return [revision.source, revision.source === 'requirement_body' ? revision.requirementId : revision.id] as const
+}
+
+export function sameBusinessObject(a: BusinessRevisionIdentity, b: BusinessRevisionIdentity) {
+  if (a.source === 'draft_book_item') return b.source === a.source && a.bookId === b.bookId && a.itemId === b.itemId
+  if (a.source === 'requirement_body') return b.source === a.source && a.requirementId === b.requirementId
+  return b.source === a.source && a.id === b.id
+}
+
+export function sameRevision(a: BusinessRevisionIdentity, b: BusinessRevisionIdentity) {
+  return sameBusinessObject(a, b) && a.revisionId === b.revisionId &&
+    (a.source !== 'draft_book_item' || b.source === 'draft_book_item' && a.version === b.version) &&
+    (a.source !== 'habit' || b.source === 'habit' && a.contentSeq === b.contentSeq)
 }
 
 export function revisionScopeKey(scope: RevisionScope) {
-  const identity = ({ source, bookId, itemId, revisionId, version }: RevisionIdentity) =>
-    [source, bookId, itemId, revisionId, version]
+  const identity = (rev: BusinessRevisionIdentity) =>
+    [...businessObjectKey(rev), rev.revisionId, rev.source === 'draft_book_item' ? rev.version : rev.source === 'habit' ? rev.contentSeq : null]
   return JSON.stringify([
     scope.principal, scope.authorizationGeneration, identity(scope.revision), scope.view,
     scope.otherRevision ? identity(scope.otherRevision) : null, scope.rootId ?? null,
@@ -57,7 +82,7 @@ export function readChainProblem(error: unknown): ReadChainProblem {
   if (!(error instanceof ApiError)) return 'read-failed'
   if ([401, 403, 404].includes(error.status)) return 'access-lost'
   if (error.status === 409 && error.code === 'search_changed') return 'search-changed'
-  if (error.status === 409 && error.code === 'content_read_changed') return 'head-changed'
+  if (error.status === 409 && (error.code === 'content_read_changed' || error.code === 'knowledge_read_changed')) return 'head-changed'
   if (error.status === 400) return 'invalid-chain'
   return 'read-failed'
 }
@@ -68,7 +93,7 @@ export function writeProblem(error: unknown): WriteProblem {
   // An aborted transport cannot tell us whether a dispatched write committed.
   if (!(error instanceof ApiError) || !error.status || error.status >= 500 || error.code === 'invalid_json') return 'unknown'
   if ([401, 403, 404].includes(error.status)) return 'not-authorized'
-  if (error.status === 409 && error.code === 'stale_review_document') return 'conflict'
+  if (error.status === 409 && (error.code === 'stale_review_document' || error.code === 'stale_requirement_body')) return 'conflict'
   if (error.status === 422) return 'invalid'
   return 'rejected'
 }
@@ -149,10 +174,10 @@ export type SegmentOutcome = Readonly<{ blockId: string } & (
 )>
 
 /** Caller supplies the complete, explicitly confirmed selection, not a live DOM range. */
-export async function submitConfirmedSegments(
-  revision: RevisionIdentity,
+export async function submitConfirmedSegments<R extends BusinessRevisionIdentity>(
+  revision: R,
   segments: readonly BlockQuoteSegment[],
-  submit: (revision: RevisionIdentity, anchor: Extract<DiscussionAnchor, { kind: 'selection' }>) => Promise<DiscussionReceipt>,
+  submit: (revision: R, anchor: Extract<DiscussionAnchor, { kind: 'selection' }>) => Promise<DiscussionReceipt>,
   mayContinue: () => boolean,
 ): Promise<SegmentOutcome[] | null> {
   const targets = revisionQuoteTargets(revision.revisionId, segments)

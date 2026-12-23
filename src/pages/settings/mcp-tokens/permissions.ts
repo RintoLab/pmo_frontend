@@ -1,7 +1,7 @@
-// Independent allowlist for r8.5. Validate the server's cells before displaying
+// Independent allowlist for r8.7. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
-export const mappingVersion = 'r8.5'
-export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'habit', 'case', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const mappingVersion = 'r8.7'
+export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'fact_annotation', 'habit', 'habit_annotation', 'business_search', 'case', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -25,20 +25,28 @@ export const approved = [
   { resource: 'requirement', operation: 'read', capability_keys: ['tool:requirement_list', 'resource_template:rinto://requirement/{id}'] },
   { resource: 'requirement', operation: 'write', capability_keys: ['tool:requirement_create', 'tool:requirement_update'] },
   { resource: 'requirement', operation: 'special', capability_keys: ['tool:requirement_transition', 'tool:requirement_set_estimate', 'tool:requirement-schedule', 'tool:bind_requirement_issue'] },
+  { resource: 'requirement_history', operation: 'read', capability_keys: ['tool:requirement-list_revisions', 'tool:requirement-get_revision'] },
+  { resource: 'requirement_annotation', operation: 'read', capability_keys: ['tool:requirement-list_annotations'] },
+  { resource: 'requirement_annotation', operation: 'write', capability_keys: ['tool:requirement-create_annotation', 'tool:requirement-reply_annotation'] },
   { resource: 'draft_book', operation: 'read', capability_keys: ['tool:draft_book-list', 'resource_template:rinto://draft_book/{id}', 'tool:draft_book-show_document'] },
   { resource: 'draft_book', operation: 'write', capability_keys: ['tool:draft_book-create', 'tool:draft_book-update', 'tool:draft_book-document_create', 'tool:draft_book-document_update', 'tool:draft_book-prototype_create', 'tool:draft_book-prototype_append_files'] },
   { resource: 'draft_book', operation: 'special', capability_keys: ['tool:draft_book-archive', 'tool:draft_book-restore'] },
   { resource: 'draft_book_history', operation: 'read', capability_keys: ['tool:draft_book-list_revisions', 'tool:draft_book-get_revision'] },
   { resource: 'draft_book_annotation', operation: 'read', capability_keys: ['tool:draft_book-list_annotations'] },
   { resource: 'draft_book_annotation', operation: 'write', capability_keys: ['tool:draft_book-create_annotation', 'tool:draft_book-reply_annotation'] },
-  { resource: 'fact', operation: 'read', capability_keys: ['tool:fact-list', 'tool:fact-show', 'tool:fact-list_candidates', 'resource_template:rinto://fact/{id}'] },
+  { resource: 'fact', operation: 'read', capability_keys: ['tool:fact-list', 'tool:fact-show', 'resource_template:rinto://fact/{id}'] },
   { resource: 'fact', operation: 'write', capability_keys: ['tool:fact-register', 'tool:fact-propose_correction'] },
   { resource: 'fact', operation: 'bind', capability_keys: ['tool:fact-bind_label', 'tool:fact-unbind_label'] },
   { resource: 'fact', operation: 'special', capability_keys: ['tool:fact-confirm', 'tool:fact-reject'] },
-  { resource: 'habit', operation: 'read', capability_keys: ['tool:habit-list', 'tool:habit-show', 'tool:habit-list_candidates', 'resource_template:rinto://habit/{id}'] },
+  { resource: 'fact_annotation', operation: 'read', capability_keys: ['tool:fact-list_annotations'] },
+  { resource: 'fact_annotation', operation: 'write', capability_keys: ['tool:fact-create_annotation', 'tool:fact-reply_annotation'] },
+  { resource: 'habit', operation: 'read', capability_keys: ['tool:habit-list', 'tool:habit-show', 'resource_template:rinto://habit/{id}'] },
   { resource: 'habit', operation: 'write', capability_keys: ['tool:habit-register', 'tool:habit-propose_correction'] },
   { resource: 'habit', operation: 'bind', capability_keys: ['tool:habit-bind_label', 'tool:habit-unbind_label'] },
   { resource: 'habit', operation: 'special', capability_keys: ['tool:habit-confirm', 'tool:habit-reject'] },
+  { resource: 'habit_annotation', operation: 'read', capability_keys: ['tool:habit-list_annotations'] },
+  { resource: 'habit_annotation', operation: 'write', capability_keys: ['tool:habit-create_annotation', 'tool:habit-reply_annotation'] },
+  { resource: 'business_search', operation: 'read', capability_keys: ['tool:business-search'] },
   { resource: 'case', operation: 'read', capability_keys: ['tool:case-list', 'tool:case-search', 'tool:case-show', 'tool:case-list_revisions', 'tool:case-get_revision', 'resource_template:rinto://case/{id}'] },
   { resource: 'case', operation: 'write', capability_keys: ['tool:case-register', 'tool:case-update', 'tool:case-link_fact', 'tool:case-unlink_fact', 'tool:case-link_habit', 'tool:case-unlink_habit'] },
   { resource: 'case', operation: 'bind', capability_keys: ['tool:case-bind_label', 'tool:case-unbind_label'] },
@@ -57,7 +65,7 @@ export const approved = [
 ] as const satisfies readonly Cell[]
 
 export type Action = typeof approved[number]['capability_keys'][number]
-export const retired = ['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve'] as const
+export const retired = ['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve', 'tool:fact-list_candidates', 'tool:habit-list_candidates'] as const
 export const knownKeys = new Set<string>(approved.flatMap(c => [...c.capability_keys]))
 
 const protocolNames: Partial<Record<Action, string>> = {

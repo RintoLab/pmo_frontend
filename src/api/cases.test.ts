@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { deleteCase, getCase, getCaseEdit, getCaseRevision, listCases, markCase, registerCase, setCaseLink, updateCase } from './cases'
-import { getKnowledge, matchesSelection, type RevisionSnapshot, type SelectedRevision } from './knowledge'
 import { acceptsDeleteSuffix, loadCompleteImpact, validCaseBody, validCaseTitle } from '@/pages/cases/caseCommands'
 import { safeCaseReturn } from '@/pages/cases/casePresentation'
 import { scopedBlockOperations } from '@/lib/documentReview'
@@ -109,35 +108,40 @@ it('checks impact group, case, revision token, cursor progress, distinct members
   expect(acceptsDeleteSuffix({ ...summary, pending_delete: true }, '')).toBe(true)
 })
 
-const selected: SelectedRevision = { revision_id: rev, current_revision_id: uuid(1), pending_revision_id: rev,
-  base_revision_id: uuid(1), archived_at: null, classification: 'current_pending', reviewable: true }
-
-it('requires explicit version identity even if the envelope otherwise has a valid parent and case text', async () => {
-  const knowledge = { tab: 'fact', labels: [], changes: [], detail: {
-    id, current_revision_id: null, archived_at: null, current: null, pending: [], history: [],
-  } }
-  const fetch = fake(() => json({ ...knowledge, selected_revision: selected, cases: [caseDetail] }),
-    () => json({ ...knowledge, selected_revision: selected }), () => json({ ...knowledge }),
-    () => json({ ...knowledge, selected_revision: null, cases: [] }))
-  expect((await getKnowledge('fact', id, undefined, { revisionId: rev })).cases).toHaveLength(1)
-  await expect(getKnowledge('fact', id, undefined, { revisionId: uuid(2) })).rejects.toMatchObject({ code: 'invalid_response' })
-  await expect(getKnowledge('fact', id, undefined, { revisionId: rev })).rejects.toMatchObject({ code: 'invalid_response' })
-  await expect(getKnowledge('fact', id, undefined, { revisionId: null })).rejects.toMatchObject({ code: 'invalid_response' })
-  expect(fetch.mock.calls[0][0]).toContain(`revision_id=${rev}`)
+it('decodes dedicated and legacy mixed reverse-lookup rows and rejects physical field leaks or mixed shapes', async () => {
+  const dedicatedFact = {
+    id: uuid(30), type: 'fact', revision_id: uuid(31), status: 'confirmed',
+    content_source: 'dedicated', title: '', markdown: 'Dedicated **body**🙂',
+  }
+  const legacyFact = {
+    id: uuid(32), type: 'fact', revision_id: uuid(33), status: 'pending',
+    content_source: 'legacy', subject: null, applies_to: null, statement: 'Legacy body', evidence: 'Ev',
+  }
+  const dedicatedHabit = {
+    id: uuid(34), type: 'habit', revision_id: uuid(35), status: 'confirmed', content_seq: 2,
+    content_source: 'dedicated', title: 'Habit title', markdown: 'Habit body',
+  }
+  const fetch = fake(
+    () => json({ ...caseDetail, facts: [dedicatedFact, legacyFact], habits: [dedicatedHabit] }),
+    () => json({ ...caseDetail, facts: [{ ...dedicatedFact, document_id: uuid(99) }] }),
+    () => json({ ...caseDetail, facts: [{ ...dedicatedFact, content_document_id: uuid(99) }] }),
+    () => json({ ...caseDetail, facts: [{ ...dedicatedFact, document_revision_id: uuid(99) }] }),
+    () => json({ ...caseDetail, facts: [{ ...dedicatedFact, statement: 'mixed' }] }),
+    () => json({ ...caseDetail, facts: [{ ...legacyFact, markdown: 'mixed' }] }),
+    () => json({ ...caseDetail, facts: [dedicatedFact, dedicatedFact] }),
+    () => json({ ...caseDetail, facts: [{ ...dedicatedFact, content_source: 'unknown' }] }),
+    () => json({ ...caseDetail, habits: [{ ...dedicatedHabit, content_seq: 0 }] }),
+    () => json({ ...caseDetail, document_id: uuid(99) }),
+  )
+  const actual = await getCase(id)
+  expect(actual.facts).toEqual([dedicatedFact, legacyFact])
+  expect(actual.habits).toEqual([dedicatedHabit])
+  for (let i = 0; i < 9; i++) await expect(getCase(id)).rejects.toMatchObject({ code: 'invalid_response' })
+  expect(fetch).toHaveBeenCalledTimes(10)
 })
 
-it('a matching UUID does not override changed classification, pointers, archived state, or comparison base', () => {
-  const snapshot: RevisionSnapshot = { ...selected, proposed_at: '', proposed_by: null, reviewed_at: null, reviewed_by: null,
-    evidence: null, subject: '', applies_to: null, statement: '', snapshot_backfilled: false, proposed_via: { channel: 'web' } }
-  const base = { ...snapshot, revision_id: uuid(1) }
-  expect(matchesSelection(selected, snapshot, true, base)).toBe(true)
-  expect(matchesSelection(selected, snapshot, true, null)).toBe(false)
-  expect(matchesSelection(selected, snapshot, true, { ...base, revision_id: uuid(7) })).toBe(false)
-  for (const field of [{ classification: 'rejected' as const }, { pending_revision_id: uuid(7) },
-    { current_revision_id: uuid(3) }, { archived_at: '2026-12-20' }, { reviewable: false }]) {
-    expect(matchesSelection(selected, { ...snapshot, ...field }, false, null)).toBe(false)
-  }
-  expect(safeCaseReturn({ caseReturn: `/facts?fact=${id}&review=${rev}` }, '/cases')).toContain('/facts?')
+it('validates safe in-app return paths for case navigation', () => {
+  expect(safeCaseReturn({ caseReturn: `/facts?fact=${id}&revision=${rev}` }, '/cases')).toContain('/facts?')
   expect(safeCaseReturn({ caseReturn: '//external.invalid' }, '/cases')).toBe('/cases')
   expect(safeCaseReturn({ caseReturn: '/cases/../docs' }, '/cases')).toBe('/cases')
 })

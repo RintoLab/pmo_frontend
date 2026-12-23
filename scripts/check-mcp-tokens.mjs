@@ -22,7 +22,7 @@ const path = '/api/v1/mcp-tokens'
 const actor = kind => ({ id: randomUUID(), name: 'Twin', kind })
 const agent = actor('agent'), owner = actor('human')
 const directory = {
-  actors: [owner, agent], cells: approved, catalog_version: 'v1', mapping_version: 'r8.5',
+  actors: [owner, agent], cells: approved, catalog_version: 'v1', mapping_version: 'r8.7',
   completion_enabled: true, tools: [], prompts: [], resources: [], resource_templates: [],
 }
 for (const { capability_keys } of approved) {
@@ -212,7 +212,7 @@ try {
   if (backend) {
     const catalog = await web('GET','/catalog')
     assert.equal((await web('GET','')).tokens.length, 0)
-    assert.ok(catalog.completion_enabled && catalog.mapping_version === 'r8.5')
+    assert.ok(catalog.completion_enabled && catalog.mapping_version === 'r8.7')
     const active = catalog.actors.find(a => a.kind === 'agent')
     assert.ok(active, 'Seed an eligible synthetic agent')
     // Exact legacy subsets are fixture inputs, not options on the new UI.
@@ -414,7 +414,7 @@ try {
     // Wait for its actual focus target even when screenshots are disabled.
     const read = toggle('文档 · 读')
     await read.and(dialog.locator(':focus')).waitFor({ state:'visible' })
-    assert.equal(await dialog.getByRole('switch').count(),41)
+    assert.equal(await dialog.getByRole('switch').count(),49)
     await shot('edit')
     await read.press('Space')
     await read.press('Enter')
@@ -669,8 +669,8 @@ try {
     const mergedTemplates = directory.resource_templates
     for (const [staleVersion, excluded] of [
       ['r8.2', []],
-      ['r8.4', ['case']], // Draft Book main alone
-      ['r8.4', ['draft_book_history', 'draft_book_annotation']], // Case branch alone
+      ['r8.5', ['requirement_history', 'requirement_annotation', 'fact_annotation', 'habit_annotation', 'business_search']],
+      ['r8.6', ['case']],
       ['unsupported', []],
     ]) {
       rows = initial()
@@ -685,7 +685,7 @@ try {
       assert.equal(await row(rows[0].id).locator('[data-edit-token]').count(), 0)
       const revoke = row(rows[0].id).getByRole('button', { name: /^撤销/ })
       assert.ok(await revoke.isEnabled())
-      if (staleVersion === 'r8.4') {
+      if (staleVersion === 'r8.6') {
         await revoke.click()
         await click('撤销')
         await dialog.waitFor({ state: 'hidden' })
@@ -693,7 +693,7 @@ try {
       }
       await absent()
     }
-    directory.mapping_version = 'r8.5'
+    directory.mapping_version = 'r8.7'
     directory.cells = savedCells
     directory.tools = savedTools
     directory.resource_templates = mergedTemplates

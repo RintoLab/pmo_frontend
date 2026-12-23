@@ -17,8 +17,8 @@ function plainHeadingText(markdown: string): string {
     .trim()
 }
 
-export function documentTocHeadings(
-  blocks: readonly DocBlock[],
+export function documentTocHeadings<T extends Pick<DocBlock, 'id' | 'content' | 'kind' | 'heading_level'>>(
+  blocks: readonly T[],
 ): DocumentTocHeading[] {
   return blocks.flatMap((block) => {
     const segments = block.kind

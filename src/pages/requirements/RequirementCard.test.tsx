@@ -9,6 +9,9 @@ vi.mock('react', async (original) => ({
   useState: (initial: unknown) => [initial, vi.fn()],
   useRef: () => ({ current: null }),
   useEffect: vi.fn(),
+  useLayoutEffect: vi.fn(),
+  useCallback: (fn: unknown) => fn,
+  useContext: () => null,
 }))
 vi.mock('@/components/ui/flashContext', () => ({ useFlash: () => ({ success, error }) }))
 vi.mock('@/hooks/RequirementCardsContext', () => ({

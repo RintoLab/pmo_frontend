@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { approved, cellId, complete, knownKeys, operations, project, protocolName, retired, sameKeys, selection } from './permissions'
 
-describe('r8.5 permission sets', () => {
+describe('r8.7 permission sets', () => {
+  it('keeps requirement body history and discussion grants independent of existing keys', () => {
+    const original = ['tool:requirement_update', 'resource_template:rinto://requirement/{id}']
+    expect(selection(original, approved, new Set())).toEqual(original)
+    expect(selection(original, approved, new Set(['requirement_annotation:write']))).toEqual([
+      ...original, 'tool:requirement-create_annotation', 'tool:requirement-reply_annotation',
+    ])
+    expect(selection(original, approved, new Set(['requirement_history:read']))).toEqual([
+      ...original, 'tool:requirement-list_revisions', 'tool:requirement-get_revision',
+    ])
+  })
   it('keeps draft book history, discussion read, and discussion write in distinct cells', () => {
     expect(approved.filter(c => c.resource === 'draft_book_history' || c.resource === 'draft_book_annotation')).toEqual([
       { resource: 'draft_book_history', operation: 'read', capability_keys: ['tool:draft_book-list_revisions', 'tool:draft_book-get_revision'] },
@@ -14,16 +24,16 @@ describe('r8.5 permission sets', () => {
     expect(selection(['tool:draft_book-list_revisions'], approved, new Set(['draft_book_annotation:write']))).toEqual([
       'tool:draft_book-list_revisions', 'tool:draft_book-create_annotation', 'tool:draft_book-reply_annotation',
     ])
-    expect(knownKeys.has('tool:business-search')).toBe(false)
+    expect(complete(ordinary, approved)).not.toContain('tool:business-search')
   })
 
   it('covers the approved directory once', () => {
-    expect(knownKeys.size).toBe(100)
-    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(100)
-    expect(approved).toHaveLength(42)
-    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([17, 11, 6, 8])
-    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([46, 27, 11, 16])
-    expect(retired).toEqual(['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve'])
+    expect(knownKeys.size).toBe(110)
+    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(110)
+    expect(approved).toHaveLength(50)
+    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([22, 14, 6, 8])
+    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([50, 33, 11, 16])
+    expect(retired).toEqual(['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve', 'tool:fact-list_candidates', 'tool:habit-list_candidates'])
     expect(knownKeys.has('tool:link-convert')).toBe(true)
     expect(knownKeys.has('tool:reference-resolve')).toBe(false)
     expect(approved.find(c => c.resource === 'reference')).toEqual({
@@ -68,7 +78,7 @@ describe('r8.5 permission sets', () => {
         expect(complete(result, approved)).toEqual(result)
       }
     }
-    expect([total, partial]).toEqual([882, 800])
+    expect([total, partial]).toEqual([890, 792])
   })
 
   it('selects Case marks independently without deriving a permanent delete grant', () => {
@@ -96,6 +106,15 @@ describe('r8.5 permission sets', () => {
     expect(selection(held, approved, new Set(['draft_book_history:read']))).toEqual([
       ...held, 'tool:draft_book-list_revisions', 'tool:draft_book-get_revision',
     ])
+  })
+
+  it('separates typed discussion and unified search from other grant cells', () => {
+    expect(selection(['tool:fact-show'], approved, new Set(['habit_annotation:write', 'business_search:read']))).toEqual([
+      'tool:fact-show', 'tool:habit-create_annotation', 'tool:habit-reply_annotation', 'tool:business-search',
+    ])
+    expect(complete(['tool:business-search'], approved)).toEqual(['tool:business-search'])
+    expect(knownKeys.has('tool:fact-list_candidates')).toBe(false)
+    expect(knownKeys.has('tool:habit-list_candidates')).toBe(false)
   })
 
   it('derives creation warnings from final membership, not visible changes', () => {

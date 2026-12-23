@@ -43,7 +43,7 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     const locate = first.getByRole('button', { name: /查看差异|View differences/ }).first()
     await locate.click()
     await focused(read)
-    assert.equal(await switches.count(), 41)
+    assert.equal(await switches.count(), 49)
     // The four additional r8.3 grants are independent and not preselected on an old token.
     for (const index of [4, 5, 6, 7]) assert.equal(await switches.nth(index).getAttribute('aria-checked'), 'false')
     for (const name of zh ? ['书稿历史版本 · 读', '书稿确版讨论 · 读', '书稿确版讨论 · 写']
@@ -55,10 +55,10 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     await focused(search)
     await press('Tab')
     await focused(read)
-    assert.equal(await dialog.locator('.grant-cell').count(), 72)
+    assert.equal(await dialog.locator('.grant-cell').count(), 92)
     assert.equal(await read.getAttribute('aria-checked'), 'true')
     assert.match(await read.evaluate(el => document.getElementById(el.getAttribute('aria-describedby')).textContent), /部分|subset/)
-    for (let i = 0; i < 41; i++) {
+    for (let i = 0; i < 49; i++) {
       const cell = switches.nth(i)
       const original = await cell.getAttribute('aria-checked')
       const before = await dialog.locator('.grant-row').evaluateAll(rows => rows.map(el => el.offsetHeight))
@@ -84,7 +84,7 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     await press('Escape')
     await mark.uncheck()
     assert.equal(await save.isDisabled(), true)
-    for (const [term, count] of [['Annotation',4],['Issue',3],[zh ? '提案' : 'Proposal',4],['no-matching-cell',0]]) {
+    for (const [term, count] of [['Annotation',10],['Issue',3],[zh ? '提案' : 'Proposal',4],['no-matching-cell',0]]) {
       await search.fill(term)
       assert.equal(await switches.count(), count)
     }

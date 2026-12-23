@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { archiveRequirement, createRequirement, getRequirementById, listRequirements, updateRequirement } from './requirements'
+import { archiveRequirement, createRequirement, getRequirementById, listRequirements } from './requirements'
+import { writeRequirementBody } from './requirementBody'
 
 const created = { status: 'backlog', status_sequence: 1, tracking: {
   kind: 'leaf', as_of: '2026-12-04T12:00:00Z', status_since: '2026-12-04T12:00:00Z',
@@ -25,10 +26,10 @@ describe('requirement API', () => {
   })
 
   it('sets priority manually without changing other requirement fields', async () => {
-    const data = { ...created, id: 'req/id', priority: 2 }
+    const data = { id: 'req/id', result: 'updated', priority: 2 }
     const fetchMock = vi.fn(async () => jsonResponse({ data }))
     vi.stubGlobal('fetch', fetchMock)
-    expect(await updateRequirement('req/id', { priority: 2 })).toEqual({ data })
+    expect(await writeRequirementBody('req/id', { priority: 2 })).toEqual({ result: 'updated', bodyRevisionId: null })
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/requirements/req%2Fid', expect.objectContaining({ method: 'PATCH', body: '{"priority":2}' }))
   })
 
@@ -43,11 +44,11 @@ describe('requirement API', () => {
   it('uses global requirement endpoints for list, detail, edit and archive', async () => {
     const fetchMock = vi.fn(async (_url: string, options: RequestInit) => options.method === 'DELETE'
       ? new Response(null, { status: 204 })
-      : jsonResponse({ data: options.method === 'GET' && _url.endsWith('/requirements') ? [] : created }))
+      : jsonResponse({ data: options.method === 'GET' && _url.endsWith('/requirements') ? [] : { ...created, id: 'req/id', result: 'updated', body_revision_id: 'next' } }))
     vi.stubGlobal('fetch', fetchMock)
     await listRequirements()
     await getRequirementById('req/id')
-    await updateRequirement('req/id', { description: '' })
+    await writeRequirementBody('req/id', { description: '', base_body_revision_id: 'seen' })
     await archiveRequirement('req/id')
     expect(fetchMock.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
       ['/api/v1/requirements', 'GET'],
@@ -55,7 +56,7 @@ describe('requirement API', () => {
       ['/api/v1/requirements/req%2Fid', 'PATCH'],
       ['/api/v1/requirements/req%2Fid', 'DELETE'],
     ])
-    expect(fetchMock.mock.calls[2][1].body).toBe('{"description":""}')
+    expect(fetchMock.mock.calls[2][1].body).toBe('{"description":"","base_body_revision_id":"seen"}')
   })
 
   it('surfaces field validation errors without treating them as saved drafts', async () => {
@@ -64,7 +65,7 @@ describe('requirement API', () => {
   })
 
   it('lists direct children and sends parent ownership only when creating', async () => {
-    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => jsonResponse({ data: init.method === 'POST' ? created : [] }))
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => jsonResponse({ data: init.method === 'POST' ? { ...created, id: 'new', title: '短信登录' } : [] }))
     vi.stubGlobal('fetch', fetchMock)
     await listRequirements(undefined, 'parent/id')
     const input = { title: '短信登录', description: '范围与验收', parent_id: 'parent-id' }

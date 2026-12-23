@@ -10,11 +10,12 @@ import { chromium } from 'playwright-core'
 const root = resolve('dist')
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const id = uuid(19000017), rid = uuid(2), newRid = uuid(3), created = uuid(4)
-const F = uuid(5), A = uuid(6), B = uuid(7), L = uuid(8)
+const F = uuid(5), A = uuid(6), B = uuid(7), L = uuid(8), DF = uuid(9), DA = uuid(10), AF = uuid(15), AR = uuid(16)
 const same = [{ block_id: uuid(11), content: 'Repeated\n\n' }, { block_id: uuid(12), content: 'Repeated' }]
 const date = '2026-12-20T00:00:00Z'
 const fixtureLabel = { id: L, property_id: uuid(500), name: 'Category', value: 'Test', position: 0 }
-const knowledge = { type: 'fact', id: F, revision_id: A, status: 'confirmed', subject: 'Linked fact', statement: 'Linked fact full text', applies_to: null, evidence: null }
+const legacyKnowledge = { type: 'fact', id: F, revision_id: A, status: 'confirmed', content_source: 'legacy', subject: 'Linked fact', statement: 'Linked fact full text', applies_to: null, evidence: null }
+const dedicatedKnowledge = { type: 'fact', id: DF, revision_id: DA, status: 'confirmed', content_source: 'dedicated', title: 'Dedicated linked fact', markdown: 'Dedicated fact full text' }
 const huge = '一🙂'.repeat(310_000) + '—END-OF-COMPLETE-CASE—'
 const habits = [
   { id: uuid(60), subject: '', status: 'confirmed' },
@@ -40,6 +41,15 @@ const factRevision = (r, state) => ({ id: r, state, subject: 'Linked fact', stat
 const meta = (r, state = r === B ? 'current_pending' : 'current_confirmed') => ({ revision_id: r, classification: state,
   current_revision_id: A, pending_revision_id: state === 'rejected' ? null : B, base_revision_id: r === B ? A : null,
   reviewable: state === 'current_pending', archived_at: null })
+const exactDedicated = (idValue, rev, state, bodyText, { archived = false, currentId = A, pendingId = B, baseId = rev === B ? A : null, includeCases = false } = {}) => ({
+  type: 'fact', id: idValue, content_source: 'dedicated', revision_id: rev, base_revision_id: baseId,
+  classification: state, archived_at: archived ? date : null, proposed_at: date, proposed_by: null,
+  blocks: [{ position: 0, role: 'title', block_id: uuid(80), content: 'Linked fact' }, { position: 1, role: 'body', block_id: uuid(81), content: bodyText }],
+  ...(includeCases ? {
+    current_revision_id: currentId, pending_revision_id: pendingId, reviewable: state === 'current_pending' && !archived,
+    cases: exists ? [{ ...doc, markdown: 'Full linked case text — no extra request.' }] : [],
+  } : {}),
+})
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, web)
@@ -65,20 +75,36 @@ const server = createServer(async (req, res) => {
     if (p === `/cases/${created}`) return send({ id: created, revision_id: rid, title: 'New case', pending_delete: false,
       markdown: 'Independent text🙂', labels: [], creator_id: null, inserted_at: date })
     if (p === '/knowledge-library') {
-      if (!url.searchParams.has('id')) return send({ tab: 'fact', records: [], labels: [] })
-      const rev = url.searchParams.get('revision_id') ?? A
-      assert([A, B].includes(rev))
-      return send({ tab: 'fact', detail: { id: F, subject: 'Linked fact', current_revision_id: A, archived_at: null, current: factRevision(A, 'current'),
-        pending: [factRevision(B, 'pending')], history: [], registered_via: source }, labels: [], changes: [], selected_revision: meta(rev),
-        cases: exists ? [{ ...doc, markdown: 'Full linked case text — no extra request.' }] : [] })
+      const management = url.searchParams.get('projection') === 'management'
+      const qid = url.searchParams.get('id')
+      if (!qid) {
+        if (management) return send({ tab: 'fact', projection: 'management', records: [], labels: [], next_cursor: null })
+        return send({ tab: 'fact', records: [], labels: [] })
+      }
+      if (management) {
+        return send({ tab: 'fact', projection: 'management', detail: { type: 'fact', id: qid, content_source: 'dedicated',
+          title: 'Linked fact', current_revision_id: A, pending_revision_id: B, archived_at: null, can_resubmit: false }, labels: [] })
+      }
+      return send({ tab: 'fact', detail: { type: 'fact', id: qid, revision_id: A, content_source: 'dedicated', title: 'Linked fact',
+        applies_to: null, reference: null }, labels: [], changes: [] })
+    }
+    if (p === `/facts/${AF}/revisions/${AR}`) {
+      const includeCases = url.searchParams.get('include_cases') === 'true'
+      return send({ data: exactDedicated(AF, AR, 'historical_confirmed', 'Archived fact text', { archived: true, currentId: AR, pendingId: null, baseId: null, includeCases }) })
     }
     if (p.startsWith(`/facts/${F}/revisions/`) && p.endsWith('/approval')) {
       const rev = p.split('/')[4]
-      if (factRace && rev === B) return send({ ...factRevision(B, 'rejected'), ...meta(B, 'rejected'), fact_id: F,
-        proposed_by: null, reviewed_by: null, reviewed_at: null, snapshot_backfilled: false })
+      if (factRace && rev === B) return send({ type: 'fact', id: F, revision_id: B, base_revision_id: uuid(99), can_confirm: true, can_reject: true })
       if (pendingApprovalRelease && rev === B) await pendingApprovalRelease.promise
-      return send({ ...factRevision(rev, rev === B ? 'pending' : 'current'), ...meta(rev), fact_id: F,
-        proposed_by: null, reviewed_by: null, reviewed_at: null, snapshot_backfilled: false })
+      return send({ type: 'fact', id: F, revision_id: rev, base_revision_id: rev === B ? A : null, can_confirm: rev === B, can_reject: rev === B })
+    }
+    if (p.startsWith(`/facts/${F}/revisions/`)) {
+      const rev = p.split('/')[4]
+      if (p.endsWith('/annotations')) return send({ data: [] })
+      const includeCases = url.searchParams.get('include_cases') === 'true'
+      if (rev === uuid(99)) return send({ data: exactDedicated(F, rev, 'historical_confirmed', 'Superseded base') })
+      assert([A, B].includes(rev))
+      return send({ data: exactDedicated(F, rev, rev === B ? 'current_pending' : 'current_confirmed', `Fact revision ${rev}`, { includeCases }) })
     }
     if (p === `/cases/${id}/revisions`) return send({ items: [{ id: rid, revision_id: rid, parent_id: null, creator_id: null, inserted_at: date }], next_cursor: null })
     if (p === `/cases/${id}/revisions/${rid}`) return send({ id, revision_id: rid, title: 'Original case', blocks: same })
@@ -131,7 +157,7 @@ const server = createServer(async (req, res) => {
       }
       if (url.searchParams.get('scope') === 'content') return send({ ...doc, blocks })
       if (failCaseRead) return res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"id":')
-      return send({ ...doc, creator_id: null, inserted_at: date, labels, facts: [knowledge], markdown: doc.revision_id === rid ?
+      return send({ ...doc, creator_id: null, inserted_at: date, labels, facts: [dedicatedKnowledge, legacyKnowledge], markdown: doc.revision_id === rid ?
         `[another case](rinto://case/${created})\n\n![remote](https://case.invalid/image.png)\n\n\`\`\`html\n<img src="https://case.invalid/html.png">\n\`\`\`\n\n${huge}` : blocks.map(b => b.content).join('') })
     }
     return send({ data: [] })
@@ -205,6 +231,9 @@ try {
   assert.equal(await page.getByRole('link', { name: 'another case' }).getAttribute('href'), `/cases/${created}`)
   assert.deepEqual(remote, [])
   assert(!requests.some(r => r.p === `/cases/${created}` || r.p.startsWith('/references/')))
+  await page.getByText('Dedicated linked fact', { exact: true }).click()
+  await text('Dedicated fact full text')
+  assert.equal(await page.getByRole('link', { name: 'Open knowledge revision' }).first().getAttribute('href'), `/facts?fact=${DF}&revision=${DA}`)
   await page.getByText('Linked fact', { exact: true }).click()
   await text('Linked fact full text')
   await button('Correct case').click()
@@ -326,12 +355,14 @@ try {
   await go(`/facts?fact=${F}&review=${B}`)
   await text(/knowledge reads no longer agree/i)
   assert.equal(await page.getByText('Linked cases', { exact: true }).count(), 0)
-  assert.equal(await button('Confirm this revision').count(), 0)
+  assert.equal(await page.locator('[data-action-id="fact.confirm"]').count(), 0)
   factRace = false
-  await page.getByRole('button', { name: /Reload/ }).click()
+  await page.getByRole('button', { name: /Read again|Reload/ }).click()
   await text('Linked cases')
   await page.getByText(doc.title, { exact: false }).first().click()
   await text('Full linked case text — no extra request.')
+  assert(requests.slice(beforeKnowledge).some(r => r.p === `/facts/${F}/revisions/${B}` && r.q.include_cases === 'true'))
+  assert(requests.slice(beforeKnowledge).some(r => r.p === `/facts/${F}/revisions/${A}` && !r.q.include_cases))
   assert(!requests.slice(beforeKnowledge).some(r => r.p.startsWith('/cases/')))
 
   let release
@@ -344,11 +375,16 @@ try {
   release()
   pendingApprovalRelease = undefined
   await text('Linked cases')
-  assert.equal(await button('Confirm this revision').count(), 0)
+  assert.equal(await page.locator('[data-action-id="fact.confirm"]').count(), 0)
+
+  await go(`/facts?fact=${AF}&revision=${AR}`)
+  await text('Archived fact text')
+  await text('Linked cases')
+  assert.equal(await page.locator('[data-action-id="fact.confirm"]').count(), 0)
   assert.deepEqual(faults, [])
   assert.deepEqual(remote, [])
   assert.deepEqual(pageErrors, [])
-  console.log('PASS: Case Web via Sandbox entry, single paragraph >2 MiB, Markdown isolation, edit/history, labels, mark replay, deletion impact, fixed-version races')
+  console.log('PASS: Case Web via Sandbox entry, single paragraph >2 MiB, Path D mixed rows, Markdown isolation, edit/history, labels, mark replay, deletion impact, include_cases=true races & archived read-only')
 } finally {
   await browser?.close()
   for (const listener of [ingress, entry, server]) if (listener?.listening) {

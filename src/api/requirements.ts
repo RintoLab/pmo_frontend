@@ -1,9 +1,10 @@
 import { hasLifecycleFields, invalidLifecycleResponse, readData } from './requirementLifecycleResponse'
 import { isLabels, type Label } from './labels'
 import { api } from '@/api/client'
+import { ApiError } from '@/api/errors'
 import type { DataResponse, ListResponse } from '@/types/api'
 import { DOCUMENT_KINDS, type DocumentKind } from '@/types/docs'
-import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementUpdateInput, RequirementSort } from '@/types/requirements'
+import type { Requirement, RequirementCreateInput, RequirementDetail, RequirementSort } from '@/types/requirements'
 
 // A legacy response cannot safely drive a sequence-checked command or a tracking display.
 async function detail<T extends Requirement>(response: Promise<DataResponse<T>>) {
@@ -59,12 +60,15 @@ export function listRequirements(signal?: AbortSignal, parentId?: string, sort?:
   return list(api.get<ListResponse<Requirement>>(`/requirements${query}`, signal))
 }
 
-export function createRequirement(input: RequirementCreateInput) {
-  return detail(api.post<DataResponse<RequirementDetail>>('/requirements', input))
-}
-
-export function updateRequirement(id: string, input: RequirementUpdateInput) {
-  return detail(api.patch<DataResponse<RequirementDetail>>(requirementPath(id), input))
+export async function createRequirement(input: RequirementCreateInput) {
+  const { data } = await api.post<DataResponse<unknown>>('/requirements', input)
+  if (data && typeof data === 'object') {
+    if ('result' in data && data.result === 'committed') return { result: 'committed' } as const
+    if ('id' in data && typeof data.id === 'string' && data.id && 'title' in data && typeof data.title === 'string') {
+      return { result: 'created', id: data.id, title: data.title } as const
+    }
+  }
+  throw new ApiError({ status: 201, code: 'invalid_json', message: 'Invalid requirement creation receipt' })
 }
 
 export function archiveRequirement(id: string) {

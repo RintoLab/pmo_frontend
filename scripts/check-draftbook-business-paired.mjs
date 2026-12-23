@@ -15,7 +15,7 @@ import { sandboxRpc } from './sandbox-mcp.mjs'
 const { DRAFT_BOOK_QA_ORIGIN: backend, DRAFT_BOOK_QA_ISOLATED: isolated, DRAFT_BOOK_QA_MCP_FILE: mcpFile,
   DRAFT_BOOK_QA_REVOKE_FLAG: revokeFlag, DRAFT_BOOK_QA_EXPECTED_BACKEND: backendSha, DRAFT_BOOK_QA_STORAGE_FILES: storageFiles } = process.env
 const priorBackend = backendSha === '43c1dd83ba36425dbdbcc59bea0a85be03e8e30d'
-const expectedCatalogVersion = priorBackend ? 'r8.4' : 'r8.5'
+const expectedCatalogVersion = priorBackend ? 'r8.4' : 'r8.7'
 assert.match(backend ?? '', /^http:\/\/127\.0\.0\.1:\d+$/)
 assert.equal(isolated, 'yes', 'Requires a fresh disposable test database')
 const tokens = JSON.parse(await readFile(mcpFile, 'utf8'))

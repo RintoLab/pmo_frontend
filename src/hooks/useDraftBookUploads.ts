@@ -13,7 +13,9 @@ function attachmentLabel(name: string) {
   return name.replace(/[\r\n]+/g, ' ').replace(/[[\]\\`<>&:]/g, char => `&#${char.charCodeAt(0)};`)
 }
 
-export function useDraftBookUploads(bookId: string, onDenied: (error: ApiError, signal: AbortSignal) => void = () => {}) {
+export type UploadBusinessFile = (file: File, signal: AbortSignal) => Promise<string>
+
+export function useBusinessUploads(onDenied: (error: ApiError, signal: AbortSignal) => void = () => {}) {
   const nextId = useRef(0)
   const current = useRef<Entry[]>([])
   const [entries, setEntries] = useState<Entry[]>([])
@@ -32,7 +34,7 @@ export function useDraftBookUploads(bookId: string, onDenied: (error: ApiError, 
     current.current = []
   }, [])
 
-  function add(files: readonly File[], target: DraftBookUploadTarget, locations: readonly string[] = ['']) {
+  function add(files: readonly File[], upload: UploadBusinessFile, locations: readonly string[] = ['']) {
     for (const file of files) {
       const id = ++nextId.current
       const name = file.name
@@ -43,7 +45,7 @@ export function useDraftBookUploads(bookId: string, onDenied: (error: ApiError, 
         try {
           const refs = new Map<string, string>()
           // An attachment bound to a root cannot be reused by another root.
-          for (const location of locations) refs.set(location, await uploadDraftBookFile(bookId, target, file, controller.signal))
+          for (const location of locations) refs.set(location, await upload(file, controller.signal))
           if (!controller.signal.aborted) finish({ id, name, status: 'ready', refs })
         } catch (error) {
           if (controller.signal.aborted) return
@@ -81,4 +83,10 @@ export function useDraftBookUploads(bookId: string, onDenied: (error: ApiError, 
   return { entries, blocked: entries.some(entry => entry.status !== 'ready'), add, remove, clear, submission }
 }
 
-export type DraftBookUploads = ReturnType<typeof useDraftBookUploads>
+export function useDraftBookUploads(bookId: string, onDenied?: (error: ApiError, signal: AbortSignal) => void) {
+  const uploads = useBusinessUploads(onDenied)
+  return { ...uploads, add: (files: readonly File[], target: DraftBookUploadTarget, locations?: readonly string[]) =>
+    uploads.add(files, (file, signal) => uploadDraftBookFile(bookId, target, file, signal), locations) }
+}
+
+export type DraftBookUploads = Omit<ReturnType<typeof useBusinessUploads>, 'add'>

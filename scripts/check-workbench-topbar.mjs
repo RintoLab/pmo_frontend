@@ -23,7 +23,7 @@ const requirement = {
 const requirementFailure = 'Requirement update was rejected.'
 const worksetTitle = 'Quarterly planning workspace with a very long title for a narrow screen'
 const documentTitle = 'Review notes for week four and additional follow-up material'
-const worksetDocument = { id: 'notes', title: documentTitle, markdown: 'Example notes', version: 1, updated_at: '2026-11-30T12:00:00Z' }
+const worksetDocument = { id: 'notes', workset_id: 'quarter', title: documentTitle, markdown: 'Example notes', version: 1, updated_at: '2026-11-30T12:00:00Z' }
 const workset = { id: 'quarter', title: worksetTitle, status: 'open', description: 'Example workspace', documents: [worksetDocument] }
 const prototype = { id: 'demo', workset_id: workset.id, title: 'SMS login prototype', ready: true, entry_path: 'index.html', file_count: 1, byte_size: 120 }
 const previewUrl = 'https://preview.example.test/workbench-fixture/index.html'
@@ -71,9 +71,15 @@ try {
       case '/api/v1/requirements/example':
       case '/api/v1/requirements/example/transitions': {
         const request = route.request()
-        if (request.method() === 'GET') return send({ data: requirement })
+        if (request.method() === 'GET') {
+          if (url.searchParams.get('page') !== 'content') return send({ data: requirement })
+          return send({ data: { id: requirement.id, content_source: 'legacy', next_cursor: null,
+            fragments: [requirement.title, requirement.description].map((text, position) => ({
+              position, role: position ? 'body' : 'title', start_byte: 0, end_byte: Buffer.byteLength(text), text,
+            })) } })
+        }
         requirementWrites.push({ method: request.method(), body: request.postDataJSON() })
-        return send({ error: 'fixture_update_failed', message: requirementFailure }, 503)
+        return send({ error: 'fixture_update_failed', message: requirementFailure }, request.method() === 'PATCH' ? 422 : 503)
       }
       case '/api/v1/worksets': return send({ data: [{ ...workset, document_count: 1, updated_at: worksetDocument.updated_at }] })
       case '/api/v1/worksets/quarter': return send({ data: workset })
@@ -684,21 +690,21 @@ try {
   const input = card.getByRole('textbox', { name: 'Title', exact: true })
   await input.fill('Draft title')
   await input.press('Enter')
-  await expectRequirementFlash()
+  await card.getByRole('alert').getByText(requirementFailure, { exact: true }).waitFor()
   await shot('rinto-83-1280-requirement-error')
-  await modalStatus.focus()
-  await page.keyboard.press('Tab')
-  assert.ok(await modalClear.evaluate(el => el === document.activeElement), 'Clear must be reachable without leaving the dialog')
-  await page.keyboard.press('Enter')
-  await modalClear.waitFor({ state: 'detached' })
-  assert.equal(await input.inputValue(), 'Draft title', 'Clear must preserve the failed draft')
+  assert.equal(await input.inputValue(), 'Draft title', 'A rejected body update must preserve the draft')
   await card.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Discard unsaved content?' }).getByRole('button', { name: 'Confirm', exact: true }).click()
   await card.getByText(requirement.title, { exact: true }).waitFor()
 
   await card.getByRole('button', { name: /^Priority:/ }).click()
   await page.getByRole('menuitemradio', { name: 'P1 · High', exact: true }).click()
   await expectRequirementFlash()
-  await modalClear.click()
+  await modalStatus.focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await modalClear.evaluate(el => el === document.activeElement), 'Clear must be reachable without leaving the dialog')
+  await page.keyboard.press('Enter')
+  await modalClear.waitFor({ state: 'detached' })
   await card.getByRole('button', { name: 'Change status: Backlog', exact: true }).press('Enter')
   await page.getByRole('menuitem', { name: 'In Design', exact: true }).click()
   const statusDialog = page.getByRole('dialog', { name: 'Change requirement status', exact: true })
@@ -720,7 +726,7 @@ try {
   const commandId = requirementWrites[2].body.command_id
   assert.match(commandId, /^[0-9a-f-]{36}$/)
   assert.deepEqual(requirementWrites, [
-    { method: 'PATCH', body: { title: 'Draft title' } },
+    { method: 'PATCH', body: { title: 'Draft title', expected_legacy_body: { title: requirement.title, description: requirement.description } } },
     { method: 'PATCH', body: { priority: 2 } },
     { method: 'POST', body: { command_id: commandId, expected_sequence: 1, to_status: 'in_design' } },
     { method: 'DELETE', body: null },
