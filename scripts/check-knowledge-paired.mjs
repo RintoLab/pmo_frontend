@@ -39,7 +39,10 @@ try {
     }
     return route.fulfill({ response })
   })
-  await page.goto(frontend.href)
+  // The isolated runner may compile Vite dependencies on the first navigation.
+  // Bound startup separately; do not wait for unrelated document load resources.
+  await page.goto(frontend.href, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  await page.getByRole('main').waitFor({ timeout: 25000 })
   await page.keyboard.press('Control+k')
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('combobox', { name: 'Search in' }).selectOption('business')
