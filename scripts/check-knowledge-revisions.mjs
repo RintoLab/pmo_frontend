@@ -102,7 +102,10 @@ try {
     if (endpoint === '/facts/F/revisions') return body({ type: 'fact', id: 'F', current_revision_id: current, pending_revision_id: pending,
       content_source: 'dedicated', next_cursor: null,
       revisions: [...revisions.values()].map(r => ({ revision_id: r.revision_id, base_revision_id: r.base_revision_id, classification: r.classification })) })
-    if (endpoint === '/habits/H/revisions/H1') return body(habit)
+    if (endpoint === '/habits/H/revisions/H1') {
+      const extra = q.get('include_cases') === 'true' ? { current_revision_id: 'H1', pending_revision_id: null, archived_at: null, reviewable: false } : {}
+      return body({ ...habit, ...extra })
+    }
     const exact = /^\/facts\/F\/revisions\/([^/]+)(?:\/(approval|annotations))?$/.exec(endpoint)
     if (exact) {
       if (denyRead) return error(403, 'forbidden')
@@ -124,7 +127,9 @@ try {
         }
         return body(notes.filter(n => n.revision_id === rid))
       }
-      return body(snapshot)
+      const extra = q.get('include_cases') === 'true' ? { current_revision_id: current, pending_revision_id: pending,
+        reviewable: snapshot.classification === 'current_pending' && !snapshot.archived_at } : {}
+      return body({ ...snapshot, ...extra })
     }
     return body([]) // unrelated workbench shell collections
   })

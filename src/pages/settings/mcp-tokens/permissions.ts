@@ -1,7 +1,7 @@
-// Independent allowlist for r8.6. Validate the server's cells before displaying
+// Independent allowlist for r8.7. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
-export const mappingVersion = 'r8.6'
-export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'fact_annotation', 'habit', 'habit_annotation', 'business_search', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const mappingVersion = 'r8.7'
+export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'fact_annotation', 'habit', 'habit_annotation', 'business_search', 'case', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -47,6 +47,10 @@ export const approved = [
   { resource: 'habit_annotation', operation: 'read', capability_keys: ['tool:habit-list_annotations'] },
   { resource: 'habit_annotation', operation: 'write', capability_keys: ['tool:habit-create_annotation', 'tool:habit-reply_annotation'] },
   { resource: 'business_search', operation: 'read', capability_keys: ['tool:business-search'] },
+  { resource: 'case', operation: 'read', capability_keys: ['tool:case-list', 'tool:case-search', 'tool:case-show', 'tool:case-list_revisions', 'tool:case-get_revision', 'resource_template:rinto://case/{id}'] },
+  { resource: 'case', operation: 'write', capability_keys: ['tool:case-register', 'tool:case-update', 'tool:case-link_fact', 'tool:case-unlink_fact', 'tool:case-link_habit', 'tool:case-unlink_habit'] },
+  { resource: 'case', operation: 'bind', capability_keys: ['tool:case-bind_label', 'tool:case-unbind_label'] },
+  { resource: 'case', operation: 'special', capability_keys: ['tool:case-void', 'tool:case-unvoid'] },
   { resource: 'skill', operation: 'read', capability_keys: ['tool:skill-list', 'tool:skill-show', 'resource_template:rinto://skill/{id}', 'prompt:prepare_skill'] },
   { resource: 'skill', operation: 'write', capability_keys: ['tool:skill-create'] },
   { resource: 'skill', operation: 'bind', capability_keys: ['tool:skill-bind_label', 'tool:skill-unbind_label'] },
@@ -81,6 +85,7 @@ const protocolNames: Partial<Record<Action, string>> = {
   'resource_template:rinto://proposal/{id}': 'Proposal',
   'resource_template:rinto://fact/{id}': 'Fact',
   'resource_template:rinto://habit/{id}': 'Habit',
+  'resource_template:rinto://case/{id}': 'Case',
   'resource_template:rinto://skill/{id}': 'Skill',
   'prompt:prepare_skill': 'skill-prepare',
   'prompt:planning-estimate_requirement': 'requirement-estimate',
@@ -103,9 +108,19 @@ export function cellId(cell: Pick<Cell, 'resource' | 'operation'>) {
   return cell.resource + ':' + cell.operation
 }
 
+export function isCaseSpecial(cell: Cell) {
+  return cell.resource === 'case' && cell.operation === 'special'
+}
+
 export function selection(base: readonly string[], cells: readonly Cell[], changed: ReadonlySet<string>) {
   const keys = new Set(base)
   for (const cell of cells) {
+    if (isCaseSpecial(cell)) {
+      for (const key of cell.capability_keys) {
+        if (changed.has(key) && !keys.delete(key)) keys.add(key)
+      }
+      continue
+    }
     if (!changed.has(cellId(cell))) continue
     const close = cell.capability_keys.some(k => keys.has(k))
     for (const k of cell.capability_keys) {

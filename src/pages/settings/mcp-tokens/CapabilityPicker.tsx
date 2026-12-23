@@ -3,7 +3,7 @@ import { useT } from '@/i18n/context'
 import type { McpCredential } from '@/api/mcpTokens'
 import { useCopy } from './copy'
 import { GrantLegend, GrantMatrix } from './GrantMatrix'
-import { operations, resources, type Projection } from './permissions'
+import { isCaseSpecial, operations, resources, type Projection } from './permissions'
 
 type Row = Projection['rows'][number]
 type Editor = { toggle: (id: string) => void; focus?: string; search: string; filter: (text: string) => void }
@@ -80,7 +80,9 @@ function ReviewScope({ rows }: { rows: Row[] }) {
         <h4 className="font-sans text-[13px] font-semibold">{name(row)}</h4>
         {!!row.added.length && <p><strong className="text-success">＋ {copy('新增：','Adding: ')}</strong>{row.added.map(action).join(' · ')}</p>}
         {!!row.removed.length && <p><strong className="text-destructive">− {copy('移除：','Removing: ')}</strong>{row.removed.map(action).join(' · ')}</p>}
-        {row.partial && !!row.added.length && <p>{copy('原有：','Held: ')}{row.original.map(action).join(' · ')}</p>}
+        {isCaseSpecial(row) ? row.original.some(key => row.current.includes(key)) &&
+          <p>{copy('保留：', 'Keeping: ')}{row.original.filter(key => row.current.includes(key)).map(action).join(' · ')}</p> :
+          row.partial && !!row.added.length && <p>{copy('原有：','Held: ')}{row.original.map(action).join(' · ')}</p>}
       </div>
     ))}
     {kept.length > 0 && <details open={kept.some(row => row.partial)}>
@@ -97,8 +99,9 @@ export function CapabilityPicker({ value, editor, review = false }: {
   const t = useT()
   const query = editor?.search.trim().toLowerCase()
   const target = useRef<HTMLButtonElement>(null)
+  const specialTarget = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    const button = target.current
+    const button = target.current ?? specialTarget.current
     if (!button) return
     button.focus({ preventScroll: true })
     // Scroll the row as well as the button on compact layouts where labels stack.
@@ -114,9 +117,12 @@ export function CapabilityPicker({ value, editor, review = false }: {
     const cells = value.rows.filter(row => row.resource === resource)
     if (query && ![resource, label(resource), ...cells.flatMap(c => [label(c.operation), ...c.capability_keys.map(actionName)])]
       .some(text => text.toLowerCase().includes(query))) return []
+    const special = cells.find(isCaseSpecial)
     const controls = operations.map(op => {
       const row = cells.find(c => c.operation === op)
       if (!row) return null
+      if (isCaseSpecial(row)) return row.current.length > 0 && row.current.length < row.capability_keys.length ? t('mcpTokens.matrix.partial') :
+        row.current.length ? copy('全部授予', 'All granted') : copy('未授予', 'Not granted')
       if (!editor) return row.partial ? t('mcpTokens.matrix.partial') :
         row.current.length ? copy('允许','Allowed') : copy('未授予','Not granted')
       return {
@@ -130,7 +136,17 @@ export function CapabilityPicker({ value, editor, review = false }: {
         ref: editor.focus === row.id ? target : undefined,
       }
     })
-    return [{ id: resource, name: label(resource), controls, detail: <ScopeDetails cells={cells} editing={!!editor} /> }]
+    return [{ id: resource, name: label(resource), controls, detail: <>
+      <ScopeDetails cells={editor ? cells.filter(cell => !isCaseSpecial(cell)) : cells} editing={!!editor} />
+      {editor && special && <fieldset className="space-y-1 text-sm">
+        <legend>{label(resource)} · {label(special.operation)}</legend>
+        {special.capability_keys.map((key, index) => <label className="flex min-h-11 items-center gap-2" key={key}>
+          <input className="grant-key" type="checkbox" checked={special.current.includes(key)} onChange={() => editor.toggle(key)}
+            ref={index === 0 && editor.focus === special.id ? specialTarget : undefined} />
+          {action(key)}
+        </label>)}
+      </fieldset>}
+    </> }]
   })
   return <div className="mt-3 min-w-0 space-y-3 [overflow-wrap:anywhere]">
     {editor && <>

@@ -11,6 +11,8 @@ import { RequirementWorkspace } from '@/pages/requirements/RequirementWorkspace'
 import { HabitsPage } from '@/pages/knowledge/HabitsPage'
 import { SkillsPage } from '@/pages/knowledge/SkillsPage'
 import { FactsPage } from '@/pages/knowledge/FactsPage'
+import { CasesPage } from '@/pages/cases/CasesPage'
+import { CaseDetailPage } from '@/pages/cases/CaseDetailPage'
 import { RequirementReferencePage } from '@/pages/requirements/RequirementReferencePage'
 import { RequirementsRedirect } from '@/pages/requirements/RequirementPage'
 import { McpTokensPage } from '@/pages/settings/mcp-tokens/McpTokensPage'
@@ -57,6 +59,8 @@ export default function App() {
         />
         <Route path="documents/:docId/review" element={<DocumentPage reviewMode />} />
         <Route path="facts" element={<FactsPage />} />
+        <Route path="cases" element={<CasesPage />} />
+        <Route path="cases/:caseId" element={<CaseDetailPage />} />
         <Route path="planning" element={<PlanningRoute />} />
         <Route path="calendar" element={<PlanningRoute calendar />} />
         <Route path="conversations" element={<ConversationsPage />} />

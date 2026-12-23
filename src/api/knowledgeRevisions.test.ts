@@ -145,3 +145,68 @@ it('decodes four owned hit variants without guessing a newer Knowledge version',
   expect(result.items.map(x => x.revision.source)).toEqual(sources)
   expect(result.items[3].revision).toEqual({ source: 'habit', id: 'H', revisionId: 'H1', contentSeq: 1 })
 })
+
+describe('readKnowledgeExact with includeCases', () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  const caseRow = { id: uuid(1), revision_id: uuid(2), title: 'Case title', markdown: '甲🙂'.repeat(50_000) + '终', pending_delete: false }
+  const withPointers = {
+    ...exact,
+    current_revision_id: 'A',
+    pending_revision_id: 'B',
+    archived_at: null,
+    reviewable: true,
+    blocks: [
+      { position: 0, role: 'title', block_id: 'T', content: '期限' },
+      { position: 1, role: 'body', block_id: 'L', content: '正文🙂'.repeat(60_000) + '终' },
+    ],
+  }
+
+  it('requests include_cases=true, accepts unbounded content + cases, and distinguishes omitted vs empty', async () => {
+    const fetch = stub(
+      data({ ...withPointers, cases: [caseRow] }),
+      data({ ...withPointers, cases: [] }),
+      data(withPointers),
+      data({ ...withPointers, content_source: 'legacy', blocks: undefined, subject: 'Legacy', statement: 'Body', applies_to: null, evidence: null, cases: [caseRow] }),
+    )
+    const full = await readKnowledgeExact(B, signal(), { includeCases: true })
+    expect(full.cases).toEqual([caseRow])
+    expect(full.currentRevisionId).toBe('A')
+    expect(full.pendingRevisionId).toBe('B')
+    expect(full.reviewable).toBe(true)
+    expect(full.format === 'dedicated' && full.content.markdown.endsWith('终')).toBe(true)
+    expect((await readKnowledgeExact(B, signal(), { includeCases: true })).cases).toEqual([])
+    expect((await readKnowledgeExact(B, signal(), { includeCases: true })).cases).toBeUndefined()
+    const legacy = await readKnowledgeExact(B, signal(), { includeCases: true })
+    expect(legacy.format).toBe('legacy')
+    expect(legacy.cases).toEqual([caseRow])
+    expect(fetch.mock.calls.every(([url]) => url.endsWith('/facts/F/revisions/B?include_cases=true'))).toBe(true)
+  })
+
+  it('never falls back to ?page=content when includeCases is true and retries at most once on head-changed', async () => {
+    const fetch = stub(
+      error(422, 'knowledge_result_too_large'),
+      data({ ...withPointers, blocks: undefined, fragments: [title, body], next_cursor: null }),
+      error(409, 'knowledge_read_changed'),
+      data({ ...withPointers, cases: [caseRow] }),
+    )
+    await expect(readKnowledgeExact(B, signal(), { includeCases: true })).rejects.toMatchObject({ status: 422, code: 'knowledge_result_too_large' })
+    await expect(readKnowledgeExact(B, signal(), { includeCases: true })).rejects.toMatchObject({ code: 'invalid_response' })
+    const recovered = await readKnowledgeExact(B, signal(), { includeCases: true })
+    expect(recovered.cases).toEqual([caseRow])
+    expect(fetch.mock.calls.every(([url]) => url.endsWith('/facts/F/revisions/B?include_cases=true'))).toBe(true)
+  })
+
+  it('rejects duplicate cases, leaked document_id, or inconsistent snapshot headers', async () => {
+    stub(
+      data({ ...withPointers, cases: [caseRow, caseRow] }),
+      data({ ...withPointers, cases: [{ ...caseRow, document_id: uuid(9) }] }),
+      data({ ...withPointers, reviewable: false }),
+      data({ ...withPointers, archived_at: '2026-12-23T00:00:00Z', reviewable: true }),
+      data({ ...withPointers, pending_revision_id: 'OTHER' }),
+      data({ ...withPointers, current_revision_id: undefined }),
+    )
+    for (let i = 0; i < 6; i++) {
+      await expect(readKnowledgeExact(B, signal(), { includeCases: true })).rejects.toMatchObject({ code: 'invalid_response' })
+    }
+  })
+})

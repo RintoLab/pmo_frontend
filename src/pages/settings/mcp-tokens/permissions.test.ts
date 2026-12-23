@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { approved, cellId, complete, knownKeys, operations, project, protocolName, retired, sameKeys, selection } from './permissions'
 
-describe('r8.6 permission sets', () => {
+describe('r8.7 permission sets', () => {
   it('keeps requirement body history and discussion grants independent of existing keys', () => {
     const original = ['tool:requirement_update', 'resource_template:rinto://requirement/{id}']
     expect(selection(original, approved, new Set())).toEqual(original)
@@ -28,11 +28,11 @@ describe('r8.6 permission sets', () => {
   })
 
   it('covers the approved directory once', () => {
-    expect(knownKeys.size).toBe(94)
-    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(94)
-    expect(approved).toHaveLength(46)
-    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([21, 13, 5, 7])
-    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([44, 27, 9, 14])
+    expect(knownKeys.size).toBe(110)
+    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(110)
+    expect(approved).toHaveLength(50)
+    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([22, 14, 6, 8])
+    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([50, 33, 11, 16])
     expect(retired).toEqual(['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve', 'tool:fact-list_candidates', 'tool:habit-list_candidates'])
     expect(knownKeys.has('tool:link-convert')).toBe(true)
     expect(knownKeys.has('tool:reference-resolve')).toBe(false)
@@ -53,10 +53,10 @@ describe('r8.6 permission sets', () => {
     expect(sameKeys(['a', 'b'], ['a', 'c'])).toBe(false)
   })
 
-  it('preserves all 758 subsets on reversal and only fills occupied cells', () => {
+  it('preserves all ordinary subsets on reversal and only fills occupied cells', () => {
     let total = 0
     let partial = 0
-    for (const cell of approved) {
+    for (const cell of approved.filter(c => cellId(c) !== 'case:special')) {
       const keys = cell.capability_keys
       const other = cell.resource === 'label' ? 'tool:property-list' : 'tool:label-list'
       for (let mask = 0; mask < 2 ** keys.length; mask++) {
@@ -78,7 +78,34 @@ describe('r8.6 permission sets', () => {
         expect(complete(result, approved)).toEqual(result)
       }
     }
-    expect([total, partial]).toEqual([758, 666])
+    expect([total, partial]).toEqual([890, 792])
+  })
+
+  it('selects Case marks independently without deriving a permanent delete grant', () => {
+    const mark = 'tool:case-void'
+    const clear = 'tool:case-unvoid'
+    expect(protocolName('resource_template:rinto://case/{id}')).toBe('Case')
+    expect(knownKeys.has('tool:case-delete')).toBe(false)
+    expect(selection([], approved, new Set(['case:special']))).toEqual([])
+    expect(selection([], approved, new Set([mark]))).toEqual([mark])
+    expect(selection([mark], approved, new Set([mark, clear]))).toEqual([clear])
+    expect(selection([mark, clear], approved, new Set([mark]))).toEqual([clear])
+    const row = project([mark], [clear], approved).rows.find(row => row.id === 'case:special')
+    expect(row).toMatchObject({ added: [clear], removed: [mark], current: [clear] })
+    expect(complete([mark], approved)).toEqual([mark, clear])
+    expect(complete(['tool:fact-show'], approved)).not.toContain(mark)
+  })
+
+  it('retains exact mixed-family grants without preselecting or filling either family', () => {
+    const held = ['tool:draft_book-show_document', 'tool:case-void']
+    const unedited = selection(held, approved, new Set())
+    expect(unedited).toEqual(held)
+    const shown = project(held, unedited, approved)
+    expect(shown.changed).toBe(false)
+    expect(shown.rows.flatMap(row => row.current)).toEqual(held)
+    expect(selection(held, approved, new Set(['draft_book_history:read']))).toEqual([
+      ...held, 'tool:draft_book-list_revisions', 'tool:draft_book-get_revision',
+    ])
   })
 
   it('separates typed discussion and unified search from other grant cells', () => {

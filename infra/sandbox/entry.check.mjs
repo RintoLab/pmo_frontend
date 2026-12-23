@@ -132,9 +132,11 @@ test('configuration is memory-only, same-origin and not cacheable', async t => {
 test('real assets and SPA navigations only; reject reserved or ambiguous targets', async t => {
   const { send, seen } = await fixture(t)
   const html = { accept: 'text/html' }
-  for (const path of ['/', '/documents', '/r/document/example?at=2', '/draft-books/book']) {
+  for (const path of ['/', '/documents', '/r/document/example?at=2', '/draft-books/book', '/cases', `/cases/${id}?view=history`]) {
     assert.equal((await send(path, html)).body.toString(), '<main>shell</main>')
   }
+  assert.equal((await send(`/cases/${id}`, { ...html, 'sec-fetch-mode': 'cors' })).status, 404)
+  assert.equal((await send('/cases/not-a-case', html)).status, 404)
   assert.match((await send('/assets/main.js')).headers['content-type'], /javascript/)
   assert.equal((await send('/assets/main.js', {}, 'HEAD')).body.length, 0)
   for (const path of ['/assets/main.js.map', '/assets/missing.js', '/runtime-config.js', '/.env', '/src/main.tsx',
@@ -174,6 +176,24 @@ test('bearer, method, query, body, status and failures across the API boundary',
   }
   await assert.rejects(send('/api/v1/partial'))
   assert.equal(seen.length, 7, 'no automatic replay')
+})
+
+test('only Case mark writes forward a single end-to-end idempotency key', async t => {
+  const { send, seen } = await fixture(t)
+  const path = `/api/v1/cases/${id}/pending-delete`
+  const headers = { origin: web, authorization: 'Bearer fixture', 'idempotency-key': id }
+  for (const method of ['PUT', 'DELETE']) {
+    assert.equal((await send(path, headers, method)).status, 201)
+    assert.equal(seen.at(-1).headers['idempotency-key'], id)
+  }
+  assert.equal((await send(path, { ...headers, 'idempotency-key': [id, id] }, 'PUT')).status, 403)
+  assert.equal((await send(path, { ...headers, origin: 'https://else.test' }, 'DELETE')).status, 403)
+  assert.equal(seen.length, 2)
+  for (const [target, method, extra] of [[path, 'GET', {}], [`/api/v1/cases/${id}`, 'DELETE', {}],
+    [path, 'PUT', { connection: 'idempotency-key' }]]) {
+    assert.equal((await send(target, { ...headers, ...extra }, method)).status, 201)
+    assert.equal(seen.at(-1).headers['idempotency-key'], undefined)
+  }
 })
 
 test('local unsigned preflight is constrained by origin, key, method and headers', async t => {

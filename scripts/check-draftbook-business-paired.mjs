@@ -15,6 +15,7 @@ import { sandboxRpc } from './sandbox-mcp.mjs'
 const { DRAFT_BOOK_QA_ORIGIN: backend, DRAFT_BOOK_QA_ISOLATED: isolated, DRAFT_BOOK_QA_MCP_FILE: mcpFile,
   DRAFT_BOOK_QA_REVOKE_FLAG: revokeFlag, DRAFT_BOOK_QA_EXPECTED_BACKEND: backendSha, DRAFT_BOOK_QA_STORAGE_FILES: storageFiles } = process.env
 const priorBackend = backendSha === '43c1dd83ba36425dbdbcc59bea0a85be03e8e30d'
+const expectedCatalogVersion = priorBackend ? 'r8.4' : 'r8.7'
 assert.match(backend ?? '', /^http:\/\/127\.0\.0\.1:\d+$/)
 assert.equal(isolated, 'yes', 'Requires a fresh disposable test database')
 const tokens = JSON.parse(await readFile(mcpFile, 'utf8'))
@@ -72,7 +73,7 @@ try {
   assert.ok(first.fragments.every(f => f.block_id && Buffer.byteLength(f.text) === f.end_byte - f.start_byte))
 
   const [catalog, credentials] = await Promise.all([http('/mcp-tokens/catalog'), http('/mcp-tokens')])
-  assert.equal(catalog.mapping_version, 'r8.4')
+  assert.equal(catalog.mapping_version, expectedCatalogVersion)
   assert.equal(catalog.catalog_version, credentials.catalog_version)
   assert.deepEqual(catalog.cells.filter(cell => /^draft_book_(history|annotation)$/.test(cell.resource)), [
     { resource: 'draft_book_history', operation: 'read', capability_keys: ['tool:draft_book-list_revisions', 'tool:draft_book-get_revision'] },
@@ -90,7 +91,7 @@ try {
   const denied = await rpc(tokens.directory, 'draft_book-get_revision', target)
   assert.ok(denied.error || denied.result?.isError || denied.status === 403)
   assert.ok(payload(await rpc(tokens.exact, 'draft_book-get_revision', target)).markdown.endsWith('END_OF_SYNTHETIC_BODY'))
-  console.log('Paired REST/MCP: dedicated block-local pages, same-generation r8.4 and independently granted historical details.')
+  console.log(`Paired REST/MCP: dedicated block-local pages, same-generation ${expectedCatalogVersion} and independently granted historical details.`)
 
   await frontend.listen()
   const origin = frontend.resolvedUrls.local[0]
@@ -496,7 +497,7 @@ try {
     }
   }
   assert.deepEqual(errors, [])
-  console.log('Paired Chromium: real ActorToken 401 via source, default/document search, URI/stable direct resolution, business query/hit and legacy history; real post-commit redaction on create/save/annotation, fresh read required and never replayed. Original A→B→A, history/search and r8.4 checks passed.')
+  console.log(`Paired Chromium: real ActorToken 401 via source, default/document search, URI/stable direct resolution, business query/hit and legacy history; real post-commit redaction on create/save/annotation, fresh read required and never replayed. Original A→B→A, history/search and ${expectedCatalogVersion} checks passed.`)
 } finally {
   releaseLate?.()
   releaseStorage?.()

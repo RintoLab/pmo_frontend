@@ -1,4 +1,5 @@
 import { api, apiBlob, apiRequest } from './client'
+import { caseText, type CaseText } from './cases'
 import { ApiError } from './errors'
 import { isLabels } from './labels'
 import type { FactClassification, KnowledgeChange } from './knowledge'
@@ -143,13 +144,30 @@ export type ExactKnowledge = ReturnType<typeof header> & (
   | { format: 'legacy'; subject: string; statement: string; appliesTo: string | null; evidence: string | null }
 )
 type KnowledgeBlock = { id: string; role: 'title' | 'body'; content: string }
-function header(target: KnowledgePin, r: Record<string, unknown>) {
+function decodeCases(r: Record<string, unknown>): CaseText[] | undefined {
+  if (!('cases' in r)) return undefined
+  const rows = list(r.cases).map(caseText)
+  if (new Set(rows.map(row => row.id)).size !== rows.length) return invalid()
+  return rows
+}
+function header(target: KnowledgePin, r: Record<string, unknown>, includeCases = false) {
   match(r, target)
   const revision = identity(target, r)
   if (revision.revisionId !== target.revisionId) return invalid()
-  return { revision, base: maybeId(r.base_revision_id), classification: classification(r.classification),
-    archived: optionalText(r.archived_at) !== null, creatorId: optionalText(r.creator_id ?? r.proposed_by),
-    insertedAt: optionalText(r.inserted_at ?? r.proposed_at) }
+  const cls = classification(r.classification)
+  const archived = optionalText(r.archived_at) !== null
+  const base = { revision, base: maybeId(r.base_revision_id), classification: cls, archived,
+    creatorId: optionalText(r.creator_id ?? r.proposed_by), insertedAt: optionalText(r.inserted_at ?? r.proposed_at),
+    currentRevisionId: undefined as string | null | undefined, pendingRevisionId: undefined as string | null | undefined,
+    reviewable: undefined as boolean | undefined, cases: undefined as CaseText[] | undefined }
+  if (!includeCases) return base
+  const currentRevisionId = maybeId(r.current_revision_id)
+  const pendingRevisionId = maybeId(r.pending_revision_id)
+  const reviewable = flag(r.reviewable)
+  if (reviewable !== (cls === 'current_pending') ||
+      (reviewable && (archived || revision.revisionId !== pendingRevisionId)) ||
+      (cls === 'current_confirmed' && revision.revisionId !== currentRevisionId)) return invalid()
+  return { ...base, currentRevisionId, pendingRevisionId, reviewable, cases: decodeCases(r) }
 }
 function assembled(h: ReturnType<typeof header>, blocks: KnowledgeBlock[]): ExactKnowledge {
   if (blocks[0]?.role !== 'title' || blocks.slice(1).some(b => b.role !== 'body') ||
@@ -192,11 +210,13 @@ async function readKnowledgeFragments(target: KnowledgePin, signal: AbortSignal)
   return assembled(first, blocks)
 }
 
-export async function readKnowledgeExact(target: KnowledgePin, signal: AbortSignal): Promise<ExactKnowledge> {
+export async function readKnowledgeExact(target: KnowledgePin, signal: AbortSignal, options?: { includeCases?: boolean }): Promise<ExactKnowledge> {
+  const includeCases = options?.includeCases === true
+  const path = includeCases ? `${exactPath(target)}?include_cases=true` : exactPath(target)
   for (let attempt = 0; ; attempt++) {
     try {
-      const r = record((await read(exactPath(target), signal)).data)
-      const h = header(target, r)
+      const r = record((await read(path, signal)).data)
+      const h = header(target, r, includeCases)
       if (r.content_source === 'legacy') return { ...h, format: 'legacy', subject: text(r.subject), statement: text(r.statement),
         appliesTo: optionalText(r.applies_to), evidence: optionalText(r.evidence) }
       if (r.content_source !== 'dedicated') return invalid()
@@ -205,10 +225,12 @@ export async function readKnowledgeExact(target: KnowledgePin, signal: AbortSign
         if (b.position !== i) return invalid()
         return { id: id(b.block_id), role: role(b.role), content: text(b.content) }
       }))
+      // Never fall back to ?page=content when include_cases=true: fragments omit cases.
+      if (includeCases) return invalid()
       return await readKnowledgeFragments(target, signal)
     } catch (error) {
       if (signal.aborted) throw error
-      if (error instanceof ApiError && error.status === 422 && (error.code === 'content_result_too_large' || error.code === 'knowledge_result_too_large')) {
+      if (!includeCases && error instanceof ApiError && error.status === 422 && (error.code === 'content_result_too_large' || error.code === 'knowledge_result_too_large')) {
         try { return await readKnowledgeFragments(target, signal) }
         catch (next) { if (attempt !== 0 || signal.aborted || readChainProblem(next) !== 'head-changed') throw next }
       } else if (attempt !== 0 || readChainProblem(error) !== 'head-changed') throw error

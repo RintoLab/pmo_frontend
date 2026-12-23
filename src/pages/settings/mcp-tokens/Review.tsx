@@ -24,7 +24,7 @@ export function Risk({ items, mode }: {
     </div>}
     {['tool:document-create', 'tool:document-update_content', 'tool:document-create_annotation','tool:document-reply_annotation'].some(k => keys.has(k)) &&
       <p>{copy('正文或批注引用提案可能自动固定差异，无需显式固定权限。','Referencing proposals in content or annotations can pin diffs automatically without the pin tool.')}</p>}
-    <p>{copy('按整格授权。保存为完整或空后，不能在这里拼回原部分权限。','Grants apply to the entire cell. After filling or clearing it, you cannot recreate its old subset here.')}</p>
+    <p>{copy('除案例待删的两项独立权限外，按整格授权。保存为完整或空后，不能在这里拼回原部分权限。','Except for the two independent Case mark permissions, grants apply to the entire cell. After filling or clearing such a cell, you cannot recreate its old subset here.')}</p>
   </div>
 }
 

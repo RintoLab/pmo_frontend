@@ -19,9 +19,11 @@ import { useT } from '@/i18n/context'
 import { readChainProblem, sameRevision, type KnowledgeObject, type KnowledgeRevisionIdentity } from '@/lib/businessRevision'
 import { Disclosure, KnowledgeError, KnowledgeLoading, RecordBody, RecordChanges, RecordLabels, RecordSection, RecordText, TimeStamp } from './KnowledgeUI'
 import { KnowledgeProposalPane } from './KnowledgeProposalPane'
+import { LinkedCases } from './LinkedCases'
 import { ResourceExploration } from './ResourceExploration'
 import { SnapshotVersion } from './RevisionReader'
 import { statusKeys } from './revisionStatus'
+import { useCaseCopy } from '@/pages/cases/casePresentation'
 
 function version(revision: KnowledgeRevisionIdentity) {
   return <SnapshotVersion revision={{ revision_id: revision.revisionId, content_seq: revision.source === 'habit' ? revision.contentSeq : undefined }} />
@@ -126,8 +128,11 @@ function ManagementPage({ target, approvalUrl, proposeUrl, listUrl, onLost }: { 
     {query.status === 'error' && <KnowledgeError error={query.error} retry={query.reload} />}
     {query.status === 'success' && <>
       <h2>{query.data.title || target.id}</h2>
+      {query.data.archived && <p>{t('knowledge.archived')} · {t('knowledge.reader.readOnly')}</p>}
       {query.data.contentSeq !== undefined && <p>v{query.data.contentSeq}</p>}
-      {query.data.current === null && <p>{t('knowledge.c.noCurrent')}</p>}
+      {query.data.current !== null ? <p><Link to={knowledgeRevisionPath({ ...target, revisionId: query.data.current })}>
+        {t('knowledge.reader.current')} · {query.data.current}{query.data.archived ? ` · ${t('knowledge.reader.readOnly')}` : ''}
+      </Link></p> : <p>{t('knowledge.c.noCurrent')}</p>}
       {query.data.pending !== null ? <p><Link to={approvalUrl(query.data.pending)}>{t('knowledge.c.approval')} · {query.data.pending}</Link></p>
         : <p>{t('knowledge.reader.noPending')}</p>}
       {!query.data.archived && query.data.format === 'dedicated' && (query.data.current !== null || query.data.canResubmit) && <Link to={proposeUrl}>{t('knowledge.c.propose')}</Link>}
@@ -144,11 +149,11 @@ function LegacyBody({ value, evidence }: { value: Extract<ExactKnowledge, { form
 }
 
 async function readPage(target: KnowledgeObject, pin: string | null, signal: AbortSignal) {
-  if (pin !== null) return { exact: await readKnowledgeExact({ ...target, revisionId: pin }, signal), effective: null }
+  if (pin !== null) return { exact: await readKnowledgeExact({ ...target, revisionId: pin }, signal, { includeCases: true }), effective: null }
   // Resolve the effective pointer and then read exactly that version. No management fallback.
   for (let attempt = 0; attempt < 2; attempt++) {
     const effective = await readKnowledgeEffective(target, signal)
-    const exact = await readKnowledgeExact(effective.detail.revision, signal)
+    const exact = await readKnowledgeExact(effective.detail.revision, signal, { includeCases: true })
     if (sameRevision(exact.revision, effective.detail.revision) && exact.classification === 'current_confirmed' && !exact.archived) return { exact, effective }
   }
   throw new ApiError({ status: 409, code: 'knowledge_read_changed', message: 'The effective version changed' })
@@ -157,6 +162,7 @@ async function readPage(target: KnowledgeObject, pin: string | null, signal: Abo
 function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty, onLost }: { target: KnowledgeObject; pin: string | null;
   approval: boolean; evidence: boolean; root?: string; approvalUrl: (rid: string) => string; onDirty: (dirty: boolean) => void; onLost: Lost }) {
   const t = useT()
+  const copy = useCaseCopy()
   const active = useRef(false)
   const running = useRef(false)
   const [action, setAction] = useState<'confirm' | 'reject' | null>(null)
@@ -186,10 +192,23 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
   }, [], { clearOnError: true, onError: err => { if (err.status === 401) onLost(false, err) } })
   const exact = query.status === 'success' ? query.data.exact : null
   const grant = approvalView.status === 'success' ? approvalView.data : null
-  const ready = !!(approval && grant && exact?.classification === 'current_pending' && exact.base === grant.grant.base && !exact.archived &&
-    (grant.base === null || grant.base.classification === 'current_confirmed'))
+  const ready = !!(approval && grant && exact?.classification === 'current_pending' && exact.reviewable === true &&
+    exact.pendingRevisionId === exact.revision.revisionId && exact.base === grant.grant.base &&
+    exact.currentRevisionId === grant.grant.base && !exact.archived &&
+    (grant.base === null || (grant.base.revision.revisionId === grant.grant.base &&
+      grant.base.classification === 'current_confirmed' && !grant.base.archived)))
+  const approvalFailed = approval && approvalView.status === 'error' && ![403, 404].includes(approvalView.error.status)
+  const approvalMismatch = !!(approval && exact && (
+    (grant !== null && !ready) ||
+    (approvalView.status === 'error' && approvalView.error.status === 404 && exact.classification === 'current_pending' && !exact.archived)
+  ))
   const canConfirm = ready && grant.grant.canConfirm
   const canReject = ready && grant.grant.canReject
+  const reloadQuery = query.reload
+  const reloadApproval = approvalView.reload
+  const reloadBoth = useCallback(async () => {
+    await Promise.all([reloadQuery(), reloadApproval()])
+  }, [reloadQuery, reloadApproval])
 
   async function decide() {
     if (!exact || !grant || !action || (action === 'confirm' ? !canConfirm : !canReject) || running.current) return
@@ -230,13 +249,20 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
     {canReject && <Button variant="danger" disabled={busy} data-action-id={`${target.source}.reject`} onClick={() => setAction('reject')}>{t('knowledge.reader.reject')}</Button>}
   </div> : null
   const feedback = <>
-    {outcome && <Alert>{t(`knowledge.c.${outcome}`)} {currentAfter && <Link to={knowledgeRevisionPath(currentAfter)}>{t('knowledge.reader.current')} · {version(currentAfter)}</Link>}</Alert>}
+    {outcome && <Alert><span>{t(`knowledge.c.${outcome}`)}</span> {currentAfter && <Link to={knowledgeRevisionPath(currentAfter)}>{t('knowledge.reader.current')} · {version(currentAfter)}</Link>}</Alert>}
     {error && <KnowledgeError error={error} />}
-    {approvalView.error && ![403, 404].includes(approvalView.error.status) && <KnowledgeError error={approvalView.error} retry={approvalView.reload} />}
+    {approvalFailed && <KnowledgeError error={approvalView.error} retry={reloadBoth} />}
+    {approvalMismatch && <Alert variant="warning">
+      <span>{copy('The two knowledge reads no longer agree. Reload this revision before acting.', '两次知识读取不再一致，请先重新加载此版本再操作。')}</span>{' '}
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => void reloadBoth()}>{t('knowledge.c.reload')}</Button>
+    </Alert>}
   </>
   if (!exact) return <Page>{feedback}{query.error ? <KnowledgeError error={query.error} retry={query.reload} /> : <KnowledgeLoading />}</Page>
 
-  const status = <p>{version(exact.revision)} · {t(statusKeys[exact.classification])}</p>
+  const status = <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+    <span>{version(exact.revision)} · {t(exact.archived ? 'knowledge.archived' : statusKeys[exact.classification])}</span>
+    {(pin !== null || exact.archived) && <span>· {t('knowledge.reader.readOnly')}</span>}
+  </p>
   const effective = query.status === 'success' ? query.data.effective : null
   const title = exact.format === 'legacy' ? exact.subject : exact.content.title
   const materials = effective && <Disclosure summary={t('knowledge.reader.materials')}>
@@ -254,11 +280,14 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
         throw error
       }
     }} />
-  const pendingLink = !approval && !evidence && pin !== null && exact.classification === 'current_pending'
+  const pendingLink = !approval && !evidence && pin !== null && exact.classification === 'current_pending' && !exact.archived
     ? <Link to={approvalUrl(pin)}>{t('knowledge.c.approval')}</Link> : null
   const dialog = action && approvedView && <ConfirmDialog open danger={action === 'reject'}
     title={t('knowledge.c.decision', { action: t(action === 'confirm' ? 'knowledge.reader.confirm' : 'knowledge.reader.reject'), id: exact.revision.revisionId })}
     onCancel={() => setAction(null)} onConfirm={() => void decide()}>{t('knowledge.c.decisionHint')}</ConfirmDialog>
+  const canShowCases = !busy && !approvalMismatch && !approvalFailed && !(approval && approvalView.status === 'loading') && outcome !== 'changed'
+  const linkedCases = canShowCases && exact.cases !== undefined
+    ? <LinkedCases rows={exact.cases} kind={target.source} id={target.id} blocked={busy} refresh={reloadBoth} /> : null
 
   if (approvedView) return <Page>{feedback}{status}
     {exact.format === 'dedicated' && grant.base?.format === 'dedicated' ? <BusinessComparison view={{ kind: 'ready',
@@ -269,13 +298,13 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
         {grant.base?.format === 'legacy' ? <section><h2>{t('knowledge.reader.previous')}</h2><LegacyBody value={grant.base} /></section>
           : grant.base === null && <p>{t('knowledge.c.noCurrent')}</p>}
       </>}
-    {controls}{dialog}
+    {controls}{dialog}{linkedCases}
   </Page>
   if (exact.format === 'legacy') return <Page>{feedback}{status}{pendingLink}<LegacyBody value={exact} evidence={evidence} />{materials}
-    {exploration}
+    {exploration}{linkedCases}
   </Page>
   const rev = exact.revision
-  return <>{feedback}{pendingLink}{materials}
+  return <div className="flex min-h-0 flex-1 flex-col">{feedback}{pendingLink}{materials}
     <BusinessRevisionReader key={knowledgeRevisionPath(rev, root)} targetKey={knowledgeRevisionPath(rev)} initialRoot={root}
       document={{ ...exact, content: { ...exact.content, title: title || target.id } }} versionLabel={version(rev)}
       archived={exact.archived} actions={exploration} onDirtyChange={onDirty} onAccessLost={(_result, err) => onLost(_result === 'committed', err)}
@@ -287,5 +316,8 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
         setClosed: (id, closed) => setKnowledgeDiscussionClosed(rev, id, closed),
         download: (id, signal, loc) => readKnowledgeAttachment(rev, id, signal, loc),
       }} />
-  </>
+    <div className="min-h-0 shrink-0 px-4 pb-3 empty:hidden min-[900px]:max-h-[45%] min-[900px]:overflow-auto sm:px-8">
+      {linkedCases}
+    </div>
+  </div>
 }

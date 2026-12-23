@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Image as ImageIcon } from 'lucide-react'
-import { InlineMarkdown, type InlineHighlight } from '@/components/docs/InlineMarkdown'
+import { InlineMarkdown, type InlineHighlight, type MarkdownLinks } from '@/components/docs/InlineMarkdown'
 import { HtmlBlock } from '@/components/docs/HtmlBlock'
 import { MermaidBlock } from '@/components/docs/MermaidBlock'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
@@ -28,7 +28,7 @@ type BlockPresentation = {
   linkifyBareHttp?: boolean
   highlights?: readonly InlineHighlight[]
   highlightClassName?: string
-  renderLinks?: boolean | 'source'
+  renderLinks?: MarkdownLinks
 }
 
 function slicePresentation(presentation: BlockPresentation, start: number, end: number): BlockPresentation {
@@ -133,7 +133,7 @@ function ListBlock({ content, presentation }: { content: string; presentation: B
 
 function CodeBlock({ content, presentation }: { content: string; presentation: BlockPresentation }) {
   // In comparison mode retain code source, including language/fence edits.
-  if (presentation.renderLinks === 'source') {
+  if (presentation.renderLinks === 'source' || presentation.renderLinks === 'case') {
     return (
       <pre className="my-3 overflow-x-auto rounded-lg border border-border bg-muted/40 p-3.5 font-mono text-[0.91em] leading-relaxed">
         <code><LiteralContent content={content} presentation={presentation} /></code>
