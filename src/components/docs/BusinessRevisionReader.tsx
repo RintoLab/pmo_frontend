@@ -48,7 +48,7 @@ export type RevisionReaderProps = {
     blocks: readonly { id: string; role: 'title' | 'body'; content: string }[]
     format: 'dedicated' | 'legacy'
     creatorId: string | null
-    insertedAt: string
+    insertedAt: string | null
   }
   operations: RevisionActions
   targetKey: string
@@ -362,7 +362,7 @@ export function BusinessRevisionReader({ document, operations, targetKey, versio
   return <>
     {outlineTarget && !source && createPortal(<DocumentToc headings={headings} scrollContainerRef={bodyRef} onJump={onOutlineJump} />, outlineTarget)}
     <BusinessReader panesRef={rail.panesRef} headingRef={headingRef} bodyRef={bodyRef} title={document.content.title}
-      metadata={<><strong>{versionLabel}</strong><time dateTime={document.insertedAt}>{new Date(document.insertedAt).toLocaleString(locale)}</time>{document.creatorId && <span>{authorName(document.creatorId) ?? t('businessReader.unknown')}</span>}{!privateBody && <span>{t('draftBusiness.legacyNotice')}</span>}</>}
+      metadata={<><strong>{versionLabel}</strong>{document.insertedAt && <time dateTime={document.insertedAt}>{new Date(document.insertedAt).toLocaleString(locale)}</time>}{document.creatorId && <span>{authorName(document.creatorId) ?? t('businessReader.unknown')}</span>}{!privateBody && <span>{t('draftBusiness.legacyNotice')}</span>}</>}
       actions={<>{actions}{documentPresentation && readerSettings && <ReaderSettings value={readerSettings.settings} onChange={readerSettings.updateSettings} />}</>} toolbar={<>
         <Button size="sm" aria-pressed={source} onClick={() => { if (source) setSource(false); else void showSource() }}>{t('draftBusiness.source')}</Button>
         {canWrite && <Button size="sm" disabled={pending} onMouseDown={event => event.preventDefault()} onClick={beginSelection}>{t('draftBusiness.annotateSelection')}</Button>}

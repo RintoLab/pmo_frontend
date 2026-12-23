@@ -9,7 +9,7 @@ function fixtures() {
   const actor = { id: 'agent', name: 'Twin', kind: 'agent' as const }
   const human = { ...actor, id: 'human', kind: 'human' as const }
   const catalog: McpTokenCatalog = {
-    catalog_version: 'v', mapping_version: 'r8.5', completion_enabled: true,
+    catalog_version: 'v', mapping_version: 'r8.6', completion_enabled: true,
     actors: [actor, human], tools: [], prompts: [], resources: [], resource_templates: [],
     cells: approved.map(cell => ({ ...cell, capability_keys: [...cell.capability_keys] })),
   }
@@ -108,16 +108,16 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   // Non-conflicting, non-retired aliases are tolerated by validateCatalog (empty aliases is a backend publication contract).
   const withAlias = structuredClone(data.catalog)
   withAlias.tools.find(t => t.key === 'tool:link-convert')!.aliases = ['custom-legacy-note']
-  expect(validateCatalog(withAlias)?.cells).toHaveLength(41)
+  expect(validateCatalog(withAlias)?.cells).toHaveLength(46)
 
-  // Emergency unpublish: remove tool:link-convert from both tools and cells -> valid 34-cell subset.
+  // Emergency unpublish: remove tool:link-convert from both tools and cells -> valid 45-cell subset.
   const unpublished = structuredClone(data.catalog)
   unpublished.catalog_version = 'v-unpublished'
   unpublished.tools = unpublished.tools.filter(t => t.key !== 'tool:link-convert')
   unpublished.cells = unpublished.cells.filter(cell => cell.resource !== 'reference')
   const validated = validateCatalog(unpublished)
   expect(validated).not.toBeNull()
-  expect(validated!.cells).toHaveLength(40)
+  expect(validated!.cells).toHaveLength(45)
   expect(validated!.directory.has('tool:link-convert')).toBe(false)
   expect(validated!.cells.some(c => c.resource === 'reference')).toBe(false)
 
@@ -150,7 +150,7 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
     { token: defensiveUnprojected, reason: 'unknown_key' },
   ])
 
-  // Republishing with a fresh generation restores 41 cells and normal editability.
+  // Republishing with a fresh generation restores 46 cells and normal editability.
   const republished = structuredClone(data.catalog)
   republished.catalog_version = 'v-republished'
   const restoredToken: McpCredential = {
@@ -160,8 +160,25 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   const restored = snapshot(republished, {
     tokens: [restoredToken], catalog_version: 'v-republished', complete: true,
   })!
-  expect(restored.cells).toHaveLength(41)
+  expect(restored.cells).toHaveLength(46)
   expect(editBlock(restored, restoredToken)).toBeNull()
+})
+
+it('keeps retired candidate grants in history while business search is unpublished', () => {
+  const { data } = fixtures()
+  const catalog = structuredClone(data.catalog)
+  catalog.tools = catalog.tools.filter(t => t.key !== 'tool:business-search')
+  catalog.cells = catalog.cells.filter(c => c.resource !== 'business_search')
+  const retiredKeys = ['tool:fact-list_candidates', 'tool:habit-list_candidates']
+  const pure = { ...data.list.tokens[0], capability_keys: [], retired_capability_keys: retiredKeys }
+  const mixed = { ...pure, id: 'mixed', capability_keys: ['tool:fact-show', 'tool:habit-reject'] }
+  const s = snapshot(catalog, { ...data.list, tokens: [pure, mixed] })!
+  expect(s.directory.has('tool:business-search')).toBe(false)
+  expect(editBlock(s, pure)).toBeNull()
+  expect(editBlock(s, mixed)).toBeNull()
+  expect(preview(s).changes.flatMap(row => row.target)).not.toContain('tool:business-search')
+  catalog.tools.find(t => t.key === 'tool:fact-show')!.aliases = ['fact-list_candidates']
+  expect(validateCatalog(catalog)).toBeNull()
 })
 
 it('handles retired tool:reference-resolve combinations without blocking edits or auto-granting link-convert', async () => {

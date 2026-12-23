@@ -14,7 +14,13 @@ export type RequirementRevisionIdentity = Readonly<{
   requirementId: string
   revisionId: string
 }>
-export type BusinessRevisionIdentity = RevisionIdentity | RequirementRevisionIdentity
+export type KnowledgeKind = 'fact' | 'habit'
+export type KnowledgeObject = Readonly<{ source: KnowledgeKind; id: string }>
+export type KnowledgeRevisionIdentity = Readonly<{ id: string; revisionId: string } & (
+  | { source: 'fact' }
+  | { source: 'habit'; contentSeq: number }
+)>
+export type BusinessRevisionIdentity = RevisionIdentity | RequirementRevisionIdentity | KnowledgeRevisionIdentity
 
 export type RevisionScope = Readonly<{
   principal: string
@@ -26,25 +32,25 @@ export type RevisionScope = Readonly<{
 }>
 
 export function businessObjectKey(revision: BusinessRevisionIdentity) {
-  return revision.source === 'draft_book_item'
-    ? [revision.source, revision.bookId, revision.itemId] as const
-    : [revision.source, revision.requirementId] as const
+  if (revision.source === 'draft_book_item') return [revision.source, revision.bookId, revision.itemId] as const
+  return [revision.source, revision.source === 'requirement_body' ? revision.requirementId : revision.id] as const
 }
 
 export function sameBusinessObject(a: BusinessRevisionIdentity, b: BusinessRevisionIdentity) {
-  return a.source === 'draft_book_item'
-    ? b.source === a.source && a.bookId === b.bookId && a.itemId === b.itemId
-    : b.source === a.source && a.requirementId === b.requirementId
+  if (a.source === 'draft_book_item') return b.source === a.source && a.bookId === b.bookId && a.itemId === b.itemId
+  if (a.source === 'requirement_body') return b.source === a.source && a.requirementId === b.requirementId
+  return b.source === a.source && a.id === b.id
 }
 
 export function sameRevision(a: BusinessRevisionIdentity, b: BusinessRevisionIdentity) {
   return sameBusinessObject(a, b) && a.revisionId === b.revisionId &&
-    (a.source !== 'draft_book_item' || b.source === 'draft_book_item' && a.version === b.version)
+    (a.source !== 'draft_book_item' || b.source === 'draft_book_item' && a.version === b.version) &&
+    (a.source !== 'habit' || b.source === 'habit' && a.contentSeq === b.contentSeq)
 }
 
 export function revisionScopeKey(scope: RevisionScope) {
   const identity = (rev: BusinessRevisionIdentity) =>
-    [...businessObjectKey(rev), rev.revisionId, ...(rev.source === 'draft_book_item' ? [rev.version] : [])]
+    [...businessObjectKey(rev), rev.revisionId, rev.source === 'draft_book_item' ? rev.version : rev.source === 'habit' ? rev.contentSeq : null]
   return JSON.stringify([
     scope.principal, scope.authorizationGeneration, identity(scope.revision), scope.view,
     scope.otherRevision ? identity(scope.otherRevision) : null, scope.rootId ?? null,
@@ -76,7 +82,7 @@ export function readChainProblem(error: unknown): ReadChainProblem {
   if (!(error instanceof ApiError)) return 'read-failed'
   if ([401, 403, 404].includes(error.status)) return 'access-lost'
   if (error.status === 409 && error.code === 'search_changed') return 'search-changed'
-  if (error.status === 409 && error.code === 'content_read_changed') return 'head-changed'
+  if (error.status === 409 && (error.code === 'content_read_changed' || error.code === 'knowledge_read_changed')) return 'head-changed'
   if (error.status === 400) return 'invalid-chain'
   return 'read-failed'
 }

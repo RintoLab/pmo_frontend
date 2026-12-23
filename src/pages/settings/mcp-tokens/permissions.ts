@@ -1,7 +1,7 @@
-// Independent allowlist for r8.5. Validate the server's cells before displaying
+// Independent allowlist for r8.6. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
-export const mappingVersion = 'r8.5'
-export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'habit', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const mappingVersion = 'r8.6'
+export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'fact_annotation', 'habit', 'habit_annotation', 'business_search', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -34,14 +34,19 @@ export const approved = [
   { resource: 'draft_book_history', operation: 'read', capability_keys: ['tool:draft_book-list_revisions', 'tool:draft_book-get_revision'] },
   { resource: 'draft_book_annotation', operation: 'read', capability_keys: ['tool:draft_book-list_annotations'] },
   { resource: 'draft_book_annotation', operation: 'write', capability_keys: ['tool:draft_book-create_annotation', 'tool:draft_book-reply_annotation'] },
-  { resource: 'fact', operation: 'read', capability_keys: ['tool:fact-list', 'tool:fact-show', 'tool:fact-list_candidates', 'resource_template:rinto://fact/{id}'] },
+  { resource: 'fact', operation: 'read', capability_keys: ['tool:fact-list', 'tool:fact-show', 'resource_template:rinto://fact/{id}'] },
   { resource: 'fact', operation: 'write', capability_keys: ['tool:fact-register', 'tool:fact-propose_correction'] },
   { resource: 'fact', operation: 'bind', capability_keys: ['tool:fact-bind_label', 'tool:fact-unbind_label'] },
   { resource: 'fact', operation: 'special', capability_keys: ['tool:fact-confirm', 'tool:fact-reject'] },
-  { resource: 'habit', operation: 'read', capability_keys: ['tool:habit-list', 'tool:habit-show', 'tool:habit-list_candidates', 'resource_template:rinto://habit/{id}'] },
+  { resource: 'fact_annotation', operation: 'read', capability_keys: ['tool:fact-list_annotations'] },
+  { resource: 'fact_annotation', operation: 'write', capability_keys: ['tool:fact-create_annotation', 'tool:fact-reply_annotation'] },
+  { resource: 'habit', operation: 'read', capability_keys: ['tool:habit-list', 'tool:habit-show', 'resource_template:rinto://habit/{id}'] },
   { resource: 'habit', operation: 'write', capability_keys: ['tool:habit-register', 'tool:habit-propose_correction'] },
   { resource: 'habit', operation: 'bind', capability_keys: ['tool:habit-bind_label', 'tool:habit-unbind_label'] },
   { resource: 'habit', operation: 'special', capability_keys: ['tool:habit-confirm', 'tool:habit-reject'] },
+  { resource: 'habit_annotation', operation: 'read', capability_keys: ['tool:habit-list_annotations'] },
+  { resource: 'habit_annotation', operation: 'write', capability_keys: ['tool:habit-create_annotation', 'tool:habit-reply_annotation'] },
+  { resource: 'business_search', operation: 'read', capability_keys: ['tool:business-search'] },
   { resource: 'skill', operation: 'read', capability_keys: ['tool:skill-list', 'tool:skill-show', 'resource_template:rinto://skill/{id}', 'prompt:prepare_skill'] },
   { resource: 'skill', operation: 'write', capability_keys: ['tool:skill-create'] },
   { resource: 'skill', operation: 'bind', capability_keys: ['tool:skill-bind_label', 'tool:skill-unbind_label'] },
@@ -56,7 +61,7 @@ export const approved = [
 ] as const satisfies readonly Cell[]
 
 export type Action = typeof approved[number]['capability_keys'][number]
-export const retired = ['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve'] as const
+export const retired = ['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve', 'tool:fact-list_candidates', 'tool:habit-list_candidates'] as const
 export const knownKeys = new Set<string>(approved.flatMap(c => [...c.capability_keys]))
 
 const protocolNames: Partial<Record<Action, string>> = {

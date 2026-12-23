@@ -123,7 +123,9 @@ services:
 
 `/habits/:id`、`/skills/:id`、`/facts?fact=…&evidence=…` 按资源 ID 读取。旧项目级 Fact 列表、检索及项目书签不再支持，不转换为标签或全库查询。Web 不再调用旧知识 REST。
 
-运行 `pnpm build && node scripts/check-knowledge-confirmation.mjs` 验证前端行为。该浏览器回归使用模拟 HTTP 数据，不连接真实后端。可用 `CHROME_PATH` 指定 Chromium，用 `WORKBENCH_SCREENSHOTS` 指定已有的截图目录。
+C 批用 `node scripts/check-knowledge-revisions.mjs` 验证生效/管理/确版拆分、双差异、冲突重读、旧卡、确版讨论、四源分页与 414。它以真实浏览器运行应用，但 HTTP 是冻结协议的合成件，不构成双仓联验。`scripts/check-knowledge-confirmation.mjs` 保留为 A+B 旧接口/视觉基线回归；其默认进入待审等断言不适用于 C。
+
+真实四源联验先在**一次性本机隔离**的 A+B+C 后端写入合成夹具（用独立关键词，各来源一项），再用 `RINTO35_QA_ISOLATED=yes RINTO35_QA_ORIGIN=http://127.0.0.1:<端口> RINTO35_QA_TERM=<夹具关键词> RINTO35_QA_ACTOR=<合成令牌> node scripts/check-knowledge-paired.mjs`。脚本只把浏览器 HTTP 转发到这台回环 API，业务搜索请求固定 `limit=1`，用真实游标、实际计数和确版入口，禁止业务写入。414 实际逐跳、候选变更/并发、记录配版和回执裁剪由后端隔离验证补证。可用 `CHROME_PATH` 指定 Chromium。
 
 ## 聊天图片隔离联调（RINTO-151）
 

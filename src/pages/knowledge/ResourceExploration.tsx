@@ -10,8 +10,8 @@ import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
 import { KnowledgeError, KnowledgeLoading } from './KnowledgeUI'
 
-export function ResourceExploration({ kind, id, label, available }: {
-  kind: KnowledgeKind; id: string; label: string; available: boolean
+export function ResourceExploration({ kind, id, label, available, revalidate }: {
+  kind: KnowledgeKind; id: string; label: string; available: boolean; revalidate?: () => Promise<boolean>
 }) {
   const t = useT()
   const flash = useFlash()
@@ -30,6 +30,7 @@ export function ResourceExploration({ kind, id, label, available }: {
           running.current = true
           const fingerprint = JSON.stringify([actorId, guidance])
           try {
+            if (revalidate && !await revalidate()) throw new ApiError({ status: 409, code: 'knowledge_read_changed', message: t('knowledge.c.changed') })
             const requestId = requests.current.get(fingerprint) ?? crypto.randomUUID()
             requests.current.set(fingerprint, requestId)
             await requestResourceExploration(kind, id, requestId, actorId, guidance)
