@@ -32,7 +32,7 @@ it('preserves POST fields in order, appends file last, and falls back to binary 
   const fields = { key: `stage/${key}`, policy: 'unchanged+policy=' }
   const fetch = stub(grant({ method: 'POST', url, fields }))
   const file = new File(['bytes'], 'raw')
-  const target = { document_id: 'doc', revision_id: 'rev', annotation_id: 'root' }
+  const target = { document_id: 'doc', base_version: 2 }
   expect(await uploadDraftBookFile('book', target, file, signal())).toBe(uri)
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ target, filename: 'raw', content_type: 'application/octet-stream' })
   expect(fetch.mock.calls[1][1]).toMatchObject({ method: 'POST', credentials: 'omit', headers: undefined })

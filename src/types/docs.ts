@@ -28,6 +28,7 @@ export interface DocBlock {
   content: string
   /** API 为单调整数；旧 mock 可能是 fractional string */
   position: number | string
+  role?: 'title' | 'body'
   actor_id?: string | null
   /** @deprecated 仅 mock / 渲染拆段用 */
   kind?: BlockKind | null
@@ -415,13 +416,15 @@ export function normalizeDocBlock(raw: DocBlock | ApiDocumentBlock | Record<stri
     typeof rec.actor_id === 'string' || rec.actor_id === null
       ? (rec.actor_id as string | null)
       : undefined
+  const role =
+    rec.role === 'title' || rec.role === 'body' ? rec.role : undefined
   const kind =
     typeof rec.kind === 'string' ? (rec.kind as DocBlock['kind']) : undefined
   const heading_level =
     typeof rec.heading_level === 'number' || rec.heading_level === null
       ? (rec.heading_level as number | null)
       : undefined
-  return { id, content, position, actor_id, kind, heading_level }
+  return { id, content, position, role, actor_id, kind, heading_level }
 }
 
 function normalizedBlocks(
