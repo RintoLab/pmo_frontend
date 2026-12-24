@@ -1,4 +1,4 @@
-// Sandbox only. TLS and visitor admission belong to the trusted ingress.
+// Sandbox Web entrypoint.
 import { lookup } from 'node:dns/promises'
 import { createReadStream } from 'node:fs'
 import { readFile, readdir, realpath } from 'node:fs/promises'
@@ -30,7 +30,6 @@ async function target(name, port) {
   const answers = await lookup(name, { all: true })
   requireSetting(answers.length === 1)
   const hostname = answers[0].address
-  // The operator must also check actual network and container ownership.
   requireSetting(/^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.|f[cd][\da-f]{2}:)/i.test(hostname))
   return { hostname, port, host: `${name}:${port}` }
 }
