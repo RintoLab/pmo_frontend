@@ -182,19 +182,25 @@ describe('revisionDiscussionController', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
+    const loadingStates: boolean[] = []
     const ctrl = createRevisionDiscussionController({
       ref: ref1,
       orderedBlockIds: blocks.map((b) => b.id),
       readOnly: false,
       messages,
       onAccessLost: vi.fn(),
+      onChange: (snap) => loadingStates.push(snap.loading),
     })
 
     await ctrl.reload()
     expect(ctrl.snapshot().confirmed).toHaveLength(1)
+    expect(ctrl.snapshot().loading).toBe(false)
+    loadingStates.length = 0
 
+    // Post-mutation background reloads must keep loading=false so sidebar cards stay mounted
     expect((await ctrl.replyAnnotation(ann1, 'Reply on confirmed')).kind).toBe('ok')
     expect(ctrl.snapshot().confirmed[0].replies).toHaveLength(2)
+    expect(loadingStates.every((v) => v === false)).toBe(true)
 
     expect((await ctrl.editAnnotation(ann1, 'Edited note')).kind).toBe('ok')
     expect(ctrl.snapshot().confirmed[0].content).toBe('Edited note')

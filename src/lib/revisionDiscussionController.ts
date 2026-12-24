@@ -181,6 +181,7 @@ export function createRevisionDiscussionController(initial: RevisionDiscussionCo
   const onChange = initial.onChange
 
   let rawAnnotations: Annotation[] = []
+  let hasLoaded = false
   let loading = true
   let error: string | null = null
   let writeNotice: string | null = null
@@ -229,6 +230,7 @@ export function createRevisionDiscussionController(initial: RevisionDiscussionCo
     readOwner.clear()
     verifyOwner.clear()
     rawAnnotations = []
+    hasLoaded = false
     loading = false
     error = null
     writeNotice = null
@@ -243,13 +245,14 @@ export function createRevisionDiscussionController(initial: RevisionDiscussionCo
   async function reload(): Promise<void> {
     const targetRef = ref
     const lease = readOwner.begin()
-    loading = true
+    if (!hasLoaded) loading = true
     error = null
     emit()
     try {
       const rows = await listRevisionAnnotations(targetRef, {}, lease.signal)
       if (disposed || !lease.isCurrent() || !sameRevisionRef(ref, targetRef)) return
       rawAnnotations = rows
+      hasLoaded = true
       loading = false
       emit()
     } catch (err) {
@@ -358,6 +361,7 @@ export function createRevisionDiscussionController(initial: RevisionDiscussionCo
     verifyOwner.clear()
     ref = nextRef
     rawAnnotations = []
+    hasLoaded = false
     loading = true
     error = null
     writeNotice = null
