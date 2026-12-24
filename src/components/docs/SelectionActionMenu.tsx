@@ -73,6 +73,8 @@ export function SelectionActionMenu({
   anchorRect,
   busy = false,
   authorLoading = false,
+  showChat = true,
+  bottomInset = 0,
   onAction,
   onCopy,
   onClear,
@@ -82,6 +84,10 @@ export function SelectionActionMenu({
   anchorRect: DOMRect | null
   busy?: boolean
   authorLoading?: boolean
+  /** 隐藏 AI 对话项（如未接入对话的宿主） */
+  showChat?: boolean
+  /** 底部需要避让的额外高度（如移动端展开态底部批注抽屉） */
+  bottomInset?: number
   onAction: (kind: SelectionAction) => void
   onCopy: () => void
   onClear: () => void
@@ -98,7 +104,9 @@ export function SelectionActionMenu({
   const onDeleteRef = useRef(onDelete)
   const busyRef = useRef(busy)
   const authorLoadingRef = useRef(authorLoading)
+  const showChatRef = useRef(showChat)
   authorLoadingRef.current = authorLoading
+  showChatRef.current = showChat
   onActionRef.current = onAction
   onCopyRef.current = onCopy
   onClearRef.current = onClear
@@ -106,25 +114,34 @@ export function SelectionActionMenu({
   busyRef.current = busy
 
   const showDelete = Boolean(onDelete)
+  const visibleItems = showChat
+    ? MENU_ITEMS
+    : MENU_ITEMS.filter((item) => item.kind !== 'chat')
 
   useEffect(() => {
     if (!visible) {
       setPos(null)
       return
     }
-    const width = showDelete ? 318 : 258
+    const baseWidth = showChat ? 258 : 220
+    const width = showDelete ? baseWidth + 60 : baseWidth
+    const statusClearance =
+      typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
+        ? 44
+        : 24
+    const maxTop = Math.max(8, window.innerHeight - 56 - statusClearance - bottomInset)
     if (!anchorRect) {
-      setPos({ top: 96, left: Math.max(12, window.innerWidth / 2 - width / 2) })
+      setPos({ top: Math.min(96, maxTop), left: Math.max(12, window.innerWidth / 2 - width / 2) })
       return
     }
     // anchorRect 退到整个 block 时可能很高、顶部已滚出视口，夹住下界别让
-    // 菜单掉出视口。（原先的 `if (top < 8)` 分支在 Math.max 之后恒不成立。）
+    // 菜单掉出视口，同时避开底部状态栏与底部抽屉。
     let top = Math.max(8, anchorRect.top - 48)
-    top = Math.min(top, window.innerHeight - 56)
+    top = Math.min(top, maxTop)
     let left = anchorRect.left + anchorRect.width / 2 - width / 2
     left = Math.min(window.innerWidth - width - 12, Math.max(12, left))
     setPos({ top, left })
-  }, [visible, anchorRect, showDelete])
+  }, [visible, anchorRect, showDelete, showChat, bottomInset])
 
   // 隐藏 input 持焦，菜单统一处理按键，Tab 移到按钮后快捷键仍可用。
   useEffect(() => {
@@ -171,7 +188,7 @@ export function SelectionActionMenu({
       }
 
       const kind = SHORTCUT_ACTION[e.code] ?? SHORTCUT_ACTION[e.key]
-      if (!kind || busyRef.current || authorLoadingRef.current) return
+      if (!kind || (kind === 'chat' && !showChatRef.current) || busyRef.current || authorLoadingRef.current) return
 
       e.preventDefault()
       e.stopPropagation()
@@ -227,7 +244,7 @@ export function SelectionActionMenu({
         className="pointer-events-none absolute top-1 left-1 h-px w-px opacity-0"
       />
 
-      {MENU_ITEMS.map((item) => {
+      {visibleItems.map((item) => {
         const label = item.kind === 'chat' ? t('ann.menu.chat') : t(`ann.kind.${item.kind}`)
         const hint = `${label} (${item.shortcut})`
         return (
