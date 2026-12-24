@@ -63,6 +63,25 @@ describe('rule input options', () => {
     expect(eventScope({ ...legacy, sourceId: 'missing' }, sources, t)).toBe('Source unavailable · missing')
     expect(eventScope(legacy, sources, t)).toBe('Gitea')
   })
+
+  it.each(['skill.created', 'skill.updated', 'skill.source_review_needed'])(
+    'treats stored %s as editable, excludes it from new options, and flags it for replacement',
+    type => {
+      const stored: Selection = { source: 'pmo', sourceId: null, type }
+      const catalogWithLegacy = [...data.catalog.events, { source: 'pmo', type }]
+      const options = ruleOptions(catalogWithLegacy, sources)
+      expect(options.some(o => o.type === type)).toBe(false)
+
+      const target: Target = { id: 't1', name: 'Ops', kind: 'webhook', ready: true }
+      const rule: Rule = { id: 'r1', name: 'Legacy Skill', enabled: true, active: [stored], retired: [], targetIds: [target.id] }
+      expect(editable(rule, options, [target])).toBe(true)
+
+      const scopes = new Map([[eventScopeKey(stored), scopeSnapshot(undefined)]])
+      const { groups, invalid } = draftGroups(options, sources, scopes, [stored])
+      expect(invalid.has(eventKey(stored))).toBe(true)
+      expect(groups.get(eventScopeKey(stored))?.events.some(e => eventKey(e) === eventKey(stored))).toBe(true)
+    },
+  )
 })
 
 describe('notification channel compatibility', () => {

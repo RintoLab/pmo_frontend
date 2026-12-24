@@ -29,9 +29,6 @@ const pmoEvents = [
   ['habit.updated', '习惯更新', 'Habit updated'],
   ['habit.exploration_requested', '已请求探索习惯修订', 'Habit revision exploration requested'],
   ['habit.resource_exploration_requested', '已请求探索习惯资源', 'Habit resource exploration requested'],
-  ['skill.created', '技能创建', 'Skill created'],
-  ['skill.updated', '技能更新', 'Skill updated'],
-  ['skill.source_review_needed', '技能来源待审查', 'Skill source review needed'],
 ]
 const multicaEvents = [
   ['agent.notification', 'Agent 通知', 'Agent notification'],
@@ -49,7 +46,7 @@ let catalogMode = 'full', catalogGate
 const inbound = []
 const readRule = rule => {
   const inputs = (rule.inputs ?? rule.events.map(type => ({ source_id: null, type }))).map(i => ({
-    ...i, source: events.find(e => e.type === i.type).source,
+    ...i, source: events.find(e => e.type === i.type)?.source ?? 'pmo',
   }))
   return {
     ...rule, inputs, latest: rule.latest ?? null,
@@ -656,6 +653,41 @@ try {
   await dialog.waitFor({ state: 'hidden' })
   await checkAgentNotifications({ page, dialog, button, scope, name, target, rules, shot, source: inbound[0], bots, targets })
 
+  // Stored skill.* PMO rules remain readable, toggleable, and replaceable without entering retired_inputs.
+  const storedSkillRule = {
+    id: 'stored-skill',
+    name: '旧技能创建通知',
+    inputs: [{ source_id: null, type: 'skill.created' }],
+    target_ids: ['w'],
+    enabled: true,
+  }
+  rules.push(storedSkillRule)
+  await page.reload()
+  const storedSkillCard = page.getByRole('article', { name: storedSkillRule.name })
+  await storedSkillCard.getByText('PMO · skill.created', { exact: true }).waitFor()
+  assert.equal(await storedSkillCard.getByText(/旧输入已停用/).count(), 0)
+  for (const nextEnabled of [false, true]) {
+    const toggled = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/rules/stored-skill'))
+    await storedSkillCard.getByRole('switch').click()
+    assert.equal((await toggled).status(), 200)
+    await storedSkillCard.getByRole('switch', { checked: nextEnabled }).waitFor()
+  }
+  await button(`编辑规则 · ${storedSkillRule.name}`).click()
+  const storedSkillBox = dialog.getByRole('checkbox', { name: /skill\.created/ })
+  assert(await storedSkillBox.isChecked())
+  await dialog.getByText(/此 PMO 事件仅保留原订阅/).waitFor()
+  const writesBeforeStoredSkill = ruleWrites
+  await button('保存规则', dialog).click()
+  assert.equal(ruleWrites, writesBeforeStoredSkill)
+  await storedSkillBox.click()
+  await storedSkillBox.waitFor({ state: 'detached' })
+  await dialog.getByRole('checkbox', { name: /文档创建/ }).check()
+  await button('保存规则', dialog).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(ruleWrites, writesBeforeStoredSkill + 1)
+  assert.deepEqual(storedSkillRule.inputs, [{ source_id: null, type: 'document.created' }])
+  rules.splice(rules.indexOf(storedSkillRule), 1)
+
   await page.reload()
   await search.fill(sources[0])
   for (const { language, editLabel } of [
@@ -714,7 +746,7 @@ try {
   await main.getByText('No supported events are available.').waitFor()
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: Agent rules and receipt lookup, all 19 bilingual event names and identifiers, read-only event states, workbench navigation, rule actions and history context, source copy and scoped subscriptions in zh-CN/en-US (isolated HTTP fixtures)',
+    'PASS: Agent rules and receipt lookup, all 16 bilingual event names and identifiers, read-only event states, workbench navigation, rule actions and history context, source copy and scoped subscriptions in zh-CN/en-US (isolated HTTP fixtures)',
   )
 } finally {
   await browser?.close()
