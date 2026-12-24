@@ -1,24 +1,73 @@
+import { useState } from 'react'
 import { getDocument } from '@/api/documents'
-import { BlockView } from '@/components/docs/BlockView'
+import { ConnectedRevisionReader } from '@/components/docs/ConnectedRevisionReader'
+import { Alert } from '@/components/ui/alert'
 import { useAsync } from '@/hooks/useAsync'
 import { useT } from '@/i18n/context'
-import { documentBlocks } from '@/types/docs'
+import { documentBlocks, documentTitle } from '@/types/docs'
 import { LifecycleQuery } from './RequirementLifecycleHistory'
 
 /** Read the latest committed revision. Never refile a document as a side effect of reading. */
-export function RequirementDocumentReader({ id, requirementId }: { id: string; requirementId?: string }) {
+export function RequirementDocumentReader({
+  id,
+  requirementId,
+  outlineTarget,
+  onOutlineJump,
+}: {
+  id: string
+  requirementId?: string
+  outlineTarget?: HTMLElement | null
+  onOutlineJump?: () => void
+}) {
   const t = useT()
+  const [lost, setLost] = useState<'lost' | 'committed' | null>(null)
   const query = useAsync(async (signal) => {
     const { data } = await getDocument(id, signal)
-    if (data.id !== id || (requirementId !== undefined && data.requirement_id !== requirementId) || data.archived_at || !Array.isArray(data.latest_revision?.blocks)) {
+    if (
+      data.id !== id ||
+      (requirementId !== undefined && data.requirement_id !== requirementId) ||
+      !Array.isArray(data.latest_revision?.blocks)
+    ) {
       throw new Error(t('common.loadFailed'))
     }
     return data
   }, [id, requirementId])
-  return <LifecycleQuery query={query}>{(doc) => {
-    const blocks = documentBlocks(doc)
-    return <><p className="text-xs text-muted-foreground">{t(`docs.kind.${doc.kind}`)} · {t(`docs.status.${doc.status}`)}</p>
-      <div className="doc-reader min-w-0 space-y-2 break-words border-t border-border pt-3">{blocks.length ? blocks.map((block) => <BlockView key={block.id} block={block} />) : t('requirements.workbench.noBody')}</div>
-    </>
-  }}</LifecycleQuery>
+
+  if (lost) {
+    return (
+      <div className="p-6">
+        <Alert>{t(lost === 'committed' ? 'draftBusiness.committed' : 'draftBusiness.accessLost')}</Alert>
+      </div>
+    )
+  }
+
+  return (
+    <LifecycleQuery query={query}>
+      {(doc) => {
+        const blocks = documentBlocks(doc)
+        const ref = { documentId: doc.id, revisionId: doc.latest_revision.id }
+        const archived = doc.archived_at !== null
+        return (
+          <ConnectedRevisionReader
+            key={`${ref.documentId}:${ref.revisionId}`}
+            revisionRef={ref}
+            blocks={blocks}
+            title={documentTitle(doc)}
+            enableReferenceResolution={true}
+            readOnly={archived}
+            readOnlyReason={archived ? t('docs.reader.archived') : null}
+            outlineTarget={outlineTarget}
+            onOutlineJump={onOutlineJump}
+            onAccessLost={(result) => setLost(result)}
+            statusLabel={
+              <span>
+                {t(`docs.kind.${doc.kind}`)} · {t(`docs.status.${doc.status}`)}
+              </span>
+            }
+            emptyBody={<p className="text-muted-foreground">{t('requirements.workbench.noBody')}</p>}
+          />
+        )
+      }}
+    </LifecycleQuery>
+  )
 }

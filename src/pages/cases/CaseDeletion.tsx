@@ -109,6 +109,9 @@ export function CaseDeletion({ target, close, refresh, deleted, unavailable }: {
         <p>{impact.pending_delete ? copy('Marked pending deletion', '已标待删') : copy('Not marked pending deletion', '未标待删')}</p>
         <p>{copy('The case text and all revisions are removed permanently. Links and label bindings are removed; the linked records, labels and external references remain.', '永久删除案例正文和全部版本并解除关联与标签绑定；知识记录、标签和外部引用保留。')}</p>
         <p>{copy('Revisions', '版本数')}：{impact.revision_count}</p>
+        <p className="text-sm text-muted-foreground">
+          {copy('Annotations', '批注')}：{impact.counts.annotations} · {copy('Replies', '回复')}：{impact.counts.annotation_replies} · {copy('Attachment references', '附件引用')}：{impact.counts.attachment_references}
+        </p>
         {impactGroups.map(group => <section key={group} className="space-y-1">
           <h3 className="m-0 text-sm">{groupName[group]} ({impact.counts[group]})</h3>
           <ul className="ml-4 list-disc">{impact.groups[group].items.map(row => <li key={row.id}>

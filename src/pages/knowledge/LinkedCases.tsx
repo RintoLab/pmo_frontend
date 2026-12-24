@@ -7,8 +7,8 @@ import { Alert } from '@/components/ui/alert'
 import { CaseFold, CaseMarkdown } from '@/pages/cases/CaseUI'
 import { caseErrorText, useCaseCopy, useCaseReturn } from '@/pages/cases/casePresentation'
 
-export function LinkedCases({ rows, kind, id, refresh, blocked }: {
-  rows: CaseText[] | undefined; kind: KnowledgeKind; id: string; refresh: () => Promise<unknown>; blocked: boolean
+export function LinkedCases({ rows, kind, id, refresh, blocked, onNavigate }: {
+  rows: CaseText[] | undefined; kind: KnowledgeKind; id: string; refresh: () => Promise<unknown>; blocked: boolean; onNavigate?: () => void
 }) {
   const copy = useCaseCopy()
   const state = useCaseReturn()
@@ -40,7 +40,7 @@ export function LinkedCases({ rows, kind, id, refresh, blocked }: {
       <div className="space-y-2">
         <p><code>{row.revision_id}</code></p>
         <CaseMarkdown text={row.markdown} />
-        <Link to={`/cases/${row.id}`} state={state}>{copy('Open case', '打开案例')}</Link>
+        <Link to={`/cases/${row.id}`} state={state} onClick={onNavigate}>{copy('Open case', '打开案例')}</Link>
         {confirm === row.id ? <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" disabled={busy || blocked} onClick={() => void unlink(row)}>{copy('Confirm unlink', '确认解除关联')}</Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(undefined)}>{copy('Cancel', '取消')}</Button>

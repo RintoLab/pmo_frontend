@@ -11,6 +11,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Field, TextArea, TextInput } from '@/components/ui/field'
 import { BusinessComparison } from '@/components/docs/BusinessComparison'
 import { BusinessModal } from '@/components/docs/BusinessModal'
+import { ConnectedRevisionReader } from '@/components/docs/ConnectedRevisionReader'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
@@ -24,10 +25,9 @@ import {
 import { readChainProblem, sameRevision, writeProblem, type RevisionIdentity } from '@/lib/businessRevision'
 import { readBusinessComparison } from '@/lib/businessRevisionView'
 import type { WorksetRevisionSummary } from '@/types/worksets'
-import { DraftBookRevisionReader } from './DraftBookRevisionReader'
 import { DraftBookAttachmentPicker } from './DraftBookAttachmentPicker'
 
-export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onReload, onSaved, headingRef }: {
+export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onReload, onSaved, headingRef, outlineTarget, onOutlineJump }: {
   snapshot: DraftBookRevision
   fixed: boolean
   rootId?: string
@@ -35,6 +35,8 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
   onReload: () => Promise<void>
   onSaved: () => Promise<void>
   headingRef?: RefCallback<HTMLHeadingElement>
+  outlineTarget?: HTMLElement | null
+  onOutlineJump?: () => void
 }) {
   const { t } = useI18n()
   const revision = snapshot.revision
@@ -111,7 +113,6 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     void withRead(async ({ signal }) => {
       const current = await readDraftBookCurrent(revision, signal)
       if (signal.aborted) return
-      if (current.format !== 'dedicated' || !current.revision) throw new Error('Expected a dedicated draft')
       let copy = current
       if (older !== snapshot) {
         try { copy = await readDraftBookExact(older.revision, older.revision.revisionId, signal) }
@@ -130,7 +131,6 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     void withRead(async ({ signal }) => {
       const current = await readDraftBookCurrent(revision, signal)
       if (signal.aborted) return
-      if (current.format !== 'dedicated' || !current.revision) throw new Error('Expected a dedicated draft')
       setEditor(showConflictVersion(editor, current))
     })
   }
@@ -179,7 +179,7 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
   } : null
   const frozen = pending || !canEdit || editor?.stage === 'unknown'
   return <>
-    {editor ? <section className="workset-editor flex min-w-0 flex-col gap-4 rounded-xl border border-border bg-card p-3 sm:p-6">
+    {editor ? <section className="workset-editor mx-auto flex w-full max-w-4xl min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5 sm:p-8">
       <h1 ref={setHeading} tabIndex={-1} className="wrap-anywhere text-xl font-semibold">{snapshot.content.title}</h1>
       <div className="text-sm text-muted-foreground">{t('draftBusiness.originAndBase', { n: editor.source.version, base: editor.base.revision.version })}</div>
       {error && <Alert variant="error">{error}</Alert>}
@@ -204,17 +204,35 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
           <Button type="submit" variant="primary" loading={pending} disabled={frozen || uploads.blocked || editor.stage !== 'editing' || !editor.input.title.trim()}><Save aria-hidden />{t('common.save')}</Button>
         </div>
       </form>
-    </section> : <>
-      {error && <Alert variant="error">{error}</Alert>}
-      <DraftBookRevisionReader document={snapshot} initialRoot={rootId} archived={archived} suspended={pending} headingRef={setHeading} onAccessLost={removePrivateData}
-        actions={<>
-          {fixed ? <Link className="text-primary underline" to={back}>{t('draftBusiness.current')}</Link> : <>
-            <Button ref={historyButton} size="sm" onClick={() => setInHistory(true)}><History aria-hidden />{t('worksets.history')}</Button>
-            <Button size="sm" loading={pending} onClick={() => { if (workspace?.mayReplaceDraft() !== false) void onReload() }}><RefreshCw aria-hidden />{t('worksets.refresh')}</Button>
-            {canEdit && <Button size="sm" loading={pending} onClick={() => copyFrom()}><Pencil aria-hidden />{t('common.edit')}</Button>}
-          </>}
-        </>} />
-    </>}
+    </section> : (
+      <ConnectedRevisionReader
+        key={`${snapshot.contentRef.documentId}:${snapshot.contentRef.revisionId}`}
+        revisionRef={snapshot.contentRef}
+        blocks={snapshot.blocks}
+        title={snapshot.content.title}
+        enableReferenceResolution={false}
+        readOnly={archived}
+        readOnlyReason={archived ? t('worksets.archivedHint') : null}
+        initialAnnotationId={rootId}
+        headingRef={setHeading}
+        outlineTarget={outlineTarget}
+        onOutlineJump={onOutlineJump}
+        chatTargetKey={draftBookRevisionPath(revision)}
+        reread={async (signal) => (await readDraftBookExact(revision, revision.revisionId, signal)).contentRef}
+        onAccessLost={removePrivateData}
+        statusLabel={t('worksets.version', { n: revision.version })}
+        bannerSlot={error ? <Alert variant="error" className="mb-3">{error}</Alert> : undefined}
+        actionsSlot={
+          <>
+            {fixed ? <Link className="text-primary underline" to={back}>{t('draftBusiness.current')}</Link> : <>
+              <Button ref={historyButton} size="sm" onClick={() => setInHistory(true)}><History aria-hidden />{t('worksets.history')}</Button>
+              <Button size="sm" loading={pending} onClick={() => { if (workspace?.mayReplaceDraft() !== false) void onReload() }}><RefreshCw aria-hidden />{t('worksets.refresh')}</Button>
+              {canEdit && <Button size="sm" loading={pending} onClick={() => copyFrom()}><Pencil aria-hidden />{t('common.edit')}</Button>}
+            </>}
+          </>
+        }
+      />
+    )}
     {inHistory && <DraftBookHistory current={revision} heading={heading} trigger={historyButton} busy={pending}
       onClose={() => { if (!pending) setInHistory(false) }} onReadError={onHistoryReadError} onCopy={canEdit ? copyFrom : undefined} />}
     {normalized !== undefined && editor && <ConfirmDialog open danger={false} title={t('draftBusiness.normalization')} confirmLabel={t('draftBusiness.useNormalized')}
@@ -301,7 +319,6 @@ function HistoryBody({ choice, other, target, busy, onCopy, onReadError }: {
     <div className="text-xs text-muted-foreground">
       <time dateTime={row.insertedAt}>{new Date(row.insertedAt).toLocaleString(locale)}</time>
       {creatorId && <span className="ml-2">{(actors.status === 'success' && actors.data.find(actor => actor.id === creatorId)?.name) || t('businessReader.unknown')}</span>}
-      {row.format === 'legacy' && <span className="ml-2">{t('draftBusiness.legacyNotice')}</span>}
     </div>
     <pre className="max-h-[48vh] overflow-auto whitespace-pre-wrap wrap-anywhere">{row.content.markdown}</pre>
     <div className="flex flex-wrap items-center gap-2">

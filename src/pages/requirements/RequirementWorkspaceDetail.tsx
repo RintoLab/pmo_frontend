@@ -103,6 +103,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
   const childRows = children.status === 'success' ? children.data : null
   const childProgress = childRows?.length ? `${childRows.filter(child => child.status === 'done').length} / ${childRows.length}` : undefined
   const ancestor = parent.data
+  const isReaderSection = section === 'default' || Boolean(selectedDoc) || Boolean(reference)
   return <>
     <WorkbenchLocation current={label} rootLabel={t('requirements.title')} onWorkspaceSelect={() => guardLeave(onBack)} ancestors={[
       ...(ancestor ? [{ label: ancestor.title, onSelect: () => guardLeave(() => onOpen(ancestor.id, 'children')) }] : []),
@@ -151,14 +152,16 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
         <div ref={setOutlineTarget} />
       </div>
     </WorkbenchPanel>
-    <article ref={reader} className="min-h-0 flex-1 overflow-auto" aria-labelledby="requirement-page-title">
-      <div className={section === 'default' ? 'mx-auto flex h-full min-h-0 max-w-7xl flex-col gap-3 p-4 sm:p-6' : 'mx-auto max-w-4xl space-y-4 p-4 sm:p-6'}>
-        <h1 ref={heading} id="requirement-page-title" tabIndex={-1} className="break-words text-xl font-semibold text-heading">{label}</h1>
+    <article ref={reader} className={isReaderSection ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-0 flex-1 overflow-auto'} aria-labelledby={isReaderSection ? undefined : 'requirement-page-title'}>
+      <div className={isReaderSection ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'mx-auto max-w-4xl space-y-4 p-4 sm:p-6'}>
+        {!isReaderSection ? (
+          <h1 ref={heading} id="requirement-page-title" tabIndex={-1} className="break-words text-xl font-semibold text-heading">{label}</h1>
+        ) : null}
         {errorPanel}
         {parent.error ? <Alert variant="error">{parent.error.summary}<Button onClick={() => void parent.reload()}>{t('common.retry')}</Button></Alert> : null}
-        {requirement.archived_at ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
-        {selectedDoc ? <RequirementDocumentReader key={`${selectedDoc.id}:${selectedDoc.latest_revision.id}`} id={selectedDoc.id} requirementId={requirement.id} /> : null}
-        {reference ? <RequirementDocumentReader key={reference.id} id={reference.id} /> : null}
+        {requirement.archived_at && !isReaderSection ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
+        {selectedDoc ? <RequirementDocumentReader key={`${selectedDoc.id}:${selectedDoc.latest_revision.id}`} id={selectedDoc.id} requirementId={requirement.id} outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} /> : null}
+        {reference ? <RequirementDocumentReader key={reference.id} id={reference.id} outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} /> : null}
         {section === 'default' && <RequirementBodyPanel id={requirement.id} archived={!!requirement.archived_at} fixed={fixed}
           editRequest={editRequest} onCloseEditor={onCloseEditor} onSaved={onBodySaved} onAccessLost={onBodyAccessLost} onDirtyChange={onBodyDirty}
           outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} />}

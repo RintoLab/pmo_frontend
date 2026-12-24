@@ -35,9 +35,12 @@ import {
 } from '@/api/documents'
 import { ApiError } from '@/api/errors'
 import { getProposal, listScopedProposals } from '@/api/proposals'
+import { createRevisionAnnotation } from '@/api/revisionDiscussion'
 import { isDemoAnnotationDoc } from '@/api/mock/documents'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
 import { AnnotationSidebar } from '@/components/docs/AnnotationSidebar'
+import { ConnectedRevisionReader } from '@/components/docs/ConnectedRevisionReader'
+import type { RevisionReaderChatTarget } from '@/components/docs/RevisionReader'
 import { DocumentAnnotationRail } from '@/components/docs/DocumentAnnotationRail'
 import { ConversationDock } from '@/components/chat/ConversationDock'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -281,6 +284,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
   const overlayOpenRef = useRef(false)
   overlayOpenRef.current = actionMenuOpen || composerOpen
   const [showAnnMarks, setShowAnnMarks] = useState(isDemo)
+  const [outlineTarget, setOutlineTarget] = useState<HTMLDivElement | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [deleteAnnotationTarget, setDeleteAnnotationTarget] =
     useState<Annotation | null>(null)
@@ -1414,6 +1418,44 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
     )}
   </>
 
+  const isUnifiedRead = !isDemo && !reviewMode && mode === 'read' && !discussionScope?.proposal && Boolean(currentRevisionId)
+  const isUnifiedHistorySnapshot =
+    !isDemo &&
+    !reviewMode &&
+    mode === 'history' &&
+    historyDisplay === 'snapshot' &&
+    Boolean(selectedRevisionQuery.data && selectedRevisionQuery.data.id === selectedRevisionSummary?.id)
+  async function handleUnifiedOpenChat(target: RevisionReaderChatTarget) {
+    if (target.kind === 'annotation') {
+      await handleNewConversation([
+        { type: 'annotation', id: target.annotation.id, document_id: docId },
+      ])
+      return
+    }
+    const targetRevId = isUnifiedHistorySnapshot ? selectedRevisionQuery.data?.id : currentRevisionId
+    if (!targetRevId) return
+    const res = await createRevisionAnnotation(
+      { documentId: docId, revisionId: targetRevId },
+      target.anchor,
+      target.text.trim() || t('ann.menu.chat'),
+    )
+    if (res.kind === 'ok') {
+      await reloadAnnotations()
+      await handleNewConversation(
+        [{ type: 'annotation', id: res.data.id, document_id: docId }],
+        { fresh: true },
+      )
+    }
+  }
+  const statusEndReferenceMenu =
+    !isDemo && linkedDocumentReady ? (
+      <ReferenceCopyMenu
+        type="document"
+        id={doc.id}
+        className="workbench-status-action h-full rounded-none text-white hover:bg-black/20 hover:text-white"
+      />
+    ) : undefined
+
   const discussionRail = (
           <DocumentAnnotationRail id={annotationRailId} open={showAnnMarks} count={scopedAnnotations.length} onToggle={() => {
             if (showAnnMarks) {
@@ -1572,7 +1614,11 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
             </div>
           </DocumentInfo>
           {activePage === 'read' && (
-            <DocumentToc headings={tocHeadings} scrollContainerRef={docColumnRef} onJump={dismissMobilePanel} />
+            isUnifiedRead ? (
+              <div ref={setOutlineTarget} className="empty:hidden" />
+            ) : (
+              <DocumentToc headings={tocHeadings} scrollContainerRef={docColumnRef} onJump={dismissMobilePanel} />
+            )
           )}
         </div>
       </WorkbenchPanel>
@@ -1580,12 +1626,12 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
         ancestor,
         ...(reviewMode ? [{ label: title, to: pagePath, state: listState }] : []),
       ]} current={reviewMode ? t('proposal.review.title') : title} />
-      {!isDemo && <WorkbenchStatus>
+      {!isDemo && !isUnifiedRead && !isUnifiedHistorySnapshot && <WorkbenchStatus>
         {statusText} · {revisionName(mode === 'history' ? selectedRevisionId ?? selectedRevisionSummary?.id ?? '' : currentRevisionId)}
       </WorkbenchStatus>}
-      {(!reviewMode || isDemo) && (
+      {(!reviewMode || isDemo) && !isUnifiedRead && !isUnifiedHistorySnapshot && (
         <WorkbenchStatusEnd>
-          {!isDemo && linkedDocumentReady && <ReferenceCopyMenu type="document" id={doc.id} className="workbench-status-action h-full rounded-none text-white hover:bg-black/20 hover:text-white" />}
+          {statusEndReferenceMenu}
           <ReaderSettings value={settings} onChange={updateSettings} />
         </WorkbenchStatusEnd>
       )}
@@ -1816,7 +1862,10 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                       ? t('docs.history.diffRegion')
                       : t('docs.history.snapshotRegion')
                   }
-                  className="min-h-0 flex-1 overflow-y-auto bg-background outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                  className={cn(
+                    'min-h-0 flex-1 bg-background outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                    isUnifiedHistorySnapshot ? 'flex flex-col overflow-hidden' : 'overflow-y-auto',
+                  )}
                 >
                   {selectedRevisionId && revisionsQuery.status === 'success' && !selectedRevisionSummary ? (
                     <Alert variant="warning">{t('docReview.missingRevision')}</Alert>
@@ -1852,6 +1901,40 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                       </div>
                     )
                   ) : selectedRevisionQuery.data && selectedRevisionQuery.data.id === selectedRevisionSummary?.id ? (
+                    isUnifiedHistorySnapshot ? (
+                      <ConnectedRevisionReader
+                        key={`${docId}:${selectedRevisionQuery.data.id}`}
+                        revisionRef={{ documentId: docId, revisionId: selectedRevisionQuery.data.id }}
+                        blocks={selectedRevisionBlocks}
+                        title={selectedRevisionQuery.data.title || t('pub.untitled')}
+                        enableReferenceResolution={true}
+                        readOnly={readOnly}
+                        readOnlyReason={archived ? t('docs.reader.archived') : null}
+                        initialAnnotationId={linkedRevisionId === selectedRevisionQuery.data.id ? deepLinkAnnotationId : undefined}
+                        showCopyLinks={linkedDocumentReady}
+                        railOpen={showAnnMarks}
+                        onRailOpenChange={setShowAnnMarks}
+                        onAccessLost={() => void reloadReview()}
+                        onMutation={() => void reloadAnnotations()}
+                        onOpenChat={handleUnifiedOpenChat}
+                        statusLabel={`${statusText} · ${revisionName(selectedRevisionQuery.data.id)}`}
+                        statusEndExtra={statusEndReferenceMenu}
+                        emptyBody={<EmptyState title={t('doc.empty.title')} description={t('doc.empty.desc')} />}
+                        bannerSlot={
+                          <>
+                            {linkedRevisionId === selectedRevisionQuery.data.id && linkedBlock && !selectedRevisionBlocks.some(b => b.id === linkedBlock) &&
+                              <Alert variant="warning" className="mb-3">{t('reference.target.blockUnavailable')}</Alert>}
+                          </>
+                        }
+                        renderBlockOverlay={(block, children) => (
+                          <>
+                            {linkedRevisionId === selectedRevisionQuery.data?.id && block.id === linkedBlock &&
+                              <RevisionLocation revision={linkedRevisionId} block={{ ...block, position: block.position ?? 0 }} />}
+                            {children}
+                          </>
+                        )}
+                      />
+                    ) : (
                     <ReferenceResolutionProvider sources={selectedRevisionBlocks}>
                       <article
                         className={cn(
@@ -1900,14 +1983,94 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
                         )}
                       </article>
                     </ReferenceResolutionProvider>
+                    )
                   ) : null}
                 </div>
               </div>
             </>
           )}
         </section>
-        {discussionRail}
+        {!isUnifiedHistorySnapshot && discussionRail}
         </div>
+      ) : isUnifiedRead ? (
+        <ConnectedRevisionReader
+          key={`${docId}:${currentRevisionId}`}
+          revisionRef={{ documentId: docId, revisionId: currentRevisionId }}
+          blocks={blocks}
+          title={title}
+          enableReferenceResolution={true}
+          readOnly={readOnly}
+          readOnlyReason={archived ? t('docs.reader.archived') : null}
+          initialAnnotationId={deepLinkAnnotationId}
+          outlineTarget={outlineTarget}
+          onOutlineJump={dismissMobilePanel}
+          showCopyLinks={linkedDocumentReady}
+          railOpen={showAnnMarks}
+          onRailOpenChange={setShowAnnMarks}
+          onAccessLost={() => void reloadReview()}
+          onMutation={() => void reloadAnnotations()}
+          onOpenChat={handleUnifiedOpenChat}
+          statusLabel={`${statusText} · ${revisionName(currentRevisionId)}`}
+          statusEndExtra={statusEndReferenceMenu}
+          composeLabel={t('docReview.addRevisionNote')}
+          emptyBody={liveProposals.length === 0 ? <EmptyState title={t('doc.empty.title')} description={t('doc.empty.desc')} /> : undefined}
+          bannerSlot={
+            <>
+              {proposalsQuery.error && canReview && (
+                <Alert variant="warning" className="mb-3">
+                  {proposalsQuery.error.summary}{' '}
+                  <button type="button" className="underline" onClick={() => void reloadReview()}>{t('docReview.refresh')}</button>
+                </Alert>
+              )}
+              {linkedProposalDiscussion && snapshotDiscussionQuery.error && (
+                <Alert variant="warning" className="mb-3">
+                  {snapshotDiscussionQuery.error.code === 'proposal_expired' ? t('docReview.expiredLink') : snapshotDiscussionQuery.error.summary}
+                </Alert>
+              )}
+              {(proposalsByBlock.get(null)?.length ?? 0) > 0 && (
+                <BlockReviewPreview
+                  proposals={proposalsByBlock.get(null) ?? []}
+                  actors={actorIndex}
+                  blocks={blocks}
+                  version={revisionName(currentRevisionId)}
+                  onDiscuss={(proposal) => showDiscussions(undefined, proposal)}
+                />
+              )}
+            </>
+          }
+          renderBlockOverlay={(block, children) => {
+            const blockProposals = proposalsByBlock.get(block.id) ?? []
+            const discussionCount = annotationCounts.get(block.id) ?? 0
+            return (
+              <div
+                className={cn(
+                  'relative',
+                  deepLinkBlockId === block.id && 'rounded-sm bg-primary-soft/30 ring-2 ring-primary/35 ring-inset',
+                )}
+              >
+                {linkedDocumentReady ? (
+                  <ReferenceCopyMenu
+                    type="block"
+                    id={block.id}
+                    className="absolute top-0 -right-6 z-10 size-6 text-muted-foreground sm:-right-7 [@media(hover:hover)]:opacity-0 group-hover/block:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                  />
+                ) : null}
+                <BlockReviewPreview
+                  key={previewReset?.id === block.id ? previewReset.key : 0}
+                  proposals={blockProposals}
+                  actors={actorIndex}
+                  blocks={blocks}
+                  headingIds={headingIdsByBlock.get(block.id)}
+                  version={revisionName(currentRevisionId)}
+                  discussionCount={discussionCount}
+                  onDiscuss={(proposal) => showDiscussions(block.id, proposal)}
+                >
+                  {children}
+                </BlockReviewPreview>
+              </div>
+            )
+          }}
+        />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
           <div

@@ -1,7 +1,6 @@
 import type { ComponentProps, RefObject } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { cn } from '@/lib/utils'
-import './businessReader.css'
 
 type Props = Omit<ComponentProps<typeof Modal>, 'onCloseAutoFocus'> & {
   trigger: RefObject<HTMLElement | null>
