@@ -31,7 +31,10 @@ import {
   buildBlockToneByBlock,
   buildRevisionMarksByBlock,
   exactUtf8Excerpt,
+  formatReadOnlyBanner,
   resolveTitleBlock,
+  shouldShowQuoteReview,
+  shouldShowSelectionComposer,
   type RevisionAccessState,
   type RevisionComposeDraft,
   type RevisionReaderBlock,
@@ -279,8 +282,9 @@ export function RevisionReader({
   const [unconfirmTarget, setUnconfirmTarget] = useState<Annotation | null>(null)
   const [sidebarDirty, setSidebarDirty] = useState(false)
   const [composerDirty, setComposerDirty] = useState(false)
+  const [quoteReviewDirty, setQuoteReviewDirty] = useState(false)
 
-  const dirty = accessState === 'active' && (sidebarDirty || composerDirty)
+  const dirty = accessState === 'active' && (sidebarDirty || composerDirty || quoteReviewDirty)
   useEffect(() => {
     onDirtyChange?.(dirty)
     return () => {
@@ -298,7 +302,9 @@ export function RevisionReader({
     setFocusToolbarRect(null)
     setActionMenuOpen(false)
     setComposerOpen(false)
+    setComposerDirty(false)
     setQuoteReview(null)
+    setQuoteReviewDirty(false)
     setDeleteTarget(null)
     setUnconfirmTarget(null)
     setFocusedAnnotationId(null)
@@ -367,7 +373,9 @@ export function RevisionReader({
     setSelectionRect(null)
     setActionMenuOpen(false)
     setComposerOpen(false)
+    setComposerDirty(false)
     setQuoteReview(null)
+    setQuoteReviewDirty(false)
   }, [])
 
   const clearFocusedAnnotation = useCallback(() => {
@@ -566,6 +574,8 @@ export function RevisionReader({
             await onOpenChat({ kind: 'selection', anchor: resolvedAnchor, text: selectedText })
           }
           clearComposeSelection()
+        } catch {
+          // The caller reports the error.
         } finally {
           setMenuBusy(false)
         }
@@ -590,6 +600,8 @@ export function RevisionReader({
           setFocusedAnnotationId(createdId)
           setRevealDiscussion((prev) => ({ id: createdId, key: (prev?.key ?? 0) + 1 }))
         }
+      } catch {
+        // The caller reports the error.
       } finally {
         setMenuBusy(false)
       }
@@ -613,7 +625,9 @@ export function RevisionReader({
 
   const handleInlineCreate = useCallback(
     async (body: string) => {
-      if (!onCreateAnnotation || !composeAnchor) return
+      if (readOnly || !onCreateAnnotation || !composeAnchor) {
+        throw new Error('read_only')
+      }
       const createdId = await onCreateAnnotation(composeAnchor, body, 'comment')
       clearComposeSelection()
       if (typeof createdId === 'string' && createdId) {
@@ -622,7 +636,7 @@ export function RevisionReader({
         setRevealDiscussion((prev) => ({ id: createdId, key: (prev?.key ?? 0) + 1 }))
       }
     },
-    [clearComposeSelection, composeAnchor, onCreateAnnotation, setRailOpen],
+    [clearComposeSelection, composeAnchor, onCreateAnnotation, readOnly, setRailOpen],
   )
 
   const handleCopySelection = useCallback(async () => {
@@ -642,7 +656,7 @@ export function RevisionReader({
     (ann: Annotation) => {
       if (!onDeleteAnnotation) return
       if (confirmDelete) setDeleteTarget(ann)
-      else void onDeleteAnnotation(ann)
+      else void Promise.resolve(onDeleteAnnotation(ann)).catch(() => undefined)
     },
     [confirmDelete, onDeleteAnnotation],
   )
@@ -651,13 +665,17 @@ export function RevisionReader({
     (ann: Annotation) => {
       if (!onUnconfirmAnnotation) return
       if (confirmUnconfirm) setUnconfirmTarget(ann)
-      else void onUnconfirmAnnotation(ann)
+      else void Promise.resolve(onUnconfirmAnnotation(ann)).catch(() => undefined)
     },
     [confirmUnconfirm, onUnconfirmAnnotation],
   )
 
   const renderLinksMode = blockRenderLinks ?? enableReferenceResolution
   const readerStyle = useMemo(() => getDocumentReaderStyle(settings), [settings])
+  const readOnlyBanner = useMemo(
+    () => formatReadOnlyBanner(t('doc.reader.readOnly'), readOnlyReason),
+    [readOnlyReason, t],
+  )
   const focusedAnn = focusedAnnotationId ? annotationById.get(focusedAnnotationId) ?? null : null
   const isNarrowViewport =
     typeof window !== 'undefined' && window.matchMedia('(max-width: 1279px)').matches
@@ -944,13 +962,17 @@ export function RevisionReader({
             ref={docColumnRef}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background"
           >
-            {(bannerSlot || readOnlyReason) ? (
+            {(bannerSlot || readOnlyBanner) ? (
               <div className="space-y-2 px-5 pt-4 empty:hidden sm:px-8">
-                {readOnlyReason ? (
+                {readOnlyBanner ? (
                   <Alert variant="info">
-                    <span className="font-medium">{t('doc.reader.readOnly')}</span>
-                    {' · '}
-                    <span>{readOnlyReason}</span>
+                    <span className="font-medium">{readOnlyBanner.label}</span>
+                    {readOnlyBanner.detail ? (
+                      <>
+                        {' · '}
+                        <span>{readOnlyBanner.detail}</span>
+                      </>
+                    ) : null}
                   </Alert>
                 ) : null}
                 {bannerSlot}
@@ -1012,11 +1034,21 @@ export function RevisionReader({
             onReply={!readOnly ? onReplyAnnotation : undefined}
             onEditReply={!readOnly ? onEditReply : undefined}
             onDeleteReply={!readOnly ? onDeleteReply : undefined}
-            onConfirm={!readOnly ? onConfirmAnnotation : undefined}
+            onConfirm={
+              !readOnly && onConfirmAnnotation
+                ? (ann) => {
+                    void Promise.resolve(onConfirmAnnotation(ann)).catch(() => undefined)
+                  }
+                : undefined
+            }
             onUnconfirm={!readOnly && onUnconfirmAnnotation ? handleRequestUnconfirm : undefined}
             onOpenChat={
               onOpenChat
-                ? (ann) => void onOpenChat({ kind: 'annotation', annotation: ann })
+                ? (ann) => {
+                    void Promise.resolve(onOpenChat({ kind: 'annotation', annotation: ann })).catch(
+                      () => undefined,
+                    )
+                  }
                 : undefined
             }
             renderAttachments={renderAttachments}
@@ -1056,20 +1088,37 @@ export function RevisionReader({
       />
 
       <SelectionComposer
-        visible={!readOnly && composerOpen}
+        visible={shouldShowSelectionComposer({
+          composerOpen,
+          readOnly,
+          hasDraft: composerDirty,
+        })}
+        readOnly={readOnly}
+        readOnlyReason={readOnlyBanner?.detail ?? null}
         anchorRect={selectionRect}
         bottomInset={overlayBottomInset}
-        renderAttachmentPicker={renderAttachmentPicker}
+        renderAttachmentPicker={readOnly ? undefined : renderAttachmentPicker}
         onDirtyChange={setComposerDirty}
         onSubmit={handleInlineCreate}
         onClear={clearComposeSelection}
       />
 
-      {quoteReview && !readOnly && onCreateAnnotation ? (
+      {quoteReview &&
+      shouldShowQuoteReview({
+        hasRequest: true,
+        readOnly,
+        hasDraft: quoteReviewDirty,
+        isCommentAction: quoteReview.action === 'comment',
+      }) ? (
         <QuoteReview
           request={quoteReview}
+          readOnly={readOnly || !onCreateAnnotation}
+          onDirtyChange={setQuoteReviewDirty}
           onClose={clearComposeSelection}
           onCreate={async (body, target) => {
+            if (readOnly || !onCreateAnnotation) {
+              throw new Error('read_only')
+            }
             const createdId = await onCreateAnnotation(
               {
                 kind: 'selection',
@@ -1105,7 +1154,7 @@ export function RevisionReader({
           if (!deleteTarget || !onDeleteAnnotation) return
           const target = deleteTarget
           setDeleteTarget(null)
-          void onDeleteAnnotation(target)
+          void Promise.resolve(onDeleteAnnotation(target)).catch(() => undefined)
         }}
       >
         {t('ann.deleteConfirmBody')}
@@ -1124,7 +1173,7 @@ export function RevisionReader({
           if (!unconfirmTarget || !onUnconfirmAnnotation) return
           const target = unconfirmTarget
           setUnconfirmTarget(null)
-          void onUnconfirmAnnotation(target)
+          void Promise.resolve(onUnconfirmAnnotation(target)).catch(() => undefined)
         }}
       >
         {t('ann.unconfirmConfirmBody')}

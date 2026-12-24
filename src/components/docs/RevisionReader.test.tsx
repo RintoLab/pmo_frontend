@@ -6,7 +6,10 @@ import {
   buildBlockToneByBlock,
   buildRevisionMarksByBlock,
   exactUtf8Excerpt,
+  formatReadOnlyBanner,
   resolveTitleBlock,
+  shouldShowQuoteReview,
+  shouldShowSelectionComposer,
 } from '@/components/docs/revisionReaderHelpers'
 import { dismissMobilePanelBefore } from '@/components/docs/workbenchAux'
 import { DocReaderSettingsContext } from '@/hooks/DocReaderSettingsContext'
@@ -17,13 +20,13 @@ import { ThemeContext } from '@/theme/context'
 import { THEMES } from '@/theme/themes'
 import type { Annotation } from '@/types/docs'
 
-function renderWithProviders(node: React.ReactElement) {
+function renderWithProviders(node: React.ReactElement, locale: 'en-US' | 'zh-CN' = 'en-US') {
   return renderToStaticMarkup(
     <I18nContext.Provider
       value={{
-        locale: 'en-US',
+        locale,
         setLocale: () => undefined,
-        t: (key, params) => translate('en-US', key, params),
+        t: (key, params) => translate(locale, key, params),
       }}
     >
       <ThemeContext.Provider
@@ -118,6 +121,54 @@ describe('revisionReaderHelpers', () => {
     const tones = buildBlockToneByBlock([ann1, ann2], 'ann-1', 'ann-2')
     expect(tones.get('blk-body')).toBe('focus')
   })
+
+  it('deduplicates equivalent read-only banner labels and preserves distinct reasons', () => {
+    expect(formatReadOnlyBanner('只读', '只读')).toEqual({ label: '只读', detail: null })
+    expect(formatReadOnlyBanner('Read-only', 'Read only')).toEqual({
+      label: 'Read-only',
+      detail: null,
+    })
+    expect(formatReadOnlyBanner('只读', '已归档')).toEqual({ label: '只读', detail: '已归档' })
+    expect(formatReadOnlyBanner('Read-only', '   ')).toBeNull()
+    expect(formatReadOnlyBanner('Read-only', null)).toBeNull()
+  })
+
+  it('keeps SelectionComposer and QuoteReview mounted on readOnly flip only when preserving unsaved draft/notice', () => {
+    expect(
+      shouldShowSelectionComposer({ composerOpen: true, readOnly: true, hasDraft: true }),
+    ).toBe(true)
+    expect(
+      shouldShowSelectionComposer({ composerOpen: true, readOnly: true, hasDraft: false }),
+    ).toBe(false)
+    expect(
+      shouldShowSelectionComposer({ composerOpen: true, readOnly: false, hasDraft: false }),
+    ).toBe(true)
+
+    expect(
+      shouldShowQuoteReview({
+        hasRequest: true,
+        readOnly: true,
+        hasDraft: true,
+        isCommentAction: true,
+      }),
+    ).toBe(true)
+    expect(
+      shouldShowQuoteReview({
+        hasRequest: true,
+        readOnly: true,
+        hasDraft: false,
+        isCommentAction: true,
+      }),
+    ).toBe(false)
+    expect(
+      shouldShowQuoteReview({
+        hasRequest: true,
+        readOnly: true,
+        hasDraft: false,
+        isCommentAction: false,
+      }),
+    ).toBe(true)
+  })
 })
 
 describe('RevisionReader shell', () => {
@@ -210,6 +261,36 @@ describe('RevisionReader shell', () => {
     expect(html).toContain('Parent record is archived')
     expect(html).not.toContain('aria-label="Edit note"')
     expect(html).not.toContain('aria-label="Reply"')
+  })
+
+  it('avoids duplicate read-only text when readOnlyReason matches the read-only label', () => {
+    const zhHtml = renderWithProviders(
+      <RevisionReader
+        revisionId="rev-1"
+        title="Archived Doc"
+        blocks={sampleBlocks}
+        annotations={[]}
+        readOnly
+        readOnlyReason="只读"
+      />,
+      'zh-CN',
+    )
+    expect(zhHtml).toContain('只读')
+    expect(zhHtml).not.toContain('只读 · 只读')
+
+    const enHtml = renderWithProviders(
+      <RevisionReader
+        revisionId="rev-1"
+        title="Archived Doc"
+        blocks={sampleBlocks}
+        annotations={[]}
+        readOnly
+        readOnlyReason="Read only"
+      />,
+      'en-US',
+    )
+    expect(enHtml).toContain('Read-only')
+    expect(enHtml).not.toContain('Read-only · Read only')
   })
 })
 

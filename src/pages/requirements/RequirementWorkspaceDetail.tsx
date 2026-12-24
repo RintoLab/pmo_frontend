@@ -112,7 +112,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
     <WorkbenchPanel>
       <div className="p-3 font-[family-name:var(--ui)]">
         <header className="mb-3 flex items-start justify-between gap-1 pl-2">
-          <h1 className="min-w-0 font-[family-name:var(--ui)] text-base font-semibold text-heading [overflow-wrap:anywhere]">{requirement.title}</h1>
+          <p className="min-w-0 font-[family-name:var(--ui)] text-base font-semibold text-heading [overflow-wrap:anywhere]">{requirement.title}</p>
           <Button variant="ghost" size="icon" className="size-8 shrink-0 max-[640px]:size-11 aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary"
             aria-label={t('requirements.workbench.manage')} title={t('requirements.workbench.manage')}
             aria-current={section === 'manage' ? 'page' : undefined} onClick={() => select('manage')}><Settings2 aria-hidden /></Button>

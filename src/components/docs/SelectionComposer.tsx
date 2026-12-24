@@ -25,6 +25,8 @@ function isApplePlatform(): boolean {
  */
 export function SelectionComposer({
   visible,
+  readOnly = false,
+  readOnlyReason = null,
   anchorRect,
   bottomInset = 0,
   renderAttachmentPicker,
@@ -33,6 +35,8 @@ export function SelectionComposer({
   onClear,
 }: {
   visible: boolean
+  readOnly?: boolean
+  readOnlyReason?: string | null
   /** 视口坐标 */
   anchorRect: DOMRect | null
   bottomInset?: number
@@ -97,24 +101,26 @@ export function SelectionComposer({
   useEffect(() => {
     if (!visible) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !submitting) {
         e.preventDefault()
         onClear()
       }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [visible, onClear])
+  }, [visible, submitting, onClear])
 
   if (!visible || !pos) return null
 
   async function submit() {
     const text = body.trim()
-    if (!text || submitting) return
+    if (readOnly || !text || submitting) return
     setSubmitting(true)
     try {
       await onSubmit(text)
       setBody('')
+    } catch {
+      // The caller reports the error. Preserve the unsent draft so the user can copy it.
     } finally {
       setSubmitting(false)
     }
@@ -142,7 +148,8 @@ export function SelectionComposer({
         </span>
         <button
           type="button"
-          className="shrink-0 cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-heading"
+          className="shrink-0 cursor-pointer rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-heading disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={submitting}
           onClick={onClear}
           aria-label={t('common.close')}
         >
@@ -153,6 +160,7 @@ export function SelectionComposer({
       <Textarea
         ref={areaRef}
         value={body}
+        readOnly={readOnly}
         onChange={(e) => setBody(e.target.value)}
         placeholder={t('ann.compose.placeholder')}
         className="min-h-[4.5rem] text-[0.9rem]"
@@ -166,7 +174,13 @@ export function SelectionComposer({
         }}
       />
 
-      {renderAttachmentPicker ? (
+      {readOnly ? (
+        <p role="status" className="mt-1.5 text-xs text-muted-foreground">
+          {readOnlyReason ?? t('doc.reader.readOnly')}
+        </p>
+      ) : null}
+
+      {!readOnly && renderAttachmentPicker ? (
         <div className="mt-2">
           {renderAttachmentPicker({
             mode: 'new',
@@ -184,7 +198,7 @@ export function SelectionComposer({
         <Button
           size="sm"
           variant="primary"
-          disabled={!body.trim()}
+          disabled={readOnly || !body.trim()}
           loading={submitting}
           onClick={() => void submit()}
         >

@@ -70,6 +70,47 @@ export function resolveTitleBlock<T extends RevisionReaderBlock>(
   return { titleBlock, titleText, bodyBlocks }
 }
 
+function normalizeReadOnlyToken(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s_-]+/g, '')
+}
+
+/**
+ * Format the read-only banner without duplicating the base label when the reason
+ * is already equivalent (e.g. "只读" + "只读" or "Read-only" + "Read only").
+ */
+export function formatReadOnlyBanner(
+  readOnlyLabel: string,
+  readOnlyReason: string | null | undefined,
+): { label: string; detail: string | null } | null {
+  const trimmedReason = readOnlyReason?.trim() ?? ''
+  if (!trimmedReason) return null
+  const trimmedLabel = readOnlyLabel.trim()
+  if (normalizeReadOnlyToken(trimmedReason) === normalizeReadOnlyToken(trimmedLabel)) {
+    return { label: trimmedLabel, detail: null }
+  }
+  return { label: trimmedLabel, detail: trimmedReason }
+}
+
+export function shouldShowSelectionComposer(options: {
+  composerOpen: boolean
+  readOnly: boolean
+  hasDraft: boolean
+}): boolean {
+  return options.composerOpen && (!options.readOnly || options.hasDraft)
+}
+
+export function shouldShowQuoteReview(options: {
+  hasRequest: boolean
+  readOnly: boolean
+  hasDraft: boolean
+  isCommentAction: boolean
+}): boolean {
+  return (
+    options.hasRequest &&
+    (!options.readOnly || options.hasDraft || !options.isCommentAction)
+  )
+}
+
 export function buildRevisionMarksByBlock(
   blocks: readonly RevisionReaderBlock[],
   annotations: readonly Annotation[],
