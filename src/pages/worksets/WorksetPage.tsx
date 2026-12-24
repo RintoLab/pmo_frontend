@@ -80,6 +80,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [title, setTitle] = useState('')
+  const [outlineTarget, setOutlineTarget] = useState<HTMLDivElement | null>(null)
   const createUploads = useDraftBookUploads(worksetId, (error, signal) => {
     if (error.status === 401) handleReadLoss.current(error)
     else void getWorkset(worksetId, signal).catch(cause => {
@@ -289,7 +290,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     if (!archived) setUpload({ path: pathname, trigger, target, inline })
   }
 
-  return <DraftBookWorkspaceContext value={workspace}><div className={prototypeId ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'flex min-w-0 flex-col gap-5 has-[.business-reader]:h-full'}>
+  return <DraftBookWorkspaceContext value={workspace}><div className={prototypeId || documentId ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden' : 'flex min-w-0 flex-col gap-5'}>
     {blocker.state === 'blocked' && <ConfirmDialog open title={t('worksets.discard')}
       onCancel={blocker.reset} onConfirm={blocker.proceed}>{t('draftBusiness.discardBeforeSwitch')}</ConfirmDialog>}
     <WorkbenchLocation ancestors={[
@@ -351,13 +352,14 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         {prototypes.status === 'success' && !prototypes.data.length && <p className="px-2 py-1 text-xs text-muted-foreground">{t('prototypes.empty')}</p>}
         {archived && <p id={readOnlyHint} className="mt-2 px-2 text-xs text-muted-foreground">{t('worksets.creationDisabled')}</p>}
       </nav>
+      <div ref={setOutlineTarget} className="border-t border-border empty:hidden" />
     </WorkbenchPanel>
     {prototypeId ? selected ? <PrototypePanel key={selected.id} prototype={selected} preview={preview}
       headingRef={headingRef} onAppend={archived ? undefined : trigger => openUpload(trigger, selected, true)} />
       : prototypes.status === 'loading' ? <Spinner /> : prototypes.error
         ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
         : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
-      : documentId ? <WorksetDocumentPanel key={`${documentId}:${readEpoch}`} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} onSaved={reloadDirectory} />
+      : documentId ? <WorksetDocumentPanel key={`${documentId}:${readEpoch}`} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} onSaved={reloadDirectory} />
       : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
     {!archived && upload?.path === pathname && (!upload.target || upload.target.id === selected?.id) && <PrototypeUpload
       book={worksetId} saved={upload.target} onClose={() => setUpload(null)}

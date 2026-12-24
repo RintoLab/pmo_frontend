@@ -23,7 +23,14 @@ import type { WorksetDocument, WorksetRevision } from '@/types/worksets'
 import { SketchbookDocument } from './SketchbookDocument'
 import { documentDraft, readWorksetDraft, storeWorksetDraft } from './worksetDraft'
 
-type DocumentPanelProps = { worksetId: string; archived: boolean; headingRef?: RefCallback<HTMLHeadingElement>; onSaved: () => Promise<void> }
+type DocumentPanelProps = {
+  worksetId: string
+  archived: boolean
+  headingRef?: RefCallback<HTMLHeadingElement>
+  outlineTarget?: HTMLElement | null
+  onOutlineJump?: () => void
+  onSaved: () => Promise<void>
+}
 
 export function WorksetDocumentPanel(props: DocumentPanelProps & { documentId: string }) {
   const [params] = useSearchParams()

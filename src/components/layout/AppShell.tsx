@@ -13,6 +13,7 @@ import type { DraftLinkMatch, OpenWithDraftRequest } from '@/lib/openWithDraft'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { GlobalSearchButton } from '@/components/GlobalSearch'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
+import { classifyAppShellPath } from '@/components/layout/appShellLayout'
 import { WorkbenchTrail } from '@/components/layout/WorkbenchNavigation'
 import { FlashViewport } from '@/components/ui/flash'
 import { ThemeSwitcher } from '@/components/ThemeSwitcher'
@@ -29,13 +30,6 @@ const destinations = [
   { to: '/notifications', label: 'nav.notifications', icon: Bell },
   { to: '/settings', label: 'nav.settings', icon: Settings },
 ] as const
-
-function isDocumentWorkspacePath(pathname: string): boolean {
-  if (pathname === '/demo/annotations') return true
-  if (!pathname.startsWith('/documents/')) return false
-  const segments = pathname.slice('/documents/'.length).split('/').filter(Boolean)
-  return segments.length === 1 || (segments.length === 2 && segments[1] === 'review')
-}
 
 // Match the drawer breakpoint in workbench.css.
 const drawerMedia = '(max-width: 640px)'
@@ -66,16 +60,16 @@ export function AppShell() {
   const librarySibling = /^\/(skills|facts|cases)(\/|$)/i.test(pathname)
   const draftBook = pathname.startsWith('/draft-books/')
   const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
-  const isWorksetList = pathname === '/worksets' || pathname === '/worksets/'
-  // Keep the same Outlet parent across book routes so the directory and creation focus survive.
-  const isPrototype = /^\/worksets\/[^/]+\/prototypes\/[^/]+\/?$/.test(pathname)
-  const isPlanning = pathname === '/planning'
-  const isRequirementList = pathname === '/'
-  const isRequirementDetail = /^\/requirements\/[^/]+\/?$/.test(pathname)
-  const factParams = pathname === '/facts' || pathname === '/facts/' ? new URLSearchParams(search) : null
-  const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
-    Boolean(factParams?.get('fact'))
-  const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
+  const {
+    isWorksetList,
+    isWorksetDocument,
+    isPrototype,
+    isPlanning,
+    isRequirementList,
+    isRequirementDetail,
+    isFullBleed,
+    isFullHeightMain,
+  } = classifyAppShellPath(pathname, search)
   const label = t(isRequirementList || isRequirementDetail ? 'requirements.title' : destination?.label
     ?? (pathname === '/demo/annotations' ? 'demo.ann.crumb' : pathname === '/demo/board' ? 'board.title' : 'nav.home'))
   const narrow = useSyncExternalStore(subscribeToDrawerMedia, isDrawerViewport, () => false)
@@ -189,11 +183,13 @@ export function AppShell() {
                           !panelOpen && 'hidden')}>
                         <div ref={setPanel} />
                       </aside>
-                      <main inert={mobileOpen} className={cn('min-h-0 min-w-0 flex-1', isFullBleed || isPrototype ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+                      <main inert={mobileOpen} className={cn('min-h-0 min-w-0 flex-1', isFullHeightMain ? 'flex flex-col overflow-hidden' : 'overflow-y-auto')}>
                         {isFullBleed || isWorksetList ? <Outlet /> : (
-                          <div className={isPrototype
-                            ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-auto'
-                            : cn('min-w-0 px-3 pt-4 sm:px-4 has-[.business-reader]:h-full has-[.business-reader]:pb-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
+                          <div className={isWorksetDocument
+                            ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+                            : isPrototype
+                              ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-auto'
+                              : cn('min-w-0 px-3 pt-4 sm:px-4', isPlanning ? 'flex h-full min-h-0 flex-col pb-4' : 'pb-12')}>
                             <Outlet />
                           </div>
                         )}
