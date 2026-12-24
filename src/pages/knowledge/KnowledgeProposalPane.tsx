@@ -16,19 +16,19 @@ const sameDraft = (a: MarkdownDraft, b: MarkdownDraft) => a.title === b.title &&
 
 async function readPremise(target: KnowledgeObject, signal: AbortSignal) {
   const meta = await readManagementRecord(target, signal)
-  if (meta.format === 'legacy' || meta.archived || (meta.current === null && !meta.canResubmit)) return { meta, sides: null }
+  if (meta.archived || (meta.current === null && !meta.canResubmit)) return { meta, sides: null }
   const pair = await Promise.all([meta.current, meta.pending].map(rid => rid === null ? null : readKnowledgeExact({ ...target, revisionId: rid }, signal)))
   const [a, b] = pair
   // The pointer reads and both full reads must still describe the same target.
   const check = await readManagementRecord(target, signal)
   if (meta.current !== check.current || meta.pending !== check.pending || meta.contentSeq !== check.contentSeq ||
       meta.canResubmit !== check.canResubmit || check.archived || check.format !== 'dedicated' ||
-      (a && (a.format !== 'dedicated' || a.archived || a.classification !== 'current_confirmed')) ||
-      (b && (b.format !== 'dedicated' || b.archived || b.classification !== 'current_pending' || b.base !== meta.current ||
+      (a && (a.archived || a.classification !== 'current_confirmed')) ||
+      (b && (b.archived || b.classification !== 'current_pending' || b.base !== meta.current ||
         (b.revision.source === 'habit' && b.revision.contentSeq !== meta.contentSeq)))) {
     throw new ApiError({ status: 409, code: 'knowledge_read_changed', message: 'Revision premises changed' })
   }
-  return { meta, sides: { current: a?.format === 'dedicated' ? a.content : null, pending: b?.format === 'dedicated' ? b.content : null } }
+  return { meta, sides: { current: a ? a.content : null, pending: b ? b.content : null } }
 }
 
 type Preview = Awaited<ReturnType<typeof previewKnowledge>>
@@ -134,7 +134,7 @@ export function KnowledgeProposalPane({ target, onDirty, onLost }: { target: Kno
     {error && <KnowledgeError error={error} />}
     {premise.status === 'loading' && <KnowledgeLoading />}
     {premise.status === 'error' && <KnowledgeError error={premise.error} retry={() => void reload()} />}
-    {premise.status === 'success' && !sides && <Alert>{t(premise.data.meta.format === 'legacy' ? 'knowledge.c.legacy' : 'knowledge.c.prerequisite')}</Alert>}
+    {premise.status === 'success' && !sides && <Alert>{t('knowledge.c.prerequisite')}</Alert>}
     {normal && <Alert><p>{t('knowledge.c.normalizeHint')}</p><pre className="whitespace-pre-wrap wrap-anywhere">{normal.title}{'\n'}{normal.markdown}</pre>
       <Button onClick={() => edit(normal)}>{t('knowledge.c.useNormalized')}</Button></Alert>}
     {input && <form className="space-y-3" onSubmit={e => { e.preventDefault(); void stage() }}>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { canonicalKnowledge, createKnowledgeDiscussion, decideKnowledge, knowledgeRevisionPath, previewKnowledge, readFixedHabit,
+import { canonicalKnowledge, decideKnowledge, knowledgeRevisionPath, previewKnowledge, readFixedHabit,
   readKnowledgeApproval, readKnowledgeEffective, readKnowledgeExact, readManagementRecord, submitKnowledge } from './knowledgeRevisions'
 import { ApiError } from './errors'
 import { readBusinessSearch } from './businessSearch'
@@ -17,7 +17,10 @@ const stub = (...replies: Response[]) => {
   return fetch
 }
 afterEach(() => vi.unstubAllGlobals())
-const exact = { type: 'fact', id: 'F', content_source: 'dedicated', revision_id: 'B', base_revision_id: 'A', classification: 'current_pending' }
+const exact = {
+  type: 'fact', id: 'F', content_source: 'dedicated', revision_id: 'B', base_revision_id: 'A', classification: 'current_pending',
+  content_document_id: '00000000-0000-4000-8000-000000000101', document_revision_id: '00000000-0000-4000-8000-000000000102',
+}
 const title = { position: 0, role: 'title', block_id: 'T', start_byte: 0, end_byte: 0, text: '' }
 const body = { position: 1, role: 'body', block_id: 'L', start_byte: 0, end_byte: 7, text: '甲🙂' }
 const management = { type: 'fact', id: 'F', content_source: 'dedicated', title: '', current_revision_id: null, pending_revision_id: null, can_resubmit: true }
@@ -53,7 +56,13 @@ it('assembles exact UTF-8 fragments; after a chain change uses the same B withou
   ])
   stub(error(422, 'content_result_too_large'), data({ ...exact, fragments: [title, body], next_cursor: 'p' }),
     data({ ...exact, fragments: [{ ...body, start_byte: 7, end_byte: 16, text: '甲🙂\r\n' }], next_cursor: null }))
-  await expect(readKnowledgeExact(B, signal())).resolves.toMatchObject({ content: { markdown: '甲🙂甲🙂\r\n' } })
+  await expect(readKnowledgeExact(B, signal())).resolves.toMatchObject({
+    content: { markdown: '甲🙂甲🙂\r\n' },
+    contentRef: { documentId: exact.content_document_id, revisionId: exact.document_revision_id },
+  })
+  stub(error(422, 'content_result_too_large'), data({ ...exact, fragments: [title, body], next_cursor: 'p' }),
+    data({ ...exact, document_revision_id: '00000000-0000-4000-8000-000000000999', fragments: [{ ...body, start_byte: 7, end_byte: 16, text: '甲🙂\r\n' }], next_cursor: null }))
+  await expect(readKnowledgeExact(B, signal())).rejects.toMatchObject({ code: 'invalid_response' })
 })
 
 it('never consumes a cross-type/version fragment or restarts after read access is denied', async () => {
@@ -67,9 +76,25 @@ it('never consumes a cross-type/version fragment or restarts after read access i
 it('resolves fixed confirmed Habit H1 without borrowing a later current or pending version', async () => {
   const row = { revision_id: 'H1', content_seq: 1, classification: 'historical_confirmed', base_revision_id: null }
   const directory = (item: object) => data({ type: 'habit', id: 'H', revisions: [item], next_cursor: null })
-  const fetch = stub(directory(row), data({ type: 'habit', id: 'H', content_source: 'legacy', subject: '老标题', statement: '老正文', ...row }),
-    directory({ ...row, revision_id: 'H2', content_seq: 2 }))
-  await expect(readFixedHabit('H', 1, signal())).resolves.toMatchObject({ revision: { revisionId: 'H1', contentSeq: 1 }, statement: '老正文' })
+  const fetch = stub(
+    directory(row),
+    data({
+      type: 'habit', id: 'H', content_source: 'dedicated',
+      content_document_id: '00000000-0000-4000-8000-000000000201',
+      document_revision_id: '00000000-0000-4000-8000-000000000202',
+      blocks: [
+        { position: 0, role: 'title', block_id: 'HT', content: '习惯标题' },
+        { position: 1, role: 'body', block_id: 'HB', content: '习惯正文' },
+      ],
+      ...row,
+    }),
+    directory({ ...row, revision_id: 'H2', content_seq: 2 }),
+  )
+  await expect(readFixedHabit('H', 1, signal())).resolves.toMatchObject({
+    revision: { revisionId: 'H1', contentSeq: 1 },
+    contentRef: { documentId: '00000000-0000-4000-8000-000000000201', revisionId: '00000000-0000-4000-8000-000000000202' },
+    content: { title: '习惯标题', markdown: '习惯正文' },
+  })
   await expect(readFixedHabit('H', 1, signal())).rejects.toMatchObject({ code: 'invalid_response' })
   expect(fetch.mock.calls.map(([path]) => path.slice(path.indexOf('/habits')))).toEqual([
     '/habits/H/revisions?content_seq=1', '/habits/H/revisions/H1', '/habits/H/revisions?content_seq=1',
@@ -126,13 +151,6 @@ it('requires approval capabilities separately and pins decisions even when the s
   expect(knowledgeRevisionPath(B, 'root')).toBe('/facts?fact=F&revision=B&discussion=root')
 })
 
-it('posts only to the original revision with the precise UTF-8 range', async () => {
-  const fetch = stub(data({ revision_id: 'B', annotation_id: 'D' }, 201))
-  await expect(createKnowledgeDiscussion(B, { kind: 'selection', blockId: 'L', selection: { start: 7, end: 14, quote: '甲🙂' } }, 'comment')).resolves.toEqual({ kind: 'created', annotationId: 'D' })
-  expect(fetch.mock.calls[0][0]).toMatch(/\/facts\/F\/revisions\/B\/annotations$/)
-  expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual({ block_id: 'L', selection: { start: 7, end: 14, quote: '甲🙂' }, content: 'comment' })
-})
-
 it('decodes four owned hit variants without guessing a newer Knowledge version', async () => {
   const sources = ['draft_book_item', 'requirement_body', 'fact', 'habit'] as const
   const hit = (body: object) => ({ title: '期限', excerpt: '期限', ...body })
@@ -161,7 +179,7 @@ describe('readKnowledgeExact with includeCases', () => {
     ],
   }
 
-  it('requests include_cases=true, accepts unbounded content + cases, and distinguishes omitted vs empty', async () => {
+  it('requests include_cases=true, accepts unbounded content + cases, distinguishes omitted vs empty, and rejects legacy', async () => {
     const fetch = stub(
       data({ ...withPointers, cases: [caseRow] }),
       data({ ...withPointers, cases: [] }),
@@ -173,12 +191,10 @@ describe('readKnowledgeExact with includeCases', () => {
     expect(full.currentRevisionId).toBe('A')
     expect(full.pendingRevisionId).toBe('B')
     expect(full.reviewable).toBe(true)
-    expect(full.format === 'dedicated' && full.content.markdown.endsWith('终')).toBe(true)
+    expect(full.content.markdown.endsWith('终')).toBe(true)
     expect((await readKnowledgeExact(B, signal(), { includeCases: true })).cases).toEqual([])
     expect((await readKnowledgeExact(B, signal(), { includeCases: true })).cases).toBeUndefined()
-    const legacy = await readKnowledgeExact(B, signal(), { includeCases: true })
-    expect(legacy.format).toBe('legacy')
-    expect(legacy.cases).toEqual([caseRow])
+    await expect(readKnowledgeExact(B, signal(), { includeCases: true })).rejects.toMatchObject({ code: 'invalid_response' })
     expect(fetch.mock.calls.every(([url]) => url.endsWith('/facts/F/revisions/B?include_cases=true'))).toBe(true)
   })
 

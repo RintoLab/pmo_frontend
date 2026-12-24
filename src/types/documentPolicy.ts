@@ -1,7 +1,7 @@
-import type { ApiDocumentBlock, BlockOperation, DocRevisionSummary, DocumentKind, DocumentLifecycleStatus, PendingChange } from './docs'
+import type { ApiDocumentBlock, DocRevisionSummary, DocumentKind, DocumentLifecycleStatus, PendingChange } from './docs'
 import type { DocumentActionPermissions, PendingBlocker, PendingResolutionReceipt } from './pendingResolutions'
 
-export type DocumentContentFormat = 'legacy' | 'blocks_v2'
+export type DocumentContentFormat = 'blocks_v2'
 export type PublishMode = 'direct' | 'manual' | 'read_only'
 export type NativeScope = { scope: 'native'; scope_binding_id: string | null }
 export type RequirementScope = { scope: 'requirement'; scope_binding_id: string | null; expected_requirement_id: string }
@@ -53,11 +53,7 @@ type Manual = { intent: 'proposal_only'; expected_mode: 'manual'; working_copy_v
 type ManualChanges<Op> = ContentChanges<Op> | { resolve_pending_ids: [string, ...string[]]; title?: string; block_ops?: Op[] }
 export type PublishNowContentUpdate = HeadPrecondition & Direct & ContentChanges<ScopedBlockOperation>
 export type ProposalOnlyContentUpdate = HeadPrecondition & Manual & { working_copy_id: string | null } & ManualChanges<ScopedBlockOperation>
-export type RequirementLegacyContentUpdate = RequirementHead & (
-  | (Direct & ContentChanges<BlockOperation>)
-  | (Manual & { working_copy_id?: never } & ManualChanges<BlockOperation>)
-)
-export type ScopedContentUpdate = PublishNowContentUpdate | ProposalOnlyContentUpdate | RequirementLegacyContentUpdate
+export type ScopedContentUpdate = PublishNowContentUpdate | ProposalOnlyContentUpdate
 
 export type WorkingCopyProjection = {
   id: string | null

@@ -1,8 +1,9 @@
-import { api, apiBlob, apiRequest } from './client'
+import { api, apiRequest } from './client'
 import { ApiError } from './errors'
+import { isId } from './labels'
+import { sameRevisionRef, type RevisionRef } from './revisionDiscussion'
 import { stageBusinessAttachment } from './draftBookUpload'
-import { readChainProblem, type DiscussionAnchor, type DiscussionReceipt, type RequirementRevisionIdentity } from '@/lib/businessRevision'
-import type { VisibleDiscussion } from '@/lib/businessRevisionView'
+import { readChainProblem, type RequirementRevisionIdentity } from '@/lib/businessRevision'
 import type { TaskPriority } from '@/types/tasks'
 
 export type BodyInput = Readonly<{ title: string; description: string }>
@@ -15,23 +16,16 @@ export type BodySummary = Readonly<{
   creatorId: string | null
 }>
 export type ExactRequirementBody = BodySummary & Readonly<{
-  format: 'dedicated'
+  contentRef: RevisionRef
   blocks: readonly BodyBlock[]
   input: BodyInput
 }>
-export type CurrentRequirementBody = (Omit<ExactRequirementBody, 'parentId'> & { parentId?: never }) | {
-  format: 'legacy'; input: BodyInput
-}
-export type BodyPatch = Partial<BodyInput> & (
-  | { base_body_revision_id: string; expected_legacy_body?: never }
-  | { expected_legacy_body: BodyInput; base_body_revision_id?: never }
-)
+export type CurrentRequirementBody = Omit<ExactRequirementBody, 'parentId'> & { parentId?: never }
+export type BodyPatch = Partial<BodyInput> & { base_body_revision_id: string }
 
 export function requirementPath(id: string) { return `/requirements/${encodeURIComponent(id)}` }
 const historyPath = (id: string) => `${requirementPath(id)}/body/revisions`
 const exactPath = (rev: RequirementRevisionIdentity) => `${historyPath(rev.requirementId)}/${encodeURIComponent(rev.revisionId)}`
-const annotationsPath = (rev: RequirementRevisionIdentity) => `${exactPath(rev)}/annotations`
-const threadPath = (rev: RequirementRevisionIdentity, root: string) => `${annotationsPath(rev)}/${encodeURIComponent(root)}`
 const utf8 = new TextEncoder()
 
 export function requirementRevisionPath(revision: RequirementRevisionIdentity, rootId?: string) {
@@ -61,6 +55,12 @@ function offset(value: unknown) { return typeof value === 'number' && Number.isS
 function identity(requirementId: string, rev: unknown): RequirementRevisionIdentity {
   return { source: 'requirement_body', requirementId, revisionId: id(rev) }
 }
+function decodeContentRef(fields: Record<string, unknown>, expectedRevisionId: string): RevisionRef {
+  if (!isId(fields.content_document_id) || !isId(fields.document_revision_id) || fields.document_revision_id !== expectedRevisionId) {
+    return invalid()
+  }
+  return { documentId: fields.content_document_id, revisionId: fields.document_revision_id }
+}
 async function read(path: string, signal: AbortSignal) {
   const result = await apiRequest<{ data: unknown }>(path, { signal, cache: 'no-store' })
   signal.throwIfAborted()
@@ -76,26 +76,25 @@ function toInput(blocks: readonly BodyBlock[]): BodyInput {
 async function readCurrentOnce(requirementId: string, signal: AbortSignal): Promise<CurrentRequirementBody> {
   const accumulated: { id: string; role: 'title' | 'body'; size: number; parts: string[] }[] = []
   const seen = new Set<string>()
-  let first: { format: 'legacy' | 'dedicated'; revision: RequirementRevisionIdentity | null; insertedAt: string; creatorId: string | null } | undefined
+  let first: { revision: RequirementRevisionIdentity; contentRef: RevisionRef; insertedAt: string; creatorId: string | null } | undefined
   let next: string | null = null
   do {
     const params = new URLSearchParams({ page: 'content' })
     if (next !== null) params.set('cursor', next)
     const page = record(await read(`${requirementPath(requirementId)}?${params}`, signal))
-    const format = page.content_source
-    if (page.id !== requirementId || (format !== 'legacy' && format !== 'dedicated')) return invalid()
-    const revision = format === 'dedicated' ? identity(requirementId, page.body_revision_id) : null
-    if (format === 'legacy' && page.body_revision_id != null) return invalid()
+    if (page.id !== requirementId || page.content_source !== 'dedicated') return invalid()
+    const revision = identity(requirementId, page.body_revision_id)
+    const contentRef = decodeContentRef(page, revision.revisionId)
     const creatorId = optionalId(page.creator_id)
-    if (first && (first.revision?.revisionId !== revision?.revisionId || first.format !== format || first.creatorId !== creatorId)) return invalid()
-    first ??= { format, revision, insertedAt: format === 'dedicated' ? text(page.inserted_at) : '', creatorId }
+    if (first && (first.revision.revisionId !== revision.revisionId || !sameRevisionRef(first.contentRef, contentRef) || first.creatorId !== creatorId)) return invalid()
+    first ??= { revision, contentRef, insertedAt: text(page.inserted_at), creatorId }
     let progress = false
     for (const value of list(page.fragments)) {
       const part = record(value)
       const position = offset(part.position)
       const role = position === 0 ? 'title' : 'body'
-      if (role !== part.role || (format === 'legacy' && (position > 1 || part.block_id != null))) return invalid()
-      const blockId = format === 'dedicated' ? id(part.block_id) : String(position)
+      if (role !== part.role) return invalid()
+      const blockId = id(part.block_id)
       if (position === accumulated.length) accumulated.push({ id: blockId, role, size: 0, parts: [] })
       const block = accumulated[position]
       const fragment = text(part.text)
@@ -114,9 +113,7 @@ async function readCurrentOnce(requirementId: string, signal: AbortSignal): Prom
   } while (next !== null)
   const blocks = accumulated.map(block => ({ id: block.id, role: block.role, content: block.parts.join('') }))
   const input = toInput(blocks)
-  return first.revision
-    ? { format: 'dedicated', revision: first.revision, input, blocks, current: true, insertedAt: first.insertedAt, creatorId: first.creatorId }
-    : { format: 'legacy', input }
+  return { revision: first.revision, contentRef: first.contentRef, input, blocks, current: true, insertedAt: first.insertedAt, creatorId: first.creatorId }
 }
 
 export async function readCurrentRequirementBody(requirementId: string, signal: AbortSignal) {
@@ -146,13 +143,14 @@ export async function readExactRequirementBody(revision: RequirementRevisionIden
   const wire = record(await read(exactPath(revision), signal))
   const row = summary(revision.requirementId, wire)
   if (wire.id !== revision.requirementId || row.revision.revisionId !== revision.revisionId || wire.content_source !== 'dedicated') return invalid()
+  const contentRef = decodeContentRef(wire, revision.revisionId)
   const blocks = list(wire.blocks).map((value, position): BodyBlock => {
     const block = record(value)
     const role = position === 0 ? 'title' : 'body'
     if (block.position !== position || block.role !== role) return invalid()
     return { id: id(block.block_id), role, content: text(block.content) }
   })
-  return { ...row, format: 'dedicated', blocks, input: toInput(blocks) }
+  return { ...row, contentRef, blocks, input: toInput(blocks) }
 }
 
 export type RequirementWriteReceipt =
@@ -175,65 +173,11 @@ export function normalizedRequirementDescription(error: unknown) {
   return typeof error.details.markdown === 'string' ? error.details.markdown : undefined
 }
 
-function threadIdentity(row: Record<string, unknown>, rev: RequirementRevisionIdentity) {
-  if (row.body_revision_id !== rev.revisionId || (row.requirement_id !== undefined && row.requirement_id !== rev.requirementId)) return invalid()
-}
-function decodeAnchor(row: Record<string, unknown>): DiscussionAnchor {
-  if (row.block_id === null && row.selection === null) return { kind: 'revision' }
-  const blockId = id(row.block_id)
-  if (row.selection === null) return { kind: 'block', blockId }
-  const selection = record(row.selection)
-  const start = offset(selection.start), end = offset(selection.end), quote = text(row.selected_text)
-  if (start >= end || utf8.encode(quote).length !== end - start) return invalid()
-  return { kind: 'selection', blockId, selection: { start, end, quote } }
-}
-
-export async function readRequirementDiscussions(rev: RequirementRevisionIdentity, signal: AbortSignal): Promise<VisibleDiscussion[]> {
-  return list(await read(annotationsPath(rev), signal)).map(raw => {
-    const row = record(raw)
-    threadIdentity(row, rev)
-    const root = id(row.annotation_id)
-    return { id: root, anchor: decodeAnchor(row), text: text(row.content), author: null, authorId: optionalId(row.actor_id),
-      createdAt: text(row.inserted_at), closed: row.confirmed_at !== null && !!text(row.confirmed_at),
-      replies: list(row.replies).map(value => {
-        const reply = record(value)
-        threadIdentity(reply, rev)
-        if (reply.annotation_id !== root) return invalid()
-        return { id: id(reply.reply_id), author: null, authorId: optionalId(reply.actor_id), text: text(reply.content), createdAt: text(reply.inserted_at) }
-      }),
-    }
-  })
-}
-
-export async function createRequirementDiscussion(rev: RequirementRevisionIdentity, anchor: DiscussionAnchor, content: string): Promise<DiscussionReceipt> {
-  const fields = anchor.kind === 'revision' ? {} : { block_id: anchor.blockId, ...(anchor.kind === 'selection' ? { selection: anchor.selection } : {}) }
-  const result = record((await api.post<{ data: unknown }>(annotationsPath(rev), { ...fields, content })).data)
-  if (result.result === 'committed') return { kind: 'committed' }
-  threadIdentity(result, rev)
-  return { kind: 'created', annotationId: id(result.annotation_id) }
-}
-
-export async function replyRequirementDiscussion(rev: RequirementRevisionIdentity, root: string, content: string) {
-  const result = record((await api.post<{ data: unknown }>(`${threadPath(rev, root)}/replies`, { content })).data)
-  if (result.result === 'committed') return 'committed'
-  threadIdentity(result, rev)
-  if (result.annotation_id !== root) return invalid()
-  return 'updated'
-}
-
-export async function setRequirementDiscussionClosed(rev: RequirementRevisionIdentity, root: string, closed: boolean) {
-  const response = await apiRequest<{ data: unknown }>(`${threadPath(rev, root)}/confirm`, { method: closed ? 'POST' : 'DELETE' })
-  if (response?.data && record(response.data).result === 'committed') return 'committed'
-  return 'updated'
-}
-
-export function uploadRequirementAttachment(requirementId: string, target:
-  | { base_body_revision_id: string; body_revision_id?: never; annotation_id?: never }
-  | { base_body_revision_id?: never; body_revision_id: string; annotation_id?: string }, file: File, signal: AbortSignal) {
+export function uploadRequirementAttachment(
+  requirementId: string,
+  target: { base_body_revision_id: string },
+  file: File,
+  signal: AbortSignal,
+) {
   return stageBusinessAttachment(`${requirementPath(requirementId)}/body/attachments/uploads`, target, file, signal)
-}
-
-export function readRequirementAttachment(rev: RequirementRevisionIdentity, attachment: string, signal: AbortSignal, location?: { rootId: string; replyId?: string }) {
-  const path = location ? threadPath(rev, location.rootId) + (location.replyId ? `/replies/${encodeURIComponent(location.replyId)}` : '') : exactPath(rev)
-  return apiBlob(`${path}/attachments/${encodeURIComponent(attachment)}/content`, signal)
 }

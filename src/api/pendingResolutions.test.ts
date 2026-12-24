@@ -249,8 +249,7 @@ it('preserves ordinary and requirement saves without requiring the native capabi
   const fetch = serve(fixture.own_save, fixture.own_save)
   const { resolve_pending_ids: _ids, ...original } = ownInput
   await writeDocumentContent(documentId, { ...original, title: 'Keep input' })
-  const { working_copy_id: _copy, ...rest } = original
-  const requirement = { ...rest, scope: 'requirement', expected_requirement_id: 'req', resolve_pending_ids: ownInput.resolve_pending_ids } as const
+  const requirement = { ...original, scope: 'requirement', expected_requirement_id: 'req', resolve_pending_ids: ownInput.resolve_pending_ids } as const
   await writeDocumentContent(documentId, requirement)
   expect(requests(fetch).map(([, , body]) => body)).toEqual([{ ...original, title: 'Keep input' }, requirement])
 })

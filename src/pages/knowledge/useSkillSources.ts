@@ -10,7 +10,7 @@ type FixedSource = { covered: SourceVersion; current?: SourceVersion; label: str
 
 function sourceVersion(exact: ExactKnowledge): SourceVersion {
   if (exact.revision.source !== 'habit') throw new Error('Expected a Habit revision')
-  return { body: exact.format === 'legacy' ? exact.statement : exact.content.markdown, content_seq: exact.revision.contentSeq, revision: exact.revision }
+  return { body: exact.content.markdown, content_seq: exact.revision.contentSeq, revision: exact.revision }
 }
 
 export type SourceState =
@@ -45,7 +45,7 @@ export function useSkillSources(sources: readonly SkillSource[]) {
         if (!(error instanceof ApiError) || (error.status !== 403 && error.status !== 404)) throw error
       }
       setRow({ status: 'success', data: { covered: sourceVersion(fixed), current,
-        label: (fixed.format === 'legacy' ? fixed.subject : fixed.content.title) || source.habit_id, archived: fixed.archived } })
+        label: fixed.content.title || source.habit_id, archived: fixed.archived } })
     } catch (error) {
       if (!signal.aborted && error instanceof ApiError) credential?.report(error)
       setRow({ status: 'error', error: error instanceof ApiError ? error : new ApiError({

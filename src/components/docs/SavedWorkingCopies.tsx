@@ -10,7 +10,6 @@ import { restrictedDocumentAccess } from '@/lib/documentPolicy'
 import { isNativePendingChange, nativeActionPermissions, pendingResolutionTarget } from '@/lib/pendingResolutions'
 import type { Actor } from '@/types/api'
 import type { ContentContext } from '@/types/documentPolicy'
-import { contentFormat } from './documentProjection'
 import { PendingAction } from './PendingAction'
 import { OriginalChange, SourceIdentity } from './ResolutionDetails'
 import type { ResolutionAccess } from './useResolutionAccess'
@@ -35,8 +34,7 @@ export function SavedWorkingCopies({ context, actors, readOnly, generation, acce
     return { data, actor: actor.data, generation, head: access?.head }
   }, [context.document_id, generation, canReview, access?.head])
   const read = copies.status === 'success' && copies.data && copies.data.generation === generation && copies.data.head === access?.head ? copies.data : null
-  const legacy = read?.data.scope === 'requirement' && contentFormat(read.data) === 'legacy'
-  const saved = read?.data.working_copies.filter(c => c.persisted || (legacy && !!c.id && c.version !== null && c.version > 0)) ?? []
+  const saved = read?.data.working_copies.filter(c => c.persisted) ?? []
   const sameCopy = saved.find(c => c.id === target && (!version || String(c.version) === version))
   const exact = sameCopy && (!pendingId || (version && sameCopy.pending.some(p => p.id === pendingId && isNativePendingChange(p))))
   const denied = restrictedDocumentAccess(copies.error) || !!(native && read && (!read.actor.enabled ||
@@ -74,7 +72,7 @@ export function SavedWorkingCopies({ context, actors, readOnly, generation, acce
         <summary className="cursor-pointer">{name} {actor?.enabled === false && t('pub.disabled')} · v{copy.version} · {t('pub.pending', { n: copy.pending.length })}</summary>
         <p className="my-2 text-xs text-muted-foreground">{copy.id} · {copy.base_revision_id}</p>
         <strong>{copy.title || t('pub.untitled')}</strong>
-        <pre className="my-2 max-h-56 overflow-auto whitespace-pre-wrap">{copy.blocks.filter(b => b.role !== 'title').map(b => b.content).join(legacy ? '\n\n' : '')}</pre>
+        <pre className="my-2 max-h-56 overflow-auto whitespace-pre-wrap">{copy.blocks.filter(b => b.role !== 'title').map(b => b.content).join('')}</pre>
         {copy.pending.map(item => {
           const action = access && !readOnly && copy.id && copy.version && nativeActionPermissions(data)?.resolve_pending
             ? pendingResolutionTarget(access.head, data, { working_copy_id: copy.id, working_copy_version: copy.version, pending_id: item.id }, me.id)

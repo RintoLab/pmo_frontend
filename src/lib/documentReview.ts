@@ -238,37 +238,30 @@ export function scopedContentUpdate(
   title: string,
   blocks: WorkingBlock[],
   resolve: string[],
-  format: 'blocks_v2' | 'legacy',
+  format: 'blocks_v2',
 ): ScopedContentUpdate | null {
   const head = headPrecondition(read)
   const [copy] = read.working_copies
   if (!head || read.working_copies.length !== 1 || !copy || copy.base_revision_id !== head.base_revision_id ||
-      read.publish_mode === 'read_only' || (head.scope === 'native' && format !== 'blocks_v2')) return null
+      read.publish_mode === 'read_only' || format !== 'blocks_v2') return null
   if (read.scope === 'requirement' && (
     read.status === 'applied' || (read.status === 'draft') !== (read.publish_mode === 'direct')
   )) return null
 
   const before = copy.blocks.filter(block => block.role !== 'title')
-  const legacy = format === 'legacy'
   const ops = blockOperations(before, blocks)
   const changedTitle = title !== copy.title
   if (!changedTitle && !ops.length && !resolve.length) return null
   const content = changedTitle ? { title } : {}
   if (read.publish_mode === 'direct') {
     if (resolve.length || copy.id !== null || copy.persisted) return null
-    if (legacy && head.scope === 'requirement') {
-      return { ...head, intent: 'publish_now', expected_mode: 'direct', ...content, block_ops: ops }
-    }
     return { ...head, intent: 'publish_now', expected_mode: 'direct', ...content, block_ops: withClientRefs(ops) }
   }
   const version = copy.version
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0 ||
-      (!legacy && ((copy.id === null) !== (version === 0) || copy.persisted !== (version > 0)))) return null
+      (copy.id === null) !== (version === 0) || copy.persisted !== (version > 0)) return null
   const draft = { intent: 'proposal_only', expected_mode: 'manual', working_copy_version: version,
     ...(resolve.length ? { resolve_pending_ids: [...resolve] } : {}) } as const
-  if (legacy && head.scope === 'requirement') {
-    return { ...head, ...draft, ...content, block_ops: ops }
-  }
   return { ...head, ...draft, ...content, working_copy_id: copy.id, block_ops: withClientRefs(ops) }
 }
 

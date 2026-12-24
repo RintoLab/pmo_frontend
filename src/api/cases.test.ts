@@ -7,8 +7,10 @@ import { scopedBlockOperations } from '@/lib/documentReview'
 const uuid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
 const id = uuid(17)
 const rev = uuid(9)
+const docId = uuid(50)
 const summary = { id, revision_id: rev, title: 'Decision', pending_delete: false }
-const caseDetail = { ...summary, markdown: '**Text**', labels: [], creator_id: null, inserted_at: '2026-12-21T10:00:00Z' }
+const physical = { content_document_id: docId, document_revision_id: rev }
+const caseDetail = { ...summary, ...physical, markdown: '**Text**', labels: [], creator_id: null, inserted_at: '2026-12-21T10:00:00Z' }
 const json = (body: unknown, status = 200) => Response.json(body, { status })
 function fake(...responses: (() => Response)[]) {
   const fetch = vi.fn(async (_url: string, _init?: RequestInit) => responses.shift()!())
@@ -22,6 +24,7 @@ it('keeps missing projections and authorized empty projections distinct and read
   const fetch = fake(() => json({ ...caseDetail, facts: [], markdown }))
   const actual = await getCase(id)
   expect(actual.markdown).toBe(markdown)
+  expect(actual.contentRef).toEqual({ documentId: docId, revisionId: rev })
   expect(actual).toHaveProperty('facts', [])
   expect(actual).not.toHaveProperty('habits')
   expect(fetch).toHaveBeenCalledTimes(1)
@@ -38,7 +41,7 @@ it('discards malformed combined reads and never falls back to editing input', as
 })
 
 it('list/search filters intersect, use separate paths, and do not return extra fields', async () => {
-  const fetch = fake(() => json({ items: [caseDetail], next_cursor: 'next' }), () => json({ items: [], next_cursor: null }))
+  const fetch = fake(() => json({ items: [summary], next_cursor: 'next' }), () => json({ items: [], next_cursor: null }))
   expect(await listCases({ q: '  ', pending: false, ids: [id, id], match: 'all' })).toEqual({ items: [summary], next_cursor: 'next' })
   expect(fetch.mock.calls[0][0]).toContain('/cases?')
   expect(Object.fromEntries(new URL(fetch.mock.calls[0][0], 'https://fixture.invalid').searchParams)).toEqual({ label_ids: id, label_match: 'all', pending_delete: 'false' })
@@ -46,13 +49,16 @@ it('list/search filters intersect, use separate paths, and do not return extra f
   const search = new URL(fetch.mock.calls[1][0], 'https://fixture.invalid')
   expect(search.pathname.endsWith('/cases/search')).toBe(true)
   expect(Object.fromEntries(search.searchParams)).toEqual({ q: 'word_%', cursor: 'opaque+=' })
+  fake(() => json({ items: [{ ...summary, ...physical }], next_cursor: null }))
+  await expect(listCases({})).rejects.toMatchObject({ code: 'invalid_response' })
 })
 
 it('uses the current business editor, preserves duplicate block identities, and does not read a historical version to write', async () => {
   const blocks = [1, 2].map(i => ({ block_id: uuid(i), content: 'same\n' }))
-  const fetch = fake(() => json({ ...summary, blocks }), () => json({ id, changed: true, revision_id: uuid(20) }),
+  const fetch = fake(() => json({ ...summary, ...physical, blocks }), () => json({ id, changed: true, revision_id: uuid(20) }),
     () => json({ error: 'not_found' }, 404))
   const input = await getCaseEdit(id)
+  expect(input.contentRef).toEqual({ documentId: docId, revisionId: rev })
   const ops = scopedBlockOperations(input.blocks, [blocks[0], { ...blocks[1], content: '更正🙂\n' }])
   expect(ops).toEqual([{ op: 'update', block_id: uuid(2), content: '更正🙂\n' }])
   await updateCase(id, { base_revision_id: input.revision_id, block_ops: ops })
@@ -91,12 +97,15 @@ it('distinguishes label receipts, idempotent mark receipts and strict 204 deleti
 it('checks impact group, case, revision token, cursor progress, distinct members, and exact count', async () => {
   const row = { id: uuid(1), subject: 'Title', status: 'pending' }
   const nil = { items: [], next_cursor: null }
-  const first = { ...summary, revision_count: 2, impact_version: 'v1', counts: { facts: 2, habits: 0, labels: 0 },
+  const first = { ...summary, revision_count: 2, impact_version: 'v1',
+    counts: { facts: 2, habits: 0, labels: 0, annotations: 3, annotation_replies: 4, attachment_references: 1 },
     groups: { facts: { items: [row], next_cursor: 'more' }, habits: nil, labels: nil } }
   const next = { id, group: 'facts', impact_version: 'v1', items: [{ ...row, id: uuid(2) }], next_cursor: null }
   const signal = new AbortController().signal
   const fetch = fake(() => json(first), () => json(next))
-  expect((await loadCompleteImpact(id, signal)).groups.facts.items.map(r => r.id)).toEqual([uuid(1), uuid(2)])
+  const impact = await loadCompleteImpact(id, signal)
+  expect(impact.groups.facts.items.map(r => r.id)).toEqual([uuid(1), uuid(2)])
+  expect(impact.counts).toMatchObject({ annotations: 3, annotation_replies: 4, attachment_references: 1 })
   expect(fetch.mock.calls[1][0]).toContain('group=facts&cursor=more&expected_impact=v1')
   for (const invalid of [{ group: 'habits' }, { impact_version: 'v2' }, { id: uuid(13) }, { items: [row] }, { items: [] }, { next_cursor: 'more' }]) {
     fake(() => json(first), () => json({ ...next, ...invalid }))
@@ -108,7 +117,7 @@ it('checks impact group, case, revision token, cursor progress, distinct members
   expect(acceptsDeleteSuffix({ ...summary, pending_delete: true }, '')).toBe(true)
 })
 
-it('decodes dedicated and legacy mixed reverse-lookup rows and rejects physical field leaks or mixed shapes', async () => {
+it('decodes dedicated reverse-lookup rows and rejects legacy shapes or physical field leaks', async () => {
   const dedicatedFact = {
     id: uuid(30), type: 'fact', revision_id: uuid(31), status: 'confirmed',
     content_source: 'dedicated', title: '', markdown: 'Dedicated **body**🙂',
@@ -122,19 +131,19 @@ it('decodes dedicated and legacy mixed reverse-lookup rows and rejects physical 
     content_source: 'dedicated', title: 'Habit title', markdown: 'Habit body',
   }
   const fetch = fake(
-    () => json({ ...caseDetail, facts: [dedicatedFact, legacyFact], habits: [dedicatedHabit] }),
+    () => json({ ...caseDetail, facts: [dedicatedFact], habits: [dedicatedHabit] }),
+    () => json({ ...caseDetail, facts: [legacyFact] }),
     () => json({ ...caseDetail, facts: [{ ...dedicatedFact, document_id: uuid(99) }] }),
     () => json({ ...caseDetail, facts: [{ ...dedicatedFact, content_document_id: uuid(99) }] }),
     () => json({ ...caseDetail, facts: [{ ...dedicatedFact, document_revision_id: uuid(99) }] }),
     () => json({ ...caseDetail, facts: [{ ...dedicatedFact, statement: 'mixed' }] }),
-    () => json({ ...caseDetail, facts: [{ ...legacyFact, markdown: 'mixed' }] }),
     () => json({ ...caseDetail, facts: [dedicatedFact, dedicatedFact] }),
     () => json({ ...caseDetail, facts: [{ ...dedicatedFact, content_source: 'unknown' }] }),
     () => json({ ...caseDetail, habits: [{ ...dedicatedHabit, content_seq: 0 }] }),
     () => json({ ...caseDetail, document_id: uuid(99) }),
   )
   const actual = await getCase(id)
-  expect(actual.facts).toEqual([dedicatedFact, legacyFact])
+  expect(actual.facts).toEqual([dedicatedFact])
   expect(actual.habits).toEqual([dedicatedHabit])
   for (let i = 0; i < 9; i++) await expect(getCase(id)).rejects.toMatchObject({ code: 'invalid_response' })
   expect(fetch).toHaveBeenCalledTimes(10)

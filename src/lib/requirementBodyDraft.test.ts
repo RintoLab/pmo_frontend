@@ -3,7 +3,8 @@ import type { CurrentRequirementBody } from '@/api/requirementBody'
 import { bodyMergeFields, bodyPatch, bodyRebaseInput, startBodyDraft } from './requirementBodyDraft'
 
 const body = (rid: string, title: string, description: string): CurrentRequirementBody => ({
-  format: 'dedicated', revision: { source: 'requirement_body', requirementId: 'req', revisionId: rid },
+  revision: { source: 'requirement_body', requirementId: 'req', revisionId: rid },
+  contentRef: { documentId: 'doc-req', revisionId: rid },
   blocks: [], input: { title, description }, insertedAt: '', current: true, creatorId: null,
 })
 
@@ -12,13 +13,6 @@ it('uses a frozen opaque base when only title changes and explicitly clears a de
   expect(bodyPatch({ ...draft, input: { ...draft.input, title: ' New ' } })).toEqual({ base_body_revision_id: 'first', title: 'New' })
   expect(bodyPatch({ ...draft, input: { ...draft.input, description: '' } })).toEqual({ base_body_revision_id: 'first', description: '' })
   expect(bodyPatch(draft)).toBeNull()
-})
-
-it('keeps untouched title bytes and the exact two-field original pair for legacy writes', () => {
-  const draft = startBodyDraft({ format: 'legacy', input: { title: ' Title ', description: '\r\n' } })
-  expect(bodyPatch({ ...draft, input: { ...draft.input, description: '' } })).toEqual({
-    expected_legacy_body: { title: ' Title ', description: '\r\n' }, description: '',
-  })
 })
 
 it('preserves the user edit while accepting a concurrent change to the untouched field only', () => {

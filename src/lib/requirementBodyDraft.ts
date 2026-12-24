@@ -19,9 +19,7 @@ export function bodyPatch(draft: BodyDraft): BodyPatch | null {
     ...(input.description !== base.input.description ? { description: input.description } : {}),
   }
   if (Object.keys(changes).length === 0) return null
-  return base.format === 'dedicated'
-    ? { ...changes, base_body_revision_id: base.revision.revisionId }
-    : { ...changes, expected_legacy_body: base.input }
+  return { ...changes, base_body_revision_id: base.revision.revisionId }
 }
 
 /** Do not repeat the user's untouched old field over a concurrent change. */

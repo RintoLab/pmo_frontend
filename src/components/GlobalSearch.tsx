@@ -212,8 +212,7 @@ function SearchDialog({ close, opener, shortcut, configure }: { close: () => voi
           ? await readExactRequirementBody(revision, controller.signal)
           : await readKnowledgeExact(revision, controller.signal)
       if (controller.signal.aborted) return
-      if (!sameRevision(snapshot.revision, revision) ||
-          ((revision.source === 'draft_book_item' || revision.source === 'requirement_body') && snapshot.format !== 'dedicated')) {
+      if (!sameRevision(snapshot.revision, revision)) {
         businessSearch.clear(); setMessage(t('draftBusiness.hitUnavailable')); return
       }
       restoreFocus.current = false

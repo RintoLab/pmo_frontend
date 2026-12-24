@@ -123,10 +123,8 @@ function EditForm({ docId, document, access, restrictedAccess, refreshing, leave
     try {
       const result = await writeDocumentContent(docId, input, baseline)
       const valid = formal ? result?.outcome === 'working_copy_saved' &&
-        (result.current_revision_id === read.current_revision_id || (format === 'legacy' && result.current_revision_id === undefined)) &&
-        result.working_copy?.base_revision_id === read.current_revision_id &&
-        (format !== 'legacy' || (result.working_copy.actor_id === original.actor_id && !!result.working_copy.id &&
-          result.working_copy.version === (original.version ?? 0) + 1)) :
+        result.current_revision_id === read.current_revision_id &&
+        result.working_copy?.base_revision_id === read.current_revision_id :
         (result?.outcome === 'published' && !!result.revision?.id && result.previous_revision_id === read.current_revision_id) ||
         (result?.outcome === 'unchanged' && result.current_revision_id === read.current_revision_id)
       if (!valid) throw invalidDocumentResponse()

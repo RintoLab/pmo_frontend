@@ -1,29 +1,4 @@
-import type { ReactNode } from 'react'
-import { readChainProblem, sameBusinessObject, sameRevision, type DiscussionAnchor, type DiscussionList, type BusinessRevisionIdentity } from './businessRevision'
-
-export type VisibleDiscussion = Readonly<{
-  id: string
-  anchor: DiscussionAnchor
-  text: string
-  author: string | null
-  authorId?: string | null
-  createdAt: string
-  closed: boolean
-  replies: readonly { id: string; text: string; author: string | null; authorId?: string | null; createdAt: string }[]
-}>
-
-/** `count` is derived by the view from `ready` only, not from a denied or pending list. */
-export type BusinessDiscussionRailProps = Readonly<{
-  revision: BusinessRevisionIdentity
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  list: DiscussionList<VisibleDiscussion>
-  replyTarget: { revision: BusinessRevisionIdentity; rootId: string } | null
-  onOpenDiscussion: (id: string) => void
-  onReply: (id: string) => void
-  onCloseReply: () => void
-  replyForm?: ReactNode
-}>
+import { readChainProblem, sameBusinessObject, sameRevision, type BusinessRevisionIdentity } from './businessRevision'
 
 export type BusinessComparisonSide = Readonly<{
   revision: BusinessRevisionIdentity
