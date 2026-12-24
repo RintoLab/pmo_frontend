@@ -28,7 +28,7 @@ services:
         source: "${PMO_FRONTEND_WORKTREE:-../..}"
         target: /app
       - type: bind
-        source: "${PMO_FRONTEND_DIST:-../../dist}"
+        source: "${PMO_FRONTEND_DIST:-${PMO_FRONTEND_WORKTREE:-../..}/dist}"
         target: /app/dist
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.status===204?0:1),()=>process.exit(1))"]

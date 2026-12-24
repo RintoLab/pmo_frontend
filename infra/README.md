@@ -30,11 +30,11 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 ### 2. 环境变量与配置注入
 
-`web.mjs` 在 `/run/pmo/frontend.env` 存在时按 `util.parseEnv` 读取并与进程环境合并，否则读取 `process.env`。[`compose.yaml`](sandbox/compose.yaml) 支持可选 `env_file`（`PMO_FRONTEND_ENV_FILE`，默认 `infra/sandbox/frontend.env`，不存在时跳过；含 `#` 的值须加引号）及宿主机环境变量透传，样例见 [`frontend.env.example`](sandbox/frontend.env.example)。
+`web.mjs` 在 `/run/pmo/frontend.env` 存在时按 `util.parseEnv` 读取作为基线配置，并由显式非空的进程环境变量（`process.env`）覆盖（与 Compose `environment` 覆盖 `env_file` 优先级一致）；文件不存在时直接读取 `process.env`。[`compose.yaml`](sandbox/compose.yaml) 支持可选 `env_file`（`PMO_FRONTEND_ENV_FILE`，默认 `infra/sandbox/frontend.env`，不存在时跳过；含 `#` 的值须加引号）及宿主机环境变量透传，样例见 [`frontend.env.example`](sandbox/frontend.env.example)。
 
 | 变量 | 归属 | 约束与跨仓配对 |
 | --- | --- | --- |
-| `WEB_ORIGIN` | `web.mjs`（必填） | `http(s)://` origin（允许端口，无路径/尾斜线，如 `http://localhost:8080`）；须匹配请求 `Host`，后端设 `RINTO_FRONTEND_ORIGIN` 时应一致。 |
+| `WEB_ORIGIN` | `web.mjs`（必填） | `http(s)://` origin（允许端口，无路径/尾斜线，如 `http://localhost:8080`），须匹配请求 `Host`。**注意**：后端 `RINTO_FRONTEND_ORIGIN`（`config/runtime.exs` -> `RintoPMO.References.Web.parse_origin/1`）在 `:dev` 下只要非空即强制 `https://`；仅当 `WEB_ORIGIN` 为 `https://` 时同步设置 `RINTO_FRONTEND_ORIGIN`，本地 `http://` 联调时后端必须留空 `RINTO_FRONTEND_ORIGIN`。 |
 | `S3_ORIGIN` | `web.mjs`（可选） | 浏览器对象存储 `http(s)://` origin（允许端口，可与 `WEB_ORIGIN` 同机不同端口但不可同 `Host`，配对 `RINTO_S3_DOWNLOAD_ENDPOINT`）；留空则关闭 S3 转发。 |
 | `S3_BUCKET` | `web.mjs`（启用 `S3_ORIGIN` 必填） | 合法桶名，配对后端 `RINTO_S3_BUCKET`。 |
 | `API_UPSTREAM` / `S3_UPSTREAM` | `web.mjs`（可选） | 默认 `http://api:4000`、`http://minio:9000`，按请求动态解析 DNS。 |
@@ -45,7 +45,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 ### 3. 启动 Web 服务
 
-Compose 可选变量（含默认值）：`PMO_FRONTEND_IMAGE`（`pmo-frontend-sandbox:local`）、`PMO_FRONTEND_PORT`（`127.0.0.1:8080`）、`PMO_FRONTEND_WORKTREE`（`../..`）、`PMO_FRONTEND_DIST`（`../../dist`）、`PMO_FRONTEND_ENV_FILE`（`./frontend.env`）、`PMO_FRONTEND_USER`（`10001:10001`）。
+Compose 可选变量（含默认值）：`PMO_FRONTEND_IMAGE`（`pmo-frontend-sandbox:local`）、`PMO_FRONTEND_PORT`（`127.0.0.1:8080`）、`PMO_FRONTEND_WORKTREE`（`../..`）、`PMO_FRONTEND_DIST`（`${PMO_FRONTEND_WORKTREE:-../..}/dist`，自动跟随工作树路径）、`PMO_FRONTEND_ENV_FILE`（`./frontend.env`）、`PMO_FRONTEND_USER`（`10001:10001`）。
 
 ```sh
 WEB_ORIGIN="${WEB_ORIGIN:-http://localhost:8080}" \

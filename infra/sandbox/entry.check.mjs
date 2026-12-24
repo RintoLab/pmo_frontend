@@ -211,6 +211,40 @@ test('dynamic /config.json overrides disk files with no-store; optional peer fil
     resourceLinkAllowedHosts: ['internal.test'],
   })
 
+  // Explicit non-empty env values take precedence over frontend.env (for both entry and /config.json keys),
+  // while empty/unset env keys preserve frontend.env's standalone values.
+  const fileWithOrigin = `WEB_ORIGIN=http://127.0.0.1:28080\n${frontend}`
+  const standaloneFromFile = await createEntry(
+    { WEB_ORIGIN: undefined, API_TOKEN: '' },
+    fileWithOrigin,
+    root,
+  )
+  const standalonePort = await listen(t, standaloneFromFile)
+  const standaloneReq = request({
+    hostname: '127.0.0.1',
+    port: standalonePort,
+    path: '/config.json',
+    headers: { host: '127.0.0.1:28080' },
+    agent: false,
+  })
+  standaloneReq.end()
+  const [standaloneRes] = await once(standaloneReq, 'response')
+  const standaloneChunks = []
+  for await (const c of standaloneRes) standaloneChunks.push(c)
+  assert.equal(standaloneRes.statusCode, 200)
+  assert.equal(JSON.parse(Buffer.concat(standaloneChunks)).apiToken, 'fixture#token')
+
+  const envPrecedence = await fixture(
+    t,
+    { API_TOKEN: 'override-from-env', RESOURCE_LINK_ALLOWED_HOSTS: '', SKETCHBOOK_PREVIEW_ORIGIN: undefined },
+    fileWithOrigin,
+  )
+  assert.deepEqual(JSON.parse((await envPrecedence.send('/config.json')).body), {
+    apiToken: 'override-from-env',
+    resourceLinkAllowedHosts: ['docs.test'],
+    sketchbookOrigin: 'http://127.0.0.1:18081',
+  })
+
   // Optional TRUSTED_PROXY_IPS still enforces direct peer filtering when configured, while /healthz stays open.
   const restricted = await fixture(t, { TRUSTED_PROXY_IPS: '192.0.2.1' })
   assert.equal((await restricted.send('/config.json', { 'x-forwarded-for': '192.0.2.1' })).status, 403)

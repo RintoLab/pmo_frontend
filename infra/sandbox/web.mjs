@@ -410,9 +410,19 @@ function admitted(req, settings) {
   ].every(h => (req.headersDistinct[h]?.length ?? 0) <= 1)
 }
 
+function mergeEnv(fileEnv, runtimeEnv) {
+  const merged = { ...fileEnv }
+  for (const [key, value] of Object.entries(runtimeEnv)) {
+    if (value !== undefined && (value !== '' || !(key in fileEnv))) {
+      merged[key] = value
+    }
+  }
+  return merged
+}
+
 export async function createEntry(env = process.env, frontend, dist = 'dist', resolve, timeout = 60_000) {
   requireSetting(env && typeof env === 'object')
-  const merged = typeof frontend === 'string' ? { ...env, ...parseEnv(frontend) } : env
+  const merged = typeof frontend === 'string' ? mergeEnv(parseEnv(frontend), env) : env
 
   const webUrl = parseOrigin(merged.WEB_ORIGIN)
   const web = webUrl.origin
