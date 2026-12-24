@@ -28,12 +28,30 @@ describe('r8.7 permission sets', () => {
   })
 
   it('covers the approved directory once', () => {
-    expect(knownKeys.size).toBe(110)
-    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(110)
-    expect(approved).toHaveLength(50)
-    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([22, 14, 6, 8])
-    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([50, 33, 11, 16])
-    expect(retired).toEqual(['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve', 'tool:fact-list_candidates', 'tool:habit-list_candidates'])
+    expect(knownKeys.size).toBe(102)
+    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(102)
+    expect(approved).toHaveLength(46)
+    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([21, 13, 5, 7])
+    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([46, 32, 9, 15])
+    const retiredSkillKeys = [
+      'tool:skill-list',
+      'tool:skill-show',
+      'tool:skill-create',
+      'tool:skill-export',
+      'tool:skill-bind_label',
+      'tool:skill-unbind_label',
+      'resource_template:rinto://skill/{id}',
+      'prompt:prepare_skill',
+    ]
+    expect(retired).toEqual([
+      'tool:document-list_labels',
+      'tool:document-list_label_candidates',
+      'tool:reference-resolve',
+      'tool:fact-list_candidates',
+      'tool:habit-list_candidates',
+      ...retiredSkillKeys,
+    ])
+    for (const key of retiredSkillKeys) expect(knownKeys.has(key)).toBe(false)
     expect(knownKeys.has('tool:link-convert')).toBe(true)
     expect(knownKeys.has('tool:reference-resolve')).toBe(false)
     expect(approved.find(c => c.resource === 'reference')).toEqual({
@@ -78,7 +96,7 @@ describe('r8.7 permission sets', () => {
         expect(complete(result, approved)).toEqual(result)
       }
     }
-    expect([total, partial]).toEqual([890, 792])
+    expect([total, partial]).toEqual([866, 776])
   })
 
   it('selects Case marks independently without deriving a permanent delete grant', () => {
