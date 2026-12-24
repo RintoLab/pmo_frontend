@@ -126,14 +126,18 @@ async function resolveDistTarget(decoded, root) {
 }
 
 function pathOf(url) {
+  if (typeof url !== 'string') return null
   const raw = url.split('?', 1)[0]
   if (!raw.startsWith('/') || raw.includes('//') || url.includes('#')) return null
   try {
-    for (const part of raw.split('/')) {
-      const decoded = decodeURIComponent(part)
+    const parts = raw.split('/')
+    const decodedParts = ['']
+    for (let i = 1; i < parts.length; i++) {
+      const decoded = decodeURIComponent(parts[i])
       if (/[/\\%?#\p{Cc}]/u.test(decoded) || decoded.startsWith('.')) return null
+      decodedParts.push(decoded)
     }
-    return raw
+    return decodedParts.join('/')
   } catch {
     return null
   }
@@ -149,14 +153,13 @@ async function staticFile(req, res, path, root) {
   if (path === '/api' || path.startsWith('/api/') || path === '/socket' || path.startsWith('/socket/')) {
     return finish(res, 404)
   }
-  const decoded = path.split('/').map(decodeURIComponent).join('/')
-  const candidate = resolvePath(root, '.' + decoded)
+  const candidate = resolvePath(root, '.' + path)
   if (!insideRoot(candidate, root)) return finish(res, 400)
 
   let targetFile = null
   let ext = '.html'
   if (path !== '/') {
-    const resolved = await resolveDistTarget(decoded, root)
+    const resolved = await resolveDistTarget(path, root)
     if (resolved.kind === 'blocked') return finish(res, 404)
     if (resolved.kind === 'file') {
       targetFile = resolved.real
@@ -223,7 +226,7 @@ function objectRoute(req, res, path, settings) {
     res.setHeader('Access-Control-Allow-Origin', settings.web)
     res.setHeader('Vary', 'Origin')
   }
-  proxy(req, res, settings.storage, true)
+  proxy(req, res, settings.storage, true, path)
 }
 
 function select(headers, names, allowAmzPrefix = false) {
@@ -291,12 +294,23 @@ function requestUpstream(upstream, options) {
   })
 }
 
-function proxy(req, res, upstream, storage) {
+function upstreamTarget(rawUrl, decodedPath, storage) {
+  if (storage) return rawUrl
+  const queryIndex = rawUrl.indexOf('?')
+  const rawQuery = queryIndex === -1 ? '' : rawUrl.slice(queryIndex)
+  return decodedPath.split('/').map(encodeURIComponent).join('/') + rawQuery
+}
+
+function proxy(req, res, upstream, storage, decodedPath = '/') {
   const headers = storage
     ? select(req.headers, storageRequestHeaders, true)
     : select(req.headers, apiRequestHeaders)
   headers.host = storage ? req.headers.host : upstream.host
-  const out = requestUpstream(upstream, { method: req.method, path: req.url, headers })
+  const out = requestUpstream(upstream, {
+    method: req.method,
+    path: upstreamTarget(req.url, decodedPath, storage),
+    headers,
+  })
   const fail = code => {
     out.destroy()
     if (!res.writableEnded) finish(res, code)
@@ -335,9 +349,10 @@ function socketRoute(req, client, head, settings) {
   if (!admitted(req, settings) || host !== settings.webHost || (headers.origin !== undefined && headers.origin !== settings.web)) {
     return reject(client, 403)
   }
+  const path = pathOf(req.url)
   if (
     req.method !== 'GET' ||
-    pathOf(req.url) !== '/socket/websocket' ||
+    path !== '/socket/websocket' ||
     headers.upgrade?.toLowerCase() !== 'websocket' ||
     headers['sec-websocket-version'] !== '13' ||
     !/^[a-zA-Z0-9+/]{22}==$/.test(headers['sec-websocket-key']) ||
@@ -347,7 +362,7 @@ function socketRoute(req, client, head, settings) {
     return reject(client, 400)
   }
   const out = requestUpstream(settings.api, {
-    path: req.url,
+    path: upstreamTarget(req.url, path, false),
     headers: {
       host: settings.api.host,
       connection: 'Upgrade',
@@ -479,11 +494,11 @@ export async function createEntry(env = process.env, frontend, dist = 'dist', re
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'same-origin')
     req.on('error', () => res.destroy())
-    if (req.url === '/healthz' && ['GET', 'HEAD'].includes(req.method)) return finish(res, 204)
+    const path = pathOf(req.url)
+    if (path === '/healthz' && ['GET', 'HEAD'].includes(req.method)) return finish(res, 204)
     if (!admitted(req, settings)) return finish(res, 403)
     const host = req.headers.host?.toLowerCase()
     const source = req.headers.origin
-    const path = pathOf(req.url)
     if (!path) return finish(res, 400)
     if (storageHost && host === storageHost) return objectRoute(req, res, path, settings)
     if (host !== webHost || (source !== undefined && source !== web)) return finish(res, 403)
@@ -496,7 +511,7 @@ export async function createEntry(env = process.env, frontend, dist = 'dist', re
         return req.method === 'HEAD' ? res.end() : res.end(json)
       }
       if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return finish(res, 405)
-      return proxy(req, res, settings.api, false)
+      return proxy(req, res, settings.api, false, path)
     }
     staticFile(req, res, path, root).catch(() => finish(res, 500))
   })

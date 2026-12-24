@@ -13,16 +13,6 @@ services:
     env_file:
       - path: "${PMO_FRONTEND_ENV_FILE:-./frontend.env}"
         required: false
-    environment:
-      - WEB_ORIGIN
-      - S3_ORIGIN
-      - S3_BUCKET
-      - API_UPSTREAM
-      - S3_UPSTREAM
-      - TRUSTED_PROXY_IPS
-      - API_TOKEN
-      - RESOURCE_LINK_ALLOWED_HOSTS
-      - SKETCHBOOK_PREVIEW_ORIGIN
     volumes:
       - type: bind
         source: "${PMO_FRONTEND_WORKTREE:-../..}"

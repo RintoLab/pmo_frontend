@@ -185,6 +185,12 @@ test('dynamic /config.json overrides disk files with no-store; optional peer fil
     sketchbookOrigin: 'http://127.0.0.1:18081',
   })
 
+  // Percent-encoded /%63onfig.json still resolves to dynamic in-memory /config.json (never disk config.json).
+  const encodedConfig = await send('/%63onfig.json')
+  assert.equal(encodedConfig.status, 200)
+  assert.equal(encodedConfig.headers['cache-control'], 'no-store')
+  assert.deepEqual(JSON.parse(encodedConfig.body), JSON.parse(result.body))
+
   for (const headers of [
     { host: 'other.test' },
     { origin: 'null' },
@@ -294,14 +300,20 @@ test('static files (including .map and internal symlinks), escaping symlink reje
     assert.ok(!denied.body.toString().includes('OUTSIDE'), escapedPath)
   }
 
-  // Bare /assets, missing assets, unproxied /api or /socket paths, and traversal/malformed paths fail cleanly.
+  // Bare /assets, percent-encoded reserved prefixes, missing assets, unproxied /api or /socket paths,
+  // and traversal/malformed paths fail cleanly instead of falling back to SPA index.html.
   const bareAssets = await send('/assets')
   assert.equal(bareAssets.status, 404)
   assert.equal(bareAssets.body.toString(), '')
 
+  const encodedMissingAsset = await send('/%61ssets/missing.js')
+  assert.equal(encodedMissingAsset.status, 404)
+  assert.equal(encodedMissingAsset.body.toString(), '')
+
   for (const path of [
     '/assets/',
     '/assets/missing.js',
+    '/%72untime-config.js',
     '/runtime-config.js',
     '/.env',
     '/api',
@@ -359,10 +371,16 @@ test('API proxy forwards writes without Origin, forwards Idempotency-Key general
   await send(path, { authorization: 'Bearer fixture', 'idempotency-key': id, connection: 'idempotency-key' }, 'POST')
   assert.equal(seen[1].headers['idempotency-key'], undefined)
 
-  // 4xx JSON and 5xx non-JSON error bodies are preserved for debugging.
+  // 4xx JSON and 5xx non-JSON error bodies are preserved for debugging (including percent-encoded /%61pi/v1/*).
   const denied = await send('/api/v1/actors/me')
   assert.equal(denied.status, 401)
   assert.deepEqual(JSON.parse(denied.body), { status: 401 })
+
+  const encodedApi = await send('/%61pi/v1/actors/me?probe=1', { authorization: 'Bearer fixture' })
+  assert.equal(encodedApi.status, 201)
+  assert.deepEqual(JSON.parse(encodedApi.body), { status: 201 })
+  assert.equal(seen.at(-1).name, 'api')
+  assert.equal(seen.at(-1).path, '/api/v1/actors/me?probe=1')
 
   const serverErr = await send('/api/v1/debug', { authorization: 'Bearer fixture' }, 'POST', '{}')
   assert.equal(serverErr.status, 500)
@@ -502,10 +520,11 @@ test('WebSocket upgrade forwards handshake and initial frames, rejecting bad rou
   const ok = await handshake(port, path, web)
   assert.match(ok, /^HTTP\/1.1 101/)
   assert.match(ok, /server-firstclient-first$/)
+  assert.match(await handshake(port, '/%73ocket/websocket?vsn=2.0.0&token=fixture%2Btest', web), /^HTTP\/1.1 101/)
   assert.match(await handshake(port, path, null), /^HTTP\/1.1 101/)
   assert.match(await handshake(port, '/socket/websocket?token=wrong', web), /^HTTP\/1.1 403/)
   assert.match(await handshake(port, path, 'https://other.test'), /^HTTP\/1.1 403/)
   assert.match(await handshake(port, path, web, s3), /^HTTP\/1.1 403/)
   assert.match(await handshake(port, '/socket/longpoll', web), /^HTTP\/1.1 400/)
-  assert.deepEqual(paths, [path, path, '/socket/websocket?token=wrong'])
+  assert.deepEqual(paths, [path, path, path, '/socket/websocket?token=wrong'])
 })

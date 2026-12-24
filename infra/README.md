@@ -14,7 +14,7 @@
 
 ### 1. 构建镜像与前端制品
 
-[`Dockerfile`](sandbox/Dockerfile) 已开放 `/home/dev` 遍历权限并将 `COREPACK_HOME`、`XDG_CACHE_HOME` 指向 `/tmp`（默认运行用户 `10001:10001`）。挂载宿主机目录构建时建议传 `--user "$(id -u):$(id -g)"` 保持属主一致；若用默认 `10001` 构建，须确保宿主机 `node_modules` 与 `dist` 对 UID `10001` 可写。运行时仅挂载 `/app` 与 `/app/dist`（启动仅校验 `dist/index.html` 存在），无需挂载 `node_modules`。
+[`Dockerfile`](sandbox/Dockerfile) 已开放 `/home/dev` 遍历权限，并将 Corepack、npm 缓存、pnpm store 及 XDG 配置/缓存/数据/状态目录统一重定向至 `/tmp` 下的 `1777` 目录（默认运行用户 `10001:10001`）。挂载宿主机目录构建时建议传 `--user "$(id -u):$(id -g)"` 保持属主一致；若用默认 `10001` 构建，须确保宿主机 `node_modules` 与 `dist` 对 UID `10001` 可写。运行时仅挂载 `/app` 与 `/app/dist`（启动仅校验 `dist/index.html` 存在），无需挂载 `node_modules`。
 
 ```sh
 docker build --platform linux/amd64 -t "${PMO_FRONTEND_IMAGE:-pmo-frontend-sandbox:local}" infra/sandbox
@@ -30,7 +30,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 
 ### 2. 环境变量与配置注入
 
-`web.mjs` 在 `/run/pmo/frontend.env` 存在时按 `util.parseEnv` 读取作为基线配置，并由显式非空的进程环境变量（`process.env`）覆盖（与 Compose `environment` 覆盖 `env_file` 优先级一致）；文件不存在时直接读取 `process.env`。[`compose.yaml`](sandbox/compose.yaml) 支持可选 `env_file`（`PMO_FRONTEND_ENV_FILE`，默认 `infra/sandbox/frontend.env`，不存在时跳过；含 `#` 的值须加引号）及宿主机环境变量透传，样例见 [`frontend.env.example`](sandbox/frontend.env.example)。
+参考 [`compose.yaml`](sandbox/compose.yaml) 默认通过可选 `env_file`（`PMO_FRONTEND_ENV_FILE`，默认 `infra/sandbox/frontend.env`，不存在时跳过；含 `#` 的值须加引号）将配置注入容器 `process.env`，样例见 [`frontend.env.example`](sandbox/frontend.env.example)。如需单变量覆盖，可使用 `docker compose run -e KEY=VALUE`、`compose.override.yaml`，或在挂载 `/run/pmo/frontend.env`（`web.mjs` 按 `util.parseEnv` 读取作为基线）时配合显式非空容器环境变量覆盖。
 
 | 变量 | 归属 | 约束与跨仓配对 |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
 Compose 可选变量（含默认值）：`PMO_FRONTEND_IMAGE`（`pmo-frontend-sandbox:local`）、`PMO_FRONTEND_PORT`（`127.0.0.1:8080`）、`PMO_FRONTEND_WORKTREE`（`../..`）、`PMO_FRONTEND_DIST`（`${PMO_FRONTEND_WORKTREE:-../..}/dist`，自动跟随工作树路径）、`PMO_FRONTEND_ENV_FILE`（`./frontend.env`）、`PMO_FRONTEND_USER`（`10001:10001`）。
 
 ```sh
-WEB_ORIGIN="${WEB_ORIGIN:-http://localhost:8080}" \
+# 先按 frontend.env.example 准备 infra/sandbox/frontend.env（或设置 PMO_FRONTEND_ENV_FILE）
 docker compose -p "${PMO_SANDBOX_PROJECT:-pmo-sandbox}" -f infra/sandbox/compose.yaml up -d web
 ```
 
