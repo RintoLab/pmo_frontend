@@ -161,6 +161,13 @@ test('startup supports http/https origins with ports, optional S3/peers, process
   const emptyRoot = await mkdtemp(join(tmpdir(), 'pmo-empty-'))
   t.after(() => rm(emptyRoot, { recursive: true, force: true }))
   await assert.rejects(createEntry(env, frontend, emptyRoot))
+
+  // Startup also rejects index.html if it is a symlink escaping dist.
+  const outsideIndexDir = await mkdtemp(join(tmpdir(), 'pmo-outside-index-'))
+  t.after(() => rm(outsideIndexDir, { recursive: true, force: true }))
+  await writeFile(join(outsideIndexDir, 'outside.html'), 'outside-index')
+  await symlink(join(outsideIndexDir, 'outside.html'), join(emptyRoot, 'index.html'))
+  await assert.rejects(createEntry(env, frontend, emptyRoot))
 })
 
 test('dynamic /config.json overrides disk files with no-store; optional peer filter and open /healthz', async t => {
@@ -210,9 +217,19 @@ test('dynamic /config.json overrides disk files with no-store; optional peer fil
   assert.equal((await restricted.send('/healthz')).status, 204)
 })
 
-test('static files (including .map and symlinks), Nginx-style SPA fallback, and path traversal protection', async t => {
+test('static files (including .map and internal symlinks), escaping symlink rejection, SPA fallback, and path traversal protection', async t => {
   const { root, send, seen } = await fixture(t)
   await symlink(join(root, 'assets', 'main.js'), join(root, 'assets', 'linked.js'))
+
+  // Prepare out-of-root sentinel file and directory to verify escaping symlinks never leak or fall back to index.html.
+  const outsideDir = await mkdtemp(join(tmpdir(), 'pmo-outside-'))
+  t.after(() => rm(outsideDir, { recursive: true, force: true }))
+  const sentinelFile = join(outsideDir, 'sentinel.txt')
+  await writeFile(sentinelFile, 'OUTSIDE-FILE-SENTINEL')
+  await writeFile(join(outsideDir, 'secret.txt'), 'OUTSIDE-DIR-SECRET')
+  await symlink(sentinelFile, join(root, 'assets', 'escape.txt'))
+  await symlink(sentinelFile, join(root, 'escape-top.txt'))
+  await symlink(outsideDir, join(root, 'etcdir'))
 
   // SPA fallback works without requiring Accept: text/html or navigate mode, and supports arbitrary SPA routes.
   for (const path of ['/', '/documents', '/r/document/example?at=2', '/cases', `/cases/${id}?view=history`, '/new-spa-route/item']) {
@@ -221,7 +238,7 @@ test('static files (including .map and symlinks), Nginx-style SPA fallback, and 
     assert.equal(reply.body.toString(), '<main>shell</main>')
   }
 
-  // Real static assets including source maps, symlinks, and HEAD requests.
+  // Real static assets including source maps, in-root symlinks, and HEAD requests.
   const js = await send('/assets/main.js')
   assert.equal(js.status, 200)
   assert.match(js.headers['content-type'], /javascript/)
@@ -235,8 +252,21 @@ test('static files (including .map and symlinks), Nginx-style SPA fallback, and 
   assert.equal(linked.status, 200)
   assert.equal(linked.body.toString(), 'void 0')
 
-  // Missing assets, unproxied /api or /socket paths, and traversal/malformed paths fail cleanly.
+  // Out-of-root file and directory symlinks must return 404 with no leaked bytes and no SPA index.html fallback.
+  for (const escapedPath of ['/assets/escape.txt', '/escape-top.txt', '/etcdir/secret.txt', '/etcdir/missing.txt']) {
+    const denied = await send(escapedPath)
+    assert.equal(denied.status, 404, escapedPath)
+    assert.equal(denied.body.toString(), '', escapedPath)
+    assert.ok(!denied.body.toString().includes('OUTSIDE'), escapedPath)
+  }
+
+  // Bare /assets, missing assets, unproxied /api or /socket paths, and traversal/malformed paths fail cleanly.
+  const bareAssets = await send('/assets')
+  assert.equal(bareAssets.status, 404)
+  assert.equal(bareAssets.body.toString(), '')
+
   for (const path of [
+    '/assets/',
     '/assets/missing.js',
     '/runtime-config.js',
     '/.env',

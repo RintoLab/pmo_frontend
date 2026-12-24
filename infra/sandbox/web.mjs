@@ -1,6 +1,6 @@
 // Sandbox Web entrypoint.
 import { createReadStream } from 'node:fs'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
@@ -78,11 +78,51 @@ const mimeTypes = new Map(
   }),
 )
 
+function insideRoot(real, root) {
+  return real === root || real.startsWith(root + sep)
+}
+
 async function prepareDist(dist) {
   const root = await realpath(dist)
-  const indexStat = await stat(join(root, 'index.html')).catch(() => null)
+  const indexReal = await realpath(join(root, 'index.html')).catch(() => null)
+  const indexStat = indexReal && insideRoot(indexReal, root) ? await stat(indexReal).catch(() => null) : null
   requireSetting(Boolean(indexStat?.isFile()))
   return root
+}
+
+async function resolveDistTarget(decoded, root) {
+  let current = root
+  for (const part of decoded.split('/').filter(Boolean)) {
+    const next = join(current, part)
+    let entryInfo
+    try {
+      entryInfo = await lstat(next)
+    } catch (err) {
+      if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') return { kind: 'missing' }
+      return { kind: 'blocked' }
+    }
+    if (entryInfo.isSymbolicLink()) {
+      const real = await realpath(next).catch(() => null)
+      if (!real || !insideRoot(real, root)) return { kind: 'blocked' }
+      current = real
+    } else {
+      current = next
+    }
+  }
+  const info = await stat(current).catch(() => null)
+  if (info?.isFile()) return { kind: 'file', real: current, isDirIndex: false }
+  if (info?.isDirectory()) {
+    const indexNext = join(current, 'index.html')
+    const indexReal = await realpath(indexNext).catch(() => null)
+    if (!indexReal) {
+      const existsOnDisk = await lstat(indexNext).then(() => true, () => false)
+      return existsOnDisk ? { kind: 'blocked' } : { kind: 'missing' }
+    }
+    if (!insideRoot(indexReal, root)) return { kind: 'blocked' }
+    const indexInfo = await stat(indexReal).catch(() => null)
+    return indexInfo?.isFile() ? { kind: 'file', real: indexReal, isDirIndex: true } : { kind: 'blocked' }
+  }
+  return { kind: 'blocked' }
 }
 
 function pathOf(url) {
@@ -111,28 +151,34 @@ async function staticFile(req, res, path, root) {
   }
   const decoded = path.split('/').map(decodeURIComponent).join('/')
   const candidate = resolvePath(root, '.' + decoded)
-  if (candidate !== root && !candidate.startsWith(root + sep)) return finish(res, 400)
+  if (!insideRoot(candidate, root)) return finish(res, 400)
 
   let targetFile = null
+  let ext = '.html'
   if (path !== '/') {
-    const info = await stat(candidate).catch(() => null)
-    if (info?.isFile()) {
-      targetFile = candidate
-    } else if (info?.isDirectory()) {
-      const dirIndex = join(candidate, 'index.html')
-      const dirStat = await stat(dirIndex).catch(() => null)
-      if (dirStat?.isFile()) targetFile = dirIndex
+    const resolved = await resolveDistTarget(decoded, root)
+    if (resolved.kind === 'blocked') return finish(res, 404)
+    if (resolved.kind === 'file') {
+      targetFile = resolved.real
+      ext = resolved.isDirIndex ? '.html' : extname(candidate) || extname(targetFile)
     }
   }
 
   if (!targetFile) {
-    // Match production Nginx: missing files under /assets/ or /runtime-config.js return 404;
+    // Match production Nginx: missing files under /assets(/...) or /runtime-config.js return 404;
     // all other routes fall back to /index.html for SPA navigation.
-    if (path.startsWith('/assets/') || path === '/runtime-config.js') return finish(res, 404)
-    targetFile = join(root, 'index.html')
+    if (path === '/assets' || path.startsWith('/assets/') || path === '/runtime-config.js') {
+      return finish(res, 404)
+    }
+    const indexReal = await realpath(join(root, 'index.html')).catch(() => null)
+    if (!indexReal || !insideRoot(indexReal, root)) return finish(res, 404)
+    const indexInfo = await stat(indexReal).catch(() => null)
+    if (!indexInfo?.isFile()) return finish(res, 404)
+    targetFile = indexReal
+    ext = '.html'
   }
 
-  const mime = mimeTypes.get(extname(targetFile).toLowerCase()) ?? 'application/octet-stream'
+  const mime = mimeTypes.get(ext.toLowerCase()) ?? 'application/octet-stream'
   res.setHeader('Content-Type', mime)
   if (req.method === 'HEAD') return res.end()
   pipeline(createReadStream(targetFile), res, () => {})
