@@ -1,10 +1,10 @@
 // Sandbox Web entrypoint.
-import { lookup } from 'node:dns/promises'
 import { createReadStream } from 'node:fs'
-import { readFile, readdir, realpath } from 'node:fs/promises'
-import { createServer, request } from 'node:http'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { createServer, request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
-import { extname, join } from 'node:path'
+import { extname, join, resolve as resolvePath, sep } from 'node:path'
 import { pipeline } from 'node:stream'
 import { parseEnv } from 'node:util'
 import { configFromEnv } from '../../src/runtime-config.mjs'
@@ -13,57 +13,76 @@ function requireSetting(ok) {
   if (!ok) throw new Error('Invalid sandbox entry settings')
 }
 
-function origin(value) {
-  const url = new URL(value)
-  requireSetting(url.protocol === 'https:' && url.origin === value && !url.port &&
-    url.hostname.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))
-  return url.hostname
+function parseOrigin(value) {
+  requireSetting(typeof value === 'string' && value.length > 0)
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    requireSetting(false)
+  }
+  requireSetting((url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value)
+  return url
+}
+
+function parseUpstream(value) {
+  requireSetting(typeof value === 'string' && value.length > 0)
+  let url
+  try {
+    url = new URL(value)
+  } catch {
+    requireSetting(false)
+  }
+  requireSetting(
+    (url.protocol === 'http:' || url.protocol === 'https:') &&
+      !url.username &&
+      !url.password &&
+      (url.pathname === '/' || url.pathname === '') &&
+      !url.search &&
+      !url.hash,
+  )
+  const hostname = url.hostname.startsWith('[') ? url.hostname.slice(1, -1) : url.hostname
+  const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80
+  return { protocol: url.protocol, hostname, port, host: url.host }
 }
 
 function address(ip) {
   return ip?.startsWith('::ffff:') && isIP(ip.slice(7)) === 4 ? ip.slice(7) : ip
 }
 
-// Pin one destination per service for this process. Recreate Web after changing
-// the upstream containers; never resolve user-controlled Hosts or follow redirects.
-async function target(name, port) {
-  const answers = await lookup(name, { all: true })
-  requireSetting(answers.length === 1)
-  const hostname = answers[0].address
-  requireSetting(/^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.|f[cd][\da-f]{2}:)/i.test(hostname))
-  return { hostname, port, host: `${name}:${port}` }
-}
+const mimeTypes = new Map(
+  Object.entries({
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.map': 'application/json; charset=utf-8',
+    '.webmanifest': 'application/manifest+json; charset=utf-8',
+    '.txt': 'text/plain; charset=utf-8',
+    '.xml': 'application/xml; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.avif': 'image/avif',
+    '.ico': 'image/x-icon',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
+    '.otf': 'font/otf',
+    '.wasm': 'application/wasm',
+    '.pdf': 'application/pdf',
+  }),
+)
 
-const types = new Map(Object.entries({
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.webp': 'image/webp', '.jpg': 'image/jpeg', '.ico': 'image/x-icon',
-  '.woff': 'font/woff', '.woff2': 'font/woff2', '.wasm': 'application/wasm',
-}))
-const pages = /^\/(?:r|requirements|demo|documents|habits|skills|worksets|draft-books|reviews|facts|planning|calendar|conversations|sessions|notifications|settings)(?:\/|$)/
-const uuid = '[\\da-f]{8}-(?:[\\da-f]{4}-){3}[\\da-f]{12}'
-const casePage = new RegExp(`^/cases(?:/${uuid})?/?$`, 'i')
-const caseMark = new RegExp(`^/api/v1/cases/${uuid}/pending-delete$`, 'i')
-
-// Only regular files from the read-only build, never a filesystem path from HTTP.
-async function assets(dist) {
+async function prepareDist(dist) {
   const root = await realpath(dist)
-  const files = new Map()
-  async function scan(dir, prefix) {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith('.')) continue
-      const path = `${prefix}/${entry.name}`
-      const file = join(dir, entry.name)
-      requireSetting(!entry.isSymbolicLink() && path !== '/config.json' && path !== '/runtime-config.js')
-      if (entry.isDirectory()) await scan(file, path)
-      const mime = types.get(extname(path))
-      if (entry.isFile() && mime && (path === '/index.html' || path.startsWith('/assets/') ||
-          path === '/favicon.svg' || path === '/icons.svg')) files.set(path, { file, mime })
-    }
-  }
-  await scan(root, '')
-  requireSetting(files.has('/index.html'))
-  return files
+  const indexStat = await stat(join(root, 'index.html')).catch(() => null)
+  requireSetting(Boolean(indexStat?.isFile()))
+  return root
 }
 
 function pathOf(url) {
@@ -85,71 +104,153 @@ function finish(res, status) {
   res.writeHead(status).end()
 }
 
-function staticFile(req, res, path, files) {
+async function staticFile(req, res, path, root) {
   if (!['GET', 'HEAD'].includes(req.method)) return finish(res, 405)
-  const navigation = req.headers.accept?.includes('text/html') &&
-    (!req.headers['sec-fetch-mode'] || req.headers['sec-fetch-mode'] === 'navigate')
-  const file = files.get(path) ?? (path === '/' || (navigation && (pages.test(path) || casePage.test(path))) ? files.get('/index.html') : null)
-  if (!file) return finish(res, 404)
-  res.setHeader('Content-Type', file.mime)
+  if (path === '/api' || path.startsWith('/api/') || path === '/socket' || path.startsWith('/socket/')) {
+    return finish(res, 404)
+  }
+  const decoded = path.split('/').map(decodeURIComponent).join('/')
+  const candidate = resolvePath(root, '.' + decoded)
+  if (candidate !== root && !candidate.startsWith(root + sep)) return finish(res, 400)
+
+  let targetFile = null
+  if (path !== '/') {
+    const info = await stat(candidate).catch(() => null)
+    if (info?.isFile()) {
+      targetFile = candidate
+    } else if (info?.isDirectory()) {
+      const dirIndex = join(candidate, 'index.html')
+      const dirStat = await stat(dirIndex).catch(() => null)
+      if (dirStat?.isFile()) targetFile = dirIndex
+    }
+  }
+
+  if (!targetFile) {
+    // Match production Nginx: missing files under /assets/ or /runtime-config.js return 404;
+    // all other routes fall back to /index.html for SPA navigation.
+    if (path.startsWith('/assets/') || path === '/runtime-config.js') return finish(res, 404)
+    targetFile = join(root, 'index.html')
+  }
+
+  const mime = mimeTypes.get(extname(targetFile).toLowerCase()) ?? 'application/octet-stream'
+  res.setHeader('Content-Type', mime)
   if (req.method === 'HEAD') return res.end()
-  pipeline(createReadStream(file.file), res, () => {})
+  pipeline(createReadStream(targetFile), res, () => {})
 }
 
-const key = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}(?:\.[a-z0-9_+-]+)?$/i
-const signatureFields = ['X-Amz-Algorithm', 'X-Amz-Credential', 'X-Amz-Date', 'X-Amz-Expires', 'X-Amz-SignedHeaders', 'X-Amz-Signature']
-const overrides = ['response-cache-control', 'response-content-disposition', 'response-content-type']
-
-// Inspect a copy, not the request target sent upstream. Only MinIO verifies SigV4.
-function signed(req, method) {
-  const query = new URLSearchParams(req.url.slice(req.url.indexOf('?') + 1))
-  const fields = method === 'GET' ? [...signatureFields, ...overrides] : signatureFields
-  if (query.size !== fields.length || !fields.every(name => query.get(name))) return false
-  const names = query.get('X-Amz-SignedHeaders')
-  if (method === 'GET') return names === 'host' && query.get('response-cache-control') === 'private, no-store' &&
-    query.get('response-content-disposition') === 'attachment'
-  if (!req.headers['content-type']) return false
-  return req.headers['if-none-match'] === undefined ? names === 'content-type;host' :
-    req.headers['if-none-match'] === '*' && names === 'content-type;host;if-none-match'
+function hasPresignedSignature(url) {
+  const idx = url.indexOf('?')
+  if (idx === -1) return false
+  const query = new URLSearchParams(url.slice(idx + 1))
+  return Boolean(query.get('X-Amz-Signature') || query.get('AWSAccessKeyId'))
 }
 
 function objectRoute(req, res, path, settings) {
   const { headers } = req
-  if (headers.origin !== settings.web) return finish(res, 403)
-  const [, bucket, prefix, id, extra] = path.split('/')
-  const method = prefix === 'attachment-uploads' ? 'PUT' : prefix === 'attachments' ? 'GET' : null
-  if (bucket !== settings.bucket || !method || !key.test(id) || extra !== undefined) return finish(res, 404)
+  if (headers.origin !== undefined && headers.origin !== settings.web) return finish(res, 403)
+  const prefix = `/${settings.bucket}/`
+  if (!path.startsWith(prefix) || path.length <= prefix.length) return finish(res, 404)
+
   if (req.method === 'OPTIONS') {
-    const allowed = method === 'PUT' ? ['content-type', 'if-none-match'] : []
-    const requested = headers['access-control-request-headers']?.toLowerCase().split(',').map(h => h.trim()) ?? []
-    if (headers['access-control-request-method'] !== method || requested.some(h => !allowed.includes(h))) return finish(res, 403)
+    if (headers.origin !== settings.web) return finish(res, 403)
+    const reqMethod = headers['access-control-request-method']?.toUpperCase()
+    if (!['GET', 'HEAD', 'PUT', 'POST'].includes(reqMethod)) return finish(res, 403)
+    const requested =
+      headers['access-control-request-headers']
+        ?.toLowerCase()
+        .split(',')
+        .map(h => h.trim())
+        .filter(Boolean) ?? []
+    if (requested.includes('authorization')) return finish(res, 403)
     res.setHeader('Access-Control-Allow-Origin', settings.web)
-    res.setHeader('Access-Control-Allow-Methods', method)
+    res.setHeader('Access-Control-Allow-Methods', reqMethod)
     if (requested.length) res.setHeader('Access-Control-Allow-Headers', requested.join(', '))
     res.setHeader('Vary', 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers')
     return finish(res, 204)
   }
-  if (req.method !== method) return finish(res, 405)
-  res.setHeader('Access-Control-Allow-Origin', settings.web)
-  res.setHeader('Vary', 'Origin')
-  if (headers.authorization || Object.keys(headers).some(h => h.startsWith('x-amz-')) || !signed(req, method)) return finish(res, 403)
+
+  if (!['GET', 'HEAD', 'PUT', 'POST'].includes(req.method)) return finish(res, 405)
+  if (headers.authorization) return finish(res, 403)
+  if (req.method !== 'POST' && !hasPresignedSignature(req.url)) return finish(res, 403)
+
+  if (headers.origin === settings.web) {
+    res.setHeader('Access-Control-Allow-Origin', settings.web)
+    res.setHeader('Vary', 'Origin')
+  }
   proxy(req, res, settings.storage, true)
 }
 
-function select(headers, names) {
+function select(headers, names, allowAmzPrefix = false) {
   const hop = headers.connection?.toLowerCase().split(',').map(h => h.trim()) ?? []
-  return Object.fromEntries(names.filter(h => !hop.includes(h) && headers[h] !== undefined).map(h => [h, headers[h]]))
+  const out = {}
+  for (const h of names) {
+    if (!hop.includes(h) && headers[h] !== undefined) out[h] = headers[h]
+  }
+  if (allowAmzPrefix) {
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.startsWith('x-amz-') && !hop.includes(k) && v !== undefined) out[k] = v
+    }
+  }
+  return out
 }
 
-const responseHeaders = ['content-type', 'content-length', 'content-disposition', 'content-range', 'etag', 'retry-after', 'last-modified']
+const apiRequestHeaders = [
+  'accept',
+  'accept-language',
+  'authorization',
+  'content-type',
+  'content-length',
+  'if-match',
+  'if-none-match',
+  'if-modified-since',
+  'origin',
+  'idempotency-key',
+  'range',
+  'last-event-id',
+]
 
-function proxy(req, res, upstream, storage, allowIdempotencyKey = false) {
-  const names = storage ? ['content-type', 'content-length', 'if-none-match'] :
-    ['accept', 'authorization', 'content-type', 'content-length', 'if-match', 'if-none-match', 'origin']
-  if (allowIdempotencyKey) names.push('idempotency-key')
-  const headers = select(req.headers, names)
+const storageRequestHeaders = [
+  'accept',
+  'content-type',
+  'content-length',
+  'content-md5',
+  'cache-control',
+  'content-disposition',
+  'if-match',
+  'if-none-match',
+  'if-modified-since',
+  'if-unmodified-since',
+  'range',
+]
+
+const responseHeaders = [
+  'content-type',
+  'content-length',
+  'content-encoding',
+  'content-disposition',
+  'content-range',
+  'accept-ranges',
+  'etag',
+  'retry-after',
+  'last-modified',
+]
+
+function requestUpstream(upstream, options) {
+  const transport = upstream.protocol === 'https:' ? httpsRequest : httpRequest
+  return transport({
+    hostname: upstream.hostname,
+    port: upstream.port,
+    agent: false,
+    ...options,
+  })
+}
+
+function proxy(req, res, upstream, storage) {
+  const headers = storage
+    ? select(req.headers, storageRequestHeaders, true)
+    : select(req.headers, apiRequestHeaders)
   headers.host = storage ? req.headers.host : upstream.host
-  const out = request({ ...upstream, agent: false, method: req.method, path: req.url, headers })
+  const out = requestUpstream(upstream, { method: req.method, path: req.url, headers })
   const fail = code => {
     out.destroy()
     if (!res.writableEnded) finish(res, code)
@@ -162,18 +263,17 @@ function proxy(req, res, upstream, storage, allowIdempotencyKey = false) {
   res.on('close', () => out.destroy())
   out.on('response', reply => {
     const code = reply.statusCode
-    // Don't forward development error pages, redirects, or storage diagnostics.
-    if ((code >= 300 && code < 400 && code !== 304) || reply.headers['content-encoding']) return fail(502)
-    if (code >= 400 && (storage || !/^application\/json(?:;|$)/i.test(reply.headers['content-type'] ?? ''))) return fail(code)
-    if (storage && req.method === 'GET') {
-      // Don't hide a missing signed response override by synthesizing it here.
-      if (reply.headers['cache-control'] !== 'private, no-store' || reply.headers['content-disposition'] !== 'attachment') return fail(502)
+    if (code >= 300 && code < 400 && code !== 304) return fail(502)
+    if (storage && reply.headers['cache-control']) {
       res.setHeader('Cache-Control', reply.headers['cache-control'])
     }
     res.writeHead(code, select(reply.headers, responseHeaders))
     pipeline(reply, res, () => {})
   })
-  out.on('upgrade', (_, socket) => { socket.destroy(); fail(502) })
+  out.on('upgrade', (_, socket) => {
+    socket.destroy()
+    fail(502)
+  })
   req.pipe(out)
 }
 
@@ -185,19 +285,44 @@ function reject(socket, code) {
 function socketRoute(req, client, head, settings) {
   client.on('error', () => client.destroy())
   const { headers } = req
-  if (!admitted(req, settings) || headers.host !== settings.webHost || headers.origin !== settings.web) return reject(client, 403)
-  if (req.method !== 'GET' || pathOf(req.url) !== '/socket/websocket' || headers.upgrade?.toLowerCase() !== 'websocket' ||
-      headers['sec-websocket-version'] !== '13' || !/^[a-zA-Z0-9+/]{22}==$/.test(headers['sec-websocket-key']) ||
-      headers['transfer-encoding'] || headers['content-length']) return reject(client, 400)
-  const out = request({ ...settings.api, agent: false, path: req.url, headers: {
-    host: settings.api.host, connection: 'Upgrade', upgrade: 'websocket', origin: settings.web,
-    'sec-websocket-key': headers['sec-websocket-key'], 'sec-websocket-version': '13',
-  } })
+  const host = headers.host?.toLowerCase()
+  if (!admitted(req, settings) || host !== settings.webHost || (headers.origin !== undefined && headers.origin !== settings.web)) {
+    return reject(client, 403)
+  }
+  if (
+    req.method !== 'GET' ||
+    pathOf(req.url) !== '/socket/websocket' ||
+    headers.upgrade?.toLowerCase() !== 'websocket' ||
+    headers['sec-websocket-version'] !== '13' ||
+    !/^[a-zA-Z0-9+/]{22}==$/.test(headers['sec-websocket-key']) ||
+    headers['transfer-encoding'] ||
+    headers['content-length']
+  ) {
+    return reject(client, 400)
+  }
+  const out = requestUpstream(settings.api, {
+    path: req.url,
+    headers: {
+      host: settings.api.host,
+      connection: 'Upgrade',
+      upgrade: 'websocket',
+      origin: headers.origin ?? settings.web,
+      'sec-websocket-key': headers['sec-websocket-key'],
+      'sec-websocket-version': '13',
+    },
+  })
   let peer
-  const close = () => { out.destroy(); peer?.destroy(); client.destroy() }
+  const close = () => {
+    out.destroy()
+    peer?.destroy()
+    client.destroy()
+  }
   client.on('close', close)
-  out.on('error', () => peer ? close() : reject(client, 502))
-  const deadline = setTimeout(() => { reject(client, 504); out.destroy() }, 15_000)
+  out.on('error', () => (peer ? close() : reject(client, 502)))
+  const deadline = setTimeout(() => {
+    reject(client, 504)
+    out.destroy()
+  }, 15_000)
   out.once('close', () => clearTimeout(deadline))
   out.on('response', reply => {
     clearTimeout(deadline)
@@ -208,9 +333,17 @@ function socketRoute(req, client, head, settings) {
     clearTimeout(deadline)
     peer = socket
     const accept = reply.headers['sec-websocket-accept']
-    if (reply.statusCode !== 101 || reply.headers.upgrade?.toLowerCase() !== 'websocket' || !/^[a-zA-Z0-9+/]{27}=$/.test(accept)) return close()
+    if (
+      reply.statusCode !== 101 ||
+      reply.headers.upgrade?.toLowerCase() !== 'websocket' ||
+      !/^[a-zA-Z0-9+/]{27}=$/.test(accept)
+    ) {
+      return close()
+    }
     socket.on('error', close).on('close', close).setTimeout(120_000, close)
-    client.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
+    client.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    )
     if (first.length) client.write(first)
     if (head.length) socket.write(head)
     client.pipe(socket).pipe(client)
@@ -219,56 +352,97 @@ function socketRoute(req, client, head, settings) {
 }
 
 function admitted(req, settings) {
-  return settings.peers.has(address(req.socket.remoteAddress)) &&
-    ['host', 'origin', 'authorization', 'content-type', 'if-none-match', 'sec-websocket-key', 'idempotency-key'].every(h =>
-      (req.headersDistinct[h]?.length ?? 0) <= 1)
+  if (settings.peers && !settings.peers.has(address(req.socket.remoteAddress))) return false
+  return [
+    'host',
+    'origin',
+    'authorization',
+    'content-type',
+    'if-none-match',
+    'sec-websocket-key',
+    'idempotency-key',
+  ].every(h => (req.headersDistinct[h]?.length ?? 0) <= 1)
 }
 
-export async function createEntry(env, frontend, dist, resolve = target, timeout = 60_000) {
-  const web = env.WEB_ORIGIN
-  const webHost = origin(web)
-  const storageHost = origin(env.S3_ORIGIN)
-  const bucket = env.S3_BUCKET
-  const peers = new Set(env.TRUSTED_PROXY_IPS?.split(',').map(ip => address(ip.trim())))
-  requireSetting(webHost !== storageHost && peers.size && [...peers].every(isIP))
-  requireSetting(typeof bucket === 'string' && /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket) && !bucket.includes('..') && !isIP(bucket))
-  const config = configFromEnv(parseEnv(frontend))
-  requireSetting(config.apiToken && !/^(?:<.*>|\$\{.*\}|change[-_]?me|replace[-_]?me|placeholder)$/i.test(config.apiToken))
-  if (config.sketchbookOrigin) requireSetting(![webHost, storageHost].includes(origin(config.sketchbookOrigin)))
+export async function createEntry(env = process.env, frontend, dist = 'dist', resolve, timeout = 60_000) {
+  requireSetting(env && typeof env === 'object')
+  const merged = typeof frontend === 'string' ? { ...env, ...parseEnv(frontend) } : env
+
+  const webUrl = parseOrigin(merged.WEB_ORIGIN)
+  const web = webUrl.origin
+  const webHost = webUrl.host
+
+  const s3Raw = merged.S3_ORIGIN?.trim() || ''
+  const s3Url = s3Raw ? parseOrigin(s3Raw) : null
+  const storageHost = s3Url ? s3Url.host : null
+  if (storageHost) requireSetting(storageHost !== webHost)
+
+  const bucket = merged.S3_BUCKET?.trim() || ''
+  if (storageHost || bucket) {
+    requireSetting(
+      /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket) && !bucket.includes('..') && !isIP(bucket),
+    )
+  }
+
+  const rawPeers = merged.TRUSTED_PROXY_IPS?.trim() || ''
+  let peers = null
+  if (rawPeers) {
+    const list = rawPeers.split(',').map(ip => address(ip.trim())).filter(Boolean)
+    requireSetting(list.length > 0 && list.every(ip => isIP(ip) !== 0))
+    peers = new Set(list)
+  }
+
+  const config = configFromEnv(merged)
+  if (config.sketchbookOrigin) {
+    const sketchUrl = parseOrigin(config.sketchbookOrigin)
+    requireSetting(sketchUrl.origin !== web && (!s3Url || sketchUrl.origin !== s3Url.origin))
+  }
   const json = JSON.stringify(config)
-  const files = await assets(dist)
-  const api = { ...await resolve('api', 4000), timeout }
-  const storage = { ...await resolve('minio', 9000), timeout }
-  requireSetting(api.hostname && storage.hostname && (api.hostname !== storage.hostname || api.port !== storage.port))
-  const settings = { web, webHost, peers, bucket, api, storage }
+  const root = await prepareDist(dist)
+
+  const apiBase = parseUpstream(merged.API_UPSTREAM || 'http://api:4000')
+  const storageBase = parseUpstream(merged.S3_UPSTREAM || 'http://minio:9000')
+  const api = {
+    ...apiBase,
+    ...(resolve ? await resolve(apiBase.hostname, apiBase.port) : null),
+    timeout,
+  }
+  const storage =
+    storageHost || resolve
+      ? {
+          ...storageBase,
+          ...(resolve ? await resolve(storageBase.hostname, storageBase.port) : null),
+          timeout,
+        }
+      : null
+  requireSetting(Boolean(api.hostname) && (!storageHost || Boolean(storage?.hostname)))
+
+  const settings = { web, webHost, storageHost, peers, bucket, api, storage }
   const server = createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    // Keep same-origin writes' Origin intact; don't send referrers across domains.
     res.setHeader('Referrer-Policy', 'same-origin')
     req.on('error', () => res.destroy())
-    if (req.url === '/healthz' && req.method === 'GET' && ['127.0.0.1', '::1'].includes(address(req.socket.remoteAddress))) return finish(res, 204)
+    if (req.url === '/healthz' && ['GET', 'HEAD'].includes(req.method)) return finish(res, 204)
     if (!admitted(req, settings)) return finish(res, 403)
-    const { host, origin: source } = req.headers
+    const host = req.headers.host?.toLowerCase()
+    const source = req.headers.origin
     const path = pathOf(req.url)
     if (!path) return finish(res, 400)
-    if (host === storageHost) return objectRoute(req, res, path, settings)
+    if (storageHost && host === storageHost) return objectRoute(req, res, path, settings)
     if (host !== webHost || (source !== undefined && source !== web)) return finish(res, 403)
     if (path === '/config.json' || path.startsWith('/api/v1/')) {
       const site = req.headers['sec-fetch-site']
       if (site && site !== 'same-origin' && site !== 'none') return finish(res, 403)
       if (path === '/config.json') {
-        if (req.method !== 'GET') return finish(res, 405)
+        if (!['GET', 'HEAD'].includes(req.method)) return finish(res, 405)
         res.setHeader('Content-Type', 'application/json')
-        return res.end(json)
+        return req.method === 'HEAD' ? res.end() : res.end(json)
       }
-      if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return finish(res, 405)
-      if (req.method !== 'GET' && source !== web) return finish(res, 403)
-      // Only mark/unmark accept this header. The API validates the UUID and owns all replay rules.
-      const mark = (req.method === 'PUT' || req.method === 'DELETE') && caseMark.test(path)
-      return proxy(req, res, settings.api, false, mark)
+      if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return finish(res, 405)
+      return proxy(req, res, settings.api, false)
     }
-    staticFile(req, res, path, files)
+    staticFile(req, res, path, root).catch(() => finish(res, 500))
   })
   server.on('upgrade', (req, socket, head) => socketRoute(req, socket, head, settings))
   return server
@@ -276,12 +450,20 @@ export async function createEntry(env, frontend, dist, resolve = target, timeout
 
 if (import.meta.main) {
   try {
-    const frontend = await readFile('/run/pmo/frontend.env', 'utf8')
+    let frontend
+    try {
+      frontend = await readFile('/run/pmo/frontend.env', 'utf8')
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err
+    }
     const server = await createEntry(process.env, frontend, 'dist')
-    server.on('error', () => { console.error('Sandbox Web listener unavailable'); process.exitCode = 1 })
+    server.on('error', () => {
+      console.error('Sandbox Web listener unavailable')
+      process.exitCode = 1
+    })
     server.listen(8080, '0.0.0.0')
-  } catch {
-    console.error('Sandbox Web startup failed: check origins, peers, bucket, frontend file, dist and private DNS')
+  } catch (err) {
+    console.error('Sandbox Web startup failed:', err instanceof Error ? err.message : String(err))
     process.exitCode = 1
   }
 }
