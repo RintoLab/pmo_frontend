@@ -54,7 +54,7 @@ pnpm dev
 
 - **草稿本（Draft Books）**：`/worksets` 围绕一个目的组织人与 Agent 协作所需的临时文档，可用于审阅、讨论、排查和执行准备，无需关联项目；列表默认只显示“进行中”，可筛选“已完成”或“全部状态”。支持标记完成和重新打开，点击详情页标题可复制 `rinto://draft_book/<id>` 引用链接，点击 ID 可复制网页链接；还支持 Markdown 直接编辑、历史查看与恢复、版本冲突合并和归档。完成后仍可编辑，归档后只读；不进入普通文档列表。未保存草稿保留在当前浏览器会话中。 草稿本内的[画本](deploy/sketchbook/README.md)可在同页切换具名交互稿。
 - **习惯**：在 `/habits/:habitId` 选用或创建标签并绑定，也可仅解除绑定；在 `/habits` 按标签、确认及归档状态组合筛选。依赖已迁移的 RINTO-93 后端（见后端 `HABIT_LABELS.md`）。无独立标签管理页。
-- **事实**：在知识库侧栏与习惯、正式 skill 同级。`/facts` 默认显示总列表（含归档），可在知识库侧栏按普通标签筛选。依赖已迁移的 RINTO-97 后端（`GET /api/v1/facts`）。
+- **事实**：在知识库侧栏与习惯、案例同级。`/facts` 默认显示总列表（含归档），可在知识库侧栏按普通标签筛选。依赖已迁移的 RINTO-97 后端（`GET /api/v1/facts`）。
 - **属性与标签**：在「设置 → 属性管理」(`/settings/properties`) 新建多选属性，允许暂不添加可选值。名称和可选值原样提交，由服务端按目标 PostgreSQL 的规则转换为小写保存，页面只读位置用 CSS 显示大写。可改名、追加或调整顺序，已保存项不能删除。需求的「管理」和独立文档的「文档信息」可逐项编辑标签；每次勾选和取消立即保存，关闭不会撤销。未确认的写入先核对再重试。知识库标签保持只读。属性选项的 ID 就是绑定和筛选使用的标签 ID。
 - **验证**：`pnpm build` 后运行 `node scripts/check-properties.mjs`（Chromium + 纯本地 HTTP 夹具，`RINTO268_SCREENSHOTS` 可指向截图目录）。真联调按 `deploy/dev/README.md` 核对一次性后端项目、实例、SHA 和代次。仅在新建隔离库中，核实实际 `datctype` 为 `en_US.utf8` 后，给测试进程设置 `RINTO268_CTYPE=en_US.utf8`、`RINTO268_ISOLATED_DB=yes`、`API_PROXY_TARGET=http://127.0.0.1:<本次映射端口>`、沙箱 Web 令牌 `RINTO268_ACTOR` 与切换前预置、原仅授权 `document-list_labels`、`document-bind_label`、`document-unbind_label` 的 `RINTO268_MCP`、仅授权 `document-show` 的另一个 `RINTO297_SHOW`（不得给关系样本加读权），以及分别仅授权 `property-write`、`property-list`、`label-list` 的三个沙箱令牌 `RINTO268_WRITE`、`RINTO268_PROPERTY_READ`、`RINTO268_LABEL_READ`。执行 `node scripts/check-properties-live.mjs`。脚本会写入测试属性、文档、需求和绑定；完成后销毁专用实例与卷，不使用共享或生产凭据。
 - **MCP 凭据**：在设置 → MCP Token（`/settings/mcp-tokens`）按公开 ID 核对。普通编辑只改操作的格，部分格关闭后保存前反拨恢复原范围。保存为全或空后不能用本页重建部分。旧文档标签查询与已退役的 `tool:reference-resolve` 分别只留失效历史（前者适用详情随读带直接标签，后者不授予 `tool:link-convert` 链接转换）。旧协议首次使用握手未协商的能力族须重新初始化；已协商族在同一有效会话的下一次请求按新授权鉴权。
@@ -121,7 +121,7 @@ services:
 
 知识库列表和详情只读 `GET /api/v1/knowledge-library`，Habit 和 Fact 共享普通标签、是否已确认和是否归档筛选。两页默认不筛选。链接可用 `confirmed`、`archived` 指定 `true` 或 `false`，用 `label_ids=A,B` 配合 `label_match=any|all` 筛选多个标签（默认 ANY）；旧链接的 `label_id=A` 仍按单标签筛选。Fact 有当前修订和待审更正时仍归入已确认。确认按钮只提交当前展示的代次或候选和预期当前修订。Web 不再提供知识归档或标签写入；常规管理使用原生 MCP。
 
-`/habits/:id`、`/skills/:id`、`/facts?fact=…&evidence=…` 按资源 ID 读取。旧项目级 Fact 列表、检索及项目书签不再支持，不转换为标签或全库查询。Web 不再调用旧知识 REST。
+`/habits/:id`、`/facts?fact=…&evidence=…` 按资源 ID 读取。旧项目级 Fact 列表、检索及项目书签不再支持，不转换为标签或全库查询。Web 不再调用旧知识 REST。
 
 C 批用 `node scripts/check-knowledge-revisions.mjs` 验证生效/管理/确版拆分、双差异、冲突重读、旧卡、确版讨论、四源分页与 414。它以真实浏览器运行应用，但 HTTP 是冻结协议的合成件，不构成双仓联验。`scripts/check-knowledge-confirmation.mjs` 保留为 A+B 旧接口/视觉基线回归；其默认进入待审等断言不适用于 C。
 

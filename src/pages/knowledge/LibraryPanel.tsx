@@ -1,6 +1,6 @@
 import { useContext, type ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
-import { BookOpen, Files, Layers, ScrollText } from 'lucide-react'
+import { BookOpen, Files, ScrollText } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { useT } from '@/i18n/context'
@@ -9,7 +9,6 @@ const sections = [
   { to: '/habits', label: 'knowledge.habits', icon: ScrollText },
   { to: '/facts', label: 'knowledge.facts', icon: BookOpen },
   { to: '/cases', label: 'case.library', icon: Files },
-  { to: '/skills', label: 'knowledge.skills', icon: Layers },
 ] as const
 
 export function LibraryPanel({ children }: { children?: ReactNode }) {

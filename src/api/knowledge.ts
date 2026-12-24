@@ -28,35 +28,10 @@ export type Habit = ConfirmationAudit & ArchiveAudit & {
   registered_via: SourceAudit
 }
 
-export type Skill = {
-  id: string
-  name: string
-  artifact_ref: string
-  recorded_at: string
-  content_seq: number
-  approved: boolean
-  approved_at: string | null
-}
-
 export type HabitDetail = Habit & {
   current_revision_id: string | null
   pending_revision_id: string | null
   revisions: Pick<HabitApproval, 'revision_id' | 'classification' | 'content_seq' | 'proposed_at' | 'body'>[]
-  skills: Skill[]
-}
-export type SkillDetail = Skill & {
-  body: string
-  approved_by: string | null
-  recorded_via: SourceAudit
-  sources: SkillSource[]
-}
-
-export type SkillSource = {
-  habit_id: string
-  content_seq: number
-  fully_covered: boolean
-  latest_content_seq: number
-  review_needed: boolean
 }
 
 export type FactRevision = ConfirmationAudit & {
@@ -97,8 +72,8 @@ function isTimestampOrNull(value: unknown) {
   return value === null || typeof value === 'string'
 }
 
-type LibraryRecord = { habit: Habit; fact: FactDetail; skill: Skill }
-type LibraryDetail = { habit: HabitDetail; fact: FactDetail; skill: SkillDetail }
+type LibraryRecord = { habit: Habit; fact: FactDetail }
+type LibraryDetail = { habit: HabitDetail; fact: FactDetail }
 type LibraryTab = keyof LibraryRecord
 export type LabelMatch = 'any' | 'all'
 export type LibraryFilters = { confirmed?: boolean; archived?: boolean } & (
@@ -142,21 +117,14 @@ export async function getKnowledge<T extends LibraryTab>(tab: T, id: string, sig
 }
 
 function canDisplayDetail(tab: LibraryTab, detail: LibraryDetail[LibraryTab]) {
-  if (tab === 'habit' && 'skills' in detail) {
+  if (tab === 'habit' && 'revisions' in detail) {
     return typeof detail.body === 'string' && isVersion(detail.content_seq) &&
-      isTimestampOrNull(detail.confirmed_at) && isTimestampOrNull(detail.archived_at) && Array.isArray(detail.skills) &&
+      isTimestampOrNull(detail.confirmed_at) && isTimestampOrNull(detail.archived_at) &&
       Array.isArray(detail.revisions) && detail.revisions.every(revision => revision &&
         typeof revision.revision_id === 'string' && typeof revision.body === 'string' &&
         typeof revision.proposed_at === 'string' && isVersion(revision.content_seq) && classifications.includes(revision.classification)) &&
       [detail.current_revision_id, detail.pending_revision_id].every(id => id === null ||
         typeof id === 'string' && detail.revisions.some(revision => revision.revision_id === id))
-  }
-  if (tab === 'skill' && 'sources' in detail) {
-    return isVersion(detail.content_seq) && typeof detail.approved === 'boolean' &&
-      typeof detail.body === 'string' && Array.isArray(detail.sources) &&
-      detail.sources.every(source => typeof source?.habit_id === 'string' && source.habit_id.length > 0 &&
-        isVersion(source.content_seq) && isVersion(source.latest_content_seq) &&
-        typeof source.fully_covered === 'boolean' && typeof source.review_needed === 'boolean')
   }
   if (tab !== 'fact' || !('pending' in detail)) return false
   const fact = detail
@@ -174,22 +142,17 @@ function isVersion(seq: number) {
 
 export type ConfirmationStatus = 'confirmed' | 'already_confirmed'
 
-async function confirm(tab: 'habit' | 'skill', id: string, body: object, version: number): Promise<ConfirmationStatus> {
+async function confirm(tab: 'habit', id: string, body: object, version: number): Promise<ConfirmationStatus> {
   const data = await api.post<Record<string, unknown>>(
     `/${tab}s/${encodeURIComponent(id)}/confirm`, body,
   )
-  const idField = tab === 'habit' ? 'id' : `${tab}_id`
-  if (data?.[idField] !== id || data.content_seq !== version ||
+  if (data?.id !== id || data.content_seq !== version ||
     (data.status !== 'confirmed' && data.status !== 'already_confirmed')) invalidResponse()
   return data.status
 }
 
 export function confirmHabit(id: string, expectedContentSeq: number) {
   return confirm('habit', id, { expected_content_seq: expectedContentSeq }, expectedContentSeq)
-}
-
-export function confirmSkill(id: string, expectedContentSeq: number) {
-  return confirm('skill', id, { expected_content_seq: expectedContentSeq }, expectedContentSeq)
 }
 
 export function confirmFact(id: string, revisionId: string, expectedCurrentRevisionId: string | null) {
