@@ -909,6 +909,7 @@ export function RevisionReader({
           className="workbench-status-action border-l border-white/25"
           onClick={() => {
             clearComposeSelection()
+            clearFocusedAnnotation()
             setSourceMode(!sourceMode)
           }}
         >
@@ -987,6 +988,7 @@ export function RevisionReader({
             revealId={revealDiscussion?.id}
             revealKey={revealDiscussion ? String(revealDiscussion.key) : undefined}
             showCopyLinks={showCopyLinks}
+            enableReferenceResolution={enableReferenceResolution}
             tools={sidebarTools}
             composeLabel={composeLabel}
             describeThread={describeThread}
@@ -1028,7 +1030,9 @@ export function RevisionReader({
         visible={
           !readOnly &&
           ((actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
-            (Boolean(focusedAnnotationId) &&
+            (!sourceMode &&
+              Boolean(focusedAnnotationId) &&
+              focusToolbarRect !== null &&
               hasLocatableSelection(focusedAnn) &&
               !actionMenuOpen &&
               !composerOpen))

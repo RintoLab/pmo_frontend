@@ -26,6 +26,7 @@ export function AnnotationSidebar({
   revealId,
   revealKey,
   showCopyLinks,
+  enableReferenceResolution = true,
   highlightedIds,
   onSelectAnnotation,
   onHoverAnnotation,
@@ -61,6 +62,7 @@ export function AnnotationSidebar({
   revealId?: string | null
   revealKey?: string
   showCopyLinks?: boolean
+  enableReferenceResolution?: boolean
   /** 话题详情打开时高亮的批注 id 集合 */
   highlightedIds?: ReadonlySet<string>
   onSelectAnnotation?: (ann: Annotation | null) => void
@@ -142,6 +144,7 @@ export function AnnotationSidebar({
       defaultCollapsed={collapsed}
       revealKey={revealId === ann.id ? revealKey : undefined}
       showCopyLinks={showCopyLinks}
+      enableReferenceResolution={enableReferenceResolution}
       onFocus={onSelectAnnotation}
       onHover={onHoverAnnotation}
       onConfirm={onConfirm}

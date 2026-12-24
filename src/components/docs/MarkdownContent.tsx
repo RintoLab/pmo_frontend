@@ -5,12 +5,29 @@ import { parseMarkdownSegments } from '@/lib/markdownSegments'
 import { cn } from '@/lib/utils'
 
 /** Shared document rendering for descriptions and their editor previews. */
-export function MarkdownContent({ text, className, linkifyBareHttp }: { text: string; className?: string; linkifyBareHttp?: boolean }) {
-  return <div className={cn('doc-reader min-w-0 break-words leading-relaxed [overflow-wrap:anywhere]', className)}>
-    <ReferenceResolutionProvider sources={[{ content: text }]}>
-      <BlockView block={{ content: text }} linkifyBareHttp={linkifyBareHttp} />
-    </ReferenceResolutionProvider>
-  </div>
+export function MarkdownContent({
+  text,
+  className,
+  linkifyBareHttp,
+  enableReferenceResolution = true,
+}: {
+  text: string
+  className?: string
+  linkifyBareHttp?: boolean
+  /** Dedicated domains must pass false so attachment URIs never call /references/resolve. */
+  enableReferenceResolution?: boolean
+}) {
+  return (
+    <div className={cn('doc-reader min-w-0 break-words leading-relaxed [overflow-wrap:anywhere]', className)}>
+      {enableReferenceResolution ? (
+        <ReferenceResolutionProvider sources={[{ content: text }]}>
+          <BlockView block={{ content: text }} linkifyBareHttp={linkifyBareHttp} />
+        </ReferenceResolutionProvider>
+      ) : (
+        <BlockView block={{ content: text }} renderLinks={false} linkifyBareHttp={linkifyBareHttp} />
+      )}
+    </div>
+  )
 }
 
 /** A single-line excerpt without interactive children, safe inside a card button. */

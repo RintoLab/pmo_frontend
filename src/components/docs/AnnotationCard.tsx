@@ -37,6 +37,7 @@ export function AnnotationCard({
   defaultCollapsed = false,
   revealKey,
   showCopyLinks,
+  enableReferenceResolution = true,
   collabGlyph,
   linkedSlot,
   onFocus,
@@ -59,6 +60,7 @@ export function AnnotationCard({
   defaultCollapsed?: boolean
   revealKey?: string
   showCopyLinks?: boolean
+  enableReferenceResolution?: boolean
   /** 批注事实标记（未确认 / 正在讨论），放在卡片右上角 */
   collabGlyph?: ReactNode
   /** 相关话题列表等扩展区 */
@@ -409,7 +411,11 @@ export function AnnotationCard({
             </div>
           ) : (
             <>
-              <MarkdownContent className="mt-1.5 text-[1.125rem] text-heading" text={annotation.body} />
+              <MarkdownContent
+                className="mt-1.5 text-[1.125rem] text-heading"
+                text={annotation.body}
+                enableReferenceResolution={enableReferenceResolution}
+              />
               {renderAttachments?.(annotation.id, annotation.body)}
               {onFocus && !quote.text && <button type="button" className="sr-only focus:not-sr-only"
                 onClick={() => onFocus(annotation)}>{t('ann.locateInDoc')}</button>}
@@ -512,7 +518,11 @@ export function AnnotationCard({
                               </div>
                             ) : (
                               <>
-                                <MarkdownContent className="mt-0.5 text-[1.125rem] text-card-foreground" text={r.body} />
+                                <MarkdownContent
+                                  className="mt-0.5 text-[1.125rem] text-card-foreground"
+                                  text={r.body}
+                                  enableReferenceResolution={enableReferenceResolution}
+                                />
                                 {renderAttachments?.(annotation.id, r.body, r.id)}
                               </>
                             )}

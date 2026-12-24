@@ -294,7 +294,7 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
     ? <LinkedCases rows={exact.cases} kind={target.source} id={target.id} blocked={busy} refresh={reloadBoth} onNavigate={onDismissPanel} /> : null
   const linkedCasesSection = canShowCases && exact.cases !== undefined ? (
     <WorkbenchAuxSection title={copy('Linked cases', '关联案例')} count={exact.cases.length}>
-      {linkedCases}
+      <LinkedCases embedded rows={exact.cases} kind={target.source} id={target.id} blocked={busy} refresh={reloadBoth} onNavigate={onDismissPanel} />
     </WorkbenchAuxSection>
   ) : null
 
@@ -328,7 +328,9 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
       reread={async (signal) => (await readPage(target, pin ?? null, signal)).exact.contentRef}
       onAccessLost={(result, err) => onLost(result === 'committed', err)}
       onDirtyChange={onDirty}
-      statusLabel={version(rev)}
+      statusLabel={rev.source === 'habit'
+        ? t('knowledge.version', { version: rev.contentSeq })
+        : rev.revisionId.length > 12 ? `${rev.revisionId.slice(0, 8)}…` : rev.revisionId}
       bannerSlot={feedback}
       actionsSlot={(pendingLink || exploration) ? <>{pendingLink}{exploration}</> : undefined}
     />

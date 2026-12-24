@@ -179,6 +179,36 @@ describe('AnnotationCard & AnnotationSidebar unified capabilities', () => {
     expect(html).toContain('data-sidebar-att="ann-1:rep-1"')
   })
 
+  it('renders dedicated attachment links without invoking reference resolution when disabled', () => {
+    const uri = 'rinto://attachment/01a2a958-2dc9-7a87-94f8-92688520b4f5.png'
+    const ann = makeAnnotation({
+      content: `See [e2e-note.png](${uri})`,
+      body: `See [e2e-note.png](${uri})`,
+      replies: [
+        {
+          id: 'rep-att',
+          annotation_id: 'ann-1',
+          actor_id: 'actor-2',
+          actor_kind: 'human',
+          actor_name: 'Me',
+          content: `Reply [reply.png](${uri})`,
+          body: `Reply [reply.png](${uri})`,
+          position: 1,
+          inserted_at: '2026-12-24T10:00:00Z',
+          updated_at: '2026-12-24T10:00:00Z',
+        },
+      ],
+    })
+    const html = renderWithProviders(
+      <AnnotationCard annotation={ann} enableReferenceResolution={false} />,
+    )
+
+    expect(html).toContain('e2e-note.png')
+    expect(html).toContain('reply.png')
+    expect(html).not.toContain('Deleted')
+    expect(html).not.toContain('<a ')
+  })
+
   it('appends attachment markdown cleanly onto empty or existing drafts', () => {
     expect(appendAttachmentMarkdown('', 'rinto://attachment/abc.png')).toBe(
       'rinto://attachment/abc.png',

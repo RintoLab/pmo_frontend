@@ -7,8 +7,8 @@ import { Alert } from '@/components/ui/alert'
 import { CaseFold, CaseMarkdown } from '@/pages/cases/CaseUI'
 import { caseErrorText, useCaseCopy, useCaseReturn } from '@/pages/cases/casePresentation'
 
-export function LinkedCases({ rows, kind, id, refresh, blocked, onNavigate }: {
-  rows: CaseText[] | undefined; kind: KnowledgeKind; id: string; refresh: () => Promise<unknown>; blocked: boolean; onNavigate?: () => void
+export function LinkedCases({ rows, kind, id, refresh, blocked, onNavigate, embedded = false }: {
+  rows: CaseText[] | undefined; kind: KnowledgeKind; id: string; refresh: () => Promise<unknown>; blocked: boolean; onNavigate?: () => void; embedded?: boolean
 }) {
   const copy = useCaseCopy()
   const state = useCaseReturn()
@@ -31,8 +31,8 @@ export function LinkedCases({ rows, kind, id, refresh, blocked, onNavigate }: {
     }
   }
   if (!rows) return null
-  return <section className="space-y-2 rounded border border-border p-3">
-    <h2>{copy('Linked cases', '关联案例')}</h2>
+  return <section className={embedded ? 'space-y-2' : 'space-y-2 rounded border border-border p-3'}>
+    {!embedded && <h2>{copy('Linked cases', '关联案例')}</h2>}
     <p>{copy('Current case text. Links apply to the knowledge record, not to approval of this revision.', '此处为案例当前全文。关联整条知识，不代表为此版背书。')}</p>
     {error !== undefined && <Alert variant="warning">{caseErrorText(error, copy, true)}</Alert>}
     {rows.length === 0 && <p>{copy('No visible linked cases.', '没有可见的关联案例。')}</p>}
