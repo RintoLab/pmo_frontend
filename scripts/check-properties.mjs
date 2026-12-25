@@ -387,7 +387,7 @@ try {
   const filters = [property.options[1].id, randomUUID(), property.options[0].id]
   const params = new URLSearchParams({ label_match: 'all', label_ids: filters.join(',') })
   await page.evaluate(ids => sessionStorage.setItem('rinto.planning.backlog.v1', 'match=all&label=' + ids.join('&label=')), filters)
-  const paths = ['/', '/documents', '/facts', '/habits', '/skills', '/planning']
+  const paths = ['/', '/documents', '/facts', '/habits', '/planning']
   for (const path of paths) {
     await page.goto(origin + path + (path === '/planning' ? '?tab=schedule' : '?' + params))
     const region = page.getByRole('region', { name: 'Label filter' })

@@ -1,7 +1,7 @@
 // Independent allowlist for r8.7. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
 export const mappingVersion = 'r8.7'
-export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'fact_annotation', 'habit', 'habit_annotation', 'business_search', 'case', 'skill', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'fact_annotation', 'habit', 'habit_annotation', 'business_search', 'case', 'label', 'property', 'attachment', 'reference', 'planning'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -51,10 +51,6 @@ export const approved = [
   { resource: 'case', operation: 'write', capability_keys: ['tool:case-register', 'tool:case-update', 'tool:case-link_fact', 'tool:case-unlink_fact', 'tool:case-link_habit', 'tool:case-unlink_habit'] },
   { resource: 'case', operation: 'bind', capability_keys: ['tool:case-bind_label', 'tool:case-unbind_label'] },
   { resource: 'case', operation: 'special', capability_keys: ['tool:case-void', 'tool:case-unvoid'] },
-  { resource: 'skill', operation: 'read', capability_keys: ['tool:skill-list', 'tool:skill-show', 'resource_template:rinto://skill/{id}', 'prompt:prepare_skill'] },
-  { resource: 'skill', operation: 'write', capability_keys: ['tool:skill-create'] },
-  { resource: 'skill', operation: 'bind', capability_keys: ['tool:skill-bind_label', 'tool:skill-unbind_label'] },
-  { resource: 'skill', operation: 'special', capability_keys: ['tool:skill-export'] },
   { resource: 'label', operation: 'read', capability_keys: ['tool:label-list'] },
   { resource: 'property', operation: 'read', capability_keys: ['tool:property-list'] },
   { resource: 'property', operation: 'write', capability_keys: ['tool:property-write'] },
@@ -65,7 +61,21 @@ export const approved = [
 ] as const satisfies readonly Cell[]
 
 export type Action = typeof approved[number]['capability_keys'][number]
-export const retired = ['tool:document-list_labels', 'tool:document-list_label_candidates', 'tool:reference-resolve', 'tool:fact-list_candidates', 'tool:habit-list_candidates'] as const
+export const retired = [
+  'tool:document-list_labels',
+  'tool:document-list_label_candidates',
+  'tool:reference-resolve',
+  'tool:fact-list_candidates',
+  'tool:habit-list_candidates',
+  'tool:skill-list',
+  'tool:skill-show',
+  'tool:skill-create',
+  'tool:skill-export',
+  'tool:skill-bind_label',
+  'tool:skill-unbind_label',
+  'resource_template:rinto://skill/{id}',
+  'prompt:prepare_skill',
+] as const
 export const knownKeys = new Set<string>(approved.flatMap(c => [...c.capability_keys]))
 
 const protocolNames: Partial<Record<Action, string>> = {
@@ -86,8 +96,6 @@ const protocolNames: Partial<Record<Action, string>> = {
   'resource_template:rinto://fact/{id}': 'Fact',
   'resource_template:rinto://habit/{id}': 'Habit',
   'resource_template:rinto://case/{id}': 'Case',
-  'resource_template:rinto://skill/{id}': 'Skill',
-  'prompt:prepare_skill': 'skill-prepare',
   'prompt:planning-estimate_requirement': 'requirement-estimate',
 }
 

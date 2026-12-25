@@ -9,8 +9,8 @@ const apiToken = process.env.MCP_TEST_WEB_BEARER
 assert.equal(process.env.MCP_TEST_ISOLATED, 'yes', 'Confirm an empty disposable database')
 assert.ok(/^http:\/\/127\.0\.0\.1:\d+$/.test(backend) && apiToken, 'Set a loopback MCP_TEST_BACKEND and sandbox MCP_TEST_WEB_BEARER')
 const path = '/api/v1/mcp-tokens'
-const prompt = 'requirement-estimate', tool = 'planning-calibration', other = 'skill-prepare'
-const promptKey = 'prompt:planning-estimate_requirement', otherKey = 'prompt:prepare_skill'
+const prompt = 'requirement-estimate', tool = 'planning-calibration', other = 'property-list'
+const promptKey = 'prompt:planning-estimate_requirement', otherKey = 'tool:property-list'
 const planKeys = [promptKey, 'tool:' + tool]
 const auth = { Authorization: 'Bearer ' + apiToken, 'Content-Type': 'application/json' }
 const ids = []
@@ -26,9 +26,9 @@ async function check(token, keys) {
   const canEstimate = keys.includes(promptKey), canCalibrate = keys.includes('tool:' + tool)
   const prompts = (await rpc('prompts/list')).result.prompts.map(p => p.name)
   assert.equal(prompts.includes(prompt), canEstimate)
-  assert.equal(prompts.includes(other), keys.includes(otherKey))
   const tools = (await rpc('tools/list')).result.tools.map(t => t.name)
   assert.equal(tools.includes(tool), canCalibrate)
+  assert.equal(tools.includes(other), keys.includes(otherKey))
   const guide = await rpc('prompts/get', { name: prompt })
   if (canEstimate) assert.match(guide.result.messages[0].content.text, /叶子需求基准估算/)
   else assert.ok(guide.error && !guide.result)

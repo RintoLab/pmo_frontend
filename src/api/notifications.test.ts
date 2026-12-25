@@ -222,15 +222,31 @@ describe('independent rule identities', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it.each(['fact.created', 'habit.created'])('reads %s without allowing it in a replacement', async type => {
-    const input = { type, source: 'pmo', source_id: null }
-    const stored = { ...data.rules.rules[1], inputs: [input], retired_inputs: [], events: [type] }
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ rules: [stored] }))
-    vi.stubGlobal('fetch', fetch)
-    const [rule] = await notifications.rules(signal)
-    expect(rule.active).toEqual([{ type, source: 'pmo', sourceId: null }])
-    await expect(notifications.save(rule.id, { ...rule, events: rule.active })).rejects.toMatchObject({ status: 422 })
-    expect(fetch).toHaveBeenCalledTimes(1)
+  it.each(['fact.created', 'habit.created', 'skill.created', 'skill.updated', 'skill.source_review_needed'])(
+    'reads %s without allowing it in a replacement',
+    async type => {
+      const input = { type, source: 'pmo', source_id: null }
+      const stored = { ...data.rules.rules[1], inputs: [input], retired_inputs: [], events: [type] }
+      const fetch = vi.fn().mockResolvedValueOnce(Response.json({ rules: [stored] }))
+      vi.stubGlobal('fetch', fetch)
+      const [rule] = await notifications.rules(signal)
+      expect(rule.active).toEqual([{ type, source: 'pmo', sourceId: null }])
+      expect(rule.retired).toEqual([])
+      await expect(notifications.save(rule.id, { ...rule, events: rule.active })).rejects.toMatchObject({ status: 422 })
+      expect(fetch).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('rejects skill.* if erroneously placed in retired_inputs', async () => {
+    const input = { type: 'skill.created', source: 'pmo', source_id: null }
+    const bad = {
+      ...data.rules.rules[1],
+      inputs: [input],
+      retired_inputs: [{ source_id: null, type: 'skill.created' }],
+      events: [],
+    }
+    vi.spyOn(api, 'get').mockResolvedValue({ rules: [bad] })
+    await expect(notifications.rules(signal)).rejects.toMatchObject({ code: 'unsupported_rule_format' })
   })
 
   it('only toggles enabled and requires a matching acknowledgment', async () => {
