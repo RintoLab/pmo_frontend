@@ -57,7 +57,7 @@ export function AppShell() {
   }), [credentialLoss, businessDraftChat])
   const { t } = useI18n()
   const { pathname, search } = useLocation()
-  const librarySibling = /^\/(skills|facts|cases)(\/|$)/i.test(pathname)
+  const librarySibling = /^\/(facts|cases)(\/|$)/i.test(pathname)
   const draftBook = pathname.startsWith('/draft-books/')
   const destination = destinations.find(({ to }) => draftBook ? to === '/worksets' : librarySibling ? to === '/habits' : pathname === to || pathname.startsWith(to + '/'))
   const {

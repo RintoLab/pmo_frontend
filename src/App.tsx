@@ -9,7 +9,6 @@ import { ProposalReferencePage } from '@/pages/documents/ProposalReferencePage'
 import { StableReferencePage } from '@/pages/StableReferencePage'
 import { RequirementWorkspace } from '@/pages/requirements/RequirementWorkspace'
 import { HabitsPage } from '@/pages/knowledge/HabitsPage'
-import { SkillsPage } from '@/pages/knowledge/SkillsPage'
 import { FactsPage } from '@/pages/knowledge/FactsPage'
 import { CasesPage } from '@/pages/cases/CasesPage'
 import { CaseDetailPage } from '@/pages/cases/CaseDetailPage'
@@ -45,7 +44,6 @@ export default function App() {
         <Route path="demo/board" element={<BoardDemoPage />} />
         <Route path="documents" element={<DocumentListPage />} />
         <Route path="habits/:habitId?" element={<HabitsPage />} />
-        <Route path="skills/:skillId?" element={<SkillsPage />} />
         <Route path="worksets" element={<WorksetListPage />} />
         <Route path="worksets/:worksetId" element={<LegacyDraftBookRedirect />} />
         <Route path="draft-books/:worksetId" element={<WorksetPage />} />

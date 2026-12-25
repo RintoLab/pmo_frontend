@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadRuntimeConfig } from '@/config'
 import {
-  confirmFact, confirmHabit, confirmRevision, confirmSkill, getFactApproval, getKnowledge, getRevisionSnapshot,
+  confirmFact, confirmHabit, confirmRevision, getFactApproval, getKnowledge, getRevisionSnapshot,
   listKnowledge, rejectFact, rejectRevision, requestFactExploration, requestResourceExploration,
 } from '@/api/knowledge'
 
@@ -31,26 +31,6 @@ describe('knowledge API', () => {
     ])
   })
 
-  it('requests the management skill list with the selected label ID', async () => {
-    const labels = [{ id: '00000000-0000-7000-8000-000000000001', property_id: '00000000-0000-7000-8000-000000000010', position: 0, name: 'area', value: 'release' }]
-    const view = { tab: 'skill', records: [], labels }
-    const mock = stubFetch(view)
-    const { signal } = new AbortController()
-    await expect(listKnowledge('skill', { labelId: labels[0].id }, signal)).resolves.toEqual(view)
-    expect(mock).toHaveBeenCalledExactlyOnceWith('/api/v1/knowledge-library?tab=skill&label_id=00000000-0000-7000-8000-000000000001',
-      expect.objectContaining({ method: 'GET', signal }))
-  })
-
-  it.each(['any', 'all'] as const)('requests skill labels with %s matching and omits both parameters when cleared', async labelMatch => {
-    const mock = stubFetch({ tab: 'skill', records: [], labels: [] })
-    await listKnowledge('skill', { labelIds: ['a', 'b'], labelMatch })
-    await listKnowledge('skill', { labelIds: [], labelMatch })
-    expect(mock.mock.calls.map(([path]) => path)).toEqual([
-      `/api/v1/knowledge-library?tab=skill&label_ids=a%2Cb&label_match=${labelMatch}`,
-      '/api/v1/knowledge-library?tab=skill',
-    ])
-  })
-
   it('reads a fact detail by ID only and rejects a contradictory candidate snapshot', async () => {
     const detail = { id: 'some/fact', current_revision_id: 'A', archived_at: null, current: { id: 'A' }, history: [],
       pending: [{ id: 'B', statement: 'correction', state: 'pending', confirmed_at: null, base_revision_id: 'A' }] }
@@ -65,28 +45,27 @@ describe('knowledge API', () => {
   })
 
   it('rejects malformed labels and unusable sequence values instead of authorizing a write', async () => {
-    stubFetch({ tab: 'skill', records: [], labels: [{ id: 'uuid', name: 'topic' }] })
-    await expect(listKnowledge('skill', {})).rejects.toMatchObject({ code: 'invalid_response' })
-    stubFetch({ tab: 'habit', detail: { id: 'h', body: 'body', content_seq: 0, skills: [], confirmed_at: null, archived_at: null },
-      labels: [], changes: [] })
+    stubFetch({ tab: 'habit', records: [], labels: [{ id: 'uuid', name: 'topic' }] })
+    await expect(listKnowledge('habit', {})).rejects.toMatchObject({ code: 'invalid_response' })
+    stubFetch({ tab: 'habit', detail: { id: 'h', body: 'body', content_seq: 0, confirmed_at: null, archived_at: null,
+      current_revision_id: null, pending_revision_id: null, revisions: [] }, labels: [], changes: [] })
+    await expect(getKnowledge('habit', 'h')).rejects.toMatchObject({ code: 'invalid_response' })
+    stubFetch({ tab: 'habit', detail: { id: 'h', body: 'body', content_seq: 1, confirmed_at: null, archived_at: null,
+      current_revision_id: null, pending_revision_id: null }, labels: [], changes: [] })
     await expect(getKnowledge('habit', 'h')).rejects.toMatchObject({ code: 'invalid_response' })
   })
 
-  it('requires exact skill content and a version for each declared source', async () => {
-    const source = { habit_id: 'habit', content_seq: 1, latest_content_seq: 2, fully_covered: true, review_needed: true }
-    const detail = { id: 'skill', content_seq: 2, approved: false, body: 'Verify the evidence.', sources: [source] }
-    const view = { tab: 'skill', detail, labels: [], changes: [] }
-
+  it('reads a habit detail without skills and tolerates legacy extra skills fields', async () => {
+    const revision = { revision_id: 'r1', classification: 'current_confirmed', content_seq: 1, proposed_at: '2026-12-04', body: 'Rule body' }
+    const detail = { id: 'h1', body: 'Rule body', content_seq: 1, reference: null, registered_at: '2026-12-04',
+      registered_via: { channel: 'mcp' }, confirmed_at: '2026-12-04', confirmed_by: null, archived_at: null, archived_by: null,
+      current_revision_id: 'r1', pending_revision_id: null, revisions: [revision] }
+    const view = { tab: 'habit', detail, labels: [], changes: [] }
     stubFetch(view)
-    await expect(getKnowledge('skill', detail.id)).resolves.toEqual(view)
-    stubFetch({ ...view, detail: { ...detail, body: null } })
-    await expect(getKnowledge('skill', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
-    stubFetch({ ...view, detail: { ...detail, sources: [{ ...source, content_seq: null }] } })
-    await expect(getKnowledge('skill', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
-    for (const bad of [{ habit_id: '' }, { latest_content_seq: null }, { fully_covered: 'yes' }, { review_needed: null }]) {
-      stubFetch({ ...view, detail: { ...detail, sources: [{ ...source, ...bad }] } })
-      await expect(getKnowledge('skill', detail.id)).rejects.toMatchObject({ code: 'invalid_response' })
-    }
+    await expect(getKnowledge('habit', 'h1')).resolves.toEqual(view)
+    const withLegacySkills = { ...view, detail: { ...detail, skills: [] } }
+    stubFetch(withLegacySkills)
+    await expect(getKnowledge('habit', 'h1')).resolves.toEqual(withLegacySkills)
   })
 
   const actions = [
@@ -96,8 +75,6 @@ describe('knowledge API', () => {
       { revision_id: 'candidate/one', expected_current_revision_id: null }, { fact_id: 'fact/one', revision_id: 'candidate/one', current_revision_id: 'candidate/one' }],
     ['confirm a correction', () => confirmFact('fact', 'seen-candidate', 'seen-current'), '/facts/fact/confirm',
       { revision_id: 'seen-candidate', expected_current_revision_id: 'seen-current' }, { fact_id: 'fact', revision_id: 'seen-candidate', current_revision_id: 'seen-candidate' }],
-    ['confirm a skill', () => confirmSkill('skill', 8), '/skills/skill/confirm',
-      { expected_content_seq: 8 }, { skill_id: 'skill', content_seq: 8 }],
   ] as const
 
   it.each(actions)('can %s with the rendered version and ordinary API authentication', async (_name, invoke, path, body, result) => {

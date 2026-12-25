@@ -5,7 +5,7 @@ import { useFlash } from '@/components/ui/flashContext'
 import { useT } from '@/i18n/context'
 
 type ConfirmationAction = {
-  id: 'habit.confirm' | 'skill.confirm'
+  id: 'habit.confirm'
   run: () => Promise<ConfirmationStatus>
 }
 

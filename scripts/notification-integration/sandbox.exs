@@ -301,7 +301,7 @@ defmodule NotificationBrowserTest do
         "target_ids" => [target.id]
       })
 
-    for type <- ["fact.created", "habit.created"] do
+    for type <- ["fact.created", "habit.created", "skill.created", "skill.updated", "skill.source_review_needed"] do
       Repo.insert!(%Rule{rule_id: rule.id, source: "pmo", type: type, target_id: target.id})
     end
 

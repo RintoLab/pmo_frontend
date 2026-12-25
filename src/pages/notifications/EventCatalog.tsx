@@ -16,9 +16,6 @@ const catalogNameKeys: Record<string, MessageKey> = {
   'habit.updated': 'notifications.catalog.habitUpdated',
   'habit.exploration_requested': 'notifications.catalog.habitExplorationRequested',
   'habit.resource_exploration_requested': 'notifications.catalog.habitResourceExplorationRequested',
-  'skill.created': 'notifications.catalog.skillCreated',
-  'skill.updated': 'notifications.catalog.skillUpdated',
-  'skill.source_review_needed': 'notifications.catalog.skillSourceReviewNeeded',
 }
 
 function CatalogEventName({ type }: { type: string }) {

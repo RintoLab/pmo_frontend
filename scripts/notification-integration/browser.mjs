@@ -98,7 +98,7 @@ try {
     await other.close()
   } else if (phase === 'stored-pmo') {
     const row = card('Stored')
-    const types = ['fact.created', 'habit.created']
+    const types = ['fact.created', 'habit.created', 'skill.created', 'skill.updated', 'skill.source_review_needed']
     for (const type of types) await row.getByText('PMO · ' + type, { exact: true }).waitFor()
     for (const enabled of [false, true]) {
       const patch = page.waitForResponse(r => r.request().method() === 'PATCH')

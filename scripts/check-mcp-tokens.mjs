@@ -414,7 +414,7 @@ try {
     // Wait for its actual focus target even when screenshots are disabled.
     const read = toggle('文档 · 读')
     await read.and(dialog.locator(':focus')).waitFor({ state:'visible' })
-    assert.equal(await dialog.getByRole('switch').count(),49)
+    assert.equal(await dialog.getByRole('switch').count(),45)
     await shot('edit')
     await read.press('Space')
     await read.press('Enter')

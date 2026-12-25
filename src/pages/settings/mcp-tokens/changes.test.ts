@@ -55,7 +55,7 @@ it('accepts published template names independently of their URI keys and rejects
   catalog.resource_templates = [
     ['requirement', 'Requirement'], ['draft_book', 'Draft book'], ['document', 'Document'],
     ['block', 'Block'], ['annotation', 'Annotation'], ['proposal', 'Proposal'],
-    ['fact', 'Fact'], ['habit', 'Habit'], ['case', 'Case'], ['skill', 'Skill'],
+    ['fact', 'Fact'], ['habit', 'Habit'], ['case', 'Case'],
   ].map(([type, name]) => ({
     kind: 'resource_template', key: `resource_template:rinto://${type}/{id}`, name, aliases: [], description: '',
   }))
@@ -112,16 +112,16 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   // Non-conflicting, non-retired aliases are tolerated by validateCatalog (empty aliases is a backend publication contract).
   const withAlias = structuredClone(data.catalog)
   withAlias.tools.find(t => t.key === 'tool:link-convert')!.aliases = ['custom-legacy-note']
-  expect(validateCatalog(withAlias)?.cells).toHaveLength(50)
+  expect(validateCatalog(withAlias)?.cells).toHaveLength(46)
 
-  // Emergency unpublish: remove tool:link-convert from both tools and cells -> valid 49-cell subset.
+  // Emergency unpublish: remove tool:link-convert from both tools and cells -> valid 45-cell subset.
   const unpublished = structuredClone(data.catalog)
   unpublished.catalog_version = 'v-unpublished'
   unpublished.tools = unpublished.tools.filter(t => t.key !== 'tool:link-convert')
   unpublished.cells = unpublished.cells.filter(cell => cell.resource !== 'reference')
   const validated = validateCatalog(unpublished)
   expect(validated).not.toBeNull()
-  expect(validated!.cells).toHaveLength(49)
+  expect(validated!.cells).toHaveLength(45)
   expect(validated!.directory.has('tool:link-convert')).toBe(false)
   expect(validated!.cells.some(c => c.resource === 'reference')).toBe(false)
 
@@ -154,7 +154,7 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
     { token: defensiveUnprojected, reason: 'unknown_key' },
   ])
 
-  // Republishing with a fresh generation restores 50 cells and normal editability.
+  // Republishing with a fresh generation restores 46 cells and normal editability.
   const republished = structuredClone(data.catalog)
   republished.catalog_version = 'v-republished'
   const restoredToken: McpCredential = {
@@ -164,8 +164,69 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   const restored = snapshot(republished, {
     tokens: [restoredToken], catalog_version: 'v-republished', complete: true,
   })!
-  expect(restored.cells).toHaveLength(50)
+  expect(restored.cells).toHaveLength(46)
   expect(editBlock(restored, restoredToken)).toBeNull()
+})
+
+it('rejects republished retired skill keys and keeps legacy skill-holding tokens editable', async () => {
+  const { data } = fixtures()
+  const retiredSkillKeys = [
+    'tool:skill-list',
+    'tool:skill-show',
+    'tool:skill-create',
+    'tool:skill-export',
+    'tool:skill-bind_label',
+    'tool:skill-unbind_label',
+    'resource_template:rinto://skill/{id}',
+    'prompt:prepare_skill',
+  ] as const
+
+  for (const key of retiredSkillKeys) {
+    const republished = structuredClone(data.catalog)
+    const kind = key.startsWith('prompt:') ? 'prompt' : key.startsWith('tool:') ? 'tool' : 'resource_template'
+    const name = key.slice(kind.length + 1)
+    republished[`${kind}s`].push({ key, kind, name, description: '', aliases: [] })
+    expect(validateCatalog(republished)).toBeNull()
+
+    const aliased = structuredClone(data.catalog)
+    const targetList = kind === 'prompt' ? aliased.prompts : kind === 'tool' ? aliased.tools : aliased.resource_templates
+    targetList[0].aliases = [name]
+    expect(validateCatalog(aliased)).toBeNull()
+  }
+
+  const base = data.list.tokens[0]
+  const skillOnly: McpCredential = {
+    ...base, id: 'skill-only', capability_keys: [], retired_capability_keys: [...retiredSkillKeys],
+    unknown_capability_keys: [], write_block: null,
+  }
+  const skillMixed: McpCredential = {
+    ...base, id: 'skill-mixed', capability_keys: ['tool:fact-list'], retired_capability_keys: [...retiredSkillKeys],
+    unknown_capability_keys: [], write_block: null,
+  }
+  const snap = snapshot(data.catalog, {
+    tokens: [skillOnly, skillMixed], catalog_version: data.catalog.catalog_version, complete: true,
+  })!
+  expect(editBlock(snap, snap.byId.get('skill-only')!)).toBeNull()
+  expect(editBlock(snap, snap.byId.get('skill-mixed')!)).toBeNull()
+
+  const plan = preview(snap)
+  expect(plan.changes.map(c => c.token.id)).toEqual(['skill-mixed'])
+  expect(plan.changes[0].target).toEqual(['tool:fact-list', 'tool:fact-show', 'resource_template:rinto://fact/{id}'])
+  for (const key of retiredSkillKeys) expect(plan.changes[0].target).not.toContain(key)
+
+  const live = structuredClone(snap)
+  const outcomes = new Map<string, Outcome>()
+  const patch = vi.fn(async (id: string, change: McpTokenChange) => {
+    const target = live.byId.get(id)!
+    target.capability_keys = [...change.capability_keys]
+    target.grant_revision = String(BigInt(target.grant_revision) + 1n)
+    target.baseline = 'next-' + id
+    return structuredClone(target)
+  })
+  await execute({ data: snap, mode: 'batch', ...plan }, new AbortController().signal, () => false,
+    (id, state) => outcomes.set(id, state), { read: vi.fn(async () => live), patch })
+  expect(outcomes.get('skill-mixed')?.state).toBe('verified')
+  expect(live.byId.get('skill-mixed')!.retired_capability_keys).toEqual([...retiredSkillKeys])
 })
 
 it('keeps retired candidate grants in history while business search is unpublished', () => {

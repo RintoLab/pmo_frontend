@@ -10,10 +10,7 @@ const time = '2026-11-29T06:40:00.000Z'
 const source = { channel: 'mcp', topic_id: 'actual-topic' }
 const label = { property_id: '00000000-0000-7000-8000-000000000010', position: 0, id: '11111111-1111-4111-8111-111111111111', name: 'topic', value: 'verification' }
 const habit = { id: 'h1', body: 'Preserve verification evidence', content_seq: 7, reference: 'SCENE-42',
-  registered_at: time, registered_via: source, archived_at: time, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null, skills: [] }
-const skill = { id: 's1', name: 'Evidence review', artifact_ref: 'sha256:fixture-id', body: 'Review the exact evidence', content_seq: 7,
-  approved: false, approved_at: null, approved_by: null, recorded_at: time, recorded_via: source,
-  sources: [{ habit_id: 'h1', content_seq: 7, latest_content_seq: 7, fully_covered: true, review_needed: false }] }
+  registered_at: time, registered_via: source, archived_at: time, archived_by: 'agent-record', confirmed_at: null, confirmed_by: null }
 const revision = (id, base = null, state = 'pending') => ({ id, base_revision_id: base, state,
   subject: `Topic ${id}`, applies_to: '0.8.5', statement: `Statement ${id}`,
   evidence: `https://example.test/${id}`, proposed_at: time, proposed_via: source,
@@ -50,7 +47,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const bothHabit = { ...habit, id: 'both', body: 'Rule with both labels' }
 const binding = new Set([habit.id, bothHabit.id, first.id, archived.id])
 const secondBinding = new Set([activeHabit.id, bothHabit.id, parallel.id, archived.id])
-const records = { habit: [habit, activeHabit, bothHabit], fact: [first, parallel, archived], skill: [skill] }
+const records = { habit: [habit, activeHabit, bothHabit], fact: [first, parallel, archived] }
 const requests = []
 const posts = []
 const explorationKeys = new Set()
@@ -116,33 +113,27 @@ const server = createServer(async (req, res) => {
         record.current_revision_id = rid
         return send(200, { ...response, status: 'confirmed', current_revision_id: rid })
       }
-      const m = /^\/api\/v1\/(fact|skill)s\/([^/]+)\/(confirm|reject)$/.exec(path)
+      const m = /^\/api\/v1\/(fact)s\/([^/]+)\/(confirm|reject)$/.exec(path)
       assert(m, 'Only the specified review and exploration actions may write')
       const [, tab, id, action] = m
       assert.equal(req.headers['x-rinto-approval-signature'], undefined)
       assert.equal(req.headers.cookie, undefined)
       posts.push([tab, id, body, ...(action === 'confirm' ? [] : [action])])
       const record = records[tab].find(record => record.id === id)
-      if (tab === 'fact') {
-        const candidate = record.pending[0]
-        if (candidate?.id !== body.revision_id || (action === 'confirm' && record.current_revision_id !== body.expected_current_revision_id)) {
-          return send(409, { error: 'fact_revision_conflict' })
-        }
-        const target = { fact_id: id, revision_id: candidate.id }
-        record.pending = []
-        if (action === 'reject') {
-          record.history.push({ ...candidate, state: 'rejected' })
-          return send(200, { ...target, current_revision_id: record.current_revision_id, status: 'rejected' })
-        }
-        if (record.current) record.history.push({ ...record.current, state: 'historical' })
-        record.current = { ...candidate, state: 'current', confirmed_at: time }
-        record.current_revision_id = candidate.id
-        return send(200, { ...target, current_revision_id: candidate.id, status: 'confirmed' })
+      const candidate = record.pending[0]
+      if (candidate?.id !== body.revision_id || (action === 'confirm' && record.current_revision_id !== body.expected_current_revision_id)) {
+        return send(409, { error: 'fact_revision_conflict' })
       }
-      if (record.content_seq !== body.expected_content_seq) return send(409, { error: 'knowledge_content_conflict' })
-      const already = record.approved
-      Object.assign(record, { approved: true, approved_at: time })
-      return send(200, { skill_id: id, content_seq: record.content_seq, status: already ? 'already_confirmed' : 'confirmed' })
+      const target = { fact_id: id, revision_id: candidate.id }
+      record.pending = []
+      if (action === 'reject') {
+        record.history.push({ ...candidate, state: 'rejected' })
+        return send(200, { ...target, current_revision_id: record.current_revision_id, status: 'rejected' })
+      }
+      if (record.current) record.history.push({ ...record.current, state: 'historical' })
+      record.current = { ...candidate, state: 'current', confirmed_at: time }
+      record.current_revision_id = candidate.id
+      return send(200, { ...target, current_revision_id: candidate.id, status: 'confirmed' })
     }
     if (path === '/api/v1/actors') return send(200, { data: [
       { id: 'enabled-agent', name: 'Researcher', source: 'multica', enabled: true },
@@ -168,9 +159,7 @@ const server = createServer(async (req, res) => {
       assert(tab in records)
       assert([...url.searchParams.keys()].every(key => ['tab', 'id', 'label_id', 'label_ids', 'label_match', 'confirmed', 'archived'].includes(key)))
       if (id) {
-        const detail = tab === 'skill' && id === 'malformed-skill'
-          ? { ...skill, id, body: null }
-          : records[tab].find(record => record.id === id)
+        const detail = records[tab].find(record => record.id === id)
         if (!detail) return send(404, { error: 'not_found' })
         return send(200, { tab, detail, labels: binding.has(id) ? [label] : [], changes: [] })
       }
@@ -187,7 +176,7 @@ const server = createServer(async (req, res) => {
         (!archived || archived === String(Boolean(record.archived_at)))
       )) })
     }
-    if (/^\/api\/v1\/(habits|skills|facts|labels|projects\/sandbox|projects\/[^/]+\/facts)(\/|$)/.test(path)) {
+    if (/^\/api\/v1\/(habits|facts|labels|projects\/sandbox|projects\/[^/]+\/facts)(\/|$)/.test(path)) {
       throw new Error(`Unexpected legacy knowledge route: ${path}`)
     }
     return send(200, { data: [] }) // Other shell data is not part of the fixture.
@@ -364,7 +353,7 @@ try {
 
   await page.goto(`${origin}/habits?archived=true`)
   await checkText(main(page), habit.body)
-  assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Skills'])
+  assert.deepEqual(await library(page).getByRole('link').allTextContents(), ['Habits', 'Facts', 'Cases'])
   await addLabel(page, label)
   await checkText(main(page), habit.body)
   await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
@@ -609,41 +598,13 @@ try {
   await checkText(main(page), archived.subject)
 
   const beforeRetired = requests.length
-  await page.goto(`${origin}/projects/sandbox?tab=facts&facts=search&factQuery=Parallel`)
-  await page.waitForURL(url => url.pathname === '/' && url.search === '')
+  for (const retiredPath of ['/projects/sandbox?tab=facts&facts=search&factQuery=Parallel', '/skills', '/skills/s1']) {
+    await page.goto(`${origin}${retiredPath}`)
+    await page.waitForURL(url => url.pathname === '/' && url.search === '')
+  }
   assert(!requests.slice(beforeRetired).some(path => /\/api\/v1\/(knowledge-library|projects\/sandbox)/.test(path)))
 
-  await page.goto(`${origin}/skills/malformed-skill`)
-  await checkText(main(page), 'HTTP 200 · invalid_response')
-  assert.equal(await confirm(page, 'skill').count(), 0)
-  await page.goto(`${origin}/skills/s1`)
-  await checkText(main(page), skill.body)
-  await other.goto(`${origin}/skills/s1`)
-  await checkText(main(other), skill.body)
-  skill.content_seq = 8
-  skill.body = 'Review the revised evidence'
-  await confirm(other, 'skill').click()
-  await main(other).getByRole('button', { name: 'Reload record', exact: true }).waitFor()
-  assert(await confirm(other, 'skill').isDisabled())
-  await checkText(main(other), 'Version 7')
-  await page.reload()
-  await checkText(main(page), skill.body)
-  await capture(page, 'knowledge-skill-pending')
-  await main(other).getByRole('button', { name: 'Reload record', exact: true }).click()
-  await checkText(main(other), 'Version 8')
-  await confirm(page, 'skill').click()
-  await saved(page)
-  await confirm(other, 'skill').click()
-  await saved(other, 'This version was already confirmed.')
-  assert.deepEqual(posts.slice(-3).map(([, , body]) => body.expected_content_seq), [7, 8, 8])
-  await main(page).getByRole('link', { name: /Preserve verification evidence/ }).click()
-  await page.waitForURL('**/habits/h1')
-  await panel(page).getByText('Record materials', { exact: true }).click()
-  await checkText(panel(page), 'SCENE-42')
-
-  await trail(other).getByRole('link', { name: 'Skills', exact: true }).click()
-  await other.waitForURL('**/skills')
-  await main(other).getByRole('link', { name: /Evidence review/ }).waitFor()
+  await other.goto(`${origin}/facts`)
   const toggle = toggleFor(other)
   await toggle.press('Enter')
   await library(other).getByRole('link', { name: 'Habits', exact: true }).press('Enter')
@@ -651,7 +612,7 @@ try {
   assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
   assert.equal(await main(other).evaluate(el => el.scrollWidth), await main(other).evaluate(el => el.clientWidth))
   assert.deepEqual(unexpected, [])
-  console.log('PASS: knowledge navigation, filters, bookmarks, exact Fact/Habit review, conflict, resource exploration, Skill replay and mobile keyboard')
+  console.log('PASS: knowledge navigation, filters, bookmarks, exact Fact/Habit review, conflict, resource exploration, retired routes and mobile keyboard')
 } finally {
   await browser?.close()
   await new Promise(done => {
