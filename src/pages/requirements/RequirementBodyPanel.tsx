@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  createRequirementDiscussion, listRequirementBodyRevisions, normalizedRequirementDescription,
-  readCurrentRequirementBody, readExactRequirementBody, readRequirementAttachment, readRequirementDiscussions,
-  replyRequirementDiscussion, requirementPath, requirementRevisionDraftMatch, requirementRevisionPath, setRequirementDiscussionClosed, uploadRequirementAttachment, writeRequirementBody,
+  listRequirementBodyRevisions, normalizedRequirementDescription,
+  readCurrentRequirementBody, readExactRequirementBody,
+  requirementPath, requirementRevisionDraftMatch, requirementRevisionPath, uploadRequirementAttachment, writeRequirementBody,
   type BodySummary, type CurrentRequirementBody, type ExactRequirementBody,
 } from '@/api/requirementBody'
 import { ApiError } from '@/api/errors'
-import { BlockView } from '@/components/docs/BlockView'
 import { BusinessComparison } from '@/components/docs/BusinessComparison'
-import { BusinessReader } from '@/components/docs/BusinessReader'
-import { BusinessRevisionReader } from '@/components/docs/BusinessRevisionReader'
+import { ConnectedRevisionReader } from '@/components/docs/ConnectedRevisionReader'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -47,7 +45,7 @@ function requirementRevision(requirementId: string, revisionId: string): Require
   return { source: 'requirement_body', requirementId, revisionId }
 }
 
-function comparisonSide(body: Extract<CurrentRequirementBody, { format: 'dedicated' }> | ExactRequirementBody) {
+function comparisonSide(body: CurrentRequirementBody | ExactRequirementBody) {
   return { revision: body.revision, title: body.input.title, source: body.input.description }
 }
 
@@ -165,7 +163,6 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
     void run(async signal => {
       const latest = await readCurrentRequirementBody(id, signal)
       if (signal.aborted) return
-      if (latest.format !== previous.base.format) { setMessage(t('requirementBody.sourceChanged')); return }
       setDraft({ ...previous, stage: 'conflict', latest })
     })
   }
@@ -201,7 +198,6 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
           setDraft(conflict)
           const latest = await readCurrentRequirementBody(id, signal)
           if (signal.aborted) return
-          if (latest.format !== previous.base.format) { setMessage(t('requirementBody.sourceChanged')); return }
           setDraft({ ...conflict, latest })
           return
         }
@@ -233,12 +229,16 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
   if (access) return <Alert>{t(access === 'committed' ? 'draftBusiness.committed' : 'draftBusiness.accessLost')}</Alert>
   if (fixed) {
     if (!usableId.test(fixed.revisionId) || fixed.rootId !== undefined && !usableId.test(fixed.rootId)) return <Alert>{t('requirementBody.unavailable')}</Alert>
-    return <HistoryVersion id={id} rid={fixed.revisionId} root={fixed.rootId} archived={archived} fixed onAccessLost={loseFromExact} onDirtyChange={onDirtyChange} />
+    return <HistoryVersion id={id} rid={fixed.revisionId} root={fixed.rootId} archived={archived} fixed onAccessLost={loseFromExact} onDirtyChange={onDirtyChange} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} />
   }
   if (draft) {
     const latest = draft.stage === 'conflict' ? draft.latest : undefined
     const locked = busy || archived || denyWrite || draft.stage !== 'editing'
-    return <BusinessReader title={t('requirementBody.edit')} metadata={draft.base.format === 'dedicated' ? draft.base.revision.revisionId : t('requirementBody.legacy')}>
+    return <section className="mx-auto flex w-full max-w-4xl min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5 sm:p-8">
+      <header className="space-y-1">
+        <h1 className="wrap-anywhere text-xl font-semibold text-heading">{t('requirementBody.edit')}</h1>
+        <p className="text-xs text-muted-foreground">{draft.base.revision.revisionId}</p>
+      </header>
       <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!locked) save(draft) }}>
         <label className="block">{t('requirements.form.title')}
           <Input autoFocus={focus === 'title'} required maxLength={255} value={draft.input.title} disabled={locked}
@@ -246,23 +246,17 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
         <label className="block">{t('requirements.form.description')}
           <TextArea autoFocus={focus === 'description'} rows={12} value={draft.input.description} disabled={locked}
             onChange={event => setDraft({ ...draft, input: { ...draft.input, description: applyMarkdownTextareaEdit(draft.input.description, event.target.value) } })} /></label>
-        {draft.base.format === 'dedicated' && <DraftBookAttachmentPicker queue={uploads} disabled={locked} onSelect={files => {
-          if (draft.base.format !== 'dedicated') return
+        <DraftBookAttachmentPicker queue={uploads} disabled={locked} onSelect={files => {
           const base = draft.base.revision.revisionId
           uploads.add(files, (file, signal) => uploadRequirementAttachment(id, { base_body_revision_id: base }, file, signal))
-        }} />}
+        }} />
         {message && <Alert>{message}</Alert>}
         {draft.stage === 'unknown' && <Button disabled={busy || denyWrite} onClick={() => readNewBase(draft)}>{t('requirementBody.inspectCurrent')}</Button>}
         {draft.stage === 'conflict' && <section className="space-y-2">
           <Alert>{t('requirementBody.conflict')}</Alert>
           {!latest && <Button disabled={busy} onClick={() => readNewBase(draft)}>{t('requirementBody.inspectCurrent')}</Button>}
           {latest && <>
-            {draft.base.format === 'dedicated' && latest.format === 'dedicated'
-              ? <BusinessComparison view={{ kind: 'ready', before: comparisonSide(draft.base), after: comparisonSide(latest) }} />
-              : <div className="grid gap-2 md:grid-cols-2">{([draft.base, latest] as const).map((side, index) => <section key={index} className="min-w-0 rounded border p-2">
-              <h2 className="font-semibold">{t(index === 0 ? 'requirementBody.before' : 'requirementBody.latest')} · {side.input.title}</h2>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere">{side.input.description}</pre>
-            </section>)}</div>}
+            <BusinessComparison view={{ kind: 'ready', before: comparisonSide(draft.base), after: comparisonSide(latest) }} />
             <Button disabled={busy || archived || denyWrite} onClick={() => confirmBase(draft, latest)}>{t('requirementBody.confirmBase')}</Button>
           </>}
         </section>}
@@ -287,52 +281,54 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
         onCancel={() => setNormalized(undefined)} onConfirm={() => { setDraft({ ...draft, input: { ...draft.input, description: normalized.description } }); setNormalized(undefined) }}>
         <pre className="max-h-60 overflow-auto whitespace-pre-wrap">{normalized.display}</pre>
       </ConfirmDialog>}
-    </BusinessReader>
+    </section>
   }
   if (history) return <BodyHistory id={id} archived={archived} dirty={readerDirty} onExit={returnFromHistory}
-    onAccessLost={loseFromExact} onDirtyChange={setReaderDirty} />
+    onAccessLost={loseFromExact} onDirtyChange={setReaderDirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} />
   const body = current.status === 'success' ? current.data : null
   if (!body) return current.error ? <Alert variant="error">{current.error.summary} <Button size="sm" onClick={() => void current.reload()}>{t('common.retry')}</Button></Alert> : <Spinner />
   const actions = <>
-    {!archived && !denyWrite && <Button disabled={busy || readerDirty} onClick={() => void edit('title')}>{t('docReview.edit')}</Button>}
-    {body.format === 'dedicated' && <Button ref={historyButton} disabled={busy || readerDirty} onClick={() => setHistory(true)}>{t('requirementBody.history')}</Button>}
+    {!archived && !denyWrite && <Button size="sm" disabled={busy || readerDirty} onClick={() => void edit('title')}>{t('docReview.edit')}</Button>}
+    <Button ref={historyButton} size="sm" disabled={busy || readerDirty} onClick={() => setHistory(true)}>{t('requirementBody.history')}</Button>
   </>
-  return <>
+  const banner = (receipt || message) ? <>
     {receipt && <p role="status" className="mb-2 text-sm">{t(receipt.unchanged ? 'requirementBody.unchanged' : 'requirementBody.saved')}{receipt.revisionId && <> · <Link className="underline" to={requirementRevisionPath(requirementRevision(id, receipt.revisionId))}>{receipt.revisionId}</Link></>}</p>}
-    {message && <Alert>{message}</Alert>}
-    {body.format === 'legacy' ? <BusinessReader title={body.input.title} metadata={t('requirementBody.legacy')} actions={actions}>
-      {body.input.description ? <BlockView block={{ content: body.input.description }} renderLinks={false} /> : <p>{t('common.noDescription')}</p>}
-    </BusinessReader> : <BodySnapshot key={body.revision.revisionId} body={body} label={t('requirementBody.current')} archived={archived}
-      actions={actions} onAccessLost={loseFromExact} onDirtyChange={setReaderDirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} />}
-  </>
+    {message && <Alert className="mb-2">{message}</Alert>}
+  </> : undefined
+  return <BodySnapshot key={body.revision.revisionId} body={body} label={t('requirementBody.current')} archived={archived}
+    actions={actions} banner={banner} onAccessLost={loseFromExact} onDirtyChange={setReaderDirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} />
 }
 
-type SnapshotProps = Pick<Props, 'archived' | 'onDirtyChange'> & { onAccessLost: NonNullable<Props['onAccessLost']> }
-function BodySnapshot({ body, label, root, actions, archived, onAccessLost, onDirtyChange, outlineTarget, onOutlineJump }: SnapshotProps & {
-  body: Extract<CurrentRequirementBody, { format: 'dedicated' }> | ExactRequirementBody
-  label: string; root?: string; actions?: React.ReactNode
-  outlineTarget?: HTMLElement | null; onOutlineJump?: () => void
+type SnapshotProps = Pick<Props, 'archived' | 'onDirtyChange' | 'outlineTarget' | 'onOutlineJump'> & { onAccessLost: NonNullable<Props['onAccessLost']> }
+function BodySnapshot({ body, label, root, actions, banner, archived, onAccessLost, onDirtyChange, outlineTarget, onOutlineJump }: SnapshotProps & {
+  body: CurrentRequirementBody | ExactRequirementBody
+  label: string; root?: string; actions?: React.ReactNode; banner?: React.ReactNode
 }) {
   const t = useT()
   const rev = body.revision
-  return <BusinessRevisionReader document={{ ...body, content: { title: body.input.title, markdown: body.input.description } }}
-    archived={archived} initialRoot={root} actions={actions} onAccessLost={onAccessLost} onDirtyChange={onDirtyChange}
-    documentPresentation outlineTarget={outlineTarget} onOutlineJump={onOutlineJump}
-    versionLabel={`${t('requirementBody.title')} · ${label} · ${rev.revisionId}`} targetKey={requirementRevisionPath(rev)}
-    emptyBody={<p>{t('common.noDescription')}</p>} operations={{
-      reread: async signal => (await readExactRequirementBody(rev, signal)).revision,
-      list: signal => readRequirementDiscussions(rev, signal),
-      create: (anchor, content) => createRequirementDiscussion(rev, anchor, content),
-      reply: (rootId, content) => replyRequirementDiscussion(rev, rootId, content),
-      setClosed: (rootId, closed) => setRequirementDiscussionClosed(rev, rootId, closed),
-      download: (id, signal, location) => readRequirementAttachment(rev, id, signal, location),
-      upload: annotationId => (file, signal) => uploadRequirementAttachment(rev.requirementId, {
-        body_revision_id: rev.revisionId, ...(annotationId ? { annotation_id: annotationId } : {}),
-      }, file, signal),
-    }} />
+  return <ConnectedRevisionReader
+    key={`${body.contentRef.documentId}:${body.contentRef.revisionId}`}
+    revisionRef={body.contentRef}
+    blocks={body.blocks}
+    title={body.input.title}
+    enableReferenceResolution={false}
+    readOnly={archived}
+    readOnlyReason={archived ? t('requirements.archivedNotice') : null}
+    initialAnnotationId={root}
+    outlineTarget={outlineTarget}
+    onOutlineJump={onOutlineJump}
+    chatTargetKey={requirementRevisionPath(rev)}
+    reread={async (signal) => (await readExactRequirementBody(rev, signal)).contentRef}
+    onAccessLost={onAccessLost}
+    onDirtyChange={onDirtyChange}
+    statusLabel={`${t('requirementBody.title')} · ${label} · ${rev.revisionId}`}
+    actionsSlot={actions}
+    bannerSlot={banner}
+    emptyBody={<p>{t('common.noDescription')}</p>}
+  />
 }
 
-function BodyHistory({ id, archived, dirty, onExit, onAccessLost, onDirtyChange }: SnapshotProps & { id: string; dirty: boolean; onExit: () => void }) {
+function BodyHistory({ id, archived, dirty, onExit, onAccessLost, onDirtyChange, outlineTarget, onOutlineJump }: SnapshotProps & { id: string; dirty: boolean; onExit: () => void }) {
   const t = useT()
   const [choice, setChoice] = useState<string>()
   const directory = useAsync(signal => listRequirementBodyRevisions(id, signal), [id], { clearOnError: true,
@@ -341,19 +337,19 @@ function BodyHistory({ id, archived, dirty, onExit, onAccessLost, onDirtyChange 
   const rows = directory.status === 'success' ? directory.data : []
   const current = choice === undefined ? rows.find(row => row.current) ?? rows[0] : rows.find(row => row.revision.revisionId === choice)
   const dirtyChange = useCallback((value: boolean) => onDirtyChange?.(value), [onDirtyChange])
-  return <section className="flex h-full min-w-0 flex-1 flex-col gap-2">
-    <div className="flex flex-wrap items-center gap-2">
-      <Button disabled={dirty} onClick={onExit}>{t('requirementBody.returnCurrent')}</Button>
-      <label>{t('requirementBody.history')} <select value={current?.revision.revisionId ?? ''} disabled={dirty || !current}
+  return <section className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-5 py-2 sm:px-8">
+      <Button size="sm" disabled={dirty} onClick={onExit}>{t('requirementBody.returnCurrent')}</Button>
+      <label className="text-sm">{t('requirementBody.history')} <select value={current?.revision.revisionId ?? ''} disabled={dirty || !current}
         onChange={event => setChoice(event.target.value)}>
         {rows.map(row => <HistoryOption key={row.revision.revisionId} row={row} />)}
       </select></label>
     </div>
-    {directory.status === 'loading' && <Spinner />}
-    {directory.error && <Alert variant="error">{directory.error.summary} <Button size="sm" onClick={() => void directory.reload()}>{t('common.retry')}</Button></Alert>}
-    {directory.status === 'success' && !current && <Alert>{t('requirementBody.unavailable')}</Alert>}
+    {directory.status === 'loading' && <div className="p-6"><Spinner /></div>}
+    {directory.error && <div className="p-6"><Alert variant="error">{directory.error.summary} <Button size="sm" onClick={() => void directory.reload()}>{t('common.retry')}</Button></Alert></div>}
+    {directory.status === 'success' && !current && <div className="p-6"><Alert>{t('requirementBody.unavailable')}</Alert></div>}
     {current && <HistoryVersion key={current.revision.revisionId} id={id} rid={current.revision.revisionId} archived={archived}
-      onAccessLost={onAccessLost} onDirtyChange={dirtyChange} dirty={dirty} />}
+      onAccessLost={onAccessLost} onDirtyChange={dirtyChange} dirty={dirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} />}
   </section>
 }
 
@@ -362,7 +358,7 @@ function HistoryOption({ row }: { row: BodySummary }) {
   return <option value={row.revision.revisionId}>{row.revision.revisionId} · {new Date(row.insertedAt).toLocaleString(locale)}{row.current ? ` · ${t('requirementBody.current')}` : ''}</option>
 }
 
-function HistoryVersion({ id, rid, root, fixed, archived, onAccessLost, onDirtyChange, dirty }: SnapshotProps & {
+function HistoryVersion({ id, rid, root, fixed, archived, onAccessLost, onDirtyChange, dirty, outlineTarget, onOutlineJump }: SnapshotProps & {
   id: string; rid: string; root?: string; fixed?: boolean; dirty?: boolean
 }) {
   const t = useT()
@@ -390,23 +386,23 @@ function HistoryVersion({ id, rid, root, fixed, archived, onAccessLost, onDirtyC
   const [localDirty, setLocalDirty] = useState(false)
   const trackDirty = useCallback((value: boolean) => { setLocalDirty(value); onDirtyChange?.(value) }, [onDirtyChange])
   const child = read.status === 'success' ? read.data : null
-  if (childUnavailable || read.error && readChainProblem(read.error) === 'access-lost') return <Alert>{t('requirementBody.unavailable')}</Alert>
-  if (read.error) return <Alert variant="error">{read.error.summary} <Button size="sm" onClick={() => void read.reload()}>{t('common.retry')}</Button></Alert>
-  if (!child) return <Spinner />
+  if (childUnavailable || read.error && readChainProblem(read.error) === 'access-lost') return <div className="p-6"><Alert>{t('requirementBody.unavailable')}</Alert></div>
+  if (read.error) return <div className="p-6"><Alert variant="error">{read.error.summary} <Button size="sm" onClick={() => void read.reload()}>{t('common.retry')}</Button></Alert></div>
+  if (!child) return <div className="p-6"><Spinner /></div>
   if (showCompare) {
     const matched = pair.status === 'success' ? pair.data : null
-    return <section className="min-w-0 space-y-2">
-      <Button onClick={() => { setShowCompare(false); pair.clear(); void read.reload() }}>{t('docs.history.backToSnapshot')}</Button>
+    return <section className="min-w-0 flex-1 space-y-2 overflow-y-auto p-5 sm:p-8">
+      <Button size="sm" onClick={() => { setShowCompare(false); pair.clear(); void read.reload() }}>{t('docs.history.backToSnapshot')}</Button>
       {matched?.parent ? <BusinessComparison view={{ kind: 'ready', before: comparisonSide(matched.parent), after: comparisonSide(matched.child) }} /> :
         matched ? <><Alert>{t('requirementBody.noParent')}</Alert>
-          <BodySnapshot body={matched.child} label={t('requirementBody.history')} archived={archived} onAccessLost={onAccessLost} onDirtyChange={trackDirty} /></> :
+          <BodySnapshot body={matched.child} label={t('requirementBody.history')} archived={archived} onAccessLost={onAccessLost} onDirtyChange={trackDirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} /></> :
           pair.error ? <Alert>{pair.error.summary}</Alert> : <Spinner />}
     </section>
   }
   return <BodySnapshot key={rid} body={child} label={child.current ? t('requirementBody.fixedCurrent') : t('requirementBody.history')}
-    root={root} archived={archived} onAccessLost={onAccessLost} onDirtyChange={trackDirty} actions={<>
+    root={root} archived={archived} onAccessLost={onAccessLost} onDirtyChange={trackDirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} actions={<>
       {fixed && !localDirty && <Link to={requirementPath(id)} className="text-primary underline">{t('requirementBody.returnCurrent')}</Link>}
-      {child.parentId && <Button disabled={dirty || localDirty} onClick={() => setShowCompare(true)}>{t('docs.history.comparePrevious')}</Button>}
+      {child.parentId && <Button size="sm" disabled={dirty || localDirty} onClick={() => setShowCompare(true)}>{t('docs.history.comparePrevious')}</Button>}
       {!fixed && !localDirty && <Link className="text-primary underline" to={requirementRevisionPath(child.revision)}>{t('requirementBody.fixedLink')}</Link>}
     </>} />
 }

@@ -22,7 +22,7 @@ export function ResourceExploration({ kind, id, label, available, revalidate }: 
   return (
     <Dialog open={open} onOpenChange={next => { if (!running.current) setOpen(next) }}>
       {available && <DialogTrigger asChild>
-        <Button className="w-full" size="sm" aria-haspopup="dialog"><MessageSquare aria-hidden />{t('knowledge.review.explore')}</Button>
+        <Button size="sm" aria-haspopup="dialog"><MessageSquare aria-hidden />{t('knowledge.review.explore')}</Button>
       </DialogTrigger>}
       {open && <ExplorationForm label={label} available={available} onCancel={() => setOpen(false)}
         submit={async (actorId, guidance) => {

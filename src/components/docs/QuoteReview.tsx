@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
 import { Textarea } from '@/components/ui/textarea'
@@ -63,8 +63,17 @@ function moveSourceCaret(event: KeyboardEvent<HTMLTextAreaElement>) {
 
 // Each confirmation writes one independent thread. Never fan out a single click,
 // replay a successful segment, or downgrade a missing range to a whole-block post.
-export function QuoteReview({ request, onClose, onCreate, onComplete }: {
+export function QuoteReview({
+  request,
+  readOnly = false,
+  onDirtyChange,
+  onClose,
+  onCreate,
+  onComplete,
+}: {
   request: QuoteReviewRequest
+  readOnly?: boolean
+  onDirtyChange?: (dirty: boolean) => void
   onClose: () => void
   onCreate: (body: string, target: { revision_id: string; block_id: string; selection: ExactQuote }) => Promise<string>
   onComplete: (ids: string[]) => void
@@ -77,13 +86,20 @@ export function QuoteReview({ request, onClose, onCreate, onComplete }: {
   })))
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const dirty = items.some((item) => !item.id && (action === 'comment' ? item.body.trim().length > 0 : Boolean(item.selection)))
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => {
+      if (dirty) onDirtyChange?.(false)
+    }
+  }, [dirty, onDirtyChange])
   function update(index: number, change: Partial<typeof items[number]>) {
     setItems(old => old.map((item, i) => index === i ? { ...item, ...change } : item))
   }
   async function submit(index: number) {
     const item = items[index]
     const target = revisionQuoteTargets(revision, [item])?.[0]
-    if (busy || failed || item.id || !target || (action !== 'chat' && !item.body.trim())) return
+    if (readOnly || busy || failed || item.id || !target || (action !== 'chat' && !item.body.trim())) return
     setBusy(true)
     try {
       const id = await onCreate(item.body.trim(), target)
@@ -97,6 +113,7 @@ export function QuoteReview({ request, onClose, onCreate, onComplete }: {
       setBusy(false)
     }
   }
+  const lockedForEdit = readOnly || failed
   return <Modal open wide title={t('ann.compose.onSelection')}
     onOpenAutoFocus={event => { event.preventDefault(); intro.current?.focus() }}
     onClose={() => { if (!busy) onClose() }}>
@@ -104,10 +121,11 @@ export function QuoteReview({ request, onClose, onCreate, onComplete }: {
       <p ref={intro} tabIndex={-1} className="text-sm">{t('docReview.reviewSource')}</p>
       <p className="break-all text-xs text-muted-foreground">{revision}</p>
       {items.map(({ block_id, source, selection, body, id }, i) => <fieldset key={block_id}
-        disabled={busy || !!id || failed} className="min-w-0 space-y-2 rounded-md border border-border p-3">
+        disabled={busy || !!id} className="min-w-0 space-y-2 rounded-md border border-border p-3">
         <legend className="px-1 text-sm font-semibold">{t('docReview.sourcePart', { n: i + 1, total: items.length })}</legend>
         <Textarea readOnly value={source} rows={3} aria-label={t('docReview.sourceText')}
           className="font-mono text-sm" onKeyDown={moveSourceCaret} onSelect={e => {
+            if (lockedForEdit) return
             const { selectionStart, selectionEnd } = e.currentTarget
             update(i, { selection: textareaSelection(source, selectionStart, selectionEnd) })
           }} />
@@ -115,8 +133,9 @@ export function QuoteReview({ request, onClose, onCreate, onComplete }: {
           {selection ? <><span className="text-xs">UTF-8 [{selection.start},{selection.end}) </span><mark>{selection.quote}</mark></> : t('docReview.reselectSource')}
         </p>
         {action === 'comment' && <Textarea rows={2} aria-label={t('ann.compose.placeholder')} value={body}
+          readOnly={lockedForEdit}
           onChange={e => update(i, { body: e.target.value })} />}
-        <Button type="button" size="sm" onClick={() => void submit(i)} disabled={!selection || (action !== 'chat' && !body.trim())}>
+        <Button type="button" size="sm" onClick={() => void submit(i)} disabled={lockedForEdit || !selection || (action !== 'chat' && !body.trim())}>
           {id ? t('docReview.partSaved') : t('docReview.confirmPart', { action: action === 'chat' ? t('ann.menu.chat') : t(`ann.kind.${action}`) })}
         </Button>
       </fieldset>)}

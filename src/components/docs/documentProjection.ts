@@ -24,27 +24,23 @@ export function matchesDocument(doc: DocumentProjection, row: unknown): row is C
 
 export function contentFormat(source: object) {
   if (!('content_format' in source)) return null
-  const format = source.content_format
-  return format === 'legacy' || format === 'blocks_v2' ? format : null
+  return source.content_format === 'blocks_v2' ? 'blocks_v2' : null
 }
 
 export function editingSession(doc: DocumentProjection, read: WorkingCopiesProjection, actorId: string) {
   const format = 'content_format' in read ? contentFormat(read) : contentFormat(doc)
   const [copy] = read.working_copies
   if (!matchesDocument(doc, read) || doc.archived_at || doc.publish_mode === 'read_only' ||
-      !format || (doc.scope === 'native' && format !== 'blocks_v2') ||
+      format !== 'blocks_v2' ||
       ('content_format' in doc && format !== contentFormat(doc)) ||
       read.working_copies.length !== 1 || !copy || !actorId || copy.actor_id !== actorId ||
       copy.base_revision_id !== read.current_revision_id || typeof copy.title !== 'string' ||
       !copy.blocks.every(block => block.block_id && typeof block.content === 'string') ||
       new Set(copy.blocks.map(block => block.block_id)).size !== copy.blocks.length ||
       copy.pending.some(p => !p.id) || new Set(copy.pending.map(p => p.id)).size !== copy.pending.length) return null
-  // Legacy WorkingCopies.view has id/version but no persisted flag. Only the
-  // explicit requirement/legacy projection permits the original null/0 view.
-  if (read.publish_mode === 'direct' && (copy.id !== null || copy.pending.length > 0 ||
-      (copy.persisted !== false && !(format === 'legacy' && copy.persisted === undefined && copy.version === 0)))) return null
+  if (read.publish_mode === 'direct' && (copy.id !== null || copy.pending.length > 0 || copy.persisted !== false)) return null
   if (read.publish_mode === 'manual' && (!Number.isSafeInteger(copy.version) || copy.version === null || copy.version < 0 ||
-      (format === 'blocks_v2' && (copy.version === 0 ? copy.id !== null || copy.persisted !== false : !copy.id || !copy.persisted)))) return null
+      (copy.version === 0 ? copy.id !== null || copy.persisted !== false : !copy.id || !copy.persisted))) return null
   return { read, format, copy } as const
 }
 

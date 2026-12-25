@@ -50,9 +50,9 @@ function annotationAuthor(id: string, actors: Map<string, Actor>) {
   }
 }
 
-function normalizeReply(
+export function normalizeReply(
   raw: ApiAnnotationReply,
-  actors: Map<string, Actor>,
+  actors: Map<string, Actor> = new Map(),
 ): AnnotationReply {
   return {
     id: raw.id,
@@ -161,21 +161,7 @@ export async function listAnnotations(
     withActors(signal),
   ])
 
-  const details = await Promise.all(
-    listRes.data.map(async (summary) => {
-      try {
-        const full = await api.get<DataResponse<ApiAnnotation>>(
-          `/documents/${encodeURIComponent(docId)}/annotations/${encodeURIComponent(summary.id)}`,
-          signal,
-        )
-        return full.data
-      } catch {
-        return { ...summary, replies: summary.replies ?? [] }
-      }
-    }),
-  )
-
-  return { data: details.map((a) => normalizeAnnotation(a, actors)) }
+  return { data: listRes.data.map((a) => normalizeAnnotation(a, actors)) }
 }
 
 export async function getAnnotation(

@@ -24,13 +24,13 @@ describe('reader write gates', () => {
     expect(matchesDocument(native, { ...view, document_id: 'other' })).toBe(false)
     expect(projectionOf({ ...native, locked: false })).toBeNull()
   })
-  it('does not infer a legacy requirement from the absence of a title block', () => {
+  it('requires blocks_v2 and matching requirement_id for requirement editing sessions', () => {
     const doc = { ...native, scope: 'requirement', requirement_id: 'r', status: 'formal', kind: 'task' } satisfies DocumentProjection
     const read = { ...view, scope: 'requirement', requirement_id: 'r', status: 'formal' } satisfies WorkingCopiesProjection
-    const legacy = { ...read, content_format: 'legacy' } satisfies WorkingCopiesProjection
+    const blocks = { ...read, content_format: 'blocks_v2' } satisfies WorkingCopiesProjection
     expect(editingSession(doc, read, 'me')).toBeNull()
-    expect(editingSession(doc, legacy, 'me')?.format).toBe('legacy')
-    expect(editingSession({ ...doc, requirement_id: 'other' }, legacy, 'me')).toBeNull()
+    expect(editingSession(doc, blocks, 'me')?.format).toBe('blocks_v2')
+    expect(editingSession({ ...doc, requirement_id: 'other' }, blocks, 'me')).toBeNull()
     expect(projectionOf({ ...doc, status: 'applied' })).toBeNull()
   })
   it('shows the actual lock without advertising publication for read-only documents', () => {

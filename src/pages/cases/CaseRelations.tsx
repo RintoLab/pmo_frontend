@@ -37,14 +37,10 @@ export function CaseRelations({ detail, change, blocked, open }: { detail: CaseD
         return <section className="space-y-2" key={group}>
           <h3>{group === 'facts' ? copy('Facts', '事实') : copy('Habits', '习惯')}</h3>
           {rows.length === 0 && <p>{copy('No visible links.', '没有可见关联。')}</p>}
-          {rows.map(row => <CaseFold key={row.id} title={(row.content_source === 'dedicated' ? row.title : row.subject) || row.id}>
+          {rows.map(row => <CaseFold key={row.id} title={row.title || row.id}>
             <div className="space-y-2">
               <p>{isPending(row) ? copy('Pending, not effective', '待审，未生效') : copy('Effective', '已生效')} · <code>{row.revision_id}</code>{row.content_seq && ` · v${row.content_seq}`}</p>
-              {row.content_source === 'dedicated' ? <CaseMarkdown text={row.markdown} /> : <>
-                {row.applies_to && <CaseMarkdown text={row.applies_to} />}
-                <CaseMarkdown text={row.statement} />
-                {row.evidence && <CaseMarkdown text={row.evidence} />}
-              </>}
+              <CaseMarkdown text={row.markdown} />
               <div className="flex flex-wrap gap-2">
                 <Link state={state} to={knowledgeRevisionPath({ source: group === 'facts' ? 'fact' : 'habit', id: row.id, revisionId: row.revision_id })}>{copy('Open knowledge revision', '打开知识版本')}</Link>
                 <Button size="sm" variant="ghost" disabled={blocked} onClick={() => change(group, row.id, false)}>{copy('Unlink', '解除关联')}</Button>

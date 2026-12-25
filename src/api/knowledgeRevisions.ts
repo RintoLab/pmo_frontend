@@ -1,10 +1,10 @@
-import { api, apiBlob, apiRequest } from './client'
+import { api, apiRequest } from './client'
 import { caseText, type CaseText } from './cases'
 import { ApiError } from './errors'
-import { isLabels } from './labels'
+import { isId, isLabels } from './labels'
+import { sameRevisionRef, type RevisionRef } from './revisionDiscussion'
 import type { FactClassification, KnowledgeChange } from './knowledge'
-import { readChainProblem, sameRevision, type DiscussionAnchor, type DiscussionReceipt, type KnowledgeObject, type KnowledgeRevisionIdentity } from '@/lib/businessRevision'
-import type { VisibleDiscussion } from '@/lib/businessRevisionView'
+import { readChainProblem, sameRevision, type KnowledgeObject, type KnowledgeRevisionIdentity } from '@/lib/businessRevision'
 import { getActiveLocale, translate } from '@/i18n'
 
 const classifications: readonly FactClassification[] = ['current_confirmed', 'current_pending', 'superseded', 'historical_confirmed', 'rejected']
@@ -13,8 +13,6 @@ const encode = encodeURIComponent
 const resourcePath = (target: KnowledgeObject) => `/${target.source}s/${encode(target.id)}`
 const directoryPath = (target: KnowledgeObject) => resourcePath(target) + '/revisions'
 const exactPath = (target: KnowledgePin) => `${directoryPath(target)}/${encode(target.revisionId)}`
-const threadsPath = (target: KnowledgePin) => exactPath(target) + '/annotations'
-const threadPath = (target: KnowledgePin, root: string) => `${threadsPath(target)}/${encode(root)}`
 export type KnowledgePin = KnowledgeObject & Readonly<{ revisionId: string }>
 export type MarkdownDraft = Readonly<{ title: string; markdown: string }>
 export type KnowledgeProposal = MarkdownDraft & Readonly<{
@@ -31,7 +29,13 @@ const flag = (v: unknown) => typeof v === 'boolean' ? v : invalid()
 const count = (v: unknown, min = 0) => typeof v === 'number' && Number.isSafeInteger(v) && v >= min ? v : invalid()
 const nonempty = (v: unknown) => text(v).length ? text(v) : invalid()
 const cursorValue = (v: unknown) => v === null ? null : nonempty(v)
-const format = (v: unknown) => v === 'legacy' || v === 'dedicated' ? v : invalid()
+const format = (v: unknown) => v === 'dedicated' ? v : invalid()
+function decodeContentRef(r: Record<string, unknown>): RevisionRef {
+  const documentId = r.content_document_id
+  const revisionId = r.document_revision_id
+  if (!isId(documentId) || !isId(revisionId)) return invalid()
+  return { documentId, revisionId }
+}
 const role = (v: unknown) => v === 'title' || v === 'body' ? v : invalid()
 const match = (r: Record<string, unknown>, t: KnowledgeObject) => { if (r.type !== t.source || r.id !== t.id) invalid() }
 const classification = (v: unknown) => classifications.find(c => c === v) ?? invalid()
@@ -139,10 +143,10 @@ export async function readKnowledgeDirectory(target: KnowledgeObject, options: {
   return { rows, next: cursorValue(r.next_cursor) }
 }
 
-export type ExactKnowledge = ReturnType<typeof header> & (
-  | { format: 'dedicated'; blocks: KnowledgeBlock[]; content: MarkdownDraft }
-  | { format: 'legacy'; subject: string; statement: string; appliesTo: string | null; evidence: string | null }
-)
+export type ExactKnowledge = ReturnType<typeof header> & {
+  blocks: KnowledgeBlock[]
+  content: MarkdownDraft
+}
 type KnowledgeBlock = { id: string; role: 'title' | 'body'; content: string }
 function decodeCases(r: Record<string, unknown>): CaseText[] | undefined {
   if (!('cases' in r)) return undefined
@@ -154,9 +158,10 @@ function header(target: KnowledgePin, r: Record<string, unknown>, includeCases =
   match(r, target)
   const revision = identity(target, r)
   if (revision.revisionId !== target.revisionId) return invalid()
+  const contentRef = decodeContentRef(r)
   const cls = classification(r.classification)
   const archived = optionalText(r.archived_at) !== null
-  const base = { revision, base: maybeId(r.base_revision_id), classification: cls, archived,
+  const base = { revision, contentRef, base: maybeId(r.base_revision_id), classification: cls, archived,
     creatorId: optionalText(r.creator_id ?? r.proposed_by), insertedAt: optionalText(r.inserted_at ?? r.proposed_at),
     currentRevisionId: undefined as string | null | undefined, pendingRevisionId: undefined as string | null | undefined,
     reviewable: undefined as boolean | undefined, cases: undefined as CaseText[] | undefined }
@@ -172,7 +177,7 @@ function header(target: KnowledgePin, r: Record<string, unknown>, includeCases =
 function assembled(h: ReturnType<typeof header>, blocks: KnowledgeBlock[]): ExactKnowledge {
   if (blocks[0]?.role !== 'title' || blocks.slice(1).some(b => b.role !== 'body') ||
       new Set(blocks.map(b => b.id)).size !== blocks.length) return invalid()
-  return { ...h, format: 'dedicated', blocks, content: { title: blocks[0].content, markdown: blocks.slice(1).map(b => b.content).join('') } }
+  return { ...h, blocks, content: { title: blocks[0].content, markdown: blocks.slice(1).map(b => b.content).join('') } }
 }
 async function readKnowledgeFragments(target: KnowledgePin, signal: AbortSignal): Promise<ExactKnowledge> {
   let cursor: string | null = null
@@ -184,7 +189,7 @@ async function readKnowledgeFragments(target: KnowledgePin, signal: AbortSignal)
     if (cursor !== null) q.set('cursor', cursor)
     const r = record((await read(`${exactPath(target)}?${q}`, signal)).data)
     const h = header(target, r)
-    if (r.content_source !== 'dedicated' || (first && (!sameRevision(h.revision, first.revision) || h.base !== first.base ||
+    if (r.content_source !== 'dedicated' || (first && (!sameRevision(h.revision, first.revision) || !sameRevisionRef(h.contentRef, first.contentRef) || h.base !== first.base ||
         h.classification !== first.classification || h.archived !== first.archived || h.creatorId !== first.creatorId || h.insertedAt !== first.insertedAt))) return invalid()
     first ??= h
     let progress = false
@@ -217,8 +222,6 @@ export async function readKnowledgeExact(target: KnowledgePin, signal: AbortSign
     try {
       const r = record((await read(path, signal)).data)
       const h = header(target, r, includeCases)
-      if (r.content_source === 'legacy') return { ...h, format: 'legacy', subject: text(r.subject), statement: text(r.statement),
-        appliesTo: optionalText(r.applies_to), evidence: optionalText(r.evidence) }
       if (r.content_source !== 'dedicated') return invalid()
       if (r.blocks !== undefined) return assembled(h, list(r.blocks).map((raw, i) => {
         const b = record(raw)
@@ -313,54 +316,4 @@ export async function submitKnowledge(t: KnowledgeObject, input: KnowledgePropos
   const revisionId = id(r.revision_id)
   if (result === 'unchanged' && revisionId !== input.base_revision_id && revisionId !== input.expected_pending_revision_id) return invalid()
   return { result, revisionId }
-}
-
-function threadIdentity(row: Record<string, unknown>, t: KnowledgePin) {
-  if (row.revision_id !== t.revisionId || (row[`${t.source}_id`] !== undefined && row[`${t.source}_id`] !== t.id)) invalid()
-}
-function decodeAnchor(row: Record<string, unknown>): DiscussionAnchor {
-  if (row.block_id === null && row.selection === null) return { kind: 'revision' }
-  const blockId = id(row.block_id)
-  if (row.selection === null) return { kind: 'block', blockId }
-  const s = record(row.selection), start = count(s.start), end = count(s.end), quote = text(row.selected_text)
-  if (start >= end || utf8.encode(quote).length !== end - start) return invalid()
-  return { kind: 'selection', blockId, selection: { start, end, quote } }
-}
-export async function readKnowledgeDiscussions(t: KnowledgePin, signal: AbortSignal): Promise<VisibleDiscussion[]> {
-  return list((await read(threadsPath(t), signal)).data).map(raw => {
-    const row = record(raw)
-    threadIdentity(row, t)
-    const root = id(row.annotation_id)
-    return { id: root, anchor: decodeAnchor(row), text: text(row.content), author: null, authorId: optionalText(row.actor_id),
-      createdAt: text(row.inserted_at), closed: row.confirmed_at !== null && !!text(row.confirmed_at),
-      replies: list(row.replies).map(rawReply => {
-        const reply = record(rawReply)
-        threadIdentity(reply, t)
-        if (reply.annotation_id !== root) return invalid()
-        return { id: id(reply.reply_id), author: null, authorId: optionalText(reply.actor_id), text: text(reply.content), createdAt: text(reply.inserted_at) }
-      }) }
-  })
-}
-export async function createKnowledgeDiscussion(t: KnowledgePin, anchor: DiscussionAnchor, content: string): Promise<DiscussionReceipt> {
-  const fields = anchor.kind === 'revision' ? {} : { block_id: anchor.blockId, ...(anchor.kind === 'selection' ? { selection: anchor.selection } : {}) }
-  const r = record(record(await api.post<unknown>(threadsPath(t), { ...fields, content })).data)
-  if (r.result === 'committed') return { kind: 'committed' }
-  threadIdentity(r, t)
-  return { kind: 'created', annotationId: id(r.annotation_id) }
-}
-export async function replyKnowledgeDiscussion(t: KnowledgePin, root: string, content: string) {
-  const r = record(record(await api.post<unknown>(`${threadPath(t, root)}/replies`, { content })).data)
-  if (r.result === 'committed') return 'committed'
-  threadIdentity(r, t)
-  if (r.annotation_id !== root) return invalid()
-  id(r.reply_id)
-  return 'updated'
-}
-export async function setKnowledgeDiscussionClosed(t: KnowledgePin, root: string, closed: boolean) {
-  const r = await apiRequest<{ data: unknown }>(`${threadPath(t, root)}/confirm`, { method: closed ? 'POST' : 'DELETE' })
-  return r?.data && record(r.data).result === 'committed' ? 'committed' : 'updated'
-}
-export function readKnowledgeAttachment(t: KnowledgePin, attachment: string, signal: AbortSignal, location?: { rootId: string; replyId?: string }) {
-  const base = location ? threadPath(t, location.rootId) + (location.replyId ? `/replies/${encode(location.replyId)}` : '') : exactPath(t)
-  return apiBlob(`${base}/attachments/${encode(attachment)}/content`, signal)
 }

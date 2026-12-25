@@ -1,6 +1,7 @@
 import { apiResponse, type RequestOptions } from './client'
 import { ApiError, parseApiError } from './errors'
 import { isId, isLabels, type Label } from './labels'
+import type { RevisionRef } from './revisionDiscussion'
 import type { ScopedBlockOperation } from '@/types/documentPolicy'
 import type { WorkingBlock } from '@/types/docs'
 
@@ -14,23 +15,32 @@ type KnowledgePeerBase = {
 export type DedicatedKnowledgePeer = KnowledgePeerBase & {
   content_source: 'dedicated'; title: string; markdown: string
 }
-export type LegacyKnowledgePeer = KnowledgePeerBase & {
-  content_source: 'legacy'; subject: string | null; applies_to: string | null; statement: string; evidence: string | null
-}
-export type KnowledgePeer = DedicatedKnowledgePeer | LegacyKnowledgePeer
+export type KnowledgePeer = DedicatedKnowledgePeer
 export type CaseDetail = CaseText & {
+  contentRef: RevisionRef
   creator_id: string | null; inserted_at: string; labels: Label[];
   facts?: KnowledgePeer[]; habits?: KnowledgePeer[]
 }
-export type CaseEdit = CaseSummary & { blocks: WorkingBlock[] }
-export type CaseRevision = { revision_id: string; parent_revision_id: string | null; creator_id: string | null; inserted_at: string }
-export type CaseRevisionContent = { id: string; revision_id: string; title: string; blocks: WorkingBlock[] }
+export type CaseEdit = CaseSummary & { contentRef: RevisionRef; blocks: WorkingBlock[] }
+export type CaseRevision = {
+  revision_id: string
+  contentRef: RevisionRef
+  parent_revision_id: string | null
+  creator_id: string | null
+  inserted_at: string
+}
+export type CaseRevisionContent = { id: string; revision_id: string; contentRef: RevisionRef; title: string; blocks: WorkingBlock[] }
 export type ImpactGroup = KnowledgeTarget | 'labels'
 export const impactGroups: readonly ImpactGroup[] = ['facts', 'habits', 'labels']
 export type ImpactPeer = { id: string; title?: string | null; subject?: string | null; status?: string }
+export type DeletionImpactCounts = Record<ImpactGroup, number> & {
+  annotations: number
+  annotation_replies: number
+  attachment_references: number
+}
 export type DeletionImpact = CaseSummary & {
   revision_count: number; impact_version: string;
-  counts: Record<ImpactGroup, number>; groups: Record<ImpactGroup, Page<ImpactPeer>>
+  counts: DeletionImpactCounts; groups: Record<ImpactGroup, Page<ImpactPeer>>
 }
 
 type CaseQuery = { q?: string; ids?: readonly string[]; match?: 'all' | 'any'; pending?: boolean; cursor?: string }
@@ -68,12 +78,23 @@ function page<T>(x: unknown, parse: (item: unknown) => T): Page<T> {
 
 const physicalFields = ['document_id', 'content_document_id', 'document_revision_id'] as const
 const legacyOnlyFields = ['subject', 'applies_to', 'statement', 'evidence'] as const
-const dedicatedOnlyFields = ['title', 'markdown'] as const
 const hasAny = (x: Record<string, unknown>, keys: readonly string[]) => keys.some(key => key in x)
 
-function summary(x: unknown): CaseSummary {
-  if (!object(x) || hasAny(x, physicalFields) || !isId(x.id) || !isId(x.revision_id) || !str(x.title) || typeof x.pending_delete !== 'boolean') invalidCaseResponse()
+function summaryFields(x: Record<string, unknown>): CaseSummary {
+  if ('document_id' in x || !isId(x.id) || !isId(x.revision_id) || !str(x.title) || typeof x.pending_delete !== 'boolean') invalidCaseResponse()
   return { id: x.id, revision_id: x.revision_id, title: x.title, pending_delete: x.pending_delete }
+}
+
+function contentRef(x: Record<string, unknown>, expectedRevisionId: string): RevisionRef {
+  if ('document_id' in x || !isId(x.content_document_id) || !isId(x.document_revision_id) || x.document_revision_id !== expectedRevisionId) {
+    invalidCaseResponse()
+  }
+  return { documentId: x.content_document_id, revisionId: x.document_revision_id }
+}
+
+function summary(x: unknown): CaseSummary {
+  if (!object(x) || hasAny(x, physicalFields)) invalidCaseResponse()
+  return summaryFields(x)
 }
 
 export function caseText(x: unknown): CaseText {
@@ -94,10 +115,6 @@ function reversePeer(x: unknown, habit: boolean): KnowledgePeer {
   if (x.content_source === 'dedicated') {
     if (hasAny(x, legacyOnlyFields) || !str(x.title) || !str(x.markdown)) invalidCaseResponse()
     return { ...base, content_source: 'dedicated', title: x.title, markdown: x.markdown }
-  }
-  if (x.content_source === 'legacy') {
-    if (hasAny(x, dedicatedOnlyFields) || !nullableText(x.subject) || !nullableText(x.applies_to) || !str(x.statement) || !nullableText(x.evidence)) invalidCaseResponse()
-    return { ...base, content_source: 'legacy', subject: x.subject, applies_to: x.applies_to, statement: x.statement, evidence: x.evidence }
   }
   invalidCaseResponse()
 }
@@ -136,8 +153,10 @@ export function listCases({ q, ids, match, pending, cursor }: CaseQuery, signal?
 
 export function getCase(id: string, signal?: AbortSignal) {
   return request(path(id), 200, (x): CaseDetail => {
-    if (!object(x) || x.id !== id || !nullableId(x.creator_id) || !str(x.inserted_at) || !isLabels(x.labels)) invalidCaseResponse()
-    return { ...caseText(x), creator_id: x.creator_id, inserted_at: x.inserted_at, labels: x.labels,
+    if (!object(x) || x.id !== id || !str(x.markdown) || !nullableId(x.creator_id) || !str(x.inserted_at) || !isLabels(x.labels)) invalidCaseResponse()
+    const base = summaryFields(x)
+    return { ...base, markdown: x.markdown, contentRef: contentRef(x, base.revision_id),
+      creator_id: x.creator_id, inserted_at: x.inserted_at, labels: x.labels,
       ...('facts' in x ? { facts: distinctPeers(x.facts, false) } : {}),
       ...('habits' in x ? { habits: distinctPeers(x.habits, true) } : {}) }
   }, { signal })
@@ -146,21 +165,22 @@ export function getCase(id: string, signal?: AbortSignal) {
 export function getCaseEdit(id: string, signal?: AbortSignal) {
   return request(`${path(id)}?scope=content`, 200, (x): CaseEdit => {
     if (!object(x) || x.id !== id) invalidCaseResponse()
-    return { ...summary(x), blocks: blocks(x.blocks) }
+    const base = summaryFields(x)
+    return { ...base, contentRef: contentRef(x, base.revision_id), blocks: blocks(x.blocks) }
   }, { signal })
 }
 
 export function listCaseRevisions(id: string, cursor?: string, signal?: AbortSignal) {
   return request(`${path(id)}/revisions${cursor ? `?${new URLSearchParams({ cursor })}` : ''}`, 200, x => page(x, (r): CaseRevision => {
     if (!object(r) || !isId(r.revision_id) || !nullableId(r.parent_id) || !nullableId(r.creator_id) || !str(r.inserted_at)) invalidCaseResponse()
-    return { revision_id: r.revision_id, parent_revision_id: r.parent_id, creator_id: r.creator_id, inserted_at: r.inserted_at }
+    return { revision_id: r.revision_id, contentRef: contentRef(r, r.revision_id), parent_revision_id: r.parent_id, creator_id: r.creator_id, inserted_at: r.inserted_at }
   }), { signal })
 }
 
 export function getCaseRevision(id: string, rev: string, signal?: AbortSignal) {
   return request(`${path(id)}/revisions/${encodeURIComponent(rev)}`, 200, (x): CaseRevisionContent => {
     if (!object(x) || x.id !== id || x.revision_id !== rev || !str(x.title)) invalidCaseResponse()
-    return { id, revision_id: rev, title: x.title, blocks: blocks(x.blocks) }
+    return { id, revision_id: rev, contentRef: contentRef(x, rev), title: x.title, blocks: blocks(x.blocks) }
   }, { signal })
 }
 
@@ -214,10 +234,11 @@ export function getDeletionImpact(id: string, signal?: AbortSignal) {
   return request(`${path(id)}/deletion-impact`, 200, (x): DeletionImpact => {
     if (!object(x) || x.id !== id || !str(x.impact_version) || !x.impact_version || !count(x.revision_count) || !x.revision_count ||
         !object(x.counts) || !object(x.groups)) invalidCaseResponse()
-    const { facts, habits, labels } = x.counts
-    if (!count(facts) || !count(habits) || !count(labels)) invalidCaseResponse()
+    const { facts, habits, labels, annotations, annotation_replies, attachment_references } = x.counts
+    if (!count(facts) || !count(habits) || !count(labels) ||
+        !count(annotations) || !count(annotation_replies) || !count(attachment_references)) invalidCaseResponse()
     return { ...summary(x), revision_count: x.revision_count, impact_version: x.impact_version,
-      counts: { facts, habits, labels }, groups: {
+      counts: { facts, habits, labels, annotations, annotation_replies, attachment_references }, groups: {
         facts: page(x.groups.facts, y => impactPeer('facts', y)), habits: page(x.groups.habits, y => impactPeer('habits', y)),
         labels: page(x.groups.labels, y => impactPeer('labels', y)),
       } }

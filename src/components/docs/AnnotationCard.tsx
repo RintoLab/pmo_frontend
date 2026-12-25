@@ -6,10 +6,15 @@ import {
   GripVertical,
   MessagesSquare,
   MessageSquareReply,
+  Pencil,
   RotateCcw,
   Trash2,
 } from 'lucide-react'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
+import {
+  appendAttachmentMarkdown,
+  type AnnotationAttachmentPickerRenderer,
+} from '@/components/docs/annotationAttachments'
 import { MarkdownContent, MarkdownSummary } from './MarkdownContent'
 import { ActorAvatar } from '@/components/ActorAvatar'
 import { Badge } from '@/components/ui/badge'
@@ -32,16 +37,22 @@ export function AnnotationCard({
   defaultCollapsed = false,
   revealKey,
   showCopyLinks,
+  enableReferenceResolution = true,
   collabGlyph,
   linkedSlot,
   onFocus,
   onHover,
   onConfirm,
   onUnconfirm,
+  onEdit,
   onReply,
+  onEditReply,
   onOpenChat,
   onDeleteReply,
   onDelete,
+  renderAttachments,
+  renderAttachmentPicker,
+  onDirtyChange,
   busy = false,
 }: {
   annotation: Annotation
@@ -49,6 +60,7 @@ export function AnnotationCard({
   defaultCollapsed?: boolean
   revealKey?: string
   showCopyLinks?: boolean
+  enableReferenceResolution?: boolean
   /** 批注事实标记（未确认 / 正在讨论），放在卡片右上角 */
   collabGlyph?: ReactNode
   /** 相关话题列表等扩展区 */
@@ -57,10 +69,15 @@ export function AnnotationCard({
   onHover?: (ann: Annotation | null) => void
   onConfirm?: (ann: Annotation) => void
   onUnconfirm?: (ann: Annotation) => void
+  onEdit?: (ann: Annotation, body: string) => Promise<void> | void
   onReply?: (ann: Annotation, body: string) => Promise<void> | void
+  onEditReply?: (ann: Annotation, replyId: string, body: string) => Promise<void> | void
   onOpenChat?: (ann: Annotation) => void
   onDeleteReply?: (ann: Annotation, replyId: string) => Promise<void> | void
   onDelete?: (ann: Annotation) => void
+  renderAttachments?: (rootId: string, text: string, replyId?: string) => ReactNode
+  renderAttachmentPicker?: AnnotationAttachmentPickerRenderer
+  onDirtyChange?: (dirty: boolean) => void
   busy?: boolean
 }) {
   const { t, locale } = useI18n()
@@ -76,28 +93,108 @@ export function AnnotationCard({
     })
     return () => cancelAnimationFrame(frame)
   }, [revealKey])
+  const [editing, setEditing] = useState(false)
+  const [editBody, setEditBody] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editingReplyId, setEditingReplyId] = useState<string | null>(null)
+  const [editReplyBody, setEditReplyBody] = useState('')
+  const [savingReplyEdit, setSavingReplyEdit] = useState(false)
   const [replyOpen, setReplyOpen] = useState(false)
   const [replyBody, setReplyBody] = useState('')
   const [replying, setReplying] = useState(false)
 
+  const originalEditingReply = editingReplyId
+    ? annotation.replies.find((reply) => reply.id === editingReplyId)
+    : undefined
+  const dirty =
+    (editing && editBody.trim() !== annotation.body.trim()) ||
+    (editingReplyId !== null &&
+      editReplyBody.trim() !== (originalEditingReply?.body.trim() ?? '')) ||
+    (replyOpen && replyBody.trim().length > 0)
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => {
+      if (dirty) onDirtyChange?.(false)
+    }
+  }, [dirty, onDirtyChange])
+
   const partialStale = hasPartialStaleAnchors(annotation)
   const anchorCount = annotation.anchors.length
   const quote = focusQuote(annotation)
+  const locked = busy || savingEdit || savingReplyEdit || replying
   const showManageActions =
     !collapsed &&
     Boolean(
       (annotation.confirmed_at === null && onConfirm) ||
         (annotation.confirmed_at !== null && onUnconfirm) ||
+        onEdit ||
         (active && onDelete),
     )
 
+  function beginEditAnnotation() {
+    if (!onEdit || locked) return
+    setEditBody(annotation.body)
+    setEditing(true)
+  }
+
+  function cancelEditAnnotation() {
+    if (savingEdit) return
+    setEditing(false)
+    setEditBody('')
+  }
+
+  async function submitEditAnnotation() {
+    const trimmed = editBody.trim()
+    if (!onEdit || !trimmed || trimmed === annotation.body.trim() || locked) return
+    setSavingEdit(true)
+    try {
+      await onEdit(annotation, trimmed)
+      setEditing(false)
+      setEditBody('')
+    } catch {
+      // Preserve unsent draft on failure so the user can copy or retry.
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  function beginEditReply(replyId: string, body: string) {
+    if (!onEditReply || locked) return
+    setEditingReplyId(replyId)
+    setEditReplyBody(body)
+  }
+
+  function cancelEditReply() {
+    if (savingReplyEdit) return
+    setEditingReplyId(null)
+    setEditReplyBody('')
+  }
+
+  async function submitEditReply(replyId: string, originalBody: string) {
+    const trimmed = editReplyBody.trim()
+    if (!onEditReply || !trimmed || trimmed === originalBody.trim() || locked) return
+    setSavingReplyEdit(true)
+    try {
+      await onEditReply(annotation, replyId, trimmed)
+      setEditingReplyId(null)
+      setEditReplyBody('')
+    } catch {
+      // Preserve unsent draft on failure.
+    } finally {
+      setSavingReplyEdit(false)
+    }
+  }
+
   async function submitReply() {
-    if (!onReply || !replyBody.trim()) return
+    if (!onReply || !replyBody.trim() || locked) return
     setReplying(true)
     try {
       await onReply(annotation, replyBody.trim())
       setReplyBody('')
       setReplyOpen(false)
+    } catch {
+      // Preserve unsent reply draft on failure.
     } finally {
       setReplying(false)
     }
@@ -191,7 +288,7 @@ export function AnnotationCard({
                     size="icon"
                     variant="ghost"
                     onClick={() => onConfirm(annotation)}
-                    disabled={busy}
+                    disabled={locked}
                     className="size-7 bg-success-soft/60 text-success hover:bg-success-soft"
                     aria-label={t('ann.confirm')}
                     title={t('ann.confirm')}
@@ -205,7 +302,7 @@ export function AnnotationCard({
                     size="icon"
                     variant="ghost"
                     onClick={() => onUnconfirm(annotation)}
-                    disabled={busy}
+                    disabled={locked}
                     className="size-7 bg-warning-soft/60 text-warning hover:bg-warning-soft"
                     aria-label={t('ann.unconfirm')}
                     title={t('ann.unconfirm')}
@@ -214,12 +311,26 @@ export function AnnotationCard({
                   </Button>
                 ) : null}
 
+                {onEdit ? (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => (editing ? cancelEditAnnotation() : beginEditAnnotation())}
+                    disabled={locked}
+                    className="size-7 text-muted-foreground hover:bg-muted hover:text-heading"
+                    aria-label={t('ann.edit')}
+                    title={t('ann.edit')}
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                ) : null}
+
                 {active && onDelete ? (
                   <Button
                     size="icon"
                     variant="ghost"
                     onClick={() => onDelete(annotation)}
-                    disabled={busy}
+                    disabled={locked}
                     className="size-7 bg-destructive-soft/50 text-destructive hover:bg-destructive-soft"
                     aria-label={t('ann.delete')}
                     title={t('ann.delete')}
@@ -252,9 +363,60 @@ export function AnnotationCard({
               onClick={() => onFocus?.(annotation)}>
               <MarkdownSummary text={annotation.body} />
             </button>
+          ) : editing ? (
+            <div className="mt-2 flex flex-col gap-1.5">
+              <Textarea
+                value={editBody}
+                onChange={(e) => setEditBody(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    cancelEditAnnotation()
+                  }
+                }}
+                placeholder={t('ann.editPlaceholder')}
+                aria-label={t('ann.edit')}
+                className="min-h-16 text-[1.05rem] leading-relaxed"
+                rows={3}
+                disabled={savingEdit}
+                autoFocus
+              />
+              {renderAttachmentPicker?.({
+                mode: 'edit',
+                annotationId: annotation.id,
+                disabled: locked,
+                onInsert: (snippet) =>
+                  setEditBody((prev) => appendAttachmentMarkdown(prev, snippet)),
+              })}
+              <div className="flex justify-end gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={savingEdit}
+                  onClick={cancelEditAnnotation}
+                >
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!editBody.trim() || editBody.trim() === annotation.body.trim() || locked}
+                  loading={savingEdit}
+                  onClick={() => void submitEditAnnotation()}
+                >
+                  {t('ann.editSave')}
+                </Button>
+              </div>
+            </div>
           ) : (
             <>
-              <MarkdownContent className="mt-1.5 text-[1.125rem] text-heading" text={annotation.body} />
+              <MarkdownContent
+                className="mt-1.5 text-[1.125rem] text-heading"
+                text={annotation.body}
+                enableReferenceResolution={enableReferenceResolution}
+              />
+              {renderAttachments?.(annotation.id, annotation.body)}
               {onFocus && !quote.text && <button type="button" className="sr-only focus:not-sr-only"
                 onClick={() => onFocus(annotation)}>{t('ann.locateInDoc')}</button>}
             </>
@@ -285,44 +447,120 @@ export function AnnotationCard({
 
               {annotation.replies.length > 0 ? (
                 <ul className="mt-2 flex flex-col gap-2">
-                  {annotation.replies.map((r) => (
-                    <li
-                      key={r.id}
-                      className={cn(
-                        'group/reply rounded-md border px-2 py-1.5 text-[0.84rem] leading-snug',
-                        r.actor_kind === 'agent'
-                          ? 'border-info/20 bg-info-soft/25'
-                          : 'border-border/70 bg-muted/35',
-                      )}
-                    >
-                      <div className="flex items-start gap-1">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1 text-[0.72rem] text-muted-foreground">
-                            {r.actor_kind && <ActorAvatar kind={r.actor_kind} url={r.actor_avatar_url} className="size-4" />}
-                            <span className="font-medium text-heading/80">
-                              {r.actor_name}
-                            </span>
-                            <span>·</span>
-                            <span>{formatDateTime(r.inserted_at, locale)}</span>
+                  {annotation.replies.map((r) => {
+                    const isEditingThisReply = editingReplyId === r.id
+                    return (
+                      <li
+                        key={r.id}
+                        className={cn(
+                          'group/reply rounded-md border px-2 py-1.5 text-[0.84rem] leading-snug',
+                          r.actor_kind === 'agent'
+                            ? 'border-info/20 bg-info-soft/25'
+                            : 'border-border/70 bg-muted/35',
+                        )}
+                      >
+                        <div className="flex items-start gap-1">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1 text-[0.72rem] text-muted-foreground">
+                              {r.actor_kind && <ActorAvatar kind={r.actor_kind} url={r.actor_avatar_url} className="size-4" />}
+                              <span className="font-medium text-heading/80">
+                                {r.actor_name}
+                              </span>
+                              <span>·</span>
+                              <span>{formatDateTime(r.inserted_at, locale)}</span>
+                            </div>
+                            {isEditingThisReply ? (
+                              <div className="mt-1.5 flex flex-col gap-1.5">
+                                <Textarea
+                                  value={editReplyBody}
+                                  onChange={(e) => setEditReplyBody(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      e.preventDefault()
+                                      e.stopPropagation()
+                                      cancelEditReply()
+                                    }
+                                  }}
+                                  placeholder={t('ann.replyEditPlaceholder')}
+                                  aria-label={t('ann.replyEdit')}
+                                  className="min-h-14 text-[0.95rem] leading-relaxed"
+                                  rows={2}
+                                  disabled={savingReplyEdit}
+                                  autoFocus
+                                />
+                                {renderAttachmentPicker?.({
+                                  mode: 'edit-reply',
+                                  annotationId: annotation.id,
+                                  replyId: r.id,
+                                  disabled: locked,
+                                  onInsert: (snippet) =>
+                                    setEditReplyBody((prev) => appendAttachmentMarkdown(prev, snippet)),
+                                })}
+                                <div className="flex justify-end gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    disabled={savingReplyEdit}
+                                    onClick={cancelEditReply}
+                                  >
+                                    {t('common.cancel')}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={!editReplyBody.trim() || editReplyBody.trim() === r.body.trim() || locked}
+                                    loading={savingReplyEdit}
+                                    onClick={() => void submitEditReply(r.id, r.body)}
+                                  >
+                                    {t('ann.editSave')}
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <MarkdownContent
+                                  className="mt-0.5 text-[1.125rem] text-card-foreground"
+                                  text={r.body}
+                                  enableReferenceResolution={enableReferenceResolution}
+                                />
+                                {renderAttachments?.(annotation.id, r.body, r.id)}
+                              </>
+                            )}
                           </div>
-                          <MarkdownContent className="mt-0.5 text-[1.125rem] text-card-foreground" text={r.body} />
+                          {(onEditReply || onDeleteReply) ? (
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              {onEditReply ? (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  disabled={locked}
+                                  className="size-7 shrink-0 text-muted-foreground transition-opacity [@media(hover:hover)]:opacity-0 group-hover/reply:opacity-100 hover:text-heading focus-visible:opacity-100"
+                                  aria-label={t('ann.replyEdit')}
+                                  title={t('ann.replyEdit')}
+                                  onClick={() => (isEditingThisReply ? cancelEditReply() : beginEditReply(r.id, r.body))}
+                                >
+                                  <Pencil className="size-3" />
+                                </Button>
+                              ) : null}
+                              {onDeleteReply ? (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  disabled={locked}
+                                  className="size-7 shrink-0 text-muted-foreground transition-opacity [@media(hover:hover)]:opacity-0 group-hover/reply:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                                  aria-label={t('ann.replyDelete')}
+                                  title={t('ann.replyDelete')}
+                                  onClick={() => void onDeleteReply(annotation, r.id)}
+                                >
+                                  <Trash2 className="size-3" />
+                                </Button>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </div>
-                        {onDeleteReply ? (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            disabled={busy}
-                            className="size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/reply:opacity-100 hover:text-destructive focus-visible:opacity-100"
-                            aria-label={t('ann.replyDelete')}
-                            title={t('ann.replyDelete')}
-                            onClick={() => void onDeleteReply(annotation, r.id)}
-                          >
-                            <Trash2 className="size-3" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    )
+                  })}
                 </ul>
               ) : null}
 
@@ -338,7 +576,7 @@ export function AnnotationCard({
                     size="icon"
                     variant="ghost"
                     onClick={() => setReplyOpen((v) => !v)}
-                    disabled={busy}
+                    disabled={locked}
                     className="size-8 bg-primary-soft/60 text-primary hover:bg-primary-soft"
                     aria-label={t('ann.reply')}
                     title={t('ann.reply')}
@@ -367,15 +605,32 @@ export function AnnotationCard({
                   <Textarea
                     value={replyBody}
                     onChange={(e) => setReplyBody(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && !replying) {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setReplyOpen(false)
+                        setReplyBody('')
+                      }
+                    }}
                     placeholder={t('ann.replyPlaceholder')}
                     className="min-h-16 text-[1.125rem] leading-relaxed"
                     rows={3}
+                    disabled={replying}
                     autoFocus
                   />
+                  {renderAttachmentPicker?.({
+                    mode: 'reply',
+                    annotationId: annotation.id,
+                    disabled: locked,
+                    onInsert: (snippet) =>
+                      setReplyBody((prev) => appendAttachmentMarkdown(prev, snippet)),
+                  })}
                   <div className="flex justify-end gap-1.5">
                     <Button
                       size="sm"
                       variant="ghost"
+                      disabled={replying}
                       onClick={() => {
                         setReplyOpen(false)
                         setReplyBody('')
@@ -386,7 +641,7 @@ export function AnnotationCard({
                     <Button
                       size="sm"
                       variant="primary"
-                      disabled={!replyBody.trim()}
+                      disabled={!replyBody.trim() || locked}
                       loading={replying}
                       onClick={() => void submitReply()}
                     >

@@ -57,22 +57,19 @@ describe('requirement projection', () => {
   const draft = { ...payload, scope: 'requirement', scope_binding_id: null, requirement_id: 'R', status: 'draft' } satisfies WorkingCopiesProjection
 
   it('builds a clean Draft direct body rather than patching an old draft-shaped payload', () => {
-    const write = scopedContentUpdate(draft, 'New title', draft.working_copies[0].blocks, [], 'legacy')
+    const write = scopedContentUpdate(draft, 'New title', draft.working_copies[0].blocks, [], 'blocks_v2')
     expect(write).toEqual({ scope: 'requirement', scope_binding_id: null, expected_requirement_id: 'R',
       base_revision_id: 'H', intent: 'publish_now', expected_mode: 'direct', title: 'New title', block_ops: [] })
-    expect(scopedContentUpdate({ ...draft, publish_mode: 'manual' }, 'Title', [], [], 'legacy')).toBeNull()
-    expect(scopedContentUpdate({ ...draft, status: 'applied', publish_mode: 'read_only' }, 'Title', [], [], 'legacy')).toBeNull()
+    expect(scopedContentUpdate({ ...draft, publish_mode: 'manual' }, 'Title', [], [], 'blocks_v2')).toBeNull()
+    expect(scopedContentUpdate({ ...draft, status: 'applied', publish_mode: 'read_only' }, 'Title', [], [], 'blocks_v2')).toBeNull()
   })
 
   it('uses the actual Formal copy version; D2 needs the identity in addition to version', () => {
     const formal = { ...draft, status: 'formal', publish_mode: 'manual', working_copies: [
       { ...draft.working_copies[0], persisted: true, id: 'W1', version: 1 },
     ] } satisfies WorkingCopiesProjection
-    expect(scopedContentUpdate(formal, 'Title', formal.working_copies[0].blocks, [], 'legacy')).toMatchObject({
-      intent: 'proposal_only', expected_mode: 'manual', working_copy_version: 1,
-    })
-    expect(scopedContentUpdate(formal, 'Title', [], [], 'blocks_v2')).toMatchObject({
-      working_copy_id: 'W1', working_copy_version: 1,
+    expect(scopedContentUpdate(formal, 'Title', formal.working_copies[0].blocks, [], 'blocks_v2')).toMatchObject({
+      intent: 'proposal_only', expected_mode: 'manual', working_copy_id: 'W1', working_copy_version: 1,
     })
     const empty = { ...formal, working_copies: [{ ...formal.working_copies[0], id: null, version: 0, persisted: false }] }
     expect(scopedContentUpdate(empty, 'Title', [], [], 'blocks_v2')).toMatchObject({ working_copy_id: null, working_copy_version: 0 })

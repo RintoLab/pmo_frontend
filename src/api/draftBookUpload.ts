@@ -1,9 +1,8 @@
 import { api } from './client'
 
 export type DraftBookUploadTarget =
-  | { document_id?: never; base_version?: never; revision_id?: never; annotation_id?: never }
-  | { document_id: string; base_version: number; revision_id?: never; annotation_id?: never }
-  | { document_id: string; revision_id: string; annotation_id?: string; base_version?: never }
+  | { document_id?: never; base_version?: never }
+  | { document_id: string; base_version: number }
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid attachment grant')
@@ -23,9 +22,13 @@ export function uploadDraftBookFile(bookId: string, target: DraftBookUploadTarge
 }
 
 export async function stageBusinessAttachment(path: string, target: Readonly<Record<string, string | number | undefined>>, file: File, signal: AbortSignal) {
-  const wire = await api.post<unknown>(path, {
+  return stagePresignedUpload(path, {
     target, filename: file.name, content_type: file.type || 'application/octet-stream',
-  }, signal)
+  }, file, signal)
+}
+
+export async function stagePresignedUpload(path: string, payload: Readonly<Record<string, unknown>>, file: File, signal: AbortSignal) {
+  const wire = await api.post<unknown>(path, payload, signal)
   signal.throwIfAborted()
   const data = object(object(wire).data)
   const { uri, res_key: key } = data

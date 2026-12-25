@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, MessageSquarePlus, MessagesSquare, X } from 'lucide-react'
 import { AnnotationCard } from '@/components/docs/AnnotationCard'
+import {
+  appendAttachmentMarkdown,
+  type AnnotationAttachmentPickerRenderer,
+} from '@/components/docs/annotationAttachments'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Spinner } from '@/components/ui/spinner'
@@ -22,16 +26,22 @@ export function AnnotationSidebar({
   revealId,
   revealKey,
   showCopyLinks,
+  enableReferenceResolution = true,
   highlightedIds,
   onSelectAnnotation,
   onHoverAnnotation,
   onCreateDocLevel,
   onConfirm,
   onUnconfirm,
+  onEdit,
   onReply,
+  onEditReply,
   onOpenChat,
   onDeleteReply,
   onDelete,
+  renderAttachments,
+  renderAttachmentPicker,
+  onDirtyChange,
   busyId,
   /** 「本次评审的 N 条」临时分组：只显示这批 id；null = 不启用 */
   reviewFilter = null,
@@ -52,6 +62,7 @@ export function AnnotationSidebar({
   revealId?: string | null
   revealKey?: string
   showCopyLinks?: boolean
+  enableReferenceResolution?: boolean
   /** 话题详情打开时高亮的批注 id 集合 */
   highlightedIds?: ReadonlySet<string>
   onSelectAnnotation?: (ann: Annotation | null) => void
@@ -59,10 +70,15 @@ export function AnnotationSidebar({
   onCreateDocLevel?: (body: string) => Promise<void> | void
   onConfirm?: (ann: Annotation) => void
   onUnconfirm?: (ann: Annotation) => void
+  onEdit?: (ann: Annotation, body: string) => Promise<void> | void
   onReply?: (ann: Annotation, body: string) => Promise<void> | void
+  onEditReply?: (ann: Annotation, replyId: string, body: string) => Promise<void> | void
   onOpenChat?: (ann: Annotation) => void
   onDeleteReply?: (ann: Annotation, replyId: string) => Promise<void> | void
   onDelete?: (ann: Annotation) => void
+  renderAttachments?: (rootId: string, text: string, replyId?: string) => ReactNode
+  renderAttachmentPicker?: AnnotationAttachmentPickerRenderer
+  onDirtyChange?: (dirty: boolean) => void
   busyId?: string | null
   reviewFilter?: ReadonlySet<string> | null
   onClearReviewFilter?: () => void
@@ -81,6 +97,28 @@ export function AnnotationSidebar({
   const composeTarget = useRef<{ create: NonNullable<typeof onCreateDocLevel>; label?: string } | null>(null)
   const [body, setBody] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const dirtyCardsRef = useRef(new Set<string>())
+  const [cardDirtyCount, setCardDirtyCount] = useState(0)
+
+  const handleCardDirty = useCallback((id: string, isDirty: boolean) => {
+    const next = dirtyCardsRef.current
+    const had = next.has(id)
+    if (isDirty && !had) {
+      next.add(id)
+      setCardDirtyCount(next.size)
+    } else if (!isDirty && had) {
+      next.delete(id)
+      setCardDirtyCount(next.size)
+    }
+  }, [])
+
+  const sidebarDirty = (composeOpen && body.trim().length > 0) || cardDirtyCount > 0
+  useEffect(() => {
+    onDirtyChange?.(sidebarDirty)
+    return () => {
+      if (sidebarDirty) onDirtyChange?.(false)
+    }
+  }, [sidebarDirty, onDirtyChange])
 
   const highlight = highlightedIds ?? new Set<string>()
 
@@ -106,14 +144,20 @@ export function AnnotationSidebar({
       defaultCollapsed={collapsed}
       revealKey={revealId === ann.id ? revealKey : undefined}
       showCopyLinks={showCopyLinks}
+      enableReferenceResolution={enableReferenceResolution}
       onFocus={onSelectAnnotation}
       onHover={onHoverAnnotation}
       onConfirm={onConfirm}
       onUnconfirm={onUnconfirm}
+      onEdit={onEdit}
       onReply={onReply}
+      onEditReply={onEditReply}
       onOpenChat={onOpenChat}
       onDeleteReply={onDeleteReply}
       onDelete={onDelete}
+      renderAttachments={renderAttachments}
+      renderAttachmentPicker={renderAttachmentPicker}
+      onDirtyChange={onDirtyChange ? (isDirty) => handleCardDirty(ann.id, isDirty) : undefined}
       busy={busyId === ann.id}
     />
   </div>
@@ -200,15 +244,31 @@ export function AnnotationSidebar({
             <Textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && !submitting) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setComposeOpen(false)
+                  setBody('')
+                }
+              }}
               placeholder={t('ann.compose.placeholder')}
               className="min-h-20 text-[0.9rem]"
               rows={3}
+              disabled={submitting}
               autoFocus
             />
+            {renderAttachmentPicker?.({
+              mode: 'new',
+              disabled: submitting,
+              onInsert: (snippet) =>
+                setBody((prev) => appendAttachmentMarkdown(prev, snippet)),
+            })}
             <div className="mt-2 flex justify-end gap-1.5">
               <Button
                 size="sm"
                 variant="ghost"
+                disabled={submitting}
                 onClick={() => {
                   setComposeOpen(false)
                   setBody('')

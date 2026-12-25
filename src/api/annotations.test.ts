@@ -128,23 +128,47 @@ describe('annotation REST API', () => {
     expect(data).toMatchObject({ revision_id: 'r1', ...target })
   })
 
-  it('encodes confirmation and block filters', async () => {
+  it('encodes confirmation and block filters and consumes preloaded replies without N+1 detail GETs', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.endsWith('/actors')) return jsonResponse({ data: [] })
-      return jsonResponse({ data: [] })
+      return jsonResponse({
+        data: [
+          {
+            ...rawAnnotation,
+            id: 'ann-a',
+            replies: [
+              {
+                id: 'r-1',
+                annotation_id: 'ann-a',
+                actor_id: 'human-1',
+                content: 'Preloaded reply',
+                position: 1,
+                inserted_at: '2026-08-28T08:10:00Z',
+                updated_at: '2026-08-28T08:10:00Z',
+              },
+            ],
+          },
+          { ...rawAnnotation, id: 'ann-b', replies: [] },
+        ],
+      })
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    await listAnnotations(
+    const listed = await listAnnotations(
       'doc/1',
       { confirmed: false, block_id: 'none' },
     )
 
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(listed.data).toHaveLength(2)
+    expect(listed.data[0].replies).toHaveLength(1)
+    expect(listed.data[0].replies[0].content).toBe('Preloaded reply')
+    const annotationGets = fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => url.includes('/annotations'))
+    expect(annotationGets).toEqual([
       '/api/v1/documents/doc%2F1/annotations?confirmed=false&block_id=none',
-      expect.objectContaining({ method: 'GET' }),
-    )
+    ])
   })
 
   it('confirms without a request body for a direct user decision', async () => {
