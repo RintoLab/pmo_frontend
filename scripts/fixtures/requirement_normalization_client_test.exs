@@ -14,7 +14,7 @@ defmodule RintoPMOWeb.RequirementNormalizationClientTest do
     {:ok, conn: RintoPMOWeb.ConnCase.authenticate(build_conn()), current_actor: owner}
   end
 
-  test "the browser accepts but does not submit a real normalization preview", %{
+  test "the browser persists normalized requirement descriptions in one submission", %{
     conn: rest,
     current_actor: owner
   } do
@@ -30,7 +30,7 @@ defmodule RintoPMOWeb.RequirementNormalizationClientTest do
         markdown: "Synthetic block."
       })
 
-    [block] = doc.latest_revision.blocks
+    [%{role: :title}, block] = doc.latest_revision.blocks
 
     parent =
       rest

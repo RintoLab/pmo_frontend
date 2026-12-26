@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { readBusinessSearch } from './businessSearch'
 import {
-  createDraftBookItem, draftBookNormalization, draftBookRevisionPath,
+  createDraftBookItem, draftBookRevisionPath,
   readDraftBookCurrent, readDraftBookExact, saveDraftBookRevision,
 } from './draftBookBusiness'
 
@@ -82,13 +82,10 @@ it('handles redacted committed writes on draft book item save and creation', asy
   expect(await createDraftBookItem('book', { title: 'New', markdown: '' })).toEqual({ kind: 'committed' })
 })
 
-it('leaves normalization pending for explicit confirmation and distinguishes unchanged from committed', async () => {
-  const rejected = Response.json({ error: 'content_preview_required', details: { markdown: 'normalized' } }, { status: 422 })
-  const fetch = stub(rejected, data({ id: 'item', workset_id: 'book', version: 5, result: 'unchanged' }))
-  const preview = await saveDraftBookRevision(revision, { base_version: 5, markdown: 'input' }).catch(error => draftBookNormalization(error, 'markdown'))
-  expect(preview).toBe('normalized')
+it('distinguishes unchanged from committed', async () => {
+  const fetch = stub(data({ id: 'item', workset_id: 'book', version: 5, result: 'unchanged' }))
+  expect(await saveDraftBookRevision(revision, { base_version: 5, markdown: 'same' })).toBe('unchanged')
   expect(fetch).toHaveBeenCalledTimes(1)
-  expect(await saveDraftBookRevision(revision, { base_version: 5, markdown: preview })).toBe('unchanged')
 })
 
 it('accepts only the authorized A source and server-supplied counts', async () => {

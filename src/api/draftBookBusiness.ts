@@ -52,13 +52,6 @@ function decodeContentRef(fields: Record<string, unknown>): RevisionRef {
   return { documentId: fields.content_document_id, revisionId: fields.document_revision_id }
 }
 
-export function draftBookNormalization(error: unknown, field: 'markdown' | 'content'): string | undefined {
-  if (!(error instanceof ApiError) || error.status !== 422 || error.code !== 'content_preview_required') return
-  const details = error.details
-  if (!details || typeof details !== 'object' || !(field in details)) return
-  const preview = (details as Record<string, unknown>)[field]
-  return typeof preview === 'string' ? preview : undefined
-}
 function cancelled(signal: AbortSignal) { signal.throwIfAborted() }
 async function read(path: string, signal: AbortSignal) {
   const result = await apiRequest<{ data: unknown }>(path, { signal, cache: 'no-store' })

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ApiError } from '@/api/errors'
-import { canonicalKnowledge, previewKnowledge, readKnowledgeExact, readManagementRecord, submitKnowledge,
+import { previewKnowledge, readKnowledgeExact, readManagementRecord, submitKnowledge,
   type KnowledgeProposal, type MarkdownDraft } from '@/api/knowledgeRevisions'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -57,7 +57,6 @@ export function KnowledgeProposalPane({ target, onDirty, onLost }: { target: Kno
   const [dirty, setDirty] = useState(false)
   const [review, setReview] = useState<{ preview: Preview; input: KnowledgeProposal; editor: MarkdownDraft } | null>(null)
   const [unknown, setUnknown] = useState<KnowledgeProposal | null>(null)
-  const [normal, setNormal] = useState<MarkdownDraft | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [notice, setNotice] = useState<'submitted' | 'unchanged' | 'changed' | 'unknown' | null>(null)
   const premise = useAsync(signal => readPremise(target, signal), [target.source, target.id], { clearOnError: true,
@@ -68,8 +67,8 @@ export function KnowledgeProposalPane({ target, onDirty, onLost }: { target: Kno
     if (premise.status === 'success' && premise.data.sides) setInput(before => before ?? premise.data.sides?.current ?? empty)
   }, [premise.status, premise.data])
 
-  function edit(next: MarkdownDraft) { setInput(next); setReview(null); setNormal(null); setError(null); setNotice(null); setDirty(true) }
-  async function reload() { setReview(null); setNormal(null); setError(null); await premise.reload() }
+  function edit(next: MarkdownDraft) { setInput(next); setReview(null); setError(null); setNotice(null); setDirty(true) }
+  async function reload() { setReview(null); setError(null); await premise.reload() }
   async function recheckRead() {
     // Action authorization is decided by the server; don't confuse write-only loss with read loss.
     await premise.reload()
@@ -79,16 +78,14 @@ export function KnowledgeProposalPane({ target, onDirty, onLost }: { target: Kno
     const { meta, sides } = premise.data
     const lease = access.begin()
     const proposal = { ...input, request_id: crypto.randomUUID(), base_revision_id: meta.current, expected_pending_revision_id: meta.pending }
-    busy.current = true; setPending(true); setReview(null); setError(null); setNotice(null); setNormal(null)
+    busy.current = true; setPending(true); setReview(null); setError(null); setNotice(null)
     try {
       const preview = await previewKnowledge(target, proposal, sides, meta.contentSeq, lease.signal)
       if (lease.isCurrent()) setReview({ preview, input: { ...proposal, ...preview.canonical }, editor: input })
     } catch (e) {
       if (!lease.isCurrent()) return
       if (e instanceof ApiError) {
-        const normalized = canonicalKnowledge(e)
-        if (normalized) setNormal(normalized)
-        else if (e.status === 409) { setNotice('changed'); await reload() }
+        if (e.status === 409) { setNotice('changed'); await reload() }
         else { setError(e); if (readChainProblem(e) === 'access-lost') await recheckRead() }
       } else setNotice('changed')
     } finally { if (lease.isCurrent()) { busy.current = false; setPending(false) } }
@@ -97,7 +94,7 @@ export function KnowledgeProposalPane({ target, onDirty, onLost }: { target: Kno
   async function send(request: KnowledgeProposal, recheck: boolean) {
     if (busy.current || (!recheck && (!review || !input || !sameDraft(input, review.editor)))) return
     const lease = access.begin()
-    busy.current = true; setPending(true); setReview(null); setError(null); setNotice(null); setNormal(null)
+    busy.current = true; setPending(true); setReview(null); setError(null); setNotice(null)
     let dispatched = false
     try {
       if (recheck) await readManagementRecord(target, lease.signal)
@@ -118,9 +115,7 @@ export function KnowledgeProposalPane({ target, onDirty, onLost }: { target: Kno
       }
       if (e instanceof ApiError && !dispatched && readChainProblem(e) === 'access-lost') { onLost(false, e); return }
       setUnknown(null)
-      const normalized = canonicalKnowledge(e)
-      if (normalized) setNormal(normalized)
-      else if (e instanceof ApiError) {
+      if (e instanceof ApiError) {
         if (e.status === 409 && e.code !== 'request_id_conflict') { setNotice('changed'); await reload() }
         else { setError(e); if (readChainProblem(e) === 'access-lost') await recheckRead() }
       }
@@ -135,8 +130,6 @@ export function KnowledgeProposalPane({ target, onDirty, onLost }: { target: Kno
     {premise.status === 'loading' && <KnowledgeLoading />}
     {premise.status === 'error' && <KnowledgeError error={premise.error} retry={() => void reload()} />}
     {premise.status === 'success' && !sides && <Alert>{t('knowledge.c.prerequisite')}</Alert>}
-    {normal && <Alert><p>{t('knowledge.c.normalizeHint')}</p><pre className="whitespace-pre-wrap wrap-anywhere">{normal.title}{'\n'}{normal.markdown}</pre>
-      <Button onClick={() => edit(normal)}>{t('knowledge.c.useNormalized')}</Button></Alert>}
     {input && <form className="space-y-3" onSubmit={e => { e.preventDefault(); void stage() }}>
       <label className="block">{t('knowledge.c.title')}<Input value={input.title} disabled={pending || !!review || !!unknown} onChange={e => edit({ ...input, title: e.target.value })} /></label>
       <label className="block">{t('knowledge.c.markdown')}<Textarea rows={10} value={input.markdown} disabled={pending || !!review || !!unknown} onChange={e => edit({ ...input, markdown: e.target.value })} /></label>

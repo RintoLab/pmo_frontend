@@ -273,10 +273,6 @@ export async function decideKnowledge(target: KnowledgePin, action: 'confirm' | 
 }
 
 const markdownDraft = (raw: unknown): MarkdownDraft => { const d = record(raw); return { title: text(d.title), markdown: text(d.markdown) } }
-export function canonicalKnowledge(error: unknown) {
-  if (!(error instanceof ApiError) || error.status !== 422 || error.code !== 'content_preview_required') return null
-  try { return markdownDraft(record(error.details).canonical) } catch { return null }
-}
 type Segment = { op: 'equal' | 'remove' | 'add'; text: string }
 function diff(raw: unknown, before: string, after: string): Segment[] {
   const segments = list(raw).map((r): Segment => {

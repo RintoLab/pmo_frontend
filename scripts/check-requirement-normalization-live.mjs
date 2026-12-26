@@ -34,40 +34,26 @@ try {
     const name = target ? 'Add sub-requirement' : 'New requirement'
     await page.getByRole('button', { name, exact: true }).click()
     const form = page.getByRole('dialog', { name, exact: true })
-    const preview = page.getByRole('dialog', { name: 'Review normalized Markdown' })
     const title = target ? 'Live child normalized' : 'Live root normalized'
     await form.getByRole('textbox', { name: 'Title', exact: true }).fill(title)
     const description = form.getByRole('textbox', { name: /^Description/ })
     await description.fill(original)
     const create = form.getByRole('button', { name: 'Create', exact: true })
     const first = posts.length
-    const submit = async () => {
-      const result = page.waitForResponse(res => isCreate(res.request()))
-      await create.click()
-      return result
-    }
-    const denied = await submit()
-    assert.equal(denied.status(), 422)
-    assert.equal((await denied.json()).details.markdown, canonical)
-    await preview.getByText(canonical, { exact: true }).waitFor()
-    await preview.getByRole('button', { name: 'Cancel', exact: true }).click()
-    assert.equal(await description.inputValue(), original)
-    assert.equal(posts.length, first + 1)
-    assert.equal((await submit()).status(), 422)
-    await preview.getByRole('button', { name: 'Use this text without submitting', exact: true }).click()
-    assert.equal(await description.inputValue(), canonical)
-    assert.equal(posts.length, first + 2)
-    const saved = await submit()
+    const result = page.waitForResponse(res => isCreate(res.request()))
+    await create.click()
+    const saved = await result
     assert.equal(saved.status(), 201)
     const { data } = await saved.json()
     assert.ok(data.body_revision_id)
     assert.equal(data.parent_id, target)
     assert.equal(data.description, canonical)
-    assert.deepEqual(posts.slice(first).map(x => x.description), [original, original, canonical])
     await form.waitFor({ state: 'hidden' })
+    assert.deepEqual(posts.slice(first).map(x => x.description), [original])
   }
+  assert.equal(posts.length, 2)
   assert.deepEqual(errors, [])
-  console.log('PASS: Chromium + live Phoenix/pgvector, root and child normalize/cancel/confirm without POST, then 201 persisted')
+  console.log('PASS: Chromium + live Phoenix/pgvector, root and child persisted normalized descriptions on first POST (201)')
 } finally {
   await browser?.close()
   await server.close()
