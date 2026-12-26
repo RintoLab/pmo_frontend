@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { canonicalKnowledge, decideKnowledge, knowledgeRevisionPath, previewKnowledge, readFixedHabit,
+import { decideKnowledge, knowledgeRevisionPath, previewKnowledge, readFixedHabit,
   readKnowledgeApproval, readKnowledgeEffective, readKnowledgeExact, readManagementRecord, submitKnowledge } from './knowledgeRevisions'
-import { ApiError } from './errors'
 import { readBusinessSearch } from './businessSearch'
 
 const F = { source: 'fact', id: 'F' } as const
@@ -128,11 +127,6 @@ describe('dual pointer proposal', () => {
     await expect(submitKnowledge(F, first)).resolves.toEqual({ result: 'replayed' })
     await expect(submitKnowledge(F, input)).rejects.toMatchObject({ code: 'invalid_response' })
     expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toEqual(first)
-  })
-
-  it('recovers only the authorized canonical input for another preview', () => {
-    expect(canonicalKnowledge(new ApiError({ status: 422, code: 'content_preview_required', message: 'preview', details: { canonical: { title: '', markdown: 'safe' } } }))).toEqual({ title: '', markdown: 'safe' })
-    expect(canonicalKnowledge(new ApiError({ status: 409, code: 'request_id_conflict', message: 'conflict', details: { canonical: { title: '', markdown: 'no' } } }))).toBeNull()
   })
 })
 

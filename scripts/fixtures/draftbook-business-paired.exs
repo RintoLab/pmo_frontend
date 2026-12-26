@@ -66,11 +66,7 @@ issue = fn grants ->
   }, log: false, telemetry_event: nil)
   token
 end
-{:ok, legacy_book} = RintoPMO.Reviews.create_review(%{title: "Legacy authorization QA"})
-{:ok, legacy} = RintoPMO.LegacyDraftFixture.create(legacy_book.id, %{title: "Legacy initial fixture", markdown: "Legacy version one source"})
-{:ok, _} = RintoPMO.Reviews.update_document(legacy_book.id, legacy.id, %{title: "Legacy latest fixture", markdown: "Legacy version two source", base_version: 1})
-fixture = %{exact: issue.(keys.(~w(get_revision list_annotations))), directory: issue.(keys.(~w(list_revisions))),
-  legacy: %{book_id: legacy_book.id, document_id: legacy.id}}
+fixture = %{exact: issue.(keys.(~w(get_revision list_annotations))), directory: issue.(keys.(~w(list_revisions)))}
 
 # Rotate only on the writer's SQL COMMIT, after the durable change and before
 # the real Web authority code builds the receipt. Test-only synthetic markers

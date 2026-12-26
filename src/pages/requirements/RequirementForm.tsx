@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { ApiError } from '@/api/errors'
-import { normalizedRequirementDescription } from '@/api/requirementBody'
 import { writeProblem } from '@/lib/businessRevision'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Field, Select, TextArea, TextInput } from '@/components/ui/field'
 import { MarkdownContent } from '@/components/docs/MarkdownContent'
 import { TASK_PRIORITIES, type TaskPriority } from '@/types/tasks'
@@ -25,20 +23,17 @@ export function RequirementForm({ initial, creating = false, submitDisabled = fa
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ApiError | null>(null)
   const [unknown, setUnknown] = useState(false)
-  const [preview, setPreview] = useState<string>()
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (busy || unknown || submitDisabled || preview !== undefined || !form.title.trim()) return
+    if (busy || unknown || submitDisabled || !form.title.trim()) return
     setBusy(true)
     onBusyChange?.(true)
     setError(null)
     try {
       await onSubmit({ title: form.title.trim(), description: form.description, priority: form.priority ?? 3 })
     } catch (err) {
-      const normalized = normalizedRequirementDescription(err)
-      if (normalized !== undefined) setPreview(normalized)
-      else if (writeProblem(err) === 'unknown') setUnknown(true)
+      if (writeProblem(err) === 'unknown') setUnknown(true)
       else setError(err instanceof ApiError ? err : new ApiError({ status: 0, code: 'unknown', message: t('common.saveFailed') }))
     } finally {
       setBusy(false)
@@ -46,7 +41,7 @@ export function RequirementForm({ initial, creating = false, submitDisabled = fa
     }
   }
 
-  return <>
+  return (
     <form className="flex flex-col gap-4" onSubmit={submit}>
       {unknown ? <Alert>{t('draftBusiness.unknown')}</Alert> : error ? <Alert variant="error">{error.summary}</Alert> : null}
       <Field label={t('requirements.form.title')} error={error?.fieldErrors.title}>
@@ -85,12 +80,5 @@ export function RequirementForm({ initial, creating = false, submitDisabled = fa
         </Button>
       </div>
     </form>
-    {preview !== undefined && <ConfirmDialog open danger={false} title={t('draftBusiness.normalization')}
-      confirmLabel={t('draftBusiness.useNormalized')} onCancel={() => setPreview(undefined)} onConfirm={() => {
-        setForm(previous => ({ ...previous, description: preview }))
-        setPreview(undefined)
-      }}>
-      <span className="block max-h-60 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">{preview}</span>
-    </ConfirmDialog>}
-  </>
+  )
 }

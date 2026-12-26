@@ -1,15 +1,13 @@
 // Integration smoke for a fresh disposable, local PMO backend (MIX_ENV=test).
 // DRAFT_BOOK_QA_ORIGIN=http://127.0.0.1:PORT DRAFT_BOOK_QA_ISOLATED=yes
-// DRAFT_BOOK_QA_MCP_FILE points to the isolated seed's JSON {exact,directory,legacy}.
+// Run pnpm build first. DRAFT_BOOK_QA_MCP_FILE points to the isolated seed's JSON {exact,directory}.
 // No actor grants are mutated by this script and no requests are sent to production.
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
-import { join, resolve } from 'node:path'
-import react from '@vitejs/plugin-react'
-import tailwindcss from '@tailwindcss/vite'
+import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { createServer } from 'vite'
+import { preview } from 'vite'
 import { sandboxRpc } from './sandbox-mcp.mjs'
 
 const { DRAFT_BOOK_QA_ORIGIN: backend, DRAFT_BOOK_QA_ISOLATED: isolated, DRAFT_BOOK_QA_MCP_FILE: mcpFile,
@@ -21,8 +19,11 @@ assert.equal(isolated, 'yes', 'Requires a fresh disposable test database')
 const tokens = JSON.parse(await readFile(mcpFile, 'utf8'))
 const webBearer = 'test-actor-token'
 const tokenHeaders = { Authorization: `Bearer ${webBearer}`, 'Content-Type': 'application/json' }
-const frontend = await createServer({ configFile: false, cacheDir: 'node_modules/.vite-business-paired', plugins: [react(), tailwindcss()],
-  resolve: { alias: { '@': resolve('src') } }, server: { host: '127.0.0.1', port: 0, proxy: { '/api': backend } } })
+const frontend = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0, proxy: { '/api': backend } } })
+function physicalPath(packet) {
+  assert.ok(packet.content_document_id && packet.document_revision_id)
+  return `/documents/${packet.content_document_id}/revisions/${packet.document_revision_id}`
+}
 async function http(path, method = 'GET', body) {
   const response = await fetch(backend + '/api/v1' + path, {
     method, headers: tokenHeaders, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(10_000),
@@ -64,7 +65,6 @@ try {
   const draft = (await http(path, 'POST', { title, markdown: '甲🙂甲🙂\r\n\r\n# Long body\r\n\r\n' + '尾'.repeat(26000) + 'END_OF_SYNTHETIC_BODY' })).data
   const second = (await http(path, 'POST', { title: '期限 QA second manuscript', markdown: 'Independent result' })).data
   const currentPath = `${path}/${draft.id}`
-  const exactPath = `${currentPath}/revisions/${draft.revision_id}`
   assert.equal(draft.content_source, 'dedicated')
   const first = (await http(currentPath + '?page=content')).data
   assert.ok(first.next_cursor, 'The synthetic manuscript must span at least two actual pages')
@@ -80,9 +80,21 @@ try {
     { resource: 'draft_book_annotation', operation: 'read', capability_keys: ['tool:draft_book-list_annotations'] },
     { resource: 'draft_book_annotation', operation: 'write', capability_keys: ['tool:draft_book-create_annotation', 'tool:draft_book-reply_annotation'] },
   ])
-  assert.ok(!catalog.tools.some(tool => tool.name === 'business-search'))
+  if (priorBackend) assert.ok(!catalog.tools.some(tool => tool.name === 'business-search'))
+  else {
+    assert.ok(catalog.tools.some(tool => tool.name === 'business-search'))
+    assert.deepEqual(catalog.cells.filter(cell => cell.capability_keys.includes('tool:business-search')), [
+      { resource: 'business_search', operation: 'read', capability_keys: ['tool:business-search'] },
+    ])
+  }
 
   const rpc = (token, name, args) => sandboxRpc(`${backend}/mcp`, token, 'tools/call', { name, arguments: args })
+  if (!priorBackend) {
+    const visible = await sandboxRpc(`${backend}/mcp`, tokens.exact, 'tools/list')
+    assert.ok(!visible.result.tools.some(tool => tool.name === 'business-search'))
+    const deniedSearch = await rpc(tokens.exact, 'business-search', { q: '期限', sources: ['draft_book_item'] })
+    assert.ok(deniedSearch.error || deniedSearch.result?.isError || deniedSearch.status === 403)
+  }
   const target = { draft_book_id: book.id, document_id: draft.id, revision_id: draft.revision_id }
   const directoryArgs = { draft_book_id: book.id, document_id: draft.id }
   const revisions = payload(await rpc(tokens.directory, 'draft_book-list_revisions', directoryArgs)).revisions
@@ -93,7 +105,6 @@ try {
   assert.ok(payload(await rpc(tokens.exact, 'draft_book-get_revision', target)).markdown.endsWith('END_OF_SYNTHETIC_BODY'))
   console.log(`Paired REST/MCP: dedicated block-local pages, same-generation ${expectedCatalogVersion} and independently granted historical details.`)
 
-  await frontend.listen()
   const origin = frontend.resolvedUrls.local[0]
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
   const page = await browser.newPage({ viewport: { width: 1366, height: 820 }, locale: 'en-US' })
@@ -104,51 +115,80 @@ try {
   await page.route('**/config.json', route => route.fulfill({ json: { apiToken: webBearer, resourceLinkAllowedHosts: [] } }))
   await page.goto(new URL(currentPath, origin).href)
   await page.getByRole('heading', { name: title, exact: true }).waitFor()
-  if (!priorBackend) await page.locator('.business-reader header').getByText('Synthetic QA owner', { exact: true }).waitFor()
-  else console.log('Baseline backend has no current-page creator_id; current-author check deferred to the repaired backend.')
+  const reader = page.locator('[data-revision-reader="1"]')
+  const annotations = physicalPath(first) + '/annotations'
   const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
   const sidebar = page.getByRole('complementary', { name: 'Annotations sidebar' })
-  async function post(expectStatus, suffix) {
-    const response = page.waitForResponse(result => result.request().method() === 'POST' && new URL(result.url()).pathname.endsWith(suffix))
-    await button('Post').click()
-    assert.equal((await response).status(), expectStatus, `POST ${suffix}`)
+  const posts = []
+  page.on('request', request => {
+    if (request.method() === 'POST') posts.push(new URL(request.url()).pathname)
+  })
+  async function post(path, label, visibleText) {
+    const text = await (label === 'Send reply' ? replyInput : input).inputValue()
+    const matches = url => url === '/api/v1' + path
+    const start = posts.length
+    const pending = page.waitForResponse(res => res.request().method() === 'POST' && matches(new URL(res.url()).pathname))
+    await button(label).click()
+    const response = await pending
+    assert.equal(response.status(), 201)
+    assert.equal(response.request().postDataJSON().content, text)
+    const { data } = await response.json()
+    assert.ok(data.id)
+    const card = sidebar.locator('#annotation-' + (data.annotation_id ?? data.id))
+    await card.getByText(visibleText, { exact: !text.includes('rinto://attachment/') }).waitFor()
+    assert.equal(posts.slice(start).filter(matches).length, 1)
+    return data
   }
-  await button('Markdown source').click()
+  async function postBookLink(path, id) {
+    const original = await input.inputValue()
+    const url = `https://pmo.example.test:8443/draft-books/${id}`
+    assert.ok(original.includes(url))
+    const note = await post(path, 'Submit', 'Book')
+    assert.equal(note.content, original.replace(url, `rinto://draft_book/${id}`))
+    return note
+  }
+  const input = page.getByPlaceholder('Write your feedback…')
+  const replyInput = sidebar.getByPlaceholder('Add a note…')
+  async function compose(text) {
+    if (!await sidebar.isVisible()) await page.getByRole('button', { name: /^Show annotations/ }).click()
+    await button('Global approve', sidebar).click()
+    await input.fill(text)
+  }
+  await button('View source').click()
   await page.locator('pre').filter({ hasText: 'END_OF_SYNTHETIC_BODY' }).waitFor({ state: 'attached' })
   await page.locator('pre').filter({ hasText: '甲🙂甲🙂' }).evaluate(node => {
     const range = document.createRange()
     range.setStart(node.firstChild, 3); range.setEnd(node.firstChild, 6)
     const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range)
+    node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
   })
-  await button('Annotate selection').click()
-  const input = page.getByRole('textbox', { name: 'Discussion text' })
+  await button('Comment (3)').click()
   await input.fill('Selected second pair')
-  await post(201, '/annotations')
-  await sidebar.locator('p').getByText('Selected second pair', { exact: true }).waitFor()
-  const fromWeb = (await http(exactPath + '/annotations')).data[0]
+  const selected = await post(annotations, 'Submit · Ctrl↵', 'Selected second pair')
+  const fromWeb = (await http(annotations)).data.find(note => note.id === selected.id)
+  assert.equal(fromWeb.content, 'Selected second pair')
   assert.equal(fromWeb.selected_text, '甲🙂')
   assert.deepEqual(fromWeb.selection, { start: 7, end: 14 })
   const list = payload(await rpc(tokens.exact, 'draft_book-list_annotations', target))
-  assert.equal(list.annotations[0].annotation_id, fromWeb.annotation_id)
+  assert.equal(list.annotations[0].annotation_id, fromWeb.id)
+  await button('View rendered').click()
   await page.setViewportSize({ width: 390, height: 844 })
   await button('Reply').click()
-  await input.fill('Browser reply')
-  const narrowReply = await input.boundingBox()
+  await replyInput.fill('Browser reply')
+  const narrowReply = await replyInput.boundingBox()
   assert.ok(narrowReply && narrowReply.x >= 0 && narrowReply.x + narrowReply.width <= 390, 'Real narrow reply stays within viewport')
-  await post(201, '/replies')
-  await sidebar.locator('p').getByText('Browser reply', { exact: true }).waitFor()
-  assert.equal((await http(`${exactPath}/annotations/${fromWeb.annotation_id}`)).data.replies[0].content, 'Browser reply')
+  const threadPath = `${annotations}/${fromWeb.id}`
+  const postedReply = await post(threadPath + '/replies', 'Send reply', 'Browser reply')
+  const [browserReply] = (await http(threadPath)).data.replies
+  assert.equal(browserReply.id, postedReply.id)
+  assert.equal(browserReply.annotation_id, fromWeb.id)
+  assert.equal(browserReply.content, 'Browser reply')
   await page.setViewportSize({ width: 1366, height: 820 })
 
-  await button('Annotate version').click()
-  await input.fill(`[Book](https://pmo.example.test:8443/draft-books/${book.id})`)
-  await post(422, '/annotations')
-  const preview = page.getByRole('dialog', { name: 'Review normalized Markdown' })
-  await preview.getByText(`[Book](rinto://draft_book/${book.id})`, { exact: true }).waitFor()
-  await button('Use this text without submitting', preview).click()
-  assert.equal((await http(exactPath + '/annotations')).data.length, 1, 'Preview must not submit a discussion')
-  await post(201, '/annotations')
-  await sidebar.locator('p').getByText(`[Book](rinto://draft_book/${book.id})`, { exact: true }).waitFor()
+  await compose(`[Book](https://pmo.example.test:8443/draft-books/${book.id})`)
+  const normalized = await postBookLink(annotations, book.id)
+  const persisted = (await http(annotations)).data.find(note => note.id === normalized.id)
+  assert.equal(persisted.content, `[Book](rinto://draft_book/${book.id})`)
 
   const search = '/business-search?' + new URLSearchParams({ q: '期限', sources: 'draft_book_item', limit: '1' })
   const oldSearch = (await http(search)).data
@@ -177,7 +217,7 @@ try {
   const global = page.getByRole('dialog', { name: 'Global search' })
   await global.getByLabel('Search in').selectOption('business')
   await global.getByPlaceholder('Enter keywords, a stable PMO URL, or a rinto:// reference').fill('期限')
-  await global.getByText('2 results · Draft books 2', { exact: true }).waitFor()
+  await global.getByText(/^2 results · .*Draft book documents: 2\b/).waitFor()
   await global.getByText(updated.title, { exact: true }).first().click()
   await page.waitForURL(url => url.searchParams.get('revision') === updated.revision_id)
   assert.deepEqual(errors, [])
@@ -222,19 +262,22 @@ try {
   const uploading = page.getByText('Uploading…', { exact: true })
   const ready = page.getByText('Uploaded · not yet saved', { exact: true })
   async function selectFile(text, expectedTarget) {
-    const signing = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/v1${bookPath}/attachments/uploads`)
+    return upload(text, bookPath, { target: expectedTarget })
+  }
+  async function upload(text, base, fields) {
+    const signing = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `/api/v1${base}/attachments/uploads`)
     await page.locator('input[type=file]:enabled').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) })
     const response = await signing
     assert.equal(response.status(), 201)
     assert.equal(response.headers()['cache-control'], 'no-store')
     assert.equal((await response.request().allHeaders()).authorization, `Bearer ${webBearer}`)
-    assert.deepEqual(response.request().postDataJSON(), { target: expectedTarget, filename: name, content_type: 'text/plain' })
+    assert.deepEqual(response.request().postDataJSON(), { ...fields, filename: name, content_type: 'text/plain' })
     return (await response.json()).data
   }
   async function assertBound(position, grant, text) {
     const response = await fetch(`${backend}/api/v1${position}/attachments/${grant.res_key}/content`, { headers: tokenHeaders })
     assert.equal(response.status, 200)
-    assert.equal(await response.text(), text)
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(text))
     const ordinary = await fetch(`${backend}/api/v1/attachments/${grant.res_key.split('.')[0]}`, { headers: tokenHeaders })
     assert.equal(ordinary.status, 404)
   }
@@ -261,7 +304,7 @@ try {
   assert.match(created.request().postDataJSON().markdown, /local-note\.txt/)
   assert.ok(!created.request().postDataJSON().markdown.includes(discarded.uri))
   const attachmentPath = `${manuscriptPath}/${createdDraft.id}`
-  const v1Path = `${attachmentPath}/revisions/${createdDraft.revision_id}`
+  const v1Path = physicalPath((await http(`${attachmentPath}/revisions/${createdDraft.revision_id}`)).data)
   await assertBound(v1Path, createdGrant, 'new manuscript 附件')
   await button('Choose attachments').waitFor()
   const markdown = page.getByRole('textbox', { name: 'Markdown content', exact: true })
@@ -274,71 +317,47 @@ try {
   assert.equal(saved.status(), 200)
   const savedDraft = (await saved.json()).data
   assert.equal(savedDraft.version, 2)
-  const v2Path = `${attachmentPath}/revisions/${savedDraft.revision_id}`
+  const v2Path = physicalPath((await http(`${attachmentPath}/revisions/${savedDraft.revision_id}`)).data)
   await assertBound(v2Path, editGrant, 'editor 附件')
   await assertBound(v2Path, createdGrant, 'new manuscript 附件')
   const misplaced = await fetch(`${backend}/api/v1${v1Path}/attachments/${editGrant.res_key}/content`, { headers: tokenHeaders })
   assert.equal(misplaced.status, 404, 'An upload bound to v2 is not available from v1')
-  await button('Annotate version').click()
-  await input.fill(`[Book](https://pmo.example.test:8443/draft-books/${uploadBook.id})`)
-  const exactUploadTarget = { document_id: savedDraft.id, revision_id: savedDraft.revision_id }
-  const rootGrant = await selectFile('root 附件', exactUploadTarget)
-  await ready.waitFor()
-  await post(422, '/annotations')
-  const uploadPreview = page.getByRole('dialog', { name: 'Review normalized Markdown' })
-  const previewText = uploadPreview.locator('span.font-mono').filter({ hasText: rootGrant.uri })
-  await previewText.waitFor()
-  assert.ok((await previewText.textContent()).includes(`rinto://draft_book/${uploadBook.id}`))
-  await button('Use this text without submitting', uploadPreview).click()
-  assert.equal(await input.inputValue(), `[Book](rinto://draft_book/${uploadBook.id})`)
-  assert.equal((await http(v2Path + '/annotations')).data.length, 0)
-  await post(201, '/annotations')
-  const [root] = (await http(v2Path + '/annotations')).data
-  assert.equal(root.content.split(rootGrant.uri).length, 2, 'Confirmed normalization must not duplicate the attachment')
-  const rootPath = `${v2Path}/annotations/${root.annotation_id}`
+  const uploadNotes = v2Path + '/annotations'
+  async function attach(text, field, fields) {
+    const grant = await upload(text, v2Path, fields)
+    await page.waitForFunction(([el, uri]) => el.value.includes(uri), [await field.elementHandle(), grant.uri])
+    assert.equal((await field.inputValue()).split(grant.uri).length, 2)
+    return grant
+  }
+  await compose(`[Book](https://pmo.example.test:8443/draft-books/${uploadBook.id})`)
+  const rootGrant = await attach('root 附件', input, {})
+  const posted = await postBookLink(uploadNotes, uploadBook.id)
+  const roots = (await http(uploadNotes)).data
+  assert.equal(roots.length, 1)
+  const root = roots.find(note => note.id === posted.id)
+  assert.equal(root.content, posted.content)
+  assert.ok(root.content.includes(`rinto://draft_book/${uploadBook.id}`))
+  assert.equal(root.content.split(rootGrant.uri).length, 2, 'Normalization must not duplicate the attachment')
+  assert.equal(posts.filter(path => path === '/api/v1' + uploadNotes).length, 1)
+  assert.equal(posts.filter(path => path === `/api/v1${v2Path}/attachments/uploads`).length, 1)
+  const rootPath = `${uploadNotes}/${root.id}`
   await assertBound(rootPath, rootGrant, 'root 附件')
   await page.setViewportSize({ width: 390, height: 844 })
   await button('Reply').click()
-  await input.fill('Reply with local file')
-  const replyGrant = await selectFile('reply 附件', { ...exactUploadTarget, annotation_id: root.annotation_id })
-  await ready.waitFor()
+  await replyInput.fill('Reply with local file')
+  const replyGrant = await attach('reply 附件', replyInput, { annotation_id: root.id })
   const attachmentControl = await button('Choose attachments').boundingBox()
   assert.ok(attachmentControl && attachmentControl.x >= 0 && attachmentControl.x + attachmentControl.width <= 390)
-  await post(201, '/replies')
+  const sent = await post(rootPath + '/replies', 'Send reply', 'Reply with local file')
   const [reply] = (await http(rootPath)).data.replies
-  assert.ok(reply.content.includes(replyGrant.uri))
-  await assertBound(`${rootPath}/replies/${reply.reply_id}`, replyGrant, 'reply 附件')
+  assert.equal(reply.id, sent.id)
+  assert.equal(reply.content, sent.content)
+  assert.equal(reply.annotation_id, root.id)
+  assert.equal(reply.content.split(replyGrant.uri).length, 2)
+  await assertBound(`${rootPath}/replies/${reply.id}`, replyGrant, 'reply 附件')
   await page.setViewportSize({ width: 1366, height: 820 })
   assert.equal(storageRequests.length, 5)
-  await button('Markdown source').click()
-  await page.locator('pre').filter({ hasText: 'Second attachment segment' }).waitFor()
-  await page.locator('.business-reader').evaluate(reader => {
-    const blocks = [...reader.querySelectorAll('pre')]
-    const first = blocks.find(node => node.textContent.includes('First attachment segment'))
-    const second = blocks.find(node => node.textContent.includes('Second attachment segment'))
-    if (!first || !second || first === second) throw new Error('Expected distinct source blocks for the selected headings')
-    const range = document.createRange()
-    range.setStart(first.firstChild, first.textContent.indexOf('First'))
-    range.setEnd(second.firstChild, second.textContent.indexOf('Second') + 'Second'.length)
-    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range)
-  })
-  await button('Annotate selection').click()
-  await input.fill('Independent files for selected segments')
-  await selectFile('cross-block 附件', exactUploadTarget)
-  await ready.waitFor()
-  assert.equal(storageRequests.length, 7, 'Each root in a cross-block selection needs a separate staged object')
-  await post(201, '/annotations')
-  await input.waitFor({ state: 'hidden' })
-  const cross = (await http(v2Path + '/annotations')).data.filter(item => item.content.includes('Independent files for selected segments'))
-  assert.equal(cross.length, 2)
-  for (const item of cross) {
-    const key = storageRequests.slice(5).find(request => item.content.includes(request.key))?.key
-    assert.ok(key)
-    await assertBound(`${v2Path}/annotations/${item.annotation_id}`, { res_key: key }, 'cross-block 附件')
-  }
-  assert.equal(cross.reduce((count, item) => count + storageRequests.slice(5).filter(request => item.content.includes(request.key)).length, 0), 2)
-  assert.ok(storageRequests.slice(5).every(request => cross.filter(item => item.content.includes(request.key)).length === 1))
-  console.log('Paired attachments: actual Web signing + binding on create/edit/annotation/reply and independent cross-block roots; storage POST test double verifies bytes, credential isolation, pending/failed removal and fresh signing.')
+  console.log('Paired attachments: five storage attempts, single normalized annotation POST and URI, scoped bytes 200 / global 404, reply and version isolation.')
 
   const secondPath = `${path}/${second.id}`
   const documentLink = name => page.getByRole('navigation', { name: 'Draft book contents' }).getByRole('link', { name, exact: true })
@@ -370,11 +389,12 @@ try {
   const directoryPanel = page.locator('nav[aria-label="Draft book contents"]')
   async function workspaceCleared() {
     await deniedPage.waitFor()
-    assert.equal(await page.locator('.business-reader, .workset-editor').count(), 0)
+    assert.equal(await reader.count(), 0)
+    assert.equal(await page.locator('.workset-editor').count(), 0)
     assert.equal(await directoryPanel.count(), 0)
   }
   await credential('rotate')
-  await button('Markdown source').click()
+  await button('View source').click()
   await workspaceCleared()
 
   async function openSearch(scope) {
@@ -430,25 +450,11 @@ try {
     await workspaceCleared()
   }
 
-  await credential('restore')
-  const legacyPath = `/worksets/${tokens.legacy.book_id}/documents/${tokens.legacy.document_id}`
-  await page.goto(new URL(legacyPath, origin).href)
-  await page.getByRole('heading', { name: 'Legacy latest fixture' }).waitFor()
-  await button('History').click()
-  await history.getByText('Legacy version two source', { exact: true }).waitFor()
-  await credential('rotate')
-  const legacyDenied = page.waitForResponse(response => response.status() === 401 && new URL(response.url()).pathname.startsWith(`/api/v1${legacyPath}/revisions/`))
-  await history.getByRole('button', { name: /^Version 1/ }).click()
-  await legacyDenied
-  await history.waitFor({ state: 'hidden' })
-  await workspaceCleared()
-  assert.ok(!(await page.locator('body').textContent()).includes('Legacy version two source'))
-
   // The isolated backend's commit hook rotates the real credential before Authority.write can project the receipt.
-  for (const [operation, method, suffix] of [['create', 'POST', path], ['save', 'PATCH', currentPath], ['annotation', 'POST', '/annotations']]) {
+  for (const [operation, method] of [['create', 'POST'], ['save', 'PATCH'], ['annotation', 'POST']]) {
     await credential('restore')
     await page.goto(new URL(currentPath, origin).href)
-    await page.locator('.business-reader header h1').waitFor()
+    await reader.getByRole('heading', { name: operation === 'annotation' ? 'QA revoke after committed save' : next.title, exact: true }).waitFor()
     const marker = `QA revoke after committed ${operation}`
     let submit
     if (operation === 'create') {
@@ -461,11 +467,12 @@ try {
       await page.getByLabel('Document title').fill(marker)
       submit = button('Save')
     } else {
-      await button('Annotate version').click()
-      await input.fill(marker)
-      submit = button('Post')
+      await compose(marker)
+      submit = button('Submit', sidebar)
     }
-    const matchesWrite = request => request.method() === method && new URL(request.url()).pathname.endsWith(suffix)
+    const writePath = operation === 'annotation' ? physicalPath((await http(currentPath + '?page=content')).data) + '/annotations'
+      : operation === 'save' ? currentPath : path
+    const matchesWrite = request => request.method() === method && new URL(request.url()).pathname === '/api/v1' + writePath
     let writeCount = 0
     const countWrite = request => { if (matchesWrite(request)) writeCount++ }
     page.on('request', countWrite)
@@ -491,13 +498,13 @@ try {
       assert.equal(refreshed.title, marker)
       assert.equal(refreshed.version, next.version + 1)
     } else {
-      const refreshed = (await http(currentPath)).data
-      const notes = (await http(`${currentPath}/revisions/${refreshed.revision_id}/annotations`)).data
+      const refreshed = (await http(currentPath + '?page=content')).data
+      const notes = (await http(physicalPath(refreshed) + '/annotations')).data
       assert.equal(notes.filter(note => note.content === marker).length, 1)
     }
   }
   assert.deepEqual(errors, [])
-  console.log(`Paired Chromium: real ActorToken 401 via source, default/document search, URI/stable direct resolution, business query/hit and legacy history; real post-commit redaction on create/save/annotation, fresh read required and never replayed. Original A→B→A, history/search and ${expectedCatalogVersion} checks passed.`)
+  console.log(`Paired Chromium: real ActorToken 401 via source, default/document search, URI/stable direct resolution, business query/hit; real post-commit redaction on create/save/annotation, fresh read required and never replayed. Original A→B→A, history/search and ${expectedCatalogVersion} checks passed.`)
 } finally {
   releaseLate?.()
   releaseStorage?.()

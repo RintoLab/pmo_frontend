@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  listRequirementBodyRevisions, normalizedRequirementDescription,
+  listRequirementBodyRevisions,
   readCurrentRequirementBody, readExactRequirementBody,
   requirementPath, requirementRevisionDraftMatch, requirementRevisionPath, uploadRequirementAttachment, writeRequirementBody,
   type BodySummary, type CurrentRequirementBody, type ExactRequirementBody,
@@ -67,7 +67,6 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
   const [busy, setBusy] = useState(false)
   const [denyWrite, setDenyWrite] = useState(false)
   const [message, setMessage] = useState('')
-  const [normalized, setNormalized] = useState<{ display: string; description: string }>()
   const [readerDirty, setReaderDirty] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [matchedFields, setMatchedFields] = useState<readonly EditField[]>([])
@@ -98,7 +97,7 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
     active.current?.abort()
     stop.current(); clearUploads()
     chat?.clearDraftLink(requirementRevisionDraftMatch(id))
-    setDraft(null); setHistory(false); setNormalized(undefined); setReceipt(undefined); setMatchedFields([]); setMessage(''); setAccess(result)
+    setDraft(null); setHistory(false); setReceipt(undefined); setMatchedFields([]); setMessage(''); setAccess(result)
     onAccessLost?.(result, error)
     if (error?.status === 401) credential?.report(error)
   }
@@ -109,7 +108,7 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
     return () => activity.abort()
   }, [])
   useLayoutEffect(() => credential?.subscribe(() => {
-    active.current?.abort(); stop.current(); clearUploads(); setAccess('lost'); setDraft(null); setHistory(false); setNormalized(undefined); setMatchedFields([]); setReceipt(undefined)
+    active.current?.abort(); stop.current(); clearUploads(); setAccess('lost'); setDraft(null); setHistory(false); setMatchedFields([]); setReceipt(undefined)
     chat?.clearDraftLink(requirementRevisionDraftMatch(id))
   }), [id, chat, credential, clearUploads])
   useLayoutEffect(() => {
@@ -157,7 +156,7 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
     })
   }
   function cancel() {
-    clearUploads(); setDraft(null); setMatchedFields([]); setNormalized(undefined); setDiscard(false); setMessage(''); onCloseEditor?.()
+    clearUploads(); setDraft(null); setMatchedFields([]); setDiscard(false); setMessage(''); onCloseEditor?.()
   }
   function readNewBase(previous: BodyDraft) {
     void run(async signal => {
@@ -184,13 +183,6 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
         cancel()
       } catch (error) {
         if (signal.aborted) return
-        const preview = normalizedRequirementDescription(error)
-        if (preview !== undefined) {
-          const description = files.fromPreview(preview)
-          if (description === undefined) setMessage(t('common.saveFailed'))
-          else setNormalized({ display: preview, description })
-          return
-        }
         if (error instanceof ApiError && error.status === 401) { forget('lost', error); return }
         const problem = writeProblem(error)
         if (problem === 'conflict') {
@@ -277,10 +269,6 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
         </div>
       </form>
       {discard && <ConfirmDialog open title={t('requirementBody.discard')} onCancel={() => setDiscard(false)} onConfirm={cancel}>{t('draftBusiness.discardBeforeSwitch')}</ConfirmDialog>}
-      {normalized !== undefined && <ConfirmDialog open danger={false} title={t('draftBusiness.normalization')} confirmLabel={t('draftBusiness.useNormalized')}
-        onCancel={() => setNormalized(undefined)} onConfirm={() => { setDraft({ ...draft, input: { ...draft.input, description: normalized.description } }); setNormalized(undefined) }}>
-        <pre className="max-h-60 overflow-auto whitespace-pre-wrap">{normalized.display}</pre>
-      </ConfirmDialog>}
     </section>
   }
   if (history) return <BodyHistory id={id} archived={archived} dirty={readerDirty} onExit={returnFromHistory}

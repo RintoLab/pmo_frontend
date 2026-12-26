@@ -71,13 +71,6 @@ export function useBusinessUploads(onDenied: (error: ApiError, signal: AbortSign
         // A trailing unterminated Markdown fence must not swallow the attachment link.
         return !links ? text : text ? `${links}\n\n${text}` : links
       },
-      fromPreview(text: string, location = '') {
-        const links = linksAt(location)
-        if (!links) return text
-        if (text === links) return ''
-        const prefix = `${links}\n\n`
-        return text.startsWith(prefix) ? text.slice(prefix.length) : undefined
-      },
     }
   }
   return { entries, blocked: entries.some(entry => entry.status !== 'ready'), add, remove, clear, submission }

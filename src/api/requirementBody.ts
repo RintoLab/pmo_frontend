@@ -167,12 +167,6 @@ export async function writeRequirementBody(idValue: string, patch: BodyPatch | {
   return { result: data.result, bodyRevisionId } satisfies RequirementWriteReceipt
 }
 
-export function normalizedRequirementDescription(error: unknown) {
-  if (!(error instanceof ApiError) || error.status !== 422 || error.code !== 'content_preview_required' ||
-      !error.details || typeof error.details !== 'object' || !('markdown' in error.details)) return undefined
-  return typeof error.details.markdown === 'string' ? error.details.markdown : undefined
-}
-
 export function uploadRequirementAttachment(
   requirementId: string,
   target: { base_body_revision_id: string },
