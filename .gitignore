@@ -29,6 +29,9 @@ pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .api-probe/
+/playwright-report/
+/test-results/
+/blob-report/
 
 # Local documentation is maintained outside Git history.
 /docs/

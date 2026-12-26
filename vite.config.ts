@@ -72,6 +72,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<ViteUs
       exclude: [
         '**/node_modules/**',
         '**/dist/**',
+        '**/e2e/**',
         '**/.worktrees/**',
         '**/.pnpm-store/**',
       ],
