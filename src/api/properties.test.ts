@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { boundLabels, isLabels, labelCatalogue, setBound } from './labels'
+import { boundLabels, isLabels, labelCatalogue, readDocumentLabels, setBound } from './labels'
 import { getProperty, isProperty, listProperties, saveProperty } from './properties'
 import { selectedLabels } from '@/lib/labelFilterPresentation'
 
@@ -25,6 +25,23 @@ it('decodes the bare catalogue, data-wrapped bindings and 204 unbind independent
   expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
     ['/api/v1/labels', 'GET'], [path, 'GET'], [path + '/' + web.id, 'PUT'], [path + '/' + web.id, 'DELETE'],
   ])
+})
+
+it('requires a validated writable flag on the document read without conflating unavailable and empty', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ data: [label], writable: false }))
+    .mockResolvedValueOnce(Response.json({ data: [], writable: true }))
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ data: [label, label], writable: true }))
+    .mockResolvedValueOnce(Response.json({ error: 'not_found' }, { status: 404 }))
+  vi.stubGlobal('fetch', fetch)
+  await expect(readDocumentLabels(id, signal)).resolves.toEqual({ labels: [label], writable: false })
+  await expect(readDocumentLabels(id, signal)).resolves.toEqual({ labels: [], writable: true })
+  await expect(readDocumentLabels(id, signal)).rejects.toMatchObject({ code: 'invalid_response' })
+  await expect(readDocumentLabels(id, signal)).rejects.toMatchObject({ code: 'invalid_response' })
+  await expect(readDocumentLabels(id, signal)).rejects.toMatchObject({ status: 404 })
+  await expect(readDocumentLabels('book-id', signal)).rejects.toMatchObject({ code: 'invalid_response' })
+  expect(fetch).toHaveBeenCalledTimes(5)
+  expect(fetch).toHaveBeenCalledWith('/api/v1/documents/' + id + '/labels', expect.objectContaining({ cache: 'no-store', signal }))
 })
 
 it.each([200, 202, 205])('does not confirm a DELETE with status %i', async status => {

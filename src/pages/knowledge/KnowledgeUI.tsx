@@ -148,7 +148,7 @@ export function Disclosure({
 export function RecordLabels({ labels }: { labels: LibraryLabel[] }) {
   const t = useT()
   return (
-    <RecordSection title={t('knowledge.labels')}>
+    <RecordSection title={t('labels.resource')}>
       {labels.length ? (
         <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
           {labels.map(label => (

@@ -96,7 +96,10 @@ export async function readKnowledgeList(source: KnowledgeObject['source'], param
 export async function readKnowledgeEffective(target: KnowledgeObject, signal: AbortSignal) {
   const wire = await read(`/knowledge-library?${new URLSearchParams({ tab: target.source, id: target.id })}`, signal)
   if (wire.tab !== target.source || wire.projection === 'management') return invalid()
-  const detail = effective(wire.detail, target.source)
+  const raw = record(wire.detail)
+  const contentDocumentId = raw.content_document_id
+  if (contentDocumentId !== undefined && !isId(contentDocumentId)) return invalid()
+  const detail = { ...effective(raw, target.source), contentDocumentId }
   if (detail.revision.id !== target.id) return invalid()
   // Raw event payloads are not consumed. Only use the fields already understood by RecordChanges.
   const changes: KnowledgeChange[] = list(wire.changes).map(raw => {

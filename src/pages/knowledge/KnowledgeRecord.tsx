@@ -5,6 +5,7 @@ import { ApiError } from '@/api/errors'
 import { decideKnowledge, knowledgeRevisionPath, readKnowledgeApproval, readKnowledgeDirectory,
   readKnowledgeEffective, readKnowledgeExact, readManagementRecord } from '@/api/knowledgeRevisions'
 import { BusinessComparison } from '@/components/docs/BusinessComparison'
+import { DocumentLabels } from '@/components/labels/ResourceLabels'
 import { ConnectedRevisionReader } from '@/components/docs/ConnectedRevisionReader'
 import { WorkbenchAuxSection } from '@/components/docs/WorkbenchAuxSection'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
@@ -152,7 +153,12 @@ async function readPage(target: KnowledgeObject, pin: string | null, signal: Abo
   for (let attempt = 0; attempt < 2; attempt++) {
     const effective = await readKnowledgeEffective(target, signal)
     const exact = await readKnowledgeExact(effective.detail.revision, signal, { includeCases: true })
-    if (sameRevision(exact.revision, effective.detail.revision) && exact.classification === 'current_confirmed' && !exact.archived) return { exact, effective }
+    if (sameRevision(exact.revision, effective.detail.revision) && exact.classification === 'current_confirmed' && !exact.archived) {
+      if (effective.detail.contentDocumentId && effective.detail.contentDocumentId !== exact.contentRef.documentId) {
+        throw new ApiError({ status: 200, code: 'invalid_response', message: 'Mismatched knowledge document' })
+      }
+      return { exact, effective }
+    }
   }
   throw new ApiError({ status: 409, code: 'knowledge_read_changed', message: 'The effective version changed' })
 }
@@ -267,6 +273,13 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
   </p>
   const effective = query.status === 'success' ? query.data.effective : null
   const title = exact.content.title
+  const historical = exact.classification !== 'current_confirmed' && exact.classification !== 'current_pending'
+  const bodyLabels = <DocumentLabels title={title || target.id} documentId={exact.contentRef.documentId}
+    editable={!exact.archived && !busy} history={historical} recheckHost={async signal => {
+      const current = await readKnowledgeExact(exact.revision, signal)
+      return current.contentRef.documentId === exact.contentRef.documentId && !current.archived &&
+        (current.classification === 'current_pending' || current.classification === 'current_confirmed')
+    }} />
   const materialsSection = effective ? (
     <WorkbenchAuxSection title={t('knowledge.reader.materials')}>
       <RecordLabels labels={effective.labels} />
@@ -306,10 +319,10 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
         <pre className="whitespace-pre-wrap wrap-anywhere">{title}{'\n'}{exact.content.markdown}</pre>
         <p>{t('knowledge.c.noCurrent')}</p>
       </>}
-    {controls}{dialog}{linkedCases}
+    {bodyLabels}{controls}{dialog}{linkedCases}
   </Page>
   const rev = exact.revision
-  const auxContent = (materialsSection || linkedCasesSection) ? <>{materialsSection}{linkedCasesSection}</> : undefined
+  const auxContent = <>{materialsSection}{bodyLabels}{linkedCasesSection}</>
   return (
     <ConnectedRevisionReader
       key={`${exact.contentRef.documentId}:${exact.contentRef.revisionId}`}
@@ -331,7 +344,7 @@ function ReadPage({ target, pin, approval, evidence, root, approvalUrl, onDirty,
       statusLabel={rev.source === 'habit'
         ? t('knowledge.version', { version: rev.contentSeq })
         : rev.revisionId.length > 12 ? `${rev.revisionId.slice(0, 8)}…` : rev.revisionId}
-      bannerSlot={feedback}
+      bannerSlot={<>{feedback}{!auxTarget && bodyLabels}</>}
       actionsSlot={(pendingLink || exploration) ? <>{pendingLink}{exploration}</> : undefined}
     />
   )

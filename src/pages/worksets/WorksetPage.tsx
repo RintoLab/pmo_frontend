@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Link, NavLink, useBlocker, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { AppWindow, Archive, Check, FileText, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
+import { AppWindow, Archive, Check, LayoutPanelTop, Pencil, Plus, RotateCcw } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { archiveWorkset, getWorkset, restoreWorkset, updateWorkset } from '@/api/worksets'
 import { createDraftBookItem } from '@/api/draftBookBusiness'
@@ -22,6 +22,8 @@ import { useFlash } from '@/components/ui/flashContext'
 import { Modal } from '@/components/ui/modal'
 import { Spinner } from '@/components/ui/spinner'
 import { useAsync } from '@/hooks/useAsync'
+import { useLabelRevision } from '@/hooks/useLabelRevision'
+import { WorksetDirectory } from './WorksetDirectory'
 import { useDraftBookUploads } from '@/hooks/useDraftBookUploads'
 import { useI18n } from '@/i18n/context'
 import { listPrototypes, type PrototypeSummary } from '@/api/worksetPrototypes'
@@ -67,10 +69,11 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
     void navigate({ pathname, search: params.toString() }, { replace: true, state: listState })
   }, [listState, navigate, pathname, search])
   const listBack = workbenchListReturn('/worksets', listState)
+  const labelRevision = useLabelRevision()
   const query = useAsync(async signal => {
     const { archived_at, ...book } = (await getWorkset(worksetId, signal)).data
     return { ...book, archived: !!archived_at }
-  }, [worksetId], { onError: error => {
+  }, [worksetId, labelRevision], { onError: error => {
     if (readChainProblem(error) === 'access-lost') handleReadLoss.current(error)
   } })
   const [editing, setEditing] = useState(false)
@@ -328,10 +331,9 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
             aria-describedby={archived ? readOnlyHint : undefined} disabled={archived}
             onClick={() => { setTitle(''); setError(''); setCreateUnknown(false); setCreating(true) }}><Plus aria-hidden className="size-4" /></Button>
         </div>
-        {workset.documents.map((doc) => <NavLink end key={doc.id} to={`${worksetPath}/documents/${doc.id}`} state={listState} className={directoryLink} onClick={onDirectorySelect}>
-          <FileText aria-hidden /><span className="min-w-0 wrap-anywhere">{doc.title}</span>
-        </NavLink>)}
-        {workset.documents.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">{t('worksets.noDocuments')}</p>}
+        <WorksetDirectory bookId={worksetId} rows={workset.documents} ready={query.status === 'success'}
+          listState={listState} linkClass={directoryLink} onSelect={onDirectorySelect} onReload={reloadDirectory}
+          onError={error => { if (readChainProblem(error) === 'access-lost') handleReadLoss.current(error) }} />
         <div className="mt-1 flex items-center justify-between gap-1 border-t border-border px-2">
           <h2 className="font-sans text-xs text-muted-foreground">{t('prototypes.title')}</h2>
           <PrototypeActions trigger={prototypeTrigger} selected={selected} readOnlyHint={archived ? readOnlyHint : undefined} onUpload={openUpload} />

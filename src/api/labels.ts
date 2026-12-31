@@ -44,17 +44,35 @@ export async function boundLabels(target: LabelTarget, signal?: AbortSignal) {
   return result.data
 }
 
+export async function readDocumentLabels(contentDocumentId: string, signal?: AbortSignal) {
+  if (!isId(contentDocumentId)) invalidCatalogueResponse()
+  const response = await apiResponse(path({ kind: 'documents', id: contentDocumentId }), { signal, cache: 'no-store', redirect: 'error' })
+  if (!response.ok) throw await parseApiError(response)
+  const result = await labelEnvelope(response)
+  if (!isLabels(result?.data) || typeof result.writable !== 'boolean') invalidCatalogueResponse()
+  return { labels: result.data, writable: result.writable }
+}
+
 export async function setBound(target: LabelTarget, label: Label, selected: boolean, signal: AbortSignal) {
   const url = `${path(target)}/${encodeURIComponent(label.id)}`
+  const response = await apiResponse(url, { method: selected ? 'PUT' : 'DELETE', signal, cache: 'no-store', redirect: 'error' })
+  if (!response.ok) throw await parseApiError(response)
   if (!selected) {
-    const response = await apiResponse(url, { method: 'DELETE', signal, redirect: 'error' })
-    if (!response.ok) throw await parseApiError(response)
     // A proxy can return a 200 HTML page instead of the expected empty 204.
     // The write outcome is then unknown: verify bindings rather than retrying.
     if (response.status !== 204) invalidCatalogueResponse(response.status)
     return null
   }
-  const result = await api.put<{ data: unknown }>(url, undefined, signal)
+  const result = await labelEnvelope(response)
   if (!isLabel(result?.data) || result.data.id !== label.id || result.data.property_id !== label.property_id) invalidCatalogueResponse()
   return result.data
+}
+
+async function labelEnvelope(response: Response) {
+  if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    invalidCatalogueResponse(response.status)
+  }
+  const result: unknown = await response.json().catch(() => invalidCatalogueResponse())
+  if (!result || typeof result !== 'object' || !('data' in result)) invalidCatalogueResponse()
+  return { data: result.data, writable: 'writable' in result ? result.writable : undefined }
 }

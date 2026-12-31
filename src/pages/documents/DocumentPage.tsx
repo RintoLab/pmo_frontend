@@ -1590,8 +1590,12 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
               </p>}
               {archived && <Badge variant="muted">{t('docs.reader.archived')}</Badge>}
             </div>
-            {!isDemo && !archived && projection?.scope === 'native' &&
-              <ResourceLabels kind="documents" id={doc.id} title={title} editable={!readOnly && activePage === 'read'} />}
+            {!isDemo && projection &&
+              <ResourceLabels kind="documents" id={doc.id} title={title} editable={!archived && activePage === 'read'}
+                recheckHost={async signal => {
+                  const { data: current } = await getDocument(doc.id, signal)
+                  return current?.id === doc.id && !current.archived_at
+                }} />}
             <div className="py-1">
               {!isDemo && <BacklinksDialog documentId={docId} />}
               {unconfirmedCount > 0 && (

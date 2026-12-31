@@ -1,3 +1,5 @@
+import type { Label } from '@/api/labels'
+
 export type WorksetStatus = 'open' | 'completed'
 export type WorksetMeta = null | boolean | number | string | WorksetMeta[] | { [key: string]: WorksetMeta }
 
@@ -20,6 +22,11 @@ export interface WorksetDocumentSummary {
   version: number
   inserted_at: string
   updated_at: string
+}
+
+export interface WorksetDirectoryRow extends WorksetDocumentSummary {
+  content_document_id: string
+  content_labels: Label[]
 }
 
 export interface WorksetDocument extends WorksetDocumentSummary { markdown: string }

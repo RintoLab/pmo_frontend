@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { getDocument } from '@/api/documents'
+import { getRequirementById } from '@/api/requirements'
+import { DocumentLabels } from '@/components/labels/ResourceLabels'
 import { ConnectedRevisionReader } from '@/components/docs/ConnectedRevisionReader'
 import { Alert } from '@/components/ui/alert'
 import { useAsync } from '@/hooks/useAsync'
@@ -11,11 +13,13 @@ import { LifecycleQuery } from './RequirementLifecycleHistory'
 export function RequirementDocumentReader({
   id,
   requirementId,
+  requirementArchived = false,
   outlineTarget,
   onOutlineJump,
 }: {
   id: string
   requirementId?: string
+  requirementArchived?: boolean
   outlineTarget?: HTMLElement | null
   onOutlineJump?: () => void
 }) {
@@ -56,6 +60,12 @@ export function RequirementDocumentReader({
             enableReferenceResolution={true}
             readOnly={archived}
             readOnlyReason={archived ? t('docs.reader.archived') : null}
+            bannerSlot={requirementId && <DocumentLabels documentId={doc.id} title={documentTitle(doc)} editable={!archived && !requirementArchived}
+              recheckHost={async signal => {
+                const [{ data: current }, { data: owner }] = await Promise.all([getDocument(doc.id, signal), getRequirementById(requirementId, signal)])
+                return owner.id === requirementId && !owner.archived_at && current.id === doc.id &&
+                  current.requirement_id === requirementId && !current.archived_at
+              }} />}
             outlineTarget={outlineTarget}
             onOutlineJump={onOutlineJump}
             onAccessLost={(result) => setLost(result)}

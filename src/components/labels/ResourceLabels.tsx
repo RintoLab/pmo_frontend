@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Modal } from '@/components/ui/modal'
 import { useI18n } from '@/i18n/context'
 import { orderedLabels } from '@/lib/labelFilterPresentation'
-import { useLabelBindings, type Change } from './useLabelBindings'
+import { useLabelBindings, type Change, type RecheckLabelHost } from './useLabelBindings'
 
 function groups(rows: Label[], locale: string) {
   const result = new Map<string, Label[]>()
@@ -17,7 +17,13 @@ function groups(rows: Label[], locale: string) {
   return [...result.values()]
 }
 
-type Props = LabelTarget & { title: string; editable: boolean }
+type Props = LabelTarget & { title: string; editable: boolean; heading?: 'body' | 'resource'; history?: boolean; recheckHost?: RecheckLabelHost }
+
+type BodyProps = Omit<Props, keyof LabelTarget | 'heading'> & { documentId: string }
+
+export function DocumentLabels({ documentId, ...props }: BodyProps) {
+  return <ResourceLabels {...props} kind="documents" id={documentId} heading="body" />
+}
 
 export function ResourceLabels(props: Props) {
   return <Editor key={props.kind + ':' + props.id} {...props} />
@@ -78,8 +84,10 @@ function LabelChoice({ row, selected, change, actions }: {
 
 function Editor(props: Props) {
   const { t, locale } = useI18n()
-  const state = useLabelBindings(props, props.editable)
+  const state = useLabelBindings(props, props.editable && !props.history, props.recheckHost)
   const { bindings, catalogue, changes, open, setOpen, denied, writable, staleGroups } = state
+  const heading = t(props.heading === 'body' ? 'labels.body' : props.heading === 'resource' ? 'labels.resource' : 'labels.title')
+  const readOnly = props.kind === 'documents' ? t('labels.readOnly') : t('labels.closed')
   const [search, setSearch] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const term = search.trim().toLocaleLowerCase(locale)
@@ -92,17 +100,18 @@ function Editor(props: Props) {
   const feedback = <div aria-live="polite" className="space-y-1 text-xs">
     {orderedLabels(feedbackRows, locale).map(label => {
       const change = changes[label.id]
-      if (open && actionable(change) && visible.has(label.id) && !catalogue.error) return null
+      if (open && writable && actionable(change) && visible.has(label.id) && !catalogue.error) return null
       const { phase } = change
       return <div key={label.id} className="flex flex-wrap items-center gap-1">
         <span><span className="uppercase">{label.name}: {label.value}</span> · {t(`labels.${phase}`)}</span>
-        <Recovery change={{ ...change, label }} actions={state} />
+        {(phase === 'unknown' || writable) && <Recovery change={{ ...change, label }} actions={state} />}
       </div>
     })}
   </div>
 
-  return <section aria-label={t('labels.title')} className="my-2 space-y-2 text-sm [overflow-wrap:anywhere]">
-    <h3 className="font-semibold">{t('labels.title')}</h3>
+  return <section aria-label={heading} className="my-2 space-y-2 text-sm [overflow-wrap:anywhere]">
+    <h3 className="font-semibold">{heading}</h3>
+    {props.history && <p className="text-muted-foreground">{t('labels.currentManuscript')}</p>}
     {denied ? <p role="alert">{t('labels.denied')}</p> : <>
       {bindings.error ? <p role="alert">{bindings.error.summary} <Button onClick={bindings.reload}>{t('common.retry')}</Button></p>
         : !bindings.data ? <p role="status">{t('common.loading')}</p>
@@ -110,15 +119,16 @@ function Editor(props: Props) {
           <p key={rows[0].property_id} className="uppercase">{rows[0].name}: {rows.map(row => row.value).join(', ')}</p>)
         : <p>{t('labels.empty')}</p>}
       {writable ? <Button ref={trigger} size="sm" onClick={() => { setSearch(''); setOpen(true) }}>{t('labels.edit')}</Button>
-        : bindings.data && !bindings.error && <p className="text-muted-foreground">{t(props.kind === 'documents' ? 'labels.history' : 'labels.closed')}</p>}
-      {!open && writable && feedback}
+        : bindings.data && !props.history && <p className="text-muted-foreground">{readOnly}</p>}
+      {!open && feedback}
     </>}
     <Modal open={open} className="[overflow-wrap:anywhere]" title={t('labels.target', { title: props.title })} onClose={() => setOpen(false)}
       onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }}
       footer={<Button onClick={() => setOpen(false)}>{t('common.close')}</Button>}>
       {denied ? <p role="alert">{t('labels.denied')}</p>
-        : bindings.error ? <p role="alert">{bindings.error.summary} <Button onClick={bindings.reload}>{t('common.retry')}</Button></p>
-        : !writable ? <p>{t(props.kind === 'documents' ? 'labels.history' : 'labels.closed')}</p>
+        : bindings.error ? <><p role="alert">{bindings.error.summary} <Button onClick={bindings.reload}>{t('common.retry')}</Button></p>{feedback}</>
+        : !bindings.data ? <p role="status">{t('common.loading')}</p>
+        : !writable ? <><p>{readOnly}</p>{feedback}</>
         : <div className="space-y-3">
           <p>{t('labels.instant')}</p>
           <Input type="search" aria-label={t('labels.search')} placeholder={t('labels.search')} value={search}

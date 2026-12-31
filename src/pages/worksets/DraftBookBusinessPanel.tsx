@@ -4,7 +4,8 @@ import { History, Pencil, RefreshCw, Save } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { listActors } from '@/api/actors'
 import { draftBookRevisionPath, readDraftBookCurrent, readDraftBookExact, saveDraftBookRevision, type DraftBookRevision } from '@/api/draftBookBusiness'
-import { listWorksetRevisions } from '@/api/worksets'
+import { DocumentLabels } from '@/components/labels/ResourceLabels'
+import { getWorkset, listWorksetRevisions } from '@/api/worksets'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -175,6 +176,13 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
     after: { revision: editor.latest.revision, title: editor.latest.content.title, source: editor.latest.content.markdown },
   } : null
   const frozen = pending || !canEdit || editor?.stage === 'unknown'
+  const manuscriptLabels = <DocumentLabels documentId={snapshot.contentRef.documentId} title={snapshot.content.title}
+    editable={!archived} history={fixed} recheckHost={async signal => {
+      const book = (await getWorkset(revision.bookId, signal)).data
+      return book.id === revision.bookId && !book.archived_at && book.documents.some(
+        row => row.id === revision.itemId && 'content_document_id' in row && row.content_document_id === snapshot.contentRef.documentId,
+      )
+    }} />
   return <>
     {editor ? <section className="workset-editor mx-auto flex w-full max-w-4xl min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5 sm:p-8">
       <h1 ref={setHeading} tabIndex={-1} className="wrap-anywhere text-xl font-semibold">{snapshot.content.title}</h1>
@@ -218,7 +226,9 @@ export function DraftBookBusinessPanel({ snapshot, fixed, rootId, archived, onRe
         reread={async (signal) => (await readDraftBookExact(revision, revision.revisionId, signal)).contentRef}
         onAccessLost={removePrivateData}
         statusLabel={t('worksets.version', { n: revision.version })}
-        bannerSlot={error ? <Alert variant="error" className="mb-3">{error}</Alert> : undefined}
+        auxTarget={outlineTarget}
+        auxContent={outlineTarget ? manuscriptLabels : undefined}
+        bannerSlot={<>{error && <Alert variant="error" className="mb-3">{error}</Alert>}{!outlineTarget && manuscriptLabels}</>}
         actionsSlot={
           <>
             {fixed ? <Link className="text-primary underline" to={back}>{t('draftBusiness.current')}</Link> : <>
@@ -290,10 +300,13 @@ function HistoryBody({ choice, other, target, busy, onCopy, onReadError }: {
     if (other) {
       const opposite = { ...target, revisionId: other.id, version: other.version }
       const [first, second] = selected.version < opposite.version ? [selected, opposite] : [opposite, selected]
-      return { comparison: await readBusinessComparison(first, second, async (rev, request) => {
+      const documents = new Set<string>()
+      const comparison = await readBusinessComparison(first, second, async (rev, request) => {
         const snapshot = await exact(rev, request)
+        documents.add(snapshot.contentRef.documentId)
         return { revision: snapshot.revision, title: snapshot.content.title, source: snapshot.content.markdown }
-      }, signal) }
+      }, signal)
+      return { comparison, documentId: documents.size === 1 && comparison.kind === 'ready' ? [...documents][0] : undefined }
     }
     return { document: await exact(selected, signal) }
   }, [choice.id, other?.id])
@@ -302,7 +315,9 @@ function HistoryBody({ choice, other, target, busy, onCopy, onReadError }: {
     clearOnError: true, onError: error => { if (error.status === 401) onReadError(error) },
   })
   if (read.status !== 'success') return read.error ? <Alert variant="error">{read.error.summary}</Alert> : <Spinner />
-  if (read.data.comparison) return <BusinessComparison view={read.data.comparison} />
+  if (read.data.comparison) return <><BusinessComparison view={read.data.comparison} />
+    {read.data.documentId && <DocumentLabels documentId={read.data.documentId} title={t('worksets.history')} editable={false} history />}
+  </>
   const row = read.data.document
   return <div className="mt-2 space-y-3">
     <h3 className="wrap-anywhere font-semibold">{row.content.title}</h3>
@@ -311,6 +326,7 @@ function HistoryBody({ choice, other, target, busy, onCopy, onReadError }: {
       {creatorId && <span className="ml-2">{(actors.status === 'success' && actors.data.find(actor => actor.id === creatorId)?.name) || t('businessReader.unknown')}</span>}
     </div>
     <pre className="max-h-[48vh] overflow-auto whitespace-pre-wrap wrap-anywhere">{row.content.markdown}</pre>
+    <DocumentLabels documentId={row.contentRef.documentId} title={row.content.title} editable={false} history />
     <div className="flex flex-wrap items-center gap-2">
       <Link to={draftBookRevisionPath(row.revision)} className="text-primary underline">{t('draftBusiness.openRevision')}</Link>
       {onCopy && <Button disabled={busy} onClick={() => onCopy(row)}>{t('worksets.editRevision')}</Button>}

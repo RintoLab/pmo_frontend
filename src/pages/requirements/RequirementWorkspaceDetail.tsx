@@ -160,7 +160,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
         {errorPanel}
         {parent.error ? <Alert variant="error">{parent.error.summary}<Button onClick={() => void parent.reload()}>{t('common.retry')}</Button></Alert> : null}
         {requirement.archived_at && !isReaderSection ? <Alert>{t('requirements.archivedNotice')}</Alert> : null}
-        {selectedDoc ? <RequirementDocumentReader key={`${selectedDoc.id}:${selectedDoc.latest_revision.id}`} id={selectedDoc.id} requirementId={requirement.id} outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} /> : null}
+        {selectedDoc ? <RequirementDocumentReader key={`${selectedDoc.id}:${selectedDoc.latest_revision.id}`} id={selectedDoc.id} requirementId={requirement.id} requirementArchived={!!requirement.archived_at} outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} /> : null}
         {reference ? <RequirementDocumentReader key={reference.id} id={reference.id} outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} /> : null}
         {section === 'default' && <RequirementBodyPanel id={requirement.id} archived={!!requirement.archived_at} fixed={fixed}
           editRequest={editRequest} onCloseEditor={onCloseEditor} onSaved={onBodySaved} onAccessLost={onBodyAccessLost} onDirtyChange={onBodyDirty}
@@ -172,7 +172,7 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
         {/* Retain per-label pending/unknown writes across sections without running
             the editor's read effects in the embedded document or status log. */}
         <Activity mode={section === 'manage' ? 'visible' : 'hidden'}>
-          <ResourceLabels kind="requirements" id={requirement.id} title={requirement.title}
+          <ResourceLabels kind="requirements" heading="resource" id={requirement.id} title={requirement.title}
             editable={requirement.archived_at === null && isOpenRequirement(requirement.status)} />
         </Activity>
         {section === 'manage' ? <><div className="flex flex-wrap gap-1">{actions}</div>{description}{workflow}{documents}{related}</> : null}

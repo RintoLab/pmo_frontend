@@ -8,6 +8,7 @@ import {
 } from '@/api/requirementBody'
 import { ApiError } from '@/api/errors'
 import { BusinessComparison } from '@/components/docs/BusinessComparison'
+import { DocumentLabels } from '@/components/labels/ResourceLabels'
 import { ConnectedRevisionReader } from '@/components/docs/ConnectedRevisionReader'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -288,9 +289,9 @@ function BodyPanel({ id, fixed, archived, editRequest, onCloseEditor, onSaved, o
 }
 
 type SnapshotProps = Pick<Props, 'archived' | 'onDirtyChange' | 'outlineTarget' | 'onOutlineJump'> & { onAccessLost: NonNullable<Props['onAccessLost']> }
-function BodySnapshot({ body, label, root, actions, banner, archived, onAccessLost, onDirtyChange, outlineTarget, onOutlineJump }: SnapshotProps & {
+function BodySnapshot({ body, label, root, actions, banner, archived, historical = false, onAccessLost, onDirtyChange, outlineTarget, onOutlineJump }: SnapshotProps & {
   body: CurrentRequirementBody | ExactRequirementBody
-  label: string; root?: string; actions?: React.ReactNode; banner?: React.ReactNode
+  label: string; root?: string; historical?: boolean; actions?: React.ReactNode; banner?: React.ReactNode
 }) {
   const t = useT()
   const rev = body.revision
@@ -311,7 +312,11 @@ function BodySnapshot({ body, label, root, actions, banner, archived, onAccessLo
     onDirtyChange={onDirtyChange}
     statusLabel={`${t('requirementBody.title')} · ${label} · ${rev.revisionId}`}
     actionsSlot={actions}
-    bannerSlot={banner}
+    bannerSlot={<>{banner}<DocumentLabels documentId={body.contentRef.documentId} title={body.input.title}
+      editable={!historical && !archived} history={historical} recheckHost={async signal => {
+        const current = await readCurrentRequirementBody(rev.requirementId, signal)
+        return current.contentRef.documentId === body.contentRef.documentId
+      }} /></>}
     emptyBody={<p>{t('common.noDescription')}</p>}
   />
 }
@@ -383,11 +388,11 @@ function HistoryVersion({ id, rid, root, fixed, archived, onAccessLost, onDirtyC
       <Button size="sm" onClick={() => { setShowCompare(false); pair.clear(); void read.reload() }}>{t('docs.history.backToSnapshot')}</Button>
       {matched?.parent ? <BusinessComparison view={{ kind: 'ready', before: comparisonSide(matched.parent), after: comparisonSide(matched.child) }} /> :
         matched ? <><Alert>{t('requirementBody.noParent')}</Alert>
-          <BodySnapshot body={matched.child} label={t('requirementBody.history')} archived={archived} onAccessLost={onAccessLost} onDirtyChange={trackDirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} /></> :
+          <BodySnapshot historical body={matched.child} label={t('requirementBody.history')} archived={archived} onAccessLost={onAccessLost} onDirtyChange={trackDirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} /></> :
           pair.error ? <Alert>{pair.error.summary}</Alert> : <Spinner />}
     </section>
   }
-  return <BodySnapshot key={rid} body={child} label={child.current ? t('requirementBody.fixedCurrent') : t('requirementBody.history')}
+  return <BodySnapshot historical key={rid} body={child} label={child.current ? t('requirementBody.fixedCurrent') : t('requirementBody.history')}
     root={root} archived={archived} onAccessLost={onAccessLost} onDirtyChange={trackDirty} outlineTarget={outlineTarget} onOutlineJump={onOutlineJump} actions={<>
       {fixed && !localDirty && <Link to={requirementPath(id)} className="text-primary underline">{t('requirementBody.returnCurrent')}</Link>}
       {child.parentId && <Button size="sm" disabled={dirty || localDirty} onClick={() => setShowCompare(true)}>{t('docs.history.comparePrevious')}</Button>}
