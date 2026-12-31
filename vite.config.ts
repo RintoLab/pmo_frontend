@@ -73,8 +73,6 @@ export default defineConfig(({ mode, isPreview }): ViteUserConfig => {
     },
     server: {
       host: '0.0.0.0',
-      allowedHosts: pairing ? undefined : true,
-      cors: pairing ? undefined : true,
       proxy: {
         [pairing ? '^/api(?:/|\\?|$)' : '/api']: {
           target: apiProxyTarget,
