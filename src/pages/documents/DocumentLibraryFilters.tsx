@@ -1,6 +1,7 @@
+import { labelCatalogue } from '@/api/labels'
 import { useRef } from 'react'
 import { Search } from 'lucide-react'
-import { documentLabelCandidates, librarySorts, type NativeLibraryQuery } from '@/api/documentLibrary'
+import { librarySorts, type NativeLibraryQuery } from '@/api/documentLibrary'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, Select } from '@/components/ui/field'
@@ -31,7 +32,7 @@ export function DocumentLibraryFilters({ query, change, candidateVersion, catego
 }) {
   const t = useT()
   const nameInput = useRef<HTMLInputElement>(null)
-  const candidates = useAsync(signal => documentLabelCandidates(signal), [candidateVersion])
+  const candidates = useAsync(labelCatalogue, [candidateVersion])
   const all = { value: '', label: t('docs.filter.all') }
   return <div data-document-library-filters="">
     <section className="space-y-3 border-b border-border p-3">
@@ -60,7 +61,7 @@ export function DocumentLibraryFilters({ query, change, candidateVersion, catego
       </label>
     </section>
     <div className="border-b border-border p-3">
-      {candidates.status === 'success' ? <RequirementLabelFilter candidates={candidates.data.data} ids={query.labelIds} mode={query.labelMatch}
+      {candidates.status === 'success' ? <RequirementLabelFilter candidates={candidates.data} ids={query.labelIds} mode={query.labelMatch}
         onIds={ids => change({ label_ids: ids.join(','), label_match: ids.length > 1 ? query.labelMatch : '' })}
         onMode={mode => change({ label_match: mode })} /> : candidates.error ? <Alert variant="error" title={t('requirements.labels.title')}>
           {candidates.error.summary} <Button size="sm" onClick={() => void candidates.reload()}>{t('common.retry')}</Button></Alert> : <Spinner />}

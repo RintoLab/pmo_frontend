@@ -1,10 +1,11 @@
+import { labelCatalogue } from '@/api/labels'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
 import { TASK_PRIORITIES } from '@/types/tasks'
 import { formatPriority } from '@/components/board/format'
 import { useFlash } from '@/components/ui/flashContext'
-import { createRequirement, listRequirements, listRequirementLabels, searchRequirements } from '@/api/requirements'
+import { createRequirement, listRequirements, searchRequirements } from '@/api/requirements'
 import { PageHeader } from '@/components/PageHeader'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -76,7 +77,7 @@ export function RequirementListPage({ embedded = false, workbench }: { embedded?
   const matches = useAsync(async signal => useAll && filtered
     ? { key: searchKey, rows: (await searchRequirements({ name: titleQuery, priority, status: status || undefined, labelIds, match: mode }, sort, signal)).data }
     : null, [useAll, filtered, searchKey, cards.revision, revision])
-  const labels = useAsync(async signal => useAll ? (await listRequirementLabels(signal)).data : null,
+  const labels = useAsync(async signal => useAll ? labelCatalogue(signal) : null,
     [useAll, cards.revision, revision])
   const items = useMemo(() => {
     const search = titleQuery.trim().toLocaleLowerCase()
