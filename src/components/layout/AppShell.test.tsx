@@ -46,14 +46,12 @@ describe('classifyAppShellPath', () => {
     expect(prototype.isFullHeightMain).toBe(true)
   })
 
-  it('does not treat list routes as case detail or draftbook document', () => {
-    expect(classifyAppShellPath('/cases')).toMatchObject({
+  it.each(['/cases', '/facts', '/habits'])('gives %s a full-height list and footer', path => {
+    expect(classifyAppShellPath(path)).toMatchObject({
       isCaseDetail: false,
-      isFullBleed: false,
-    })
-    expect(classifyAppShellPath('/facts')).toMatchObject({
       isKnowledgeRecord: false,
-      isFullBleed: false,
+      isFullBleed: true,
+      isFullHeightMain: true,
     })
   })
 })

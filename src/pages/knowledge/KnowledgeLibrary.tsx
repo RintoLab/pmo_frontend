@@ -1,10 +1,11 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useContext, useLayoutEffect } from 'react'
-import { ChevronDown, Folder } from 'lucide-react'
+import { ChevronDown, FileCheck2, FileClock, Folder } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
-import { readKnowledgeList, readKnowledgeManagement, readPendingFacts } from '@/api/knowledgeRevisions'
+import { readKnowledgePage, readKnowledgeManagement } from '@/api/knowledgeRevisions'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { LibraryRow, LibraryRows } from './LibraryRows'
+import { LibraryPagedList } from './LibraryPagedList'
 import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useAsync } from '@/hooks/useAsync'
@@ -33,50 +34,65 @@ function LibraryList({ kind, listParams }: { kind: KnowledgeKind; listParams: UR
     labelParams.set('label_ids', filters.labelIds.join(','))
     labelParams.set('label_match', filters.labelMatch)
   }
-  const query = useAsync(signal => readKnowledgeList(kind, labelParams, signal),
-    [kind, labelParams.toString()], { clearOnError: true, onError: error => channel?.report(error) })
-  const pending = useAsync(async signal => kind === 'fact' ? readPendingFacts(labelParams, signal) : null,
-    [kind, labelParams.toString()], { clearOnError: true, onError: error => channel?.report(error) })
+  const request = new URLSearchParams(labelParams)
+  if (kind === 'fact' && filters.confirmed !== undefined) request.set('confirmed', String(filters.confirmed))
+  const query = useAsync(signal => readKnowledgePage(kind, request, listParams, signal),
+    [kind, request.toString(), listParams.get('page'), listParams.get('limit')], { clearOnError: true, onError: error => channel?.report(error) })
   useLayoutEffect(() => channel?.subscribe(query.clear), [channel, query.clear])
-  useLayoutEffect(() => channel?.subscribe(pending.clear), [channel, pending.clear])
   const records = query.data?.records ?? []
-  const confirmed = new Set(records.map(row => row.revision.id))
-  const candidates = Array.from(pending.data ?? []).filter(([id]) => !confirmed.has(id))
-  const reviewUrl = (fact: string, review: string) => `/facts?${new URLSearchParams({ fact, review })}`
+  function reviewUrl(fact: string, review: string) {
+    const params = new URLSearchParams(listParams)
+    params.set('fact', fact)
+    params.set('review', review)
+    return `/facts?${params}`
+  }
   const title = t(kind === 'fact' ? 'knowledge.facts' : 'knowledge.habits')
   const labels = query.data?.labels ?? (query.error?.status === 422 ? [] : null)
+  const list = <LibraryResults filters={filters} labels={labels} title={title}>
+    {query.status === 'idle' && <button onClick={query.reload}>{t('knowledge.c.reload')}</button>}
+    {query.status === 'loading' && <KnowledgeLoading />}
+    {query.status === 'error' && <KnowledgeError error={query.error} retry={query.reload} />}
+    {records.length ? <LibraryRows>
+      {records.map(({ revision, title, excerpt, appliesTo, pending, updated }) => {
+        const review = pending ? reviewUrl(revision.id, pending) : undefined
+        const detail = new URLSearchParams(listParams)
+        if (kind === 'fact') detail.set('fact', revision.id)
+        if (pending === revision.revisionId) detail.set('review', pending)
+        const path = kind === 'fact' ? base : `${base}/${encodeURIComponent(revision.id)}`
+        return <LibraryRow key={revision.id} updated={updated} to={`${path}${detail.size ? `?${detail}` : ''}`}
+          summary={excerpt || appliesTo}
+          leading={kind === 'fact' && <FactStatus to={review} title={title || revision.id} />}>
+          {title || revision.id}
+          {kind === 'habit' && <> <Badge variant="success">{t('knowledge.confirmed')}</Badge></>}
+          {revision.source === 'habit' && <span className="ml-2 font-normal text-muted-foreground">v{revision.contentSeq}</span>}
+        </LibraryRow>
+      })}
+    </LibraryRows> : query.status === 'success' && <EmptyState title={t(kind === 'fact' ? 'knowledge.fact.empty' : 'knowledge.habit.empty')} />}
+  </LibraryResults>
   return <>
     <WorkbenchLocation ancestors={[]} current={title} />
-    <LibraryFilterPanel filters={filters} labels={labels} effectiveOnly>
+    <LibraryFilterPanel filters={filters} labels={labels} effectiveOnly facts={kind === 'fact'}>
       <ManagementPanel kind={kind} labelParams={labelParams} />
     </LibraryFilterPanel>
-    <LibraryResults filters={filters} labels={labels} title={title}>
-      {query.status === 'idle' && <button onClick={() => { void query.reload(); void pending.reload() }}>{t('knowledge.c.reload')}</button>}
-      {query.status === 'loading' && <KnowledgeLoading />}
-      {query.status === 'error' && <KnowledgeError error={query.error} retry={query.reload} />}
-      {kind === 'fact' && pending.status === 'error' && <KnowledgeError error={pending.error} retry={pending.reload} />}
-      {kind === 'fact' && pending.status === 'loading' && query.status === 'success' && <KnowledgeLoading />}
-      {(records.length || candidates.length) ? <LibraryRows>
-        {candidates.map(([id, candidate]) => <LibraryRow key={id} to={reviewUrl(id, candidate.revisionId)}>
-          {candidate.title || id} <Badge variant="warning">{t('knowledge.pending')}</Badge>
-        </LibraryRow>)}
-        {records.map(({ revision, title, excerpt, appliesTo }) => {
-          const candidate = pending.data?.get(revision.id)
-          const detail = new URLSearchParams(listParams)
-          if (kind === 'fact') detail.set('fact', revision.id)
-          const path = kind === 'fact' ? base : `${base}/${encodeURIComponent(revision.id)}`
-          return <LibraryRow key={revision.id} to={`${path}${detail.size ? `?${detail}` : ''}`}
-            summary={excerpt || appliesTo}
-            action={candidate && <Link className="px-3 py-2" title={candidate.title || revision.id} to={reviewUrl(revision.id, candidate.revisionId)}>
-              <Badge variant="warning">{t('knowledge.pending')}</Badge>
-            </Link>}>
-            {title || revision.id} <Badge variant="success">{t('knowledge.confirmed')}</Badge>
-            {revision.source === 'habit' && <span className="ml-2 font-normal text-muted-foreground">v{revision.contentSeq}</span>}
-          </LibraryRow>
-        })}
-      </LibraryRows> : query.status === 'success' && pending.status === 'success' && <EmptyState title={t(kind === 'fact' ? 'knowledge.fact.empty' : 'knowledge.habit.empty')} />}
-    </LibraryResults>
+    <LibraryPagedList label={t(kind === 'fact' ? 'knowledge.fact.pagination' : 'knowledge.habit.pagination')}
+      pagination={query.status === 'success' ? query.data : null}>
+      {list}
+    </LibraryPagedList>
   </>
+}
+
+function FactStatus({ to, title }: { to?: string; title: string }) {
+  const t = useT()
+  const label = t(to ? 'knowledge.pending' : 'knowledge.confirmed')
+  const classes = 'flex size-10 shrink-0 items-center justify-center rounded-md'
+  return to
+    ? <Link to={to} title={label} aria-label={`${label} · ${title}`}
+        className={`${classes} hover:bg-indigo-500/10 focus-visible:ring-2 focus-visible:ring-ring`}>
+        <FileClock aria-hidden size={21} strokeWidth={1.8} className="text-[color-mix(in_srgb,var(--color-indigo-500)_80%,var(--text-h))]" />
+      </Link>
+    : <span role="img" aria-label={label} title={label} className={classes}>
+        <FileCheck2 aria-hidden size={21} strokeWidth={1.8} className="text-[color-mix(in_srgb,var(--color-slate-500)_75%,var(--text-muted))]" />
+      </span>
 }
 
 function ManagementPanel({ kind, labelParams }: { kind: KnowledgeKind; labelParams: URLSearchParams }) {

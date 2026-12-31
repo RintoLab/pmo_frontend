@@ -51,6 +51,11 @@ try {
       const ordinary = { type: 'fact', id: 'F', content_source: 'dedicated', title: '期限', revision_id: current }
       const entry = management ? { type, id: 'F', content_source: 'dedicated', title: '', current_revision_id: current,
         pending_revision_id: pending, can_resubmit: false } : ordinary
+      if (q.get('sort') === 'revision_desc') {
+        const records = current || pending ? [{ ...ordinary, revision_id: current ?? pending,
+          pending_revision_id: pending ?? null, updated_at: '2026-12-20T12:00:00Z' }] : []
+        return route.fulfill({ json: { tab: type, total: records.length, records, labels: [] } })
+      }
       if (!management && !current) return error(404, 'not_found')
       if (id) return route.fulfill({ json: { tab: type, ...(management ? { projection: 'management' } : {}), detail: entry, labels: [], changes: [] } })
       return route.fulfill({ json: { tab: type, ...(management ? { projection: 'management', next_cursor: null } : {}), records: [entry], labels: [] } })

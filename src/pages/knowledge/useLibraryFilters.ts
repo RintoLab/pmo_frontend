@@ -18,6 +18,7 @@ export function readLibraryFilters(params: URLSearchParams): LibraryFilters {
 
 export function withLibraryLabels(params: URLSearchParams, ids: string[], mode: LabelMatch) {
   const next = new URLSearchParams(params)
+  next.delete('page')
   next.delete('label_id')
   if (next.get('projection') === 'management') next.delete('cursor')
   if (ids.length) {
@@ -38,6 +39,7 @@ export function useLibraryFilters() {
 
   function setFilter(key: 'confirmed' | 'archived', value: string) {
     const next = new URLSearchParams(params)
+    next.delete('page')
     if (value === 'true' || value === 'false') next.set(key, value)
     else next.delete(key)
     setParams(next)

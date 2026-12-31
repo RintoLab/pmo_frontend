@@ -12,9 +12,10 @@ import { LibraryPanel } from './LibraryPanel'
 
 import type { useLibraryFilters } from './useLibraryFilters'
 
-export function LibraryFilterPanel({ filters, labels, children, effectiveOnly = false }: {
+export function LibraryFilterPanel({ filters, labels, children, effectiveOnly = false, facts = false }: {
   children?: ReactNode
   effectiveOnly?: boolean
+  facts?: boolean
   filters: ReturnType<typeof useLibraryFilters>
   labels: LibraryLabel[] | null
 }) {
@@ -23,22 +24,22 @@ export function LibraryFilterPanel({ filters, labels, children, effectiveOnly = 
   return (
     <LibraryPanel>
       <div className="grid grid-cols-1 gap-3 border-t border-border px-3 py-4">
-        {!effectiveOnly && <><Field label={t('knowledge.confirmationFilter')}>
+        {(facts || !effectiveOnly) && <Field label={t('knowledge.confirmationFilter')}>
           <Select className="w-full" aria-label={t('knowledge.confirmationFilter')}
             value={filters.confirmed === undefined ? 'all' : String(filters.confirmed)}
             onValueChange={value => filters.setFilter('confirmed', value)}
             options={[
-              all, { value: 'false', label: t('knowledge.notConfirmed') }, { value: 'true', label: t('knowledge.confirmed') },
+              all, { value: 'false', label: t(facts ? 'knowledge.pending' : 'knowledge.notConfirmed') }, { value: 'true', label: t('knowledge.confirmed') },
             ]} />
-        </Field>
-        <Field label={t('knowledge.archiveFilter')}>
+        </Field>}
+        {!effectiveOnly && <Field label={t('knowledge.archiveFilter')}>
           <Select className="w-full" aria-label={t('knowledge.archiveFilter')}
             value={filters.archived === undefined ? 'all' : String(filters.archived)}
             onValueChange={value => filters.setFilter('archived', value)}
             options={[
               all, { value: 'false', label: t('knowledge.active') }, { value: 'true', label: t('knowledge.archived') },
             ]} />
-        </Field></>}
+        </Field>}
         {labels && <RequirementLabelFilter
           candidates={labels}
           ids={filters.labelIds}

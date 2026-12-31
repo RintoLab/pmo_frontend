@@ -70,6 +70,10 @@ const server = createServer(async (req, res) => {
         assert.equal(body.title, 'New case')
         return send({ id: created, revision_id: rid, replayed: false }, 201)
       }
+      if (url.searchParams.get('sort') === 'revision_desc') {
+        return send({ items: exists ? [{ ...doc, updated_at: date }] : [], next_cursor: null,
+          total: Number(exists) })
+      }
       return send({ items: exists ? [doc] : [], next_cursor: null })
     }
     if (p === `/cases/${created}`) return send({ id: created, revision_id: rid, title: 'New case', pending_delete: false,

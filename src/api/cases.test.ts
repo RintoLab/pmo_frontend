@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { deleteCase, getCase, getCaseEdit, getCaseRevision, listCases, markCase, registerCase, setCaseLink, updateCase } from './cases'
+import { deleteCase, getCase, getCaseEdit, getCaseRevision, listCases, listCasePage, markCase, registerCase, setCaseLink, updateCase } from './cases'
 import { acceptsDeleteSuffix, loadCompleteImpact, validCaseBody, validCaseTitle } from '@/pages/cases/caseCommands'
 import { safeCaseReturn } from '@/pages/cases/casePresentation'
 import { scopedBlockOperations } from '@/lib/documentReview'
@@ -153,4 +153,13 @@ it('validates safe in-app return paths for case navigation', () => {
   expect(safeCaseReturn({ caseReturn: `/facts?fact=${id}&revision=${rev}` }, '/cases')).toContain('/facts?')
   expect(safeCaseReturn({ caseReturn: '//external.invalid' }, '/cases')).toBe('/cases')
   expect(safeCaseReturn({ caseReturn: '/cases/../docs' }, '/cases')).toBe('/cases')
+})
+
+it('requests only the sorted case page and keeps the API order', async () => {
+  const edited = { ...summary, id: uuid(42), updated_at: '2027-01-01T08:00:00Z' }
+  const fetch = fake(() => json({ items: [edited, { ...edited, id }], total: 22 }))
+  const result = await listCasePage({ q: 'test' }, new URLSearchParams('page=2&limit=10'), new AbortController().signal)
+  expect(result.records.map(row => row.id)).toEqual([edited.id, id])
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(fetch.mock.calls[0][0]).toContain('/cases/search?q=test&sort=revision_desc&limit=10&offset=10')
 })

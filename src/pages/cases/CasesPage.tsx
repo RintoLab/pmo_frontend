@@ -2,11 +2,12 @@ import { Plus } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
-import { listCases, registerCase, type Page, type CaseSummary } from '@/api/cases'
+import { listCasePage, registerCase } from '@/api/cases'
 import { isId, labelCatalogue } from '@/api/labels'
 import { useAsync } from '@/hooks/useAsync'
 import { newCommandId } from '@/lib/commandId'
 import { LibraryRow, LibraryRows } from '@/pages/knowledge/LibraryRows'
+import { LibraryPagedList } from '@/pages/knowledge/LibraryPagedList'
 import { LibraryPanel } from '@/pages/knowledge/LibraryPanel'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { Badge } from '@/components/ui/badge'
@@ -23,7 +24,10 @@ import { unknownWrite, validCaseBody, validCaseTitle } from './caseCommands'
 
 export function CasesPage() {
   const [params] = useSearchParams()
-  return <CaseSearch key={params.toString()} params={params} />
+  const filters = new URLSearchParams(params)
+  filters.delete('page')
+  filters.delete('limit')
+  return <CaseSearch key={filters.toString()} params={params} />
 }
 
 function CaseSearch({ params }: { params: URLSearchParams }) {
@@ -40,13 +44,15 @@ function CaseSearch({ params }: { params: URLSearchParams }) {
   const [selected, setSelected] = useState(ids)
   const [mode, setMode] = useState<'all' | 'any'>(match)
   const [pending, setPending] = useState(query.pending === undefined ? '' : String(query.pending))
-  const list = useAsync(signal => listCases(query, signal), [])
+  const list = useAsync(signal => listCasePage(query, params, signal), [params.get('page'), params.get('limit')], { clearOnError: true })
+  const records = list.data?.records ?? []
   const labels = useAsync(labelCatalogue, [])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
     const next = new URLSearchParams()
+    if (params.has('limit')) next.set('limit', params.get('limit')!)
     const text = String(fields.get('q') ?? '').trim()
     if (text) next.set('q', text)
     for (const id of selected) next.append('label', id)
@@ -82,32 +88,20 @@ function CaseSearch({ params }: { params: URLSearchParams }) {
         </button>
       </div>
     </LibraryPanel>
-    <section aria-label={copy('Cases', '案例')} className="space-y-4">
-      {list.status === 'loading' && <p role="status">{copy('Loading cases…', '加载案例中…')}</p>}
-      {list.status === 'error' && <CaseReadError error={list.error} retry={list.reload} />}
-      {list.status === 'success' && <CasePage first={list.data} load={(cursor, signal) => listCases({ ...query, cursor }, signal)} state={state} />}
-    </section>
+    <LibraryPagedList label={copy('Case pages', '案例分页')}
+      pagination={list.status === 'success' ? list.data : null}>
+      <section aria-label={copy('Cases', '案例')} className="space-y-4">
+        {list.status === 'loading' && <p role="status">{copy('Loading cases…', '加载案例中…')}</p>}
+        {list.status === 'error' && <CaseReadError error={list.error} retry={list.reload} />}
+        {list.status === 'success' && (records.length ? <LibraryRows>
+          {records.map(row => <LibraryRow updated={row.updated} key={row.id} to={`/cases/${row.id}`} state={state}>
+            {row.title}
+            {row.pending_delete && <Badge className="ml-2" variant="warning">{copy('Pending deletion', '待删')}</Badge>}
+          </LibraryRow>)}
+        </LibraryRows> : <EmptyState title={copy('No matching cases.', '没有匹配的案例。')} />)}
+      </section>
+    </LibraryPagedList>
     {create && <CaseRegister onClose={() => setCreate(false)} />}
-  </>
-}
-
-function CasePage({ first, load, state }: { first: Page<CaseSummary>; load: (cursor: string, signal: AbortSignal) => Promise<Page<CaseSummary>>; state: unknown }) {
-  const [cursor, setCursor] = useState<string | null>(null)
-  const copy = useCaseCopy()
-  const page = useAsync(signal => cursor ? load(cursor, signal) : Promise.resolve(first), [cursor])
-  return <>
-    {page.status === 'loading' && <p role="status">{copy('Loading…', '加载中…')}</p>}
-    {page.status === 'error' && <CaseReadError error={page.error} retry={page.reload} />}
-    {page.status === 'success' && <>
-      {page.data.items.length ? <LibraryRows>
-        {page.data.items.map(row => <LibraryRow key={row.id} to={`/cases/${row.id}`} state={state}>
-          {row.title}
-          {row.pending_delete && <Badge className="ml-2" variant="warning">{copy('Pending deletion', '待删')}</Badge>}
-        </LibraryRow>)}
-      </LibraryRows> : <EmptyState title={copy('No matching cases.', '没有匹配的案例。')} />}
-      {page.data.next_cursor !== null && <Button variant="secondary" onClick={() => setCursor(page.data.next_cursor)}>{copy('Next page', '下一页')}</Button>}
-    </>}
-    {cursor && <Button variant="secondary" onClick={() => setCursor(null)}>{copy('First page', '第一页')}</Button>}
   </>
 }
 

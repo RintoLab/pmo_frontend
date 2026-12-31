@@ -23,7 +23,7 @@ describe('library filter links', () => {
   })
 
   it('keeps management open but resets its page when labels change', () => {
-    const params = new URLSearchParams('projection=management&cursor=page2')
+    const params = new URLSearchParams('projection=management&cursor=page2&page=3')
     expect(Object.fromEntries(withLibraryLabels(params, ['A'], 'all'))).toEqual({
       projection: 'management', label_ids: 'A', label_match: 'all',
     })

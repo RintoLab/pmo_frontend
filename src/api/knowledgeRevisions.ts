@@ -1,3 +1,4 @@
+import { libraryPage, setLibraryPage, updatedTime } from './libraryPage'
 import { api, apiRequest } from './client'
 import { caseText, type CaseText } from './cases'
 import { ApiError } from './errors'
@@ -124,19 +125,19 @@ export async function readKnowledgeManagement(source: KnowledgeObject['source'],
   return { rows, next: cursorValue(wire.next_cursor) }
 }
 
-export async function readPendingFacts(filters: URLSearchParams, signal: AbortSignal) {
-  const pending = new Map<string, { title: string; revisionId: string }>()
-  let cursor: string | null = null
-  do {
-    const page = await readKnowledgeManagement('fact', cursor, signal, filters)
-    if (page.next !== null && !page.rows.length) return invalid()
-    for (const row of page.rows) {
-      if (!row.pending || pending.has(row.target.id)) return invalid()
-      if (!row.archived) pending.set(row.target.id, { title: row.title, revisionId: row.pending })
-    }
-    cursor = page.next
-  } while (cursor !== null)
-  return pending
+export async function readKnowledgePage(source: KnowledgeObject['source'], filters: URLSearchParams, pagination: URLSearchParams, signal: AbortSignal) {
+  const query = new URLSearchParams(filters)
+  query.set('tab', source)
+  const requestedPage = setLibraryPage(query, pagination)
+  const wire = await read(`/knowledge-library?${query}`, signal)
+  if (wire.tab !== source || wire.projection !== undefined) return invalid()
+  const records = list(wire.records).map(raw => {
+    const { pending_revision_id, updated_at, ...fields } = record(raw)
+    const pending = maybeId(pending_revision_id)
+    if (source === 'habit' && pending) return invalid()
+    return { ...effective(fields, source), pending, updated: updatedTime(updated_at) }
+  })
+  return { ...libraryPage(wire, requestedPage), records, labels: labels(wire.labels) }
 }
 
 export async function readManagementRecord(target: KnowledgeObject, signal: AbortSignal) {

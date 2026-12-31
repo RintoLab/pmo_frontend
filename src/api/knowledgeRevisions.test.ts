@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { decideKnowledge, knowledgeRevisionPath, previewKnowledge, readFixedHabit,
-  readKnowledgeApproval, readKnowledgeEffective, readKnowledgeExact, readManagementRecord, readPendingFacts, submitKnowledge } from './knowledgeRevisions'
+  readKnowledgeApproval, readKnowledgeEffective, readKnowledgeExact, readManagementRecord, readKnowledgePage, submitKnowledge } from './knowledgeRevisions'
 import { readBusinessSearch } from './businessSearch'
 
 const F = { source: 'fact', id: 'F' } as const
@@ -221,24 +221,15 @@ describe('readKnowledgeExact with includeCases', () => {
   })
 })
 
-it('keeps label filters across pending fact pages and includes revisions of confirmed facts', async () => {
-  const page = (id: string, current: string | null, next: string | null) => Response.json({
-    tab: 'fact', projection: 'management', next_cursor: next,
-    records: [{ ...management, id, title: id, current_revision_id: current, pending_revision_id: id + 'B', can_resubmit: false }],
+it('requests a server-ordered page with label and pending filters together', async () => {
+  const row = { ...exact, title: 'First', pending_revision_id: 'B', updated_at: '2027-01-01T08:00:00Z' }
+  const fetch = stub(Response.json({ tab: 'fact', labels: [], records: [row], total: 21 }))
+  const filters = new URLSearchParams({ label_ids: 'one,two', label_match: 'all', confirmed: 'false' })
+  const result = await readKnowledgePage('fact', filters, new URLSearchParams('page=2'), signal())
+  expect(result.records[0].pending).toBe('B')
+  expect(result.pages).toBe(2)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(Object.fromEntries(new URL(fetch.mock.calls[0][0], 'https://example.org').searchParams)).toEqual({
+    label_ids: 'one,two', label_match: 'all', confirmed: 'false', sort: 'revision_desc', tab: 'fact', offset: '20', limit: '20',
   })
-  const fetch = stub(page('F', null, 'next'), page('G', 'A', null))
-  const filters = new URLSearchParams({ label_ids: 'one,two', label_match: 'all' })
-  const rows = await readPendingFacts(filters, signal())
-  expect([...rows]).toEqual([
-    ['F', { title: 'F', revisionId: 'FB' }],
-    ['G', { title: 'G', revisionId: 'GB' }],
-  ])
-  expect(fetch).toHaveBeenCalledTimes(2)
-  for (const [index, [url]] of fetch.mock.calls.entries()) {
-    const query = new URL(url, 'https://example.org').searchParams
-    expect(query.get('cursor')).toBe(index ? 'next' : null)
-    expect(query.get('label_ids')).toBe('one,two')
-    expect(query.get('label_match')).toBe('all')
-    expect(query.get('projection')).toBe('management')
-  }
 })

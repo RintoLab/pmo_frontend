@@ -64,8 +64,14 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeObject['source'];
   useBeforeUnload(event => { if (dirty.current) { event.preventDefault(); event.returnValue = '' } })
 
   const base = kind === 'fact' ? '/facts' : `/habits/${encodeURIComponent(id)}`
+  const listParams = new URLSearchParams()
+  for (const key of ['confirmed', 'label_id', 'label_ids', 'label_match', 'page', 'limit']) {
+    const value = params.get(key)
+    if (value !== null) listParams.set(key, value)
+  }
   function href(next: Record<string, string> = {}) {
-    const values = new URLSearchParams(next)
+    const values = new URLSearchParams(listParams)
+    for (const [key, value] of Object.entries(next)) values.set(key, value)
     if (kind === 'fact') values.set('fact', id)
     return `${base}${values.size ? `?${values}` : ''}`
   }
@@ -75,7 +81,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeObject['source'];
   const approval = review !== null && pin === review && evidence === null && params.get('revision') === null
   const view = pin ? 'exact' : params.get('view')
   const history = view === 'history', management = view === 'management', propose = view === 'propose'
-  const list = `/${kind}s`
+  const list = `/${kind}s${listParams.size ? `?${listParams}` : ''}`
   const typeLabel = t(kind === 'fact' ? 'knowledge.reader.fact' : 'knowledge.reader.habit')
   const dismiss = useContext(WorkbenchContext)?.dismissMobilePanel
   const contextKey = JSON.stringify([kind, id, view, pin, approval, params.get('cursor'), params.get('discussion'), epoch])
@@ -94,7 +100,7 @@ export function KnowledgeRecord({ kind, id }: { kind: KnowledgeObject['source'];
     </WorkbenchPanel>
     {lost ? <Page><Alert>{t(`knowledge.c.${lost}`)}</Alert><Button onClick={() => { setEpoch(x => x + 1); setLost(null) }}>{t('knowledge.c.reload')}</Button></Page>
       : history ? <HistoryPage key={contextKey} target={target} cursor={params.get('cursor')} pageUrl={next => href(next === null ? { view: 'history' } : { view: 'history', cursor: next })} onLost={lose} />
-      : management ? <ManagementPage key={contextKey} target={target} approvalUrl={rid => href({ review: rid })} proposeUrl={href({ view: 'propose' })} listUrl={`${list}?projection=management`} onLost={lose} />
+      : management ? <ManagementPage key={contextKey} target={target} approvalUrl={rid => href({ review: rid })} proposeUrl={href({ view: 'propose' })} listUrl={`${list}${listParams.size ? '&' : '?'}projection=management`} onLost={lose} />
       : propose ? <KnowledgeProposalPane key={contextKey} target={target} onDirty={onDirty} onLost={lose} />
       : <ReadPage key={contextKey} target={target} pin={pin} approval={approval} evidence={evidence !== null} root={params.get('discussion') ?? undefined}
           approvalUrl={rid => href({ review: rid })} onDirty={onDirty} onLost={lose} auxTarget={auxTarget} outlineTarget={outlineTarget} onDismissPanel={dismiss} />}
