@@ -1,27 +1,35 @@
-# PMO 前端基础设施组件（Sandbox）
+# PMO 前端基础设施
 
-本目录提供开发、测试、QA、联调与临时验收（统一按 Sandbox 处理）的前端 Web 参考部件。正式生产构建、Nginx 模板与发布流程见 [`release/`](release/README.md)，Sandbox 不依赖 `infra/release/`。
+## 部件与依赖
 
-## 组成与依赖
+前端提供一个 [Sandbox Web 部件](sandbox/compose.yaml)。它用 Node 运行 [`web.mjs`](sandbox/web.mjs)，在容器端口 `8080` 提供静态制品、SPA 回退、动态 `/config.json`、`/healthz` 探活、API 和 WebSocket 代理，以及可选的 S3 预签名对象转发。
 
-- **部件职责**：[`infra/sandbox/`](sandbox/compose.yaml) 基于 Node 24.10.0 运行 [`web.mjs`](sandbox/web.mjs)（监听 `8080`），提供静态制品与 SPA 回退、内存动态 `/config.json`、`/healthz` 探活、`/api/v1/` 与 `/socket/websocket` 代理，以及可选 S3 预签名对象转发（非 Vite dev/preview server）。
-- **四部件依赖**：构建 `dist` 不依赖令牌、API 或 MinIO；运行时默认连接同网络的 `http://api:4000` 与同一套 `http://minio:9000` 及业务桶（PostgreSQL、MinIO、Sandbox API 见 `pmo_backend/infra/README.md`）。
-- **同网互通**：前后端参考 `compose.yaml` 均使用默认网络。分别启动时统一指定 `-p "${PMO_SANDBOX_PROJECT:-pmo-sandbox}"`（勿传 `--remove-orphans`）或合并 `-f`，即可在 `pmo-sandbox_default` 网络按服务名互通。
+构建 `dist` 不依赖令牌、API 或 MinIO。运行时，业务请求需要后端 API；启用 S3 转发时，需连接后端签名所用的同一套存储和桶。后端部件见 `pmo_backend/infra/README.md`。
 
-## 构建与启动
+## 使用场景
 
-以下命令均在 `pmo_frontend` 根目录执行。
+- **[日常开发](dev/README.md)**：在 Worktree 中直接运行 Vite，支持源码热更新，不使用静态 Web 容器。
+- **[Sandbox Web](#sandbox-web)**：用容器构建并运行静态制品。下文的代理和配置注入方式仅用于该部件。
+- **[正式发布](release/README.md)**：生产构建、Nginx 模板与发布流程独立于开发和 Sandbox。
+
+## Sandbox Web
+
+以下命令均在 `pmo_frontend` 根目录执行。联用后端参考部件时，前后端使用同一个 Compose 项目名（如 `-p "${PMO_SANDBOX_PROJECT:-pmo-sandbox}"`），分别启动且不传 `--remove-orphans`，在默认网络中按服务名互通。不要跨仓直接合并 `-f` 文件，Compose 会按首个文件的目录解析相对路径。
 
 ### 1. 构建镜像与前端制品
 
 [`Dockerfile`](sandbox/Dockerfile) 已开放 `/home/dev` 遍历权限，并将 Corepack、npm 缓存、pnpm store 及 XDG 配置/缓存/数据/状态目录统一重定向至 `/tmp` 下的 `1777` 目录（默认运行用户 `10001:10001`）。挂载宿主机目录构建时建议传 `--user "$(id -u):$(id -g)"` 保持属主一致；若用默认 `10001` 构建，须确保宿主机 `node_modules` 与 `dist` 对 UID `10001` 可写。运行时仅挂载 `/app` 与 `/app/dist`（启动仅校验 `dist/index.html` 存在），无需挂载 `node_modules`。
 
 ```sh
+worktree="${PMO_FRONTEND_WORKTREE:-$PWD}"
+modules="${PMO_FRONTEND_NODE_MODULES:-$worktree/node_modules}"
+dist="${PMO_FRONTEND_DIST:-$worktree/dist}"
+mkdir -p "$modules" "$dist"
 docker build --platform linux/amd64 -t "${PMO_FRONTEND_IMAGE:-pmo-frontend-sandbox:local}" infra/sandbox
 docker run --rm --user "$(id -u):$(id -g)" \
-  --mount "type=bind,src=${PMO_FRONTEND_WORKTREE:-$PWD},dst=/app" \
-  --mount "type=bind,src=${PMO_FRONTEND_NODE_MODULES:-$PWD/node_modules},dst=/app/node_modules" \
-  --mount "type=bind,src=${PMO_FRONTEND_DIST:-$PWD/dist},dst=/app/dist" \
+  --mount "type=bind,src=$worktree,dst=/app" \
+  --mount "type=bind,src=$modules,dst=/app/node_modules" \
+  --mount "type=bind,src=$dist,dst=/app/dist" \
   "${PMO_FRONTEND_IMAGE:-pmo-frontend-sandbox:local}" sh -ec '
     corepack pnpm@11.18.0 install --frozen-lockfile
     corepack pnpm@11.18.0 run build
@@ -48,7 +56,8 @@ docker run --rm --user "$(id -u):$(id -g)" \
 Compose 可选变量（含默认值）：`PMO_FRONTEND_IMAGE`（`pmo-frontend-sandbox:local`）、`PMO_FRONTEND_PORT`（`127.0.0.1:8080`）、`PMO_FRONTEND_WORKTREE`（`../..`）、`PMO_FRONTEND_DIST`（`${PMO_FRONTEND_WORKTREE:-../..}/dist`，自动跟随工作树路径）、`PMO_FRONTEND_ENV_FILE`（`./frontend.env`）、`PMO_FRONTEND_USER`（`10001:10001`）。
 
 ```sh
-# 先按 frontend.env.example 准备 infra/sandbox/frontend.env（或设置 PMO_FRONTEND_ENV_FILE）
+# 含令牌的配置请放在仓库外，设置 PMO_FRONTEND_ENV_FILE 指向其绝对路径。
+# 默认的 infra/sandbox/frontend.env 未被 Git 忽略。
 docker compose -p "${PMO_SANDBOX_PROJECT:-pmo-sandbox}" -f infra/sandbox/compose.yaml up -d web
 ```
 
