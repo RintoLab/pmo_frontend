@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -90,6 +91,7 @@ import { useFlash } from '@/components/ui/flashContext'
 import { Spinner } from '@/components/ui/spinner'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ResourceLabels } from '@/components/labels/ResourceLabels'
+import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
 import { useAsync } from '@/hooks/useAsync'
 import { useDocReaderSettings } from '@/hooks/DocReaderSettingsContext'
 import { useI18n } from '@/i18n/context'
@@ -157,7 +159,17 @@ function detailString(details: unknown, key: string): string | null {
 export function DocumentPage({ forcedDocId, reviewMode = false }: DocumentPageProps = {}) {
   const { docId: routeDocId = '' } = useParams()
   const docId = forcedDocId || routeDocId
-  return <DocumentReader key={docId} docId={docId} reviewMode={reviewMode} />
+  return <DocumentAccess key={docId} docId={docId} reviewMode={reviewMode} />
+}
+
+function DocumentAccess(props: { docId: string; reviewMode: boolean }) {
+  const channel = useDraftBookCredentialLoss()
+  const { t } = useI18n()
+  const [lost, setLost] = useState(false)
+  useLayoutEffect(() => channel?.subscribe(() => setLost(true)), [channel])
+  if (lost) return <div className="p-6"><Alert>{t('draftBusiness.accessLost')}</Alert>
+    <Button onClick={() => setLost(false)}>{t('common.retry')}</Button></div>
+  return <DocumentReader {...props} />
 }
 
 function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: boolean }) {
@@ -1591,7 +1603,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
               {archived && <Badge variant="muted">{t('docs.reader.archived')}</Badge>}
             </div>
             {!isDemo && projection &&
-              <ResourceLabels kind="documents" id={doc.id} title={title} editable={!archived && activePage === 'read'}
+              <ResourceLabels kind="documents" id={doc.id} title={title} editable={!archived && activePage === 'read'} history={activePage === 'history'}
                 recheckHost={async signal => {
                   const { data: current } = await getDocument(doc.id, signal)
                   return current?.id === doc.id && !current.archived_at

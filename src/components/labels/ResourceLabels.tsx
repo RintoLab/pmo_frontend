@@ -29,7 +29,7 @@ export function ResourceLabels(props: Props) {
   return <Editor key={props.kind + ':' + props.id} {...props} />
 }
 
-type Actions = Pick<ReturnType<typeof useLabelBindings>, 'save' | 'check' | 'pendingCheck' | 'staleGroups'>
+type Actions = Pick<ReturnType<typeof useLabelBindings>, 'save' | 'check' | 'pendingCheck' | 'staleGroups' | 'inFlight'>
 
 function actionable(change: Change) {
   return change.phase === 'failed' || change.phase === 'unknown'
@@ -42,7 +42,7 @@ function Recovery({ change, actions, beforeRetry }: {
   if (!actionable(change)) return null
   const recheck = change.phase === 'unknown'
   const blocked = actions.pendingCheck || actions.staleGroups.has(change.label.property_id)
-  return <Button size="sm" disabled={!recheck && blocked} onClick={() => {
+  return <Button size="sm" disabled={actions.inFlight.has(change.label.id) || !recheck && blocked} onClick={() => {
     beforeRetry?.()
     if (recheck) void actions.check(change)
     else void actions.save(change.label, change.selected)
@@ -57,7 +57,7 @@ function LabelChoice({ row, selected, change, actions }: {
   const container = useRef<HTMLDivElement>(null)
   const description = useId()
   const saving = change?.phase === 'saving'
-  const blocked = actions.pendingCheck || saving || change?.phase === 'checking' ||
+  const blocked = actions.pendingCheck || actions.inFlight.has(row.id) || saving || change?.phase === 'checking' ||
     change?.phase === 'unknown' || change?.phase === 'unavailable'
   const error = change && actionable(change) ? change : null
 

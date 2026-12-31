@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { getCase, getCaseRevision, listCaseRevisions, markCase, setCaseLink, type CaseDetail, type CaseRelation } from '@/api/cases'
 import { isId } from '@/api/labels'
@@ -12,6 +12,7 @@ import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
 import { LibraryPanel } from '@/pages/knowledge/LibraryPanel'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
 import { useAsync } from '@/hooks/useAsync'
 import { newCommandId } from '@/lib/commandId'
 import type { DocBlock } from '@/types/docs'
@@ -38,6 +39,16 @@ export function CaseDetailPage() {
   const revision = params.get('revision')?.toLowerCase() ?? null
   const annotation = params.get('annotation') ?? undefined
   const history = params.get('view') === 'history' || revision !== null
+  return <CaseAccess key={id} id={id} revision={revision} annotation={annotation} history={history} />
+}
+
+function CaseAccess({ id, revision, annotation, history }: { id: string; revision: string | null; annotation?: string; history: boolean }) {
+  const channel = useDraftBookCredentialLoss()
+  const copy = useCaseCopy()
+  const [lost, setLost] = useState(false)
+  useLayoutEffect(() => channel?.subscribe(() => setLost(true)), [channel])
+  if (lost) return <div className={layoutClass}><Alert>{copy('Case access is unavailable.', '案例访问不可用。')}</Alert>
+    <Button onClick={() => setLost(false)}>{copy('Reload', '重新加载')}</Button></div>
   return history
     ? <CaseHistory key={`${id}:${revision}`} id={id} revision={revision} annotation={annotation} />
     : <CaseView key={id} id={id} annotation={annotation} />

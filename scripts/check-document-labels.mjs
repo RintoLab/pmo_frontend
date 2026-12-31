@@ -25,6 +25,7 @@ const body = text => [
 const calls = [], faults = []
 function latch() { let release; return { wait: new Promise(ok => { release = ok }), release } }
 let stale, labelFailure, readonly = false, uncertainWrite = false, impactMode = 'old', impactVersion = 'v1', changed = true, deleted = false
+let readBackGate, candidateFailure = false, hostFailure = false, archiveAfterWrite = false, authAfterWrite = false, bookArchived = false
 let browser
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
@@ -40,13 +41,16 @@ try {
     const send = (json, status = 200) => route.fulfill({ json, status })
     const reply = data => send({ data })
     calls.push({ path, method, q })
-    if (path === '/labels') return send([design, selected, extra])
+    if (path === '/labels') return candidateFailure ? send({ error: 'unauthorized' }, 401) : send([design, selected, extra])
     const book = path.match(/^\/worksets\/(book|other)(?:\/(documents)(?:\/(item\d+)(?:\/(revisions)\/(r1))?)?)?$/)
     if (book) {
       const [, bookId, directory, itemId, , exact] = book
       const children = bookId === 'book' ? rows : [other]
-      if (!directory) return reply({ id: bookId, title: bookId === 'book' ? 'Synthetic book' : 'Another book', description: '',
-        status: 'completed', archived_at: null, inserted_at: stamp, updated_at: stamp, documents: children })
+      if (!directory) return hostFailure ? send({ error: 'unauthorized' }, 401) : reply({
+        id: bookId, title: bookId === 'book' ? 'Synthetic book' : 'Another book', description: '',
+        status: 'completed', archived_at: bookArchived && bookId === 'book' ? stamp : null,
+        inserted_at: stamp, updated_at: stamp, documents: children,
+      })
       if (!itemId) {
         const wanted = q.get('label_ids')?.split(',') ?? []
         const result = children.filter(row => {
@@ -73,13 +77,26 @@ try {
       const [, id, choice] = docLabels
       const row = [...rows, other].find(row => row.content_document_id === id)
       if (method === 'GET') {
-        if (labelFailure && id === rows[1].content_document_id) return send({ error: 'unavailable' }, labelFailure)
-        return send({ data: row?.content_labels ?? [], writable: !readonly })
+        if (readBackGate?.armed && id === rows[0].content_document_id) {
+          const gate = readBackGate
+          readBackGate = undefined
+          gate.started.release()
+          await gate.response.wait
+          try { await (gate.status === 401 ? send({ error: 'unauthorized' }, 401) : send({ data: [extra], writable: true })) }
+          catch (err) { if (!String(err).includes('closed') && !String(err).includes('canceled')) throw err }
+          finally { gate.finished.release() }
+          return
+        }
+        if (labelFailure && [rows[0].content_document_id, rows[1].content_document_id].includes(id)) return send({ error: 'unavailable' }, labelFailure)
+        return send({ data: row?.content_labels ?? [], writable: !readonly && !bookArchived })
       }
       assert(row && choice && !readonly)
       const found = [design, selected, extra].find(option => option.id === choice)
       const remaining = row.content_labels.filter(option => option.id !== choice)
+      if (readBackGate) { readBackGate.armed = true; return send({ error: 'ack_lost' }, 503) }
       row.content_labels = method === 'PUT' ? [...remaining, found] : remaining
+      if (archiveAfterWrite) { bookArchived = true; archiveAfterWrite = false }
+      if (authAfterWrite) { hostFailure = true; authAfterWrite = false }
       if (uncertainWrite) { uncertainWrite = false; return send({ error: 'ack_lost' }, 503) }
       return method === 'PUT' ? reply(found) : route.fulfill({ status: 204 })
     }
@@ -150,8 +167,8 @@ try {
   await rowLink('A').waitFor()
   assert.equal(mutations().length, 1)
   await button('Edit labels').click()
-  await selectedBox.uncheck()
-  await selectedBox.and(page.locator('[aria-disabled=false]')).waitFor()
+  await selectedBox.click()
+  await selectedBox.and(page.locator('[aria-disabled=false]:not(:checked)')).waitFor()
   await closeEditor()
   await rowLink('C').waitFor()
   assert.equal(await rowLink('A').count(), 0)
@@ -176,6 +193,92 @@ try {
   await go('/draft-books/other')
   await directory.getByText('Find manuscripts', { exact: true }).click()
   assert.deepEqual(await directory.getByLabel('Add a label filter').locator('option').allTextContents(), ['Choose a label', 'Kind: Extra'])
+
+  // Same reader A: an old verification must never revive controls after a newer read.
+  readonly = false
+  for (const newer of ['not_found', 'read_only']) {
+    await go(docPath + 'item11')
+    await button('Edit labels').click()
+    const old = { started: latch(), response: latch(), finished: latch(), armed: false }
+    readBackGate = old
+    const before = mutations().length
+    await selectedBox.check()
+    await old.started.wait
+    await closeEditor()
+    if (newer === 'not_found') labelFailure = 404
+    else readonly = true
+    await button('Edit labels').click()
+    await editor.getByText(newer === 'not_found' ? /Resource unavailable/ : /Labels are read-only/).waitFor()
+    old.response.release()
+    await old.finished.wait
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await editor.getByRole('checkbox').count(), 0)
+    await closeEditor()
+    if (newer === 'read_only') await region.getByText('Kind: Design').waitFor()
+    else await region.getByText(/Resource unavailable/).waitFor()
+    await heading('Manuscript A').waitFor() // one document's 404 is not a book credential failure
+    assert.equal(await region.getByText(/Kind: Extra/).count(), 0)
+    assert.equal(await button('Edit labels', region).count(), 0)
+    assert.equal(mutations().length, before + 1)
+    readonly = false
+    labelFailure = undefined
+  }
+
+  await go(docPath + 'item11')
+  await button('Edit labels').click()
+  const left = { started: latch(), response: latch(), finished: latch(), armed: false, status: 401 }
+  readBackGate = left
+  await selectedBox.check()
+  await left.started.wait
+  await closeEditor()
+  await rowLink('B').click()
+  await heading('Manuscript B').waitFor()
+  left.response.release()
+  await left.finished.wait
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await region.getByText('Kind: Selected').waitFor()
+  assert.equal(await page.getByText('You no longer have access to this version.', { exact: true }).count(), 0)
+
+  // A verified commit also refreshes the host when that host has just become read-only.
+  await go(docPath + 'item11')
+  await directory.getByText('Find manuscripts', { exact: true }).click()
+  await add(design); await add(selected)
+  await directory.getByLabel('Match labels').selectOption('all')
+  await rowLink('C').waitFor()
+  assert.equal(await rowLink('A').count(), 0)
+  await button('Edit labels').click()
+  archiveAfterWrite = uncertainWrite = true
+  await selectedBox.check()
+  await editor.getByText(/Labels are read-only/).waitFor()
+  await closeEditor()
+  await rowLink('A').waitFor()
+  await region.getByText('Kind: Design, Selected').waitFor()
+  assert.equal(await button('Edit labels', region).count(), 0)
+  bookArchived = false
+  rows[0].content_labels = [design]
+
+  for (const stage of ['labels', 'catalogue', 'host', 'write']) {
+    if (stage === 'labels') labelFailure = 401
+    if (stage === 'catalogue') candidateFailure = true
+    await go(docPath + 'item11')
+    if (stage !== 'labels') await button('Edit labels').click()
+    if (stage === 'host') {
+      authAfterWrite = uncertainWrite = true
+      await selectedBox.check()
+    }
+    if (stage === 'write') {
+      await page.route(`**/api/v1/documents/${rows[0].content_document_id}/labels/${extra.id}`, route =>
+        route.fulfill({ status: 401, json: { error: 'unauthorized' } }))
+      await editor.getByRole('checkbox', { name: 'Extra', exact: true }).click()
+    }
+    await page.getByText('You no longer have access to this version.', { exact: true }).waitFor()
+    assert.equal(await heading('Manuscript A').count(), 0)
+    assert.equal(await directory.count(), 0)
+    assert.equal(await region.count(), 0)
+    hostFailure = candidateFailure = false
+    labelFailure = undefined
+    rows[0].content_labels = [design]
+  }
 
   await go(`/cases/${caseId}`)
   const review = () => button('Review deletion impact').click()
@@ -203,7 +306,7 @@ try {
   await page.getByText('The case was permanently deleted.').waitFor()
   assert.equal(deletes().length, 2)
   assert.deepEqual(faults, [])
-  console.log('Document labels: browser book filters, write read-back, history, and four-group mixed-version deletion passed against contract fixtures.')
+  console.log('Document labels: browser book filters, read generations, credential cleanup, history, and four-group mixed-version deletion passed against contract fixtures.')
 } finally {
   await browser?.close()
   await new Promise(resolve => server.httpServer.close(resolve))
