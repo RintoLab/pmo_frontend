@@ -21,10 +21,11 @@ export function validateCatalog(catalog: McpTokenCatalog): Pick<Snapshot, 'cells
       expected.set(key.split(':', 1)[0] + ':' + protocolName(key), key)
     }
   }
-  for (const item of [...catalog.tools, ...catalog.prompts, ...catalog.resources, ...catalog.resource_templates]) {
+  for (const item of [...catalog.tools, ...catalog.prompts, ...catalog.resources, ...catalog.resource_templates, ...catalog.permissions]) {
     const { kind, key, name } = item
     if (!key.startsWith(kind + ':') || !key.slice(kind.length + 1).trim() || directory.has(key) ||
-        retired.some(k => k === key) || (isAction(key) && name !== protocolName(key))) return null
+        retired.some(k => k === key) || (isAction(key) && name !== protocolName(key)) ||
+        (kind === 'permission' && (!isAction(key) || item.aliases.length !== 0))) return null
     for (const n of [name, ...item.aliases]) {
       const identity = kind + ':' + n
       if (!n.trim() || identities.has(identity) || (expected.has(identity) && expected.get(identity) !== key) ||

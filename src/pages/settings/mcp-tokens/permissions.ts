@@ -1,7 +1,8 @@
-// Independent allowlist for r8.7. Validate the server's cells before displaying
+// Independent allowlist for r8.8. Validate the server's cells before displaying
 // their meaning; never infer membership from a protocol name or description.
-export const mappingVersion = 'r8.7'
-export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'fact_annotation', 'habit', 'habit_annotation', 'business_search', 'case', 'label', 'property', 'attachment', 'reference', 'planning'] as const
+export const mappingVersion = 'r8.8'
+export const resources = ['document', 'document_category', 'document_history', 'document_search', 'annotation', 'requirement', 'requirement_history', 'requirement_annotation', 'draft_book', 'draft_book_history', 'draft_book_annotation', 'fact', 'fact_annotation', 'habit', 'habit_annotation', 'business_search', 'case', 'label', 'property', 'attachment', 'reference', 'planning',
+  'document_label', 'draft_book_directory', 'draft_book_document_label', 'fact_document_label', 'habit_document_label', 'requirement_document_label', 'case_document_label'] as const
 export const operations = ['read', 'write', 'bind', 'special'] as const
 export type Resource = typeof resources[number]
 export type Operation = typeof operations[number]
@@ -52,6 +53,13 @@ export const approved = [
   { resource: 'case', operation: 'bind', capability_keys: ['tool:case-bind_label', 'tool:case-unbind_label'] },
   { resource: 'case', operation: 'special', capability_keys: ['tool:case-void', 'tool:case-unvoid'] },
   { resource: 'label', operation: 'read', capability_keys: ['tool:label-list'] },
+  { resource: 'document_label', operation: 'read', capability_keys: ['tool:document-get_labels'] },
+  { resource: 'draft_book_directory', operation: 'read', capability_keys: ['tool:draft_book-list_documents'] },
+  { resource: 'draft_book_document_label', operation: 'bind', capability_keys: ['permission:draft_book-document_label_bind', 'permission:draft_book-document_label_unbind'] },
+  { resource: 'fact_document_label', operation: 'bind', capability_keys: ['permission:fact-document_label_bind', 'permission:fact-document_label_unbind'] },
+  { resource: 'habit_document_label', operation: 'bind', capability_keys: ['permission:habit-document_label_bind', 'permission:habit-document_label_unbind'] },
+  { resource: 'requirement_document_label', operation: 'bind', capability_keys: ['permission:requirement-document_label_bind', 'permission:requirement-document_label_unbind'] },
+  { resource: 'case_document_label', operation: 'bind', capability_keys: ['permission:case-document_label_bind', 'permission:case-document_label_unbind'] },
   { resource: 'property', operation: 'read', capability_keys: ['tool:property-list'] },
   { resource: 'property', operation: 'write', capability_keys: ['tool:property-write'] },
   { resource: 'attachment', operation: 'read', capability_keys: ['tool:attachment_download_url'] },
@@ -116,14 +124,15 @@ export function cellId(cell: Pick<Cell, 'resource' | 'operation'>) {
   return cell.resource + ':' + cell.operation
 }
 
-export function isCaseSpecial(cell: Cell) {
-  return cell.resource === 'case' && cell.operation === 'special'
+export function hasIndependentActions({ resource, operation }: Cell) {
+  return (resource === 'case' && operation === 'special') ||
+    (operation === 'bind' && resource.endsWith('_document_label'))
 }
 
 export function selection(base: readonly string[], cells: readonly Cell[], changed: ReadonlySet<string>) {
   const keys = new Set(base)
   for (const cell of cells) {
-    if (isCaseSpecial(cell)) {
+    if (hasIndependentActions(cell)) {
       for (const key of cell.capability_keys) {
         if (changed.has(key) && !keys.delete(key)) keys.add(key)
       }

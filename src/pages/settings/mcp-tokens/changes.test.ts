@@ -9,12 +9,12 @@ function fixtures() {
   const actor = { id: 'agent', name: 'Twin', kind: 'agent' as const }
   const human = { ...actor, id: 'human', kind: 'human' as const }
   const catalog: McpTokenCatalog = {
-    catalog_version: 'v', mapping_version: 'r8.7', completion_enabled: true,
-    actors: [actor, human], tools: [], prompts: [], resources: [], resource_templates: [],
+    catalog_version: 'v', mapping_version: 'r8.8', completion_enabled: true,
+    actors: [actor, human], tools: [], prompts: [], resources: [], resource_templates: [], permissions: [],
     cells: approved.map(cell => ({ ...cell, capability_keys: [...cell.capability_keys] })),
   }
   for (const key of [...knownKeys, 'tool:future']) {
-    const kind = key.startsWith('prompt:') ? 'prompt' : key.startsWith('tool:') ? 'tool' : 'resource_template'
+    const kind = key.startsWith('prompt:') ? 'prompt' : key.startsWith('tool:') ? 'tool' : key.startsWith('permission:') ? 'permission' : 'resource_template'
     catalog[`${kind}s`].push({ key, kind, name: isAction(key) ? protocolName(key) : 'future', description: '', aliases: [] })
   }
   const row = (id: string, ...capability_keys: string[]): McpCredential => ({
@@ -78,6 +78,10 @@ it('rejects changed cell identity, duplicates, family and protocol mismatches', 
     (c: McpTokenCatalog) => { c.mapping_version = 'r8.4' },
     (c: McpTokenCatalog) => { c.mapping_version = 'r8.5' },
     (c: McpTokenCatalog) => { c.mapping_version = 'r8.6' },
+    (c: McpTokenCatalog) => { c.mapping_version = 'r8.7' },
+    (c: McpTokenCatalog) => { c.permissions[0].name = 'bind' },
+    (c: McpTokenCatalog) => { c.permissions[0].aliases = ['legacy'] },
+    (c: McpTokenCatalog) => { c.permissions.push(c.permissions[0]) },
     (c: McpTokenCatalog) => {
       c.tools.push({ key: 'tool:reference-resolve', kind: 'tool', name: 'reference-resolve', description: '', aliases: [] })
     },
@@ -112,16 +116,16 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   // Non-conflicting, non-retired aliases are tolerated by validateCatalog (empty aliases is a backend publication contract).
   const withAlias = structuredClone(data.catalog)
   withAlias.tools.find(t => t.key === 'tool:link-convert')!.aliases = ['custom-legacy-note']
-  expect(validateCatalog(withAlias)?.cells).toHaveLength(46)
+  expect(validateCatalog(withAlias)?.cells).toHaveLength(53)
 
-  // Emergency unpublish: remove tool:link-convert from both tools and cells -> valid 45-cell subset.
+  // Emergency unpublish: remove tool:link-convert from both tools and cells -> valid 52-cell subset.
   const unpublished = structuredClone(data.catalog)
   unpublished.catalog_version = 'v-unpublished'
   unpublished.tools = unpublished.tools.filter(t => t.key !== 'tool:link-convert')
   unpublished.cells = unpublished.cells.filter(cell => cell.resource !== 'reference')
   const validated = validateCatalog(unpublished)
   expect(validated).not.toBeNull()
-  expect(validated!.cells).toHaveLength(45)
+  expect(validated!.cells).toHaveLength(52)
   expect(validated!.directory.has('tool:link-convert')).toBe(false)
   expect(validated!.cells.some(c => c.resource === 'reference')).toBe(false)
 
@@ -154,7 +158,7 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
     { token: defensiveUnprojected, reason: 'unknown_key' },
   ])
 
-  // Republishing with a fresh generation restores 46 cells and normal editability.
+  // Republishing with a fresh generation restores 53 cells and normal editability.
   const republished = structuredClone(data.catalog)
   republished.catalog_version = 'v-republished'
   const restoredToken: McpCredential = {
@@ -164,7 +168,7 @@ it('accepts non-conflicting aliases, accepts unpublished link-convert subset, an
   const restored = snapshot(republished, {
     tokens: [restoredToken], catalog_version: 'v-republished', complete: true,
   })!
-  expect(restored.cells).toHaveLength(46)
+  expect(restored.cells).toHaveLength(53)
   expect(editBlock(restored, restoredToken)).toBeNull()
 })
 

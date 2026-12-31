@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { approved, cellId, complete, knownKeys, operations, project, protocolName, retired, sameKeys, selection } from './permissions'
+import { approved, cellId, complete, hasIndependentActions, knownKeys, operations, project, protocolName, retired, sameKeys, selection } from './permissions'
 
-describe('r8.7 permission sets', () => {
+describe('r8.8 permission sets', () => {
   it('keeps requirement body history and discussion grants independent of existing keys', () => {
     const original = ['tool:requirement_update', 'resource_template:rinto://requirement/{id}']
     expect(selection(original, approved, new Set())).toEqual(original)
@@ -28,11 +28,11 @@ describe('r8.7 permission sets', () => {
   })
 
   it('covers the approved directory once', () => {
-    expect(knownKeys.size).toBe(102)
-    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(102)
-    expect(approved).toHaveLength(46)
-    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([21, 13, 5, 7])
-    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([46, 32, 9, 15])
+    expect(knownKeys.size).toBe(114)
+    expect(approved.flatMap(c => [...c.capability_keys])).toHaveLength(114)
+    expect(approved).toHaveLength(53)
+    expect(operations.map(op => approved.filter(c => c.operation === op).length)).toEqual([23, 13, 10, 7])
+    expect(operations.map(op => approved.filter(c => c.operation === op).flatMap(c => [...c.capability_keys]).length)).toEqual([48, 32, 19, 15])
     const retiredSkillKeys = [
       'tool:skill-list',
       'tool:skill-show',
@@ -74,7 +74,7 @@ describe('r8.7 permission sets', () => {
   it('preserves all ordinary subsets on reversal and only fills occupied cells', () => {
     let total = 0
     let partial = 0
-    for (const cell of approved.filter(c => cellId(c) !== 'case:special')) {
+    for (const cell of approved.filter(c => !hasIndependentActions(c))) {
       const keys = cell.capability_keys
       const other = cell.resource === 'label' ? 'tool:property-list' : 'tool:label-list'
       for (let mask = 0; mask < 2 ** keys.length; mask++) {
@@ -96,7 +96,23 @@ describe('r8.7 permission sets', () => {
         expect(complete(result, approved)).toEqual(result)
       }
     }
-    expect([total, partial]).toEqual([866, 776])
+    expect([total, partial]).toEqual([870, 776])
+  })
+
+  it('preserves grants across old completion and grants each new action by its exact key', () => {
+    const old = ['tool:document-bind_label', 'tool:draft_book-show_document', 'tool:case-bind_label']
+    const newKeys = approved.filter(cell => cell.resource === 'document_label' || cell.resource === 'draft_book_directory' ||
+      cell.resource.endsWith('_document_label')).flatMap(cell => [...cell.capability_keys])
+    expect(newKeys).toHaveLength(12)
+    expect(complete(old, approved).some(key => newKeys.includes(key as typeof newKeys[number]))).toBe(false)
+    const bind = 'permission:case-document_label_bind'
+    const unbind = 'permission:case-document_label_unbind'
+    expect(selection(old, approved, new Set(['case_document_label:bind']))).toEqual(old)
+    expect(selection(old, approved, new Set([bind]))).toEqual([...old, bind])
+    expect(selection([...old, bind], approved, new Set([bind, unbind]))).toEqual([...old, unbind])
+    expect(complete([bind], approved)).toEqual([bind, unbind])
+    expect(project([...old, bind], [...old, unbind], approved).rows.find(row => row.id === 'case_document_label:bind'))
+      .toMatchObject({ current: [unbind], removed: [bind], added: [unbind] })
   })
 
   it('selects Case marks independently without deriving a permanent delete grant', () => {

@@ -6,7 +6,7 @@ export interface McpActorRef { id: string; name: string }
 export interface McpCatalogActor extends McpActorRef { kind: 'human' | 'agent' }
 export interface McpCapability {
   key: string
-  kind: 'tool' | 'prompt' | 'resource' | 'resource_template'
+  kind: 'tool' | 'prompt' | 'resource' | 'resource_template' | 'permission'
   name: string
   description: string
   aliases: string[]
@@ -21,6 +21,7 @@ export interface McpTokenCatalog {
   prompts: McpCapability[]
   resources: McpCapability[]
   resource_templates: McpCapability[]
+  permissions: McpCapability[]
 }
 export interface McpCredential {
   id: string
@@ -136,7 +137,7 @@ export const mcpTokens = {
         !nonempty(data.catalog_version) || !nonempty(data.mapping_version) ||
         typeof data.completion_enabled !== 'boolean' || Object.keys(data).some(key =>
           !['actors', 'cells', 'catalog_version', 'mapping_version', 'completion_enabled',
-            'tools', 'prompts', 'resources', 'resource_templates'].includes(key))) return invalid(200)
+            'tools', 'prompts', 'resources', 'resource_templates', 'permissions'].includes(key))) return invalid(200)
     return {
       catalog_version: data.catalog_version, mapping_version: data.mapping_version,
       completion_enabled: data.completion_enabled,
@@ -149,6 +150,7 @@ export const mcpTokens = {
       prompts: capabilities(data.prompts, 'prompt'),
       resources: capabilities(data.resources, 'resource'),
       resource_templates: capabilities(data.resource_templates, 'resource_template'),
+      permissions: capabilities(data.permissions, 'permission'),
     }
   },
   async list(signal?: AbortSignal): Promise<McpTokenList> {

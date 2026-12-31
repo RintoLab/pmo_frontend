@@ -8,7 +8,7 @@ const credential = { id: '01a27d9a-b39e-7b80-9051-b9fe68c53e37',
   baseline: 'b', grant_revision: '1', retired_capability_keys: [], unknown_capability_keys: [], write_block: null, actor, status: 'active', issued_at: '2026-12-03T00:00:00Z', revoked_at: null, capability_keys: [] }
 const input = { actor_id: actor.id, capability_keys: [], catalog_version: 'v' }
 const patch = { ...input, intent: 'replace' as const, grant_revision: '1', baseline: 'b' }
-const meta = { mapping_version: 'r8.2', catalog_version: 'v', completion_enabled: false, cells: [] }
+const meta = { mapping_version: 'r8.8', catalog_version: 'v', completion_enabled: false, cells: [] }
 const json = (value: unknown, status = 200) => Response.json(value, { status })
 function serve(response: Response) {
   const fetcher = vi.fn().mockResolvedValueOnce(response)
@@ -22,18 +22,30 @@ describe('trusted webpage MCP credentials', () => {
     const tool = { key: 'tool:workset_list', kind: 'tool', name: 'workset_list', description: 'Worksets', aliases: ['review_list'] }
     const actors = [{ id: credential.id, name: 'Owner', kind: 'human' }, { ...actor, kind: 'agent' }]
     const prompt = { key: 'prompt:planning-estimate_requirement', kind: 'prompt', name: 'requirement-estimate', description: 'Estimate a leaf', aliases: [] }
-    const catalog = { ...meta, actors, prompts: [prompt], tools: [tool], resources: [], resource_templates: [] }
+    const catalog = { ...meta, actors, prompts: [prompt], tools: [tool], resources: [], resource_templates: [], permissions: [] }
     const fetcher = serve(json(catalog))
     const signal = new AbortController().signal
     await expect(mcpTokens.catalog(signal)).resolves.toEqual(catalog)
     expect(fetcher).toHaveBeenCalledWith(root + '/catalog', expect.objectContaining({ method: 'GET', signal, headers: expect.objectContaining({ Authorization: 'Bearer browser-fixture' }), cache: 'no-store' }))
   })
 
+  it('requires the permissions family and decodes individual published permissions', async () => {
+    const base = { ...meta, actors: [], tools: [], prompts: [], resources: [], resource_templates: [] }
+    const permission = { kind: 'permission', key: 'permission:case-document_label_bind',
+      name: 'case-document_label_bind', aliases: [], description: '' }
+    serve(json({ ...base, permissions: [permission] }))
+    await expect(mcpTokens.catalog()).resolves.toMatchObject({ permissions: [permission] })
+    serve(json(base))
+    await expect(mcpTokens.catalog()).rejects.toMatchObject({ code: 'invalid_response' })
+    serve(json({ ...base, permissions: [{ ...permission, kind: 'tool' }] }))
+    await expect(mcpTokens.catalog()).rejects.toMatchObject({ code: 'invalid_response' })
+  })
+
   it.each([
     { retired: ['tool:reference-resolve'] },
     { extra: true },
   ])('rejects any extra top-level field in the catalog response (%j)', async extra => {
-    serve(json({ ...meta, ...extra, actors: [], prompts: [], tools: [], resources: [], resource_templates: [] }))
+    serve(json({ ...meta, ...extra, actors: [], prompts: [], tools: [], resources: [], resource_templates: [], permissions: [] }))
     await expect(mcpTokens.catalog()).rejects.toMatchObject({ status: 200, code: 'invalid_response' })
   })
 
@@ -43,7 +55,7 @@ describe('trusted webpage MCP credentials', () => {
     { actors: [{ ...actor, kind: 'other' }] },
     { actors: [{ name: 'Owner', kind: 'human' }] },
   ])('rejects an incompatible actor directory', async directory => {
-    serve(json({ ...meta, ...directory, prompts: [], tools: [], resources: [], resource_templates: [] }))
+    serve(json({ ...meta, ...directory, prompts: [], tools: [], resources: [], resource_templates: [], permissions: [] }))
     await expect(mcpTokens.catalog()).rejects.toMatchObject({ status: 200, code: 'invalid_response' })
   })
 
@@ -52,7 +64,7 @@ describe('trusted webpage MCP credentials', () => {
     { prompts: [{ kind: 'tool', key: 'tool:one', name: 'one', aliases: [], description: '' }] },
   ])(
     'rejects a malformed prompt directory rather than treating grants as retired ($prompts)', async ({ prompts }) => {
-      serve(json({ ...meta, actors: [], prompts, tools: [], resources: [], resource_templates: [] }))
+      serve(json({ ...meta, actors: [], prompts, tools: [], resources: [], resource_templates: [], permissions: [] }))
       await expect(mcpTokens.catalog()).rejects.toMatchObject({ status: 200, code: 'invalid_response' })
     },
   )

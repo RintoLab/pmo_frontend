@@ -43,7 +43,7 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     const locate = first.getByRole('button', { name: /查看差异|View differences/ }).first()
     await locate.click()
     await focused(read)
-    assert.equal(await switches.count(), 45)
+    assert.equal(await switches.count(), 47)
     // The four additional r8.3 grants are independent and not preselected on an old token.
     for (const index of [4, 5, 6, 7]) assert.equal(await switches.nth(index).getAttribute('aria-checked'), 'false')
     for (const name of zh ? ['书稿历史版本 · 读', '书稿确版讨论 · 读', '书稿确版讨论 · 写']
@@ -55,10 +55,10 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
     await focused(search)
     await press('Tab')
     await focused(read)
-    assert.equal(await dialog.locator('.grant-cell').count(), 88)
+    assert.equal(await dialog.locator('.grant-cell').count(), 116)
     assert.equal(await read.getAttribute('aria-checked'), 'true')
     assert.match(await read.evaluate(el => document.getElementById(el.getAttribute('aria-describedby')).textContent), /部分|subset/)
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < await switches.count(); i++) {
       const cell = switches.nth(i)
       const original = await cell.getAttribute('aria-checked')
       const before = await dialog.locator('.grant-row').evaluateAll(rows => rows.map(el => el.offsetHeight))
@@ -70,6 +70,16 @@ export async function checkTokenUi({ page, dialog, open, shot, rows, row, writes
       assert.equal(await cell.getAttribute('aria-checked'), original)
       assert.equal(await save.isDisabled(), true)
     }
+    const bindBody = dialog.getByRole('checkbox', { name: zh ? '为案例正文绑定标签' : 'Bind labels on case body', exact: true })
+    const unbindBody = dialog.getByRole('checkbox', { name: zh ? '解绑案例正文的标签' : 'Unbind labels on case body', exact: true })
+    await bindBody.check()
+    assert.equal(await unbindBody.isChecked(), false)
+    await save.click()
+    await dialog.getByText(zh ? /新增：.*为案例正文绑定标签/ : /Adding:.*Bind labels on case body/).waitFor()
+    assert.equal(await dialog.getByText(zh ? /新增：.*解绑案例正文/ : /Adding:.*Unbind labels on case body/).count(), 0)
+    await press('Escape')
+    await bindBody.uncheck()
+    assert.equal(await save.isDisabled(), true)
     const mark = dialog.getByRole('checkbox', { name: zh ? '标记待删（不删除）' : 'Mark pending deletion (does not delete)', exact: true })
     const unmark = dialog.getByRole('checkbox', { name: zh ? '撤销待删标记' : 'Clear pending deletion', exact: true })
     await mark.check()
