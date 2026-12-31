@@ -1,4 +1,4 @@
-import { LegacyPublicationError } from './legacyPublication'
+import { LegacyPublicationError } from './legacyPublicationGuard'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

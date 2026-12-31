@@ -1,4 +1,4 @@
-import { LegacyPublicationError } from './legacyPublication'
+import { LegacyPublicationError } from './legacyPublicationGuard'
 import { Fragment, useState } from 'react'
 import { ArrowRight, Pencil, Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'

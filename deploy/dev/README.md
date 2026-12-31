@@ -1,6 +1,6 @@
 # Compose 跨 worktree 联调与私有 Tidewave
 
-仅在受信 Docker 宿主使用。联调容器用选中 checkout 的根目录 `vite.config.ts`，不需启动 AINotation 服务。页面及前端 Tidewave 共用**仅发布到宿主回环**的 Vite 端口。Tidewave 的 `project_eval` 能在该容器中执行代码：**不要**把此容器或 Tidewave 路径接入 `preview-ingress`、转发至业务预览域名或开放给不受信客户端。共享业务预览应提供构建后的静态资源和业务 API/WS，不路由到 Vite dev 或任一 Tidewave。前端 Vite 只把 `/api` 和 `/socket` 转给后端；`/r/` 由 SPA 打开，再通过同源 API 鉴权解析；`/tidewave/mcp` 是前端工具，不能用于查询 Phoenix。
+仅在受信 Docker 宿主使用。联调容器用选中 checkout 的根目录 `vite.config.ts`。页面及前端 Tidewave 共用**仅发布到宿主回环**的 Vite 端口。Tidewave 的 `project_eval` 能在该容器中执行代码：**不要**把此容器或 Tidewave 路径接入 `preview-ingress`、转发至业务预览域名或开放给不受信客户端。共享业务预览应提供构建后的静态资源和业务 API/WS，不路由到 Vite dev 或任一 Tidewave。前端 Vite 只把 `/api` 和 `/socket` 转给后端；`/r/` 由 SPA 打开，再通过同源 API 鉴权解析；`/tidewave/mcp` 是前端工具，不能用于查询 Phoenix。
 
 ## 选择并启动
 
@@ -26,7 +26,7 @@ PMO_DEV_FRONTEND_CONTEXT=/absolute/path/to/selected-frontend-worktree
 PMO_DEV_FRONTEND_DOCKERFILE=/absolute/path/to/template-checkout/deploy/dev/Dockerfile
 ```
 
-镜像加载旧 checkout **自己的** `vite.config.ts` 和锁文件；该 checkout 必须有根 Vite 配置。旧版本可能仍启用 AINotation、使用旧 Tidewave/TypeScript 组合，或放宽 Vite Host/CORS 限制；只能用于受信回环联调，不能把新版本的源码工具验收结论套用到旧版本。不为旧版本挂载另一份配置或悄悄换 ref。
+镜像加载旧 checkout **自己的** `vite.config.ts` 和锁文件；该 checkout 必须有根 Vite 配置。旧版本可能加载额外的开发插件、使用旧 Tidewave/TypeScript 组合，或放宽 Vite Host/CORS 限制；只能用于受信回环联调，不能把新版本的源码工具验收结论套用到旧版本。不为旧版本挂载另一份配置或悄悄换 ref。
 
 ## 在任务的 MCP 客户端中注册与验收
 

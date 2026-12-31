@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { listPublishWebhookRules } from '@/api/publishWebhooks'
-import { assertLegacyPublicationRetired } from './legacyPublication'
+import { assertLegacyPublicationRetired } from './legacyPublicationGuard'
 
 vi.mock('@/api/publishWebhooks', () => ({ listPublishWebhookRules: vi.fn() }))
 
