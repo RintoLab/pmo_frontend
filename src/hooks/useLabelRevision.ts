@@ -14,6 +14,10 @@ function subscribe(notify: () => void) {
   return () => { listeners.delete(notify) }
 }
 
+export function getLabelRevision() {
+  return revision
+}
+
 export function useLabelRevision() {
-  return useSyncExternalStore(subscribe, () => revision, () => 0)
+  return useSyncExternalStore(subscribe, getLabelRevision, () => 0)
 }

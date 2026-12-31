@@ -26,6 +26,7 @@ const calls = [], faults = []
 function latch() { let release; return { wait: new Promise(ok => { release = ok }), release } }
 let stale, labelFailure, readonly = false, uncertainWrite = false, impactMode = 'old', impactVersion = 'v1', changed = true, deleted = false
 let readBackGate, candidateFailure = false, hostFailure = false, archiveAfterWrite = false, authAfterWrite = false, bookArchived = false
+let delayedWrite, delayedBindingRead
 let browser
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
@@ -87,6 +88,11 @@ try {
           finally { gate.finished.release() }
           return
         }
+        if (delayedBindingRead && id === rows[0].content_document_id) {
+          const gate = delayedBindingRead
+          delayedBindingRead = undefined
+          await gate.wait
+        }
         if (labelFailure && [rows[0].content_document_id, rows[1].content_document_id].includes(id)) return send({ error: 'unavailable' }, labelFailure)
         return send({ data: row?.content_labels ?? [], writable: !readonly && !bookArchived })
       }
@@ -94,6 +100,14 @@ try {
       const found = [design, selected, extra].find(option => option.id === choice)
       const remaining = row.content_labels.filter(option => option.id !== choice)
       if (readBackGate) { readBackGate.armed = true; return send({ error: 'ack_lost' }, 503) }
+      if (delayedWrite && row === rows[0]) {
+        const gate = delayedWrite
+        delayedWrite = undefined
+        await gate.releaseWrite.wait
+        if (gate.commit) row.content_labels = method === 'PUT' ? [...remaining, found] : remaining
+        delayedBindingRead = gate.releaseRead
+        return send({ error: gate.status === 401 ? 'unauthorized' : 'ack_lost' }, gate.status)
+      }
       row.content_labels = method === 'PUT' ? [...remaining, found] : remaining
       if (archiveAfterWrite) { bookArchived = true; archiveAfterWrite = false }
       if (authAfterWrite) { hostFailure = true; authAfterWrite = false }
@@ -257,6 +271,72 @@ try {
   bookArchived = false
   rows[0].content_labels = [design]
 
+  // A document instance may leave while the actual PUT/DELETE is still in flight.
+  // Return to A, deliberately read the pre-write snapshot, then settle the OLD transport.
+  const aLabels = `/api/v1/documents/${rows[0].content_document_id}/labels`
+  for (const { method, commit, status } of [
+    { method: 'PUT', commit: true, status: 503 },
+    { method: 'DELETE', commit: true, status: 503 },
+    { method: 'PUT', commit: false, status: 503 },
+    { method: 'PUT', commit: false, status: 401 },
+  ]) {
+    const wasSelected = method === 'DELETE'
+    const shouldBeSelected = commit ? !wasSelected : wasSelected
+    rows[0].content_labels = wasSelected ? [design, selected] : [design]
+    await go(docPath + 'item11')
+    await directory.getByText('Find manuscripts', { exact: true }).click()
+    await add(design); await add(selected)
+    await rowLink('B').waitFor()
+    await button('Edit labels').click()
+    const before = mutations().length
+    const releaseWrite = latch(), releaseRead = latch()
+    delayedWrite = { commit, status, releaseWrite, releaseRead }
+    const write = page.waitForRequest(req => req.method() === method && new URL(req.url()).pathname === `${aLabels}/${selected.id}`)
+    await selectedBox.click()
+    await write
+    await closeEditor()
+    await rowLink('B').click()
+    await heading('Manuscript B').waitFor()
+    await rowLink('A').click()
+    await heading('Manuscript A').waitFor()
+    await directory.getByLabel('Match labels').selectOption('all')
+    await rowLink('C').waitFor()
+    assert.equal(await rowLink('A').count(), Number(wasSelected))
+    await button('Edit labels').click()
+    await selectedBox.and(page.locator('[aria-disabled=true]')).waitFor()
+    assert.equal(await selectedBox.isChecked(), wasSelected, 'remounted reader starts with the pre-write value')
+    await selectedBox.click({ force: true })
+    assert.equal(mutations().length, before + 1, 'no second write while the old transport is pending')
+
+    const recheck = page.waitForRequest(req => req.method() === 'GET' && new URL(req.url()).pathname === aLabels)
+    releaseWrite.release()
+    await recheck
+    try {
+      await selectedBox.and(page.locator('[aria-disabled=true]')).waitFor()
+      assert.equal(await selectedBox.isChecked(), wasSelected, 'do not display a guessed result')
+      await selectedBox.click({ force: true })
+      assert.equal(mutations().length, before + 1, 'no second write until read-back completes')
+    } finally { releaseRead.release() }
+    await selectedBox.and(page.locator(`[aria-disabled=false]:${shouldBeSelected ? 'checked' : 'not(:checked)'}`)).waitFor()
+    await closeEditor()
+    await region.getByText(shouldBeSelected ? 'Kind: Design, Selected' : 'Kind: Design', { exact: true }).waitFor()
+    await rowLink('A').waitFor({ state: shouldBeSelected ? 'visible' : 'hidden' })
+    await rowLink('C').waitFor() // the filtered directory has loaded, not just hidden A while reloading
+    assert.equal(await rowLink('A').count(), Number(shouldBeSelected))
+    await heading('Manuscript A').waitFor()
+    assert.equal(mutations().length, before + 1, 'no automatic retry after read-back')
+  }
+  // An explicit new action, unlike an automatic replay, is available after confirmation.
+  const beforeNewAction = mutations().length
+  await button('Edit labels').click()
+  const extraBox = editor.getByRole('checkbox', { name: 'Extra', exact: true })
+  await extraBox.click()
+  await extraBox.and(page.locator('[aria-disabled=false]:checked')).waitFor()
+  assert.equal(mutations().length, beforeNewAction + 1)
+  assert.equal(mutations().at(-1).path, `/documents/${rows[0].content_document_id}/labels/${extra.id}`)
+  await closeEditor()
+  rows[0].content_labels = [design]
+
   for (const stage of ['labels', 'catalogue', 'host', 'write']) {
     if (stage === 'labels') labelFailure = 401
     if (stage === 'catalogue') candidateFailure = true
@@ -306,7 +386,7 @@ try {
   await page.getByText('The case was permanently deleted.').waitFor()
   assert.equal(deletes().length, 2)
   assert.deepEqual(faults, [])
-  console.log('Document labels: browser book filters, read generations, credential cleanup, history, and four-group mixed-version deletion passed against contract fixtures.')
+  console.log('Document labels: browser book filters, detached writes, read generations, credential cleanup, history, and four-group mixed-version deletion passed against contract fixtures.')
 } finally {
   await browser?.close()
   await new Promise(resolve => server.httpServer.close(resolve))

@@ -4,7 +4,7 @@ import { boundLabels, invalidCatalogueResponse, labelCatalogue, readDocumentLabe
 import { getRequirementById } from '@/api/requirements'
 import { useDraftBookCredentialLoss } from '@/hooks/draftBookWorkspace'
 import { useAsync } from '@/hooks/useAsync'
-import { labelsChanged, useLabelRevision } from '@/hooks/useLabelRevision'
+import { getLabelRevision, labelsChanged, useLabelRevision } from '@/hooks/useLabelRevision'
 import { isOpenRequirement } from '@/types/requirementLifecycle'
 
 type Phase = 'saving' | 'saved' | 'failed' | 'checking' | 'unknown' | 'unavailable'
@@ -68,12 +68,12 @@ export function useLabelBindings(target: LabelTarget, editable: boolean, recheck
   const document = target.kind === 'documents'
   const read = async (signal: AbortSignal) => document ? readDocumentLabels(target.id, signal) :
     { labels: await boundLabels(target, signal), writable: true }
-  const bindings = useAsync(signal => {
+  const bindings = useAsync(async signal => {
     readGeneration.current++
     verification.current?.abort()
     setReadDenied(false)
     setRecheckReadError(null)
-    return read(signal)
+    return { ...await read(signal), revision }
   }, [revision], { clearOnError: true, onError: credentialLost })
   const catalogue = useAsync(signal => open ? labelCatalogue(signal) : Promise.resolve(null), [open, revision], {
     clearOnError: true, onError: credentialLost,
@@ -84,7 +84,9 @@ export function useLabelBindings(target: LabelTarget, editable: boolean, recheck
   const staleGroups = new Set(Object.values(changes)
     .filter(c => c.refreshDirectory && (c.phase === 'checking' || c.phase === 'unknown'))
     .map(c => c.label.property_id))
-  const pendingCheck = bindings.status === 'loading' || (open && catalogue.status === 'loading') ||
+  // An invalidation releases the old transport lock before the reload effect runs.
+  // Keep the previous snapshot visible, but never use it to authorize another write.
+  const pendingCheck = bindings.data?.revision !== revision || bindings.status === 'loading' || (open && catalogue.status === 'loading') ||
     Object.values(changes).some(c => c.verifyResource && (c.phase === 'checking' || c.phase === 'unknown')) ||
     (document && writingDocuments.has(target.id))
 
@@ -129,7 +131,7 @@ export function useLabelBindings(target: LabelTarget, editable: boolean, recheck
     const turn = new AbortController()
     verification.current = turn
     readGeneration.current++
-    const valid = () => !activity.aborted && !turn.signal.aborted
+    const valid = () => !activity.aborted && !turn.signal.aborted && revision === getLabelRevision()
     // Supersede any previous binding read without clearing the visible snapshot.
     bindings.updateData(snapshot => snapshot)
     mark(change, 'checking')
@@ -149,7 +151,7 @@ export function useLabelBindings(target: LabelTarget, editable: boolean, recheck
       const current = rows.find(row => row.id === change.label.id)
       const matches = !!current === change.selected
       // A successful read-back is a fact even if its host is now read-only.
-      bindings.replaceData(currentRead)
+      bindings.replaceData({ ...currentRead, revision })
       setReadDenied(false)
       setRecheckReadError(null)
       let hostWritable = canWrite && !nowReadOnly
@@ -209,7 +211,11 @@ export function useLabelBindings(target: LabelTarget, editable: boolean, recheck
       // A superseded verification may not publish its read, but the operation
       // must still settle its own UI. Hidden Activity state survives unmount of effects.
       setChanges(prev => prev[id] && pending(prev[id]) ? { ...prev, [id]: { ...prev[id], phase: 'unknown' } } : { ...prev })
-      if (activity.aborted && mounted.current?.signal.aborted === false) void bindings.reload()
+      if (activity.aborted && document) {
+        // This hook may no longer exist, even if the same document is open again.
+        // Notify current readers after unlocking; they read afresh, without our result.
+        labelsChanged()
+      } else if (activity.aborted && mounted.current?.signal.aborted === false) void bindings.reload()
     }
   }
 
@@ -219,7 +225,7 @@ export function useLabelBindings(target: LabelTarget, editable: boolean, recheck
 
   async function save(label: Label, selected: boolean) {
     const previous = changes[label.id]
-    if (!writable || pendingCheck || staleGroups.has(label.property_id) ||
+    if (!writable || pendingCheck || bindings.data?.revision !== getLabelRevision() || staleGroups.has(label.property_id) ||
       previous?.phase === 'saving' || previous?.phase === 'checking' ||
       previous?.phase === 'unknown' || previous?.phase === 'unavailable') return
     const change: Change = { label, selected, phase: 'saving' }
@@ -232,13 +238,14 @@ export function useLabelBindings(target: LabelTarget, editable: boolean, recheck
         if (!activity.aborted) {
           // A receipt only changes membership on the snapshot that authorized
           // the click. A newer read owns its own bindings and permission state.
-          if (issuedAt === readGeneration.current) bindings.updateData(snapshot => ({
+          if (issuedAt === readGeneration.current && revision === getLabelRevision()) bindings.updateData(snapshot => ({
             ...snapshot,
             labels: [...snapshot.labels.filter(row => row.id !== change.label.id), ...(current ? [current] : [])],
           }))
           mark(change, 'saved', current ?? undefined)
         }
-        labelsChanged()
+        // Detached document operations notify in finally, after releasing the shared lock.
+        if (!document || !activity.aborted) labelsChanged()
       } catch (err) {
         if (activity.aborted || credentialLost(err)) return
         const issue = err instanceof ApiError ? err : null
