@@ -8,7 +8,7 @@ import type { Connect } from 'vite'
 import { configFromEnv } from './src/runtime-config.mjs'
 import type { ViteUserConfig } from 'vitest/config'
 
-export default defineConfig(async ({ command, mode, isPreview }): Promise<ViteUserConfig> => {
+export default defineConfig(({ mode, isPreview }): ViteUserConfig => {
   const pairing = process.env.PMO_DEV_PAIRING === '1'
   const env = pairing ? process.env : loadEnv(mode, process.cwd(), '')
   const selectedTarget = env.API_PROXY_TARGET
@@ -16,10 +16,6 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<ViteUs
     throw new Error('Compose pairing requires API_PROXY_TARGET=http://api-<backend-instance>:4000')
   }
   const apiProxyTarget = selectedTarget ?? 'http://localhost:4000'
-  // AINotation is a local development integration, not a pairing dependency.
-  const annotationPlugin = !pairing && command === 'serve' && !isPreview && mode !== 'test'
-    ? (await import('@ainotation/vite')).ainotation({ name: 'rinto-pmo' })
-    : undefined
   const tidewaveAllowedOrigins = env.TIDEWAVE_ALLOWED_ORIGINS?.split(',')
     .map((origin) => origin.trim())
     .filter(Boolean)
@@ -54,7 +50,6 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<ViteUs
         },
       },
       react(),
-      annotationPlugin,
       tailwindcss(),
       tidewave({
         allowRemoteAccess: true,
