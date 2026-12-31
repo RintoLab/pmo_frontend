@@ -43,6 +43,20 @@ it('distinguishes explicitly empty pointers from an omitted pointer and a live f
   await expect(readManagementRecord(F, signal())).rejects.toMatchObject({ code: 'invalid_response' })
 })
 
+it.each([F, H])('retains only the management projection’s authorized manuscript ID ($source)', async target => {
+  const base = { ...management, type: target.source, id: target.id, content_seq: 1 }
+  const wrap = (row: object) => Response.json({ tab: target.source, projection: 'management', detail: row })
+  const contentDocumentId = exact.content_document_id
+  const fetch = stub(wrap({ ...base, content_document_id: contentDocumentId }), wrap(base),
+    wrap({ ...base, content_document_id: target.id }))
+  await expect(readManagementRecord(target, signal())).resolves.toMatchObject({ contentDocumentId, current: null, pending: null })
+  expect((await readManagementRecord(target, signal())).contentDocumentId).toBeUndefined()
+  await expect(readManagementRecord(target, signal())).rejects.toMatchObject({ code: 'invalid_response' })
+  expect(fetch.mock.calls.map(([path]) => path.split('?')[1])).toEqual(
+    Array(3).fill(`tab=${target.source}&projection=management&id=${target.id}`),
+  )
+})
+
 it('assembles exact UTF-8 fragments; after a chain change uses the same B without reusing bytes', async () => {
   const full = (text: string) => data({ ...exact, blocks: [
     { position: 0, role: 'title', block_id: 'T', content: '' }, { position: 1, role: 'body', block_id: 'L', content: text },

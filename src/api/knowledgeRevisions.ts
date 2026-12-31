@@ -127,9 +127,12 @@ export async function readManagementRecord(target: KnowledgeObject, signal: Abor
   const query = new URLSearchParams({ tab: target.source, projection: 'management', id: target.id })
   const wire = await read(`/knowledge-library?${query}`, signal)
   if (wire.tab !== target.source || wire.projection !== 'management') return invalid()
-  const detail = management(wire.detail, target.source)
+  const raw = record(wire.detail)
+  const contentDocumentId = raw.content_document_id
+  if (contentDocumentId !== undefined && !isId(contentDocumentId)) return invalid()
+  const detail = management(raw, target.source)
   if (detail.target.id !== target.id) return invalid()
-  return detail
+  return { ...detail, contentDocumentId }
 }
 
 export async function readKnowledgeDirectory(target: KnowledgeObject, options: { cursor?: string; contentSeq?: number }, signal: AbortSignal) {

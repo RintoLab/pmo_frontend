@@ -143,6 +143,14 @@ function ManagementPage({ target, approvalUrl, proposeUrl, listUrl, onLost }: { 
       {query.data.pending !== null ? <p><Link to={approvalUrl(query.data.pending)}>{t('knowledge.c.approval')} · {query.data.pending}</Link></p>
         : <p>{t('knowledge.reader.noPending')}</p>}
       {!query.data.archived && (query.data.current !== null || query.data.canResubmit) && <Link to={proposeUrl}>{t('knowledge.c.propose')}</Link>}
+      {query.data.current === null && query.data.pending === null && (query.data.contentDocumentId ?
+        <DocumentLabels documentId={query.data.contentDocumentId} title={query.data.title || target.id} editable={!query.data.archived}
+          recheckHost={async signal => {
+            const current = await readManagementRecord(target, signal)
+            return current.contentDocumentId === query.data?.contentDocumentId && !current.archived &&
+              current.current === null && current.pending === null
+          }} /> :
+        <section aria-label={t('labels.body')}><h3>{t('labels.body')}</h3><p>{t('labels.denied')}</p></section>)}
     </>}
   </Page>
 }
