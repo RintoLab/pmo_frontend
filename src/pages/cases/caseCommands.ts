@@ -23,31 +23,40 @@ export function acceptsDeleteSuffix(impact: Pick<DeletionImpact, 'id' | 'pending
 }
 
 export async function loadCompleteImpact(id: string, signal: AbortSignal): Promise<DeletionImpact> {
-  const impact = await getDeletionImpact(id, signal)
-  await Promise.all(impactGroups.map(async group => {
-    const first = impact.groups[group]
-    const rows = [...first.items]
-    const seen = new Set<string>()
-    const cursors = new Set<string>()
-    function validate(items: typeof rows) {
-      for (const item of items) {
-        if (seen.has(item.id)) invalidCaseResponse()
-        seen.add(item.id)
+  const pending = new AbortController()
+  const active = AbortSignal.any([signal, pending.signal])
+  const impact = await getDeletionImpact(id, active)
+  try {
+    await Promise.all(impactGroups.map(async group => {
+      const rows: DeletionImpact['groups'][typeof group]['items'] = []
+      const seen = new Set<string>()
+      const cursors = new Set<string>()
+      let page = impact.groups[group]
+      while (true) {
+        active.throwIfAborted()
+        if (page.next_cursor !== null && !page.items.length ||
+            group === 'document_labels' && page.items.length > 20) invalidCaseResponse()
+        for (const item of page.items) {
+          const key = item.id.toLowerCase()
+          const previous = rows.at(-1)
+          if (seen.has(key) ||
+              group === 'document_labels' && previous && previous.id.toLowerCase() >= key) invalidCaseResponse()
+          seen.add(key)
+          rows.push(item)
+        }
+        if (seen.size > impact.counts[group]) invalidCaseResponse()
+        const cursor = page.next_cursor
+        if (cursor === null) break
+        if (cursors.has(cursor) || seen.size >= impact.counts[group]) invalidCaseResponse()
+        cursors.add(cursor)
+        page = await getImpactPage(id, group, cursor, impact.impact_version, active)
+        if (!page.items.length) invalidCaseResponse()
       }
-      if (seen.size > impact.counts[group]) invalidCaseResponse()
-    }
-    validate(rows)
-    let cursor = first.next_cursor
-    while (cursor !== null) {
-      if (cursors.has(cursor) || seen.size >= impact.counts[group]) invalidCaseResponse()
-      cursors.add(cursor)
-      const page = await getImpactPage(id, group, cursor, impact.impact_version, signal)
-      validate(page.items)
-      for (const item of page.items) rows.push(item)
-      cursor = page.next_cursor
-    }
-    if (seen.size !== impact.counts[group]) invalidCaseResponse()
-    impact.groups[group] = { items: rows, next_cursor: null }
-  }))
-  return impact
+      if (seen.size !== impact.counts[group]) invalidCaseResponse()
+      impact.groups[group] = { items: rows, next_cursor: null }
+    }))
+    return impact
+  } finally {
+    pending.abort()
+  }
 }

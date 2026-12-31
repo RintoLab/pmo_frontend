@@ -1,7 +1,8 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
-import { getCase, getCaseRevision, listCaseRevisions, markCase, setCaseLink, type CaseDetail, type ImpactGroup } from '@/api/cases'
+import { getCase, getCaseRevision, listCaseRevisions, markCase, setCaseLink, type CaseDetail, type CaseRelation } from '@/api/cases'
 import { isId } from '@/api/labels'
+import { DocumentLabels } from '@/components/labels/ResourceLabels'
 import { readRevision } from '@/api/revisionDiscussion'
 import { ConnectedRevisionReader } from '@/components/docs/ConnectedRevisionReader'
 import { WorkbenchAuxSection } from '@/components/docs/WorkbenchAuxSection'
@@ -56,7 +57,7 @@ function CaseView({ id, annotation }: { id: string; annotation?: string }) {
   }, [id])
   const visible = query.status === 'success' ? query.data.detail : null
   const blocks: readonly DocBlock[] = query.status === 'success' ? query.data.blocks : []
-  const [dialog, setDialog] = useState<{ target: CaseDetail; kind: 'edit' | 'delete' | ImpactGroup } | null>(null)
+  const [dialog, setDialog] = useState<{ target: CaseDetail; kind: 'edit' | 'delete' | CaseRelation } | null>(null)
   const [write, setWrite] = useState(false)
   const running = useRef(false)
   const [message, setMessage] = useState<'deleted' | 'delete-unverified' | 'unavailable' | 'committed' | null>(null)
@@ -112,7 +113,7 @@ function CaseView({ id, annotation }: { id: string; annotation?: string }) {
     }, err => setMarkIntent(unknownWrite(err) ? intent : undefined))
   }
 
-  function change(group: ImpactGroup, peer: string, linked: boolean) {
+  function change(group: CaseRelation, peer: string, linked: boolean) {
     void mutate(() => setCaseLink(id, group, peer, linked))
   }
 
@@ -170,6 +171,8 @@ function CaseView({ id, annotation }: { id: string; annotation?: string }) {
               count={relationCount}
             >
               <CaseRelations detail={visible} change={change} blocked={write} open={open} />
+              <DocumentLabels documentId={visible.contentRef.documentId} title={visible.title} editable={!write}
+                recheckHost={async signal => (await getCase(id, signal)).contentRef.documentId === visible.contentRef.documentId} />
             </WorkbenchAuxSection>
           }
           outlineTarget={outlineTarget}
@@ -228,7 +231,7 @@ function CaseView({ id, annotation }: { id: string; annotation?: string }) {
       close={() => setDialog(null)} refresh={reload} unavailable={deleteUnverified} deleted={() => { setDialog(null); setMessage('deleted') }} />}
     {dialog?.kind === 'edit' && <CaseEditor target={dialog.target} close={() => setDialog(null)} saved={reload} inaccessible={unavailable} />}
     {dialog && dialog.kind !== 'edit' && dialog.kind !== 'delete' && <CasePicker detail={dialog.target} group={dialog.kind}
-      close={() => setDialog(null)} select={peer => change(dialog.kind as ImpactGroup, peer, true)} />}
+      close={() => setDialog(null)} select={peer => { if (dialog.kind !== 'edit' && dialog.kind !== 'delete') change(dialog.kind, peer, true) }} />}
   </>
 }
 
@@ -284,6 +287,7 @@ function CaseHistory({ id, revision, annotation }: { id: string; revision: strin
             onOutlineJump={workbench?.dismissMobilePanel}
             reread={async (signal) => (await getCaseRevision(id, revision, signal)).contentRef}
             onAccessLost={(result) => setLost(result === 'committed' ? 'committed' : 'unavailable')}
+            bannerSlot={<DocumentLabels documentId={snapshot.data.contentRef.documentId} title={snapshot.data.title} editable={false} history />}
             statusLabel={<span>{copy('Read-only revision', '历史版本')} · {snapshot.data.revision_id.slice(0, 8)}</span>}
             actionsSlot={
               <>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { getCaseLabels, type CaseDetail, type ImpactGroup, type KnowledgePeer, type KnowledgeTarget } from '@/api/cases'
+import { getCaseLabels, type CaseDetail, type CaseRelation, type KnowledgePeer, type KnowledgeTarget } from '@/api/cases'
 import { knowledgeRevisionPath, readKnowledgeExact, readKnowledgeList, readKnowledgeManagement, readManagementRecord } from '@/api/knowledgeRevisions'
 import { labelCatalogue } from '@/api/labels'
 import { Button } from '@/components/ui/button'
@@ -9,15 +9,15 @@ import { useAsync } from '@/hooks/useAsync'
 import { CaseFold, CaseMarkdown, CaseReadError } from './CaseUI'
 import { inputClass, useCaseCopy, useCaseReturn } from './casePresentation'
 
-type Change = (group: ImpactGroup, id: string, linked: boolean) => void
+type Change = (group: CaseRelation, id: string, linked: boolean) => void
 const isPending = (row: KnowledgePeer) => row.status === 'pending'
 
-export function CaseRelations({ detail, change, blocked, open }: { detail: CaseDetail; change: Change; blocked: boolean; open: (g: ImpactGroup) => void }) {
+export function CaseRelations({ detail, change, blocked, open }: { detail: CaseDetail; change: Change; blocked: boolean; open: (g: CaseRelation) => void }) {
   const copy = useCaseCopy()
   const state = useCaseReturn()
   return <div className="space-y-4">
     <section className="space-y-2">
-      <h2>{copy('Direct labels', '直接标签')}</h2>
+      <h2>{copy('Case labels', '案例自身标签')}</h2>
       <Button size="sm" variant="secondary" disabled={blocked} onClick={() => open('labels')}>{copy('Choose label', '选择标签')}</Button>
       <ul className="space-y-1 p-0">{detail.labels.map(label => <li key={label.id} className="flex flex-wrap items-center gap-2">
         {label.name}: {label.value}
@@ -53,7 +53,7 @@ export function CaseRelations({ detail, change, blocked, open }: { detail: CaseD
   </div>
 }
 
-export function CasePicker({ detail, group, close, select }: { detail: CaseDetail; group: ImpactGroup; close: () => void; select: (id: string) => void }) {
+export function CasePicker({ detail, group, close, select }: { detail: CaseDetail; group: CaseRelation; close: () => void; select: (id: string) => void }) {
   const copy = useCaseCopy()
   return <Modal open title={group === 'labels' ? copy('Choose label', '选择标签') : group === 'facts' ? copy('Choose fact', '选择事实') : copy('Choose habit', '选择习惯')} onClose={close} wide>
     {group === 'labels' ? <LabelPicker caseId={detail.id} select={select} /> :

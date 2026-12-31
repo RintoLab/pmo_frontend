@@ -8,6 +8,15 @@ import { Modal } from '@/components/ui/modal'
 import { acceptsDeleteSuffix, loadCompleteImpact, unknownWrite } from './caseCommands'
 import { caseErrorText, inputClass, lostAccess, useCaseCopy } from './casePresentation'
 
+function needsUpgrade(error: unknown) {
+  return error instanceof ApiError && error.status === 422 &&
+    (error.code === 'deletion_impact_upgrade_required' || error.code === 'validation_error')
+}
+
+function impactChanged(error: unknown) {
+  return error instanceof ApiError && error.status === 409 && error.code === 'case_impact_changed'
+}
+
 // An instance represents one open dialog for one case, never a reusable confirmation.
 export function CaseDeletion({ target, close, refresh, deleted, unavailable }: {
   target: CaseSummary; close: () => void; refresh: () => Promise<void>;
@@ -17,7 +26,7 @@ export function CaseDeletion({ target, close, refresh, deleted, unavailable }: {
   const [step, setStep] = useState<1 | 2>(1)
   const [suffix, setSuffix] = useState('')
   const [busy, setBusy] = useState(false)
-  const [issue, setIssue] = useState<'changed' | 'unknown' | 'invalid' | null>(null)
+  const [issue, setIssue] = useState<'changed' | 'unknown' | 'invalid' | 'upgrade' | null>(null)
   const sending = useRef(false)
   const second = useRef<HTMLParagraphElement>(null)
   const active = useRef(true)
@@ -61,10 +70,12 @@ export function CaseDeletion({ target, close, refresh, deleted, unavailable }: {
       if (!active.current) return
       reset()
       if (lostAccess(err)) { unavailable(); return }
-      if (err instanceof ApiError && err.status === 409 && err.code === 'case_impact_changed') {
+      if (needsUpgrade(err)) {
+        setIssue('upgrade')
+      } else if (impactChanged(err)) {
         setIssue('changed')
         await query.reload()
-      } else if (unknownWrite(err)) {
+      } else if (unknownWrite(err) || err instanceof ApiError && err.status === 408) {
         setIssue('unknown')
         await query.reload()
       } else {
@@ -76,8 +87,13 @@ export function CaseDeletion({ target, close, refresh, deleted, unavailable }: {
     }
   }
 
-  const groupName = { facts: copy('Facts', '事实'), habits: copy('Habits', '习惯'), labels: copy('Labels', '标签') }
-  const canConfirm = !busy && impact && !mismatch && issue !== 'invalid'
+  const groupName = {
+    facts: copy('Facts', '事实'), habits: copy('Habits', '习惯'),
+    labels: copy('Case labels', '案例自身标签'), document_labels: copy('Body document labels', '正文文档标签'),
+  }
+  const upgrade = issue === 'upgrade' || needsUpgrade(query.error)
+  const changed = issue === 'changed' || impactChanged(query.error)
+  const canConfirm = !busy && impact && !mismatch && issue !== 'invalid' && !upgrade
   const cancel = useRef<HTMLButtonElement>(null)
   return <Modal open title={copy('Permanently delete case', '永久删除案例')}
     onOpenAutoFocus={event => { event.preventDefault(); cancel.current?.focus() }} onClose={() => { if (!sending.current) close() }} wide
@@ -93,11 +109,16 @@ export function CaseDeletion({ target, close, refresh, deleted, unavailable }: {
     </>}>
     <div className="space-y-3 [overflow-wrap:anywhere]">
       {busy ? <p role="status">{copy('Deleting…', '正在删除…')}</p> : query.status === 'loading' && <p role="status">{copy('Checking full impact…', '正在核对完整影响…')}</p>}
-      {issue === 'changed' && <Alert variant="warning">{copy('Impact changed. Review it again from step one.', '影响已变化，请从第一步重新核对。')}</Alert>}
+      {changed && <Alert variant="warning">{copy('Impact changed. Review it again from step one.', '影响已变化，请从第一步重新核对。')}</Alert>}
       {issue === 'unknown' && <Alert variant="warning">{copy('The deletion result is unknown. If the case is still available, review the new impact before taking any action.', '删除结果未知。若案例仍可读，请核对新的影响后再操作。')}</Alert>}
       {issue === 'invalid' && <Alert variant="warning">{copy('The deletion condition was rejected.', '删除条件未通过校验。')}</Alert>}
-      {(query.status === 'error' || mismatch || issue === 'invalid') && <div className="space-y-2">
-        <p>{mismatch ? copy('The case has changed since you opened it.', '案例已变化。') : caseErrorText(query.error, copy)}</p>
+      {upgrade && <Alert variant="warning">{copy(
+        'This page could not verify the full deletion scope. Reload with compatible versions before reviewing again.',
+        '未能核对完整删除范围。请确认页面与服务版本兼容后重新加载核对。',
+      )}</Alert>}
+      {(query.status === 'error' || mismatch || issue === 'invalid' || upgrade) && <div className="space-y-2">
+        {mismatch ? <p>{copy('The case has changed since you opened it.', '案例已变化。')}</p> :
+          !upgrade && !changed && query.error ? <p>{caseErrorText(query.error, copy)}</p> : null}
         <Button variant="secondary" disabled={busy} onClick={() => {
           reset(); setIssue(null)
           if (mismatch) { close(); void refresh() } else void query.reload()

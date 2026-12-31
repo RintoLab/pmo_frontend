@@ -55,7 +55,7 @@ it('list/search filters intersect, use separate paths, and do not return extra f
 
 it('uses the current business editor, preserves duplicate block identities, and does not read a historical version to write', async () => {
   const blocks = [1, 2].map(i => ({ block_id: uuid(i), content: 'same\n' }))
-  const fetch = fake(() => json({ ...summary, ...physical, blocks }), () => json({ id, changed: true, revision_id: uuid(20) }),
+  const fetch = fake(() => json({ ...summary, ...physical, blocks }), () => json({ id, changed: true, revision_id: uuid(20), content_document_id: docId }),
     () => json({ error: 'not_found' }, 404))
   const input = await getCaseEdit(id)
   expect(input.contentRef).toEqual({ documentId: docId, revisionId: rev })
@@ -77,8 +77,10 @@ it('checks independent title/body constraints without trimming the saved value o
   expect(validCaseBody('\uD800')).toBe(false)
   expect(validCaseBody('😀')).toBe(true)
   const body = { request_id: uuid(8), title: ' 标题 ', markdown: '  文😀\n' }
-  const fetch = fake(() => json({ id, revision_id: rev, replayed: false }, 201))
-  await registerCase(body)
+  const fetch = fake(() => json({ id, revision_id: rev, replayed: false, content_document_id: docId }, 201),
+    () => json({ id, revision_id: rev, replayed: true }, 201))
+  await expect(registerCase(body)).resolves.toEqual({ id, revision_id: rev, replayed: false })
+  await expect(registerCase(body)).resolves.toEqual({ id, revision_id: rev, replayed: true })
   expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toEqual(body)
 })
 
@@ -92,14 +94,18 @@ it('distinguishes label receipts, idempotent mark receipts and strict 204 deleti
   await expect(deleteCase(id, 'opaque')).resolves.toBeUndefined()
   expect(fetch.mock.calls[3][0]).toContain('?expected_impact=opaque')
   expect(fetch.mock.calls[3][1]?.body).toBeUndefined()
+  const q = (index: number) => new URL(fetch.mock.calls[index][0], 'https://fixture.invalid').searchParams
+  expect(q(2).get('expected_impact')).toBe('opaque&suffix=not-an-input')
+  expect(q(2).getAll('include_document_labels')).toEqual(['true'])
+  expect(q(3).getAll('include_document_labels')).toEqual(['true'])
 })
 
 it('checks impact group, case, revision token, cursor progress, distinct members, and exact count', async () => {
   const row = { id: uuid(1), subject: 'Title', status: 'pending' }
   const nil = { items: [], next_cursor: null }
   const first = { ...summary, revision_count: 2, impact_version: 'v1',
-    counts: { facts: 2, habits: 0, labels: 0, annotations: 3, annotation_replies: 4, attachment_references: 1 },
-    groups: { facts: { items: [row], next_cursor: 'more' }, habits: nil, labels: nil } }
+    counts: { facts: 2, habits: 0, labels: 0, document_labels: 0, annotations: 3, annotation_replies: 4, attachment_references: 1 },
+    groups: { facts: { items: [row], next_cursor: 'more' }, habits: nil, labels: nil, document_labels: nil } }
   const next = { id, group: 'facts', impact_version: 'v1', items: [{ ...row, id: uuid(2) }], next_cursor: null }
   const signal = new AbortController().signal
   const fetch = fake(() => json(first), () => json(next))
@@ -115,6 +121,42 @@ it('checks impact group, case, revision token, cursor progress, distinct members
   expect(acceptsDeleteSuffix(summary, '00000000')).toBe(false)
   expect(acceptsDeleteSuffix(summary, '17')).toBe(false)
   expect(acceptsDeleteSuffix({ ...summary, pending_delete: true }, '')).toBe(true)
+})
+
+it('requires a fourth impact group and follows its versioned pages without protocol fallback', async () => {
+  const labels = Array.from({ length: 21 }, (_, i) => ({
+    id: uuid(i + 1), property_id: uuid(100), value: String(i + 1), position: i, name: 'Kind',
+  }))
+  const nil = { items: [], next_cursor: null }
+  const counts = { facts: 0, habits: 0, labels: 1, annotations: 0, annotation_replies: 0, attachment_references: 0 }
+  const groups = { facts: nil, habits: nil, labels: { items: [labels[0]], next_cursor: null } }
+  const old = { ...summary, revision_count: 1, impact_version: 'head', counts, groups }
+  const first = { ...old, counts: { ...counts, document_labels: labels.length }, groups: {
+    ...groups, document_labels: { items: labels.slice(0, 20), next_cursor: 'second' },
+  } }
+  const next = { id, group: 'document_labels', impact_version: 'head', items: labels.slice(20), next_cursor: null }
+  const signal = new AbortController().signal
+  const fetch = fake(() => json(first), () => json(next))
+  const impact = await loadCompleteImpact(id, signal)
+  expect(impact.groups.labels.items[0].id).toBe(impact.groups.document_labels.items[0].id)
+  expect(impact.groups.document_labels.items).toHaveLength(21)
+  for (const [url] of fetch.mock.calls) {
+    expect(new URL(url, 'https://fixture.invalid').searchParams.getAll('include_document_labels')).toEqual(['true'])
+  }
+  expect(fetch.mock.calls[1][0]).toContain('group=document_labels&cursor=second&expected_impact=head')
+  for (const reply of [
+    () => json(old), () => json({ ...first, groups }), () => json({ ...first, counts }),
+    () => json({ errors: { code: 'validation_error' } }, 422),
+  ]) {
+    const refused = fake(reply)
+    await expect(loadCompleteImpact(id, signal)).rejects.toBeDefined()
+    expect(refused).toHaveBeenCalledTimes(1)
+  }
+  for (const bad of [{ ...next, items: [labels[0]] }, { ...next, impact_version: 'changed' },
+    { ...next, next_cursor: 'second' }, { ...next, items: [] }]) {
+    fake(() => json(first), () => json(bad))
+    await expect(loadCompleteImpact(id, signal)).rejects.toMatchObject({ code: 'invalid_response' })
+  }
 })
 
 it('decodes dedicated reverse-lookup rows and rejects legacy shapes or physical field leaks', async () => {

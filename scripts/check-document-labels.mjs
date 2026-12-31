@@ -1,0 +1,210 @@
+// Build first: pnpm build && node scripts/check-document-labels.mjs
+// Real routes and Chromium, disposable loopback preview + synthetic HTTP responses.
+import assert from 'node:assert/strict'
+import { preview } from 'vite'
+import { chromium } from 'playwright-core'
+
+const server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } })
+const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const stamp = '2026-12-30T10:00:00Z'
+const label = (n, value) => ({ id: uuid(n), property_id: uuid(400), name: 'Kind', value, position: n })
+const design = label(1, 'Design'), selected = label(2, 'Selected'), extra = label(3, 'Extra')
+const draft = (n, title, content_labels, book = 'book') => ({ id: `item${n}`, workset_id: book, title, version: 1,
+  content_document_id: uuid(n), document_revision_id: uuid(n + 100), inserted_at: stamp, updated_at: stamp, content_labels })
+const rows = [draft(11, 'Manuscript A', [design]), draft(12, 'Manuscript B', [selected]), draft(13, 'Manuscript C', [design, selected])]
+const other = draft(14, 'Manuscript elsewhere', [extra], 'other')
+const caseId = uuid(30), caseDoc = uuid(31), caseRev = uuid(32)
+const summary = { id: caseId, title: 'Case specimen', revision_id: caseRev, pending_delete: true }
+const labels = Array.from({ length: 21 }, (_, i) => label(i + 50, `Impact ${i + 1}`))
+const blankPage = { items: [], next_cursor: null }
+const docPath = '/worksets/book/documents/'
+const body = text => [
+  { block_id: uuid(401), position: 0, role: 'title', content: text },
+  { block_id: uuid(402), position: 1, role: 'body', content: 'Fixture manuscript or case text' },
+]
+const calls = [], faults = []
+function latch() { let release; return { wait: new Promise(ok => { release = ok }), release } }
+let stale, labelFailure, readonly = false, uncertainWrite = false, impactMode = 'old', impactVersion = 'v1', changed = true, deleted = false
+let browser
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' })
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', error => faults.push(error.message))
+  await page.addInitScript(() => localStorage.setItem('pmo-locale', 'en-US'))
+  await page.routeWebSocket('**/socket/**', () => {})
+  await page.route('**/config.json', route => route.fulfill({ json: { apiToken: 'isolated-fixture', resourceLinkAllowedHosts: [] } }))
+  await page.route('**/api/v1/**', async route => {
+    const req = route.request(), { pathname, searchParams: q } = new URL(req.url())
+    const path = pathname.slice('/api/v1'.length), method = req.method()
+    const send = (json, status = 200) => route.fulfill({ json, status })
+    const reply = data => send({ data })
+    calls.push({ path, method, q })
+    if (path === '/labels') return send([design, selected, extra])
+    const book = path.match(/^\/worksets\/(book|other)(?:\/(documents)(?:\/(item\d+)(?:\/(revisions)\/(r1))?)?)?$/)
+    if (book) {
+      const [, bookId, directory, itemId, , exact] = book
+      const children = bookId === 'book' ? rows : [other]
+      if (!directory) return reply({ id: bookId, title: bookId === 'book' ? 'Synthetic book' : 'Another book', description: '',
+        status: 'completed', archived_at: null, inserted_at: stamp, updated_at: stamp, documents: children })
+      if (!itemId) {
+        const wanted = q.get('label_ids')?.split(',') ?? []
+        const result = children.filter(row => {
+          const has = id => row.content_labels.some(label => label.id === id)
+          return !wanted.length || (q.get('label_match') === 'all' ? wanted.every(has) : wanted.some(has))
+        })
+        if (stale && q.get('label_match') === 'any' && wanted.length === 2) {
+          const gate = stale
+          stale = undefined
+          gate.started.release()
+          await gate.response.wait
+        }
+        return reply(result)
+      }
+      const row = children.find(row => row.id === itemId)
+      const fields = { ...row, revision_id: 'r1', content_source: 'dedicated', inserted_at: stamp }
+      if (exact) return reply({ ...fields, id: 'r1', document_id: itemId, blocks: body(row.title) })
+      return reply({ ...fields, fragments: body(row.title).map(({ content: text, ...part }) => ({
+        ...part, text, start_byte: 0, end_byte: Buffer.byteLength(text),
+      })), next_cursor: null })
+    }
+    const docLabels = path.match(/^\/documents\/([^/]+)\/labels(?:\/([^/]+))?$/)
+    if (docLabels) {
+      const [, id, choice] = docLabels
+      const row = [...rows, other].find(row => row.content_document_id === id)
+      if (method === 'GET') {
+        if (labelFailure && id === rows[1].content_document_id) return send({ error: 'unavailable' }, labelFailure)
+        return send({ data: row?.content_labels ?? [], writable: !readonly })
+      }
+      assert(row && choice && !readonly)
+      const found = [design, selected, extra].find(option => option.id === choice)
+      const remaining = row.content_labels.filter(option => option.id !== choice)
+      row.content_labels = method === 'PUT' ? [...remaining, found] : remaining
+      if (uncertainWrite) { uncertainWrite = false; return send({ error: 'ack_lost' }, 503) }
+      return method === 'PUT' ? reply(found) : route.fulfill({ status: 204 })
+    }
+    if (path === `/documents/${caseDoc}/revisions/${caseRev}`) {
+      return reply({ id: caseRev, document_id: caseDoc, inserted_at: stamp, blocks: body(summary.title) })
+    }
+    if (path === `/cases/${caseId}/deletion-impact`) {
+      assert.deepEqual(q.getAll('include_document_labels'), ['true'])
+      if (impactMode === 'old') return send({ error: 'validation_error' }, 422)
+      if (q.has('cursor')) {
+        assert.equal(q.get('group'), 'document_labels')
+        assert.equal(q.get('expected_impact'), impactVersion)
+        return send({ id: caseId, group: 'document_labels', impact_version: impactVersion, ...blankPage, items: labels.slice(20) })
+      }
+      const compatible = impactMode !== 'missing'
+      return send({ ...summary, revision_count: 1, impact_version: impactVersion,
+        counts: { facts: 0, habits: 0, labels: 1, annotations: 0, annotation_replies: 0, attachment_references: 0,
+          ...(compatible ? { document_labels: labels.length } : {}) },
+        groups: { facts: blankPage, habits: blankPage, labels: { ...blankPage, items: [labels[0]] },
+          ...(compatible ? { document_labels: { items: labels.slice(0, 20), next_cursor: 'remaining' } } : {}) } })
+    }
+    if (path === `/cases/${caseId}`) {
+      if (method === 'DELETE') {
+        assert.deepEqual(q.getAll('include_document_labels'), ['true'])
+        assert.equal(q.get('expected_impact'), impactVersion)
+        if (changed) { changed = false; impactVersion = 'v2'; return send({ error: 'case_impact_changed' }, 409) }
+        deleted = true
+        return route.fulfill({ status: 204 })
+      }
+      return deleted ? send({ error: 'not_found' }, 404) : send({ ...summary, content_document_id: caseDoc,
+        document_revision_id: caseRev, markdown: 'Case body', labels: [labels[0]], creator_id: null, inserted_at: stamp })
+    }
+    return reply([])
+  })
+
+  const go = path => page.goto(new URL(path, server.resolvedUrls.local[0]).href)
+  const button = (name, container = page) => container.getByRole('button', { name, exact: true })
+  const heading = name => page.getByRole('heading', { name, exact: true })
+  const editor = page.getByRole('dialog')
+  const closeEditor = () => button('Close', editor).first().click()
+  const directory = page.getByRole('navigation', { name: 'Draft book contents', exact: true })
+  const rowLink = n => directory.getByRole('link', { name: new RegExp(`^Manuscript ${n}`) })
+  const add = option => directory.getByLabel('Add a label filter').selectOption(option.id)
+  const mutations = () => calls.filter(x => x.path.includes('/labels/') && x.method !== 'GET')
+  await go(docPath + 'item11')
+  await heading('Manuscript A').waitFor()
+  await directory.getByText('Find manuscripts', { exact: true }).click()
+  await add(design)
+  await rowLink('C').waitFor()
+  assert.equal(await rowLink('B').count(), 0)
+  const gate = { started: latch(), response: latch() }
+  stale = gate
+  await add(selected)
+  await gate.started.wait
+  await directory.getByLabel('Match labels').selectOption('all')
+  await rowLink('C').waitFor()
+  gate.response.release()
+  assert.equal(await rowLink('B').count(), 0)
+  assert.equal(await rowLink('A').count(), 0)
+  await heading('Manuscript A').waitFor()
+
+  await button('Edit labels').click()
+  uncertainWrite = true
+  const selectedBox = editor.getByRole('checkbox', { name: 'Selected', exact: true })
+  await selectedBox.check()
+  await selectedBox.and(page.locator('[aria-disabled=false]')).waitFor()
+  await closeEditor()
+  await rowLink('A').waitFor()
+  assert.equal(mutations().length, 1)
+  await button('Edit labels').click()
+  await selectedBox.uncheck()
+  await selectedBox.and(page.locator('[aria-disabled=false]')).waitFor()
+  await closeEditor()
+  await rowLink('C').waitFor()
+  assert.equal(await rowLink('A').count(), 0)
+  await heading('Manuscript A').waitFor()
+  await button('Clear filters', directory).click()
+  await rowLink('B').waitFor()
+
+  labelFailure = 503
+  await rowLink('B').click()
+  await heading('Manuscript B').waitFor()
+  const region = page.getByRole('region', { name: 'Body document labels' })
+  await button('Retry', region).waitFor()
+  assert.equal(await region.getByText('No labels', { exact: true }).count(), 0)
+  readonly = true
+  labelFailure = undefined
+  await button('Retry', region).click()
+  await region.getByText('Kind: Selected').waitFor()
+  assert.equal(await button('Edit labels', region).count(), 0)
+  await go(docPath + 'item12?revision=r1')
+  await region.getByText('Current labels for the entire manuscript (read only).').waitFor()
+  assert.equal(await button('Edit labels', region).count(), 0)
+  await go('/draft-books/other')
+  await directory.getByText('Find manuscripts', { exact: true }).click()
+  assert.deepEqual(await directory.getByLabel('Add a label filter').locator('option').allTextContents(), ['Choose a label', 'Kind: Extra'])
+
+  await go(`/cases/${caseId}`)
+  const review = () => button('Review deletion impact').click()
+  const next = button('I reviewed the impact — continue', editor)
+  const remove = button('Permanently delete', editor)
+  const deletes = () => calls.filter(x => x.path === `/cases/${caseId}` && x.method === 'DELETE')
+  await review()
+  await editor.getByText(/could not verify the full deletion scope/i).waitFor()
+  assert.equal(await next.count(), 0)
+  impactMode = 'missing'
+  await button('Reload', editor).click()
+  await editor.getByText(/Could not read the complete result/).waitFor()
+  assert.equal(await next.count(), 0)
+  assert.equal(deletes().length, 0)
+  impactMode = 'complete'
+  await button('Reload', editor).click()
+  await editor.getByRole('heading', { name: 'Body document labels (21)' }).waitFor()
+  await editor.getByText(/Impact 21/).waitFor()
+  await next.click(); await remove.click()
+  await editor.getByText(/Impact changed/).waitFor()
+  await next.waitFor()
+  assert.equal(await remove.count(), 0)
+  assert.equal(deletes().length, 1)
+  await next.click(); await remove.click()
+  await page.getByText('The case was permanently deleted.').waitFor()
+  assert.equal(deletes().length, 2)
+  assert.deepEqual(faults, [])
+  console.log('Document labels: browser book filters, write read-back, history, and four-group mixed-version deletion passed against contract fixtures.')
+} finally {
+  await browser?.close()
+  await new Promise(resolve => server.httpServer.close(resolve))
+}

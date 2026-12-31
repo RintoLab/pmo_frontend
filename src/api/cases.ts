@@ -30,8 +30,9 @@ export type CaseRevision = {
   inserted_at: string
 }
 export type CaseRevisionContent = { id: string; revision_id: string; contentRef: RevisionRef; title: string; blocks: WorkingBlock[] }
-export type ImpactGroup = KnowledgeTarget | 'labels'
-export const impactGroups: readonly ImpactGroup[] = ['facts', 'habits', 'labels']
+export type CaseRelation = KnowledgeTarget | 'labels'
+export type ImpactGroup = CaseRelation | 'document_labels'
+export const impactGroups: readonly ImpactGroup[] = ['facts', 'habits', 'labels', 'document_labels']
 export type ImpactPeer = { id: string; title?: string | null; subject?: string | null; status?: string }
 export type DeletionImpactCounts = Record<ImpactGroup, number> & {
   annotations: number
@@ -205,7 +206,7 @@ export function getCaseLabels(id: string, signal?: AbortSignal) {
   }, { signal })
 }
 
-export function setCaseLink(id: string, group: ImpactGroup, peer: string, linked: boolean) {
+export function setCaseLink(id: string, group: CaseRelation, peer: string, linked: boolean) {
   return request(`${path(id)}/${group}/${encodeURIComponent(peer)}`, 200, x => writeReceipt(x, id), { method: linked ? 'PUT' : 'DELETE' })
 }
 
@@ -217,7 +218,7 @@ export function markCase(id: string, pending: boolean, requestId: string) {
 }
 
 function impactPeer(group: ImpactGroup, x: unknown): ImpactPeer {
-  if (group === 'labels') {
+  if (group === 'labels' || group === 'document_labels') {
     const options = [x]
     if (!isLabels(options)) invalidCaseResponse()
     const label = options[0]
@@ -230,23 +231,28 @@ function impactPeer(group: ImpactGroup, x: unknown): ImpactPeer {
     subject: nullableText(x.subject) ? x.subject : undefined, status: x.status }
 }
 
+function impactParams(values: Record<string, string> = {}) {
+  return new URLSearchParams({ ...values, include_document_labels: 'true' })
+}
+
 export function getDeletionImpact(id: string, signal?: AbortSignal) {
-  return request(`${path(id)}/deletion-impact`, 200, (x): DeletionImpact => {
+  return request(`${path(id)}/deletion-impact?${impactParams()}`, 200, (x): DeletionImpact => {
     if (!object(x) || x.id !== id || !str(x.impact_version) || !x.impact_version || !count(x.revision_count) || !x.revision_count ||
         !object(x.counts) || !object(x.groups)) invalidCaseResponse()
-    const { facts, habits, labels, annotations, annotation_replies, attachment_references } = x.counts
-    if (!count(facts) || !count(habits) || !count(labels) ||
+    const { facts, habits, labels, document_labels, annotations, annotation_replies, attachment_references } = x.counts
+    if (!count(facts) || !count(habits) || !count(labels) || !count(document_labels) ||
         !count(annotations) || !count(annotation_replies) || !count(attachment_references)) invalidCaseResponse()
     return { ...summary(x), revision_count: x.revision_count, impact_version: x.impact_version,
-      counts: { facts, habits, labels, annotations, annotation_replies, attachment_references }, groups: {
+      counts: { facts, habits, labels, document_labels, annotations, annotation_replies, attachment_references }, groups: {
         facts: page(x.groups.facts, y => impactPeer('facts', y)), habits: page(x.groups.habits, y => impactPeer('habits', y)),
         labels: page(x.groups.labels, y => impactPeer('labels', y)),
+        document_labels: page(x.groups.document_labels, y => impactPeer('document_labels', y)),
       } }
   }, { signal })
 }
 
 export function getImpactPage(id: string, group: ImpactGroup, cursor: string, expected: string, signal?: AbortSignal) {
-  const q = new URLSearchParams({ group, cursor, expected_impact: expected })
+  const q = impactParams({ group, cursor, expected_impact: expected })
   return request(`${path(id)}/deletion-impact?${q}`, 200, x => {
     if (!object(x) || x.id !== id || x.group !== group || !routes.has(group) || x.impact_version !== expected) invalidCaseResponse()
     return page(x, y => impactPeer(group, y))
@@ -254,5 +260,5 @@ export function getImpactPage(id: string, group: ImpactGroup, cursor: string, ex
 }
 
 export function deleteCase(id: string, expected: string) {
-  return request(`${path(id)}?${new URLSearchParams({ expected_impact: expected })}`, 204, () => undefined, { method: 'DELETE' })
+  return request(`${path(id)}?${impactParams({ expected_impact: expected })}`, 204, () => undefined, { method: 'DELETE' })
 }
