@@ -22,6 +22,13 @@ describe('library filter links', () => {
     expect(legacy.get('label_id')).toBe('A')
   })
 
+  it('keeps management open but resets its page when labels change', () => {
+    const params = new URLSearchParams('projection=management&cursor=page2')
+    expect(Object.fromEntries(withLibraryLabels(params, ['A'], 'all'))).toEqual({
+      projection: 'management', label_ids: 'A', label_match: 'all',
+    })
+  })
+
   it('uses ANY when a multi-label link omits the mode and never combines both label formats', () => {
     expect(readLibraryFilters(new URLSearchParams('label_ids=A,B,A&label_id=C'))).toEqual({
       labelIds: ['A', 'B'], labelMatch: 'any', confirmed: undefined, archived: undefined,

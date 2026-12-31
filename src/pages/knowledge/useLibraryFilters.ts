@@ -19,6 +19,7 @@ export function readLibraryFilters(params: URLSearchParams): LibraryFilters {
 export function withLibraryLabels(params: URLSearchParams, ids: string[], mode: LabelMatch) {
   const next = new URLSearchParams(params)
   next.delete('label_id')
+  if (next.get('projection') === 'management') next.delete('cursor')
   if (ids.length) {
     next.set('label_ids', ids.join(','))
     next.set('label_match', mode)

@@ -171,12 +171,16 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
 
   if (restricted) {
     const result = <Alert>{t(restricted === 'committed' ? 'draftBusiness.committed' : 'draftBusiness.accessLost')}</Alert>
-    return page ? <div className="space-y-3 p-5"><WorkbenchLocation current={t('requirements.title')} onWorkspaceSelect={page.onBack} />{result}</div>
+    return page ? <div className="space-y-3 p-5">
+      <WorkbenchLocation current={t('requirements.title')} />
+      {result}
+      <Button onClick={page.onBack}>{t('common.backToList')}</Button>
+    </div>
       : <Modal open title={t('requirements.title')} onClose={cards.close} onCloseAutoFocus={cards.restoreFocus}>{result}</Modal>
   }
 
   if (!query.data && page) return <div className="space-y-3 p-5">
-    <WorkbenchLocation current={title || t('requirements.title')} rootLabel={t('requirements.title')} onWorkspaceSelect={page.onBack} />
+    <WorkbenchLocation current={title || t('requirements.title')} ancestors={[{ label: t('requirements.title'), onSelect: page.onBack }]} />
     {errorPanel ?? <Spinner />}
   </div>
 

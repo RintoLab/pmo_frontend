@@ -110,14 +110,33 @@ export async function readKnowledgeEffective(target: KnowledgeObject, signal: Ab
   return { detail, labels: labels(wire.labels), changes }
 }
 
-export async function readKnowledgeManagement(source: KnowledgeObject['source'], cursor: string | null, signal: AbortSignal) {
+export async function readKnowledgeManagement(source: KnowledgeObject['source'], cursor: string | null, signal: AbortSignal, filters?: URLSearchParams) {
   const query = new URLSearchParams({ tab: source, projection: 'management', limit: '20' })
+  for (const key of ['label_ids', 'label_match']) {
+    const value = filters?.get(key)
+    if (value) query.set(key, value)
+  }
   if (cursor !== null) query.set('cursor', cursor)
   const wire = await read(`/knowledge-library?${query}`, signal)
   if (wire.tab !== source || wire.projection !== 'management') return invalid()
   const rows = list(wire.records).map(r => management(r, source))
   if (rows.some(r => r.pending === null)) return invalid()
   return { rows, next: cursorValue(wire.next_cursor) }
+}
+
+export async function readPendingFacts(filters: URLSearchParams, signal: AbortSignal) {
+  const pending = new Map<string, { title: string; revisionId: string }>()
+  let cursor: string | null = null
+  do {
+    const page = await readKnowledgeManagement('fact', cursor, signal, filters)
+    if (page.next !== null && !page.rows.length) return invalid()
+    for (const row of page.rows) {
+      if (!row.pending || pending.has(row.target.id)) return invalid()
+      if (!row.archived) pending.set(row.target.id, { title: row.title, revisionId: row.pending })
+    }
+    cursor = page.next
+  } while (cursor !== null)
+  return pending
 }
 
 export async function readManagementRecord(target: KnowledgeObject, signal: AbortSignal) {

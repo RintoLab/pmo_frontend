@@ -105,7 +105,8 @@ export function RequirementWorkspaceDetail({ requirement, title, actions, descri
   const ancestor = parent.data
   const isReaderSection = section === 'default' || Boolean(selectedDoc) || Boolean(reference)
   return <>
-    <WorkbenchLocation current={label} rootLabel={t('requirements.title')} onWorkspaceSelect={() => guardLeave(onBack)} ancestors={[
+    <WorkbenchLocation current={label} ancestors={[
+      { label: t('requirements.title'), onSelect: () => guardLeave(onBack) },
       ...(ancestor ? [{ label: ancestor.title, onSelect: () => guardLeave(() => onOpen(ancestor.id, 'children')) }] : []),
       { label: requirement.title, currentContext: true },
     ]} />

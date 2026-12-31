@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { decideKnowledge, knowledgeRevisionPath, previewKnowledge, readFixedHabit,
-  readKnowledgeApproval, readKnowledgeEffective, readKnowledgeExact, readManagementRecord, submitKnowledge } from './knowledgeRevisions'
+  readKnowledgeApproval, readKnowledgeEffective, readKnowledgeExact, readManagementRecord, readPendingFacts, submitKnowledge } from './knowledgeRevisions'
 import { readBusinessSearch } from './businessSearch'
 
 const F = { source: 'fact', id: 'F' } as const
@@ -219,4 +219,26 @@ describe('readKnowledgeExact with includeCases', () => {
       await expect(readKnowledgeExact(B, signal(), { includeCases: true })).rejects.toMatchObject({ code: 'invalid_response' })
     }
   })
+})
+
+it('keeps label filters across pending fact pages and includes revisions of confirmed facts', async () => {
+  const page = (id: string, current: string | null, next: string | null) => Response.json({
+    tab: 'fact', projection: 'management', next_cursor: next,
+    records: [{ ...management, id, title: id, current_revision_id: current, pending_revision_id: id + 'B', can_resubmit: false }],
+  })
+  const fetch = stub(page('F', null, 'next'), page('G', 'A', null))
+  const filters = new URLSearchParams({ label_ids: 'one,two', label_match: 'all' })
+  const rows = await readPendingFacts(filters, signal())
+  expect([...rows]).toEqual([
+    ['F', { title: 'F', revisionId: 'FB' }],
+    ['G', { title: 'G', revisionId: 'GB' }],
+  ])
+  expect(fetch).toHaveBeenCalledTimes(2)
+  for (const [index, [url]] of fetch.mock.calls.entries()) {
+    const query = new URL(url, 'https://example.org').searchParams
+    expect(query.get('cursor')).toBe(index ? 'next' : null)
+    expect(query.get('label_ids')).toBe('one,two')
+    expect(query.get('label_match')).toBe('all')
+    expect(query.get('projection')).toBe('management')
+  }
 })

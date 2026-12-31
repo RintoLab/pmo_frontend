@@ -12,7 +12,8 @@ import { LibraryPanel } from './LibraryPanel'
 
 import type { useLibraryFilters } from './useLibraryFilters'
 
-export function LibraryFilterPanel({ filters, labels, effectiveOnly = false }: {
+export function LibraryFilterPanel({ filters, labels, children, effectiveOnly = false }: {
+  children?: ReactNode
   effectiveOnly?: boolean
   filters: ReturnType<typeof useLibraryFilters>
   labels: LibraryLabel[] | null
@@ -46,6 +47,7 @@ export function LibraryFilterPanel({ filters, labels, effectiveOnly = false }: {
           onMode={filters.setLabelMatch}
         />}
       </div>
+      {children}
     </LibraryPanel>
   )
 }
