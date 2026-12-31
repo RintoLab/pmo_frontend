@@ -43,7 +43,7 @@ const isDrawerViewport = () => window.matchMedia(drawerMedia).matches
 export function AppShell() {
   const chatRef = useRef<ChatWindowHandle>(null)
   const [chatOpen, setChatOpen] = useState(false)
-  const openConversation = useCallback(async (resource: ComposerResourceRef, prompt?: string) => {
+  const openConversation = useCallback(async (resource: ComposerResourceRef | undefined, prompt?: string) => {
     return await chatRef.current?.openWithReference(resource, prompt) ?? false
   }, [])
   const businessDraftChat = useMemo(() => ({

@@ -25,7 +25,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { RequirementBodyPanel, type BodyEditRequest, type EditField } from './RequirementBodyPanel'
-import { MarkdownContent } from '@/components/docs/MarkdownContent'
+import { MarkdownReader } from '@/components/docs/MarkdownReader'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
 import { RequirementMulticaIssues } from './RequirementMulticaIssues'
@@ -237,7 +237,7 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
                 aria-label={t('requirements.editDescription')} title={t('requirements.editDescription')}
                 disabled={busy || !!editRequest} onClick={() => openEditor('description')}><Pencil aria-hidden className="size-3.5" /></Button> : null}
             </div>
-            <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
+            <MarkdownReader text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
           </section>
   const workflow = <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close}
             shortcuts={shortcutsQuery.status === 'success' ? shortcutsQuery.data : []}

@@ -646,11 +646,12 @@ export function RevisionReader({
     if (!text) return
     try {
       await navigator.clipboard.writeText(text)
+      if (actionMenuOpen) clearComposeSelection()
       flash?.success(t('ann.menu.copySuccess'))
     } catch {
       flash?.warning(t('ann.menu.copyFailed'))
     }
-  }, [annotationById, flash, focusedAnnotationId, selectedText, t])
+  }, [actionMenuOpen, annotationById, clearComposeSelection, flash, focusedAnnotationId, selectedText, t])
 
   const handleRequestDelete = useCallback(
     (ann: Annotation) => {
@@ -1059,6 +1060,7 @@ export function RevisionReader({
       </div>
 
       <SelectionActionMenu
+        fromSelection={actionMenuOpen}
         visible={
           !readOnly &&
           ((actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
