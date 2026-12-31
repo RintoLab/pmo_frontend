@@ -1,9 +1,10 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { useContext, useLayoutEffect } from 'react'
-import { ChevronDown, FileCheck2, FileClock, Folder } from 'lucide-react'
+import { ChevronDown, Folder } from 'lucide-react'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { readKnowledgePage, readKnowledgeManagement } from '@/api/knowledgeRevisions'
 import { WorkbenchLocation } from '@/components/layout/WorkbenchNavigation'
+import { FactStatusIcon } from './FactStatusIcon'
 import { LibraryRow, LibraryRows } from './LibraryRows'
 import { LibraryPagedList } from './LibraryPagedList'
 import { Badge } from '@/components/ui/badge'
@@ -14,7 +15,7 @@ import { useT } from '@/i18n/context'
 import type { KnowledgeKind } from '@/lib/businessRevision'
 import { KnowledgeError, KnowledgeLoading } from './KnowledgeUI'
 import { LibraryFilterPanel, LibraryResults } from './LibraryFilters'
-import { useLibraryFilters } from './useLibraryFilters'
+import { hasPendingFacts, useLibraryFilters } from './useLibraryFilters'
 
 export function KnowledgeLibrary({ kind }: { kind: KnowledgeKind }) {
   const [params] = useSearchParams()
@@ -39,6 +40,18 @@ function LibraryList({ kind, listParams }: { kind: KnowledgeKind; listParams: UR
   const query = useAsync(signal => readKnowledgePage(kind, request, listParams, signal),
     [kind, request.toString(), listParams.get('page'), listParams.get('limit')], { clearOnError: true, onError: error => channel?.report(error) })
   useLayoutEffect(() => channel?.subscribe(query.clear), [channel, query.clear])
+  const factsLoaded = kind === 'fact' && query.status === 'success'
+  const hasPending = factsLoaded ? hasPendingFacts(filters.confirmed, query.data) : undefined
+  const checkPending = factsLoaded && hasPending === undefined
+  const pending = useAsync(async signal => {
+    if (!checkPending) return null
+    const params = new URLSearchParams(labelParams)
+    params.set('confirmed', 'false')
+    const page = await readKnowledgePage('fact', params, new URLSearchParams('limit=10'), signal)
+    return page.total
+  }, [checkPending, labelParams.toString()], { clearOnError: true, onError: error => channel?.report(error) })
+  useLayoutEffect(() => channel?.subscribe(pending.clear), [channel, pending.clear])
+  const pendingDisabled = hasPending === false || (checkPending && pending.status === 'success' && pending.data === 0)
   const records = query.data?.records ?? []
   function reviewUrl(fact: string, review: string) {
     const params = new URLSearchParams(listParams)
@@ -71,7 +84,8 @@ function LibraryList({ kind, listParams }: { kind: KnowledgeKind; listParams: UR
   </LibraryResults>
   return <>
     <WorkbenchLocation ancestors={[]} current={title} />
-    <LibraryFilterPanel filters={filters} labels={labels} effectiveOnly facts={kind === 'fact'}>
+    <LibraryFilterPanel filters={filters} labels={labels} effectiveOnly facts={kind === 'fact'}
+      pendingDisabled={pendingDisabled}>
       <ManagementPanel kind={kind} labelParams={labelParams} />
     </LibraryFilterPanel>
     <LibraryPagedList label={t(kind === 'fact' ? 'knowledge.fact.pagination' : 'knowledge.habit.pagination')}
@@ -88,10 +102,10 @@ function FactStatus({ to, title }: { to?: string; title: string }) {
   return to
     ? <Link to={to} title={label} aria-label={`${label} · ${title}`}
         className={`${classes} hover:bg-indigo-500/10 focus-visible:ring-2 focus-visible:ring-ring`}>
-        <FileClock aria-hidden size={21} strokeWidth={1.8} className="text-[color-mix(in_srgb,var(--color-indigo-500)_80%,var(--text-h))]" />
+        <FactStatusIcon pending />
       </Link>
     : <span role="img" aria-label={label} title={label} className={classes}>
-        <FileCheck2 aria-hidden size={21} strokeWidth={1.8} className="text-[color-mix(in_srgb,var(--color-slate-500)_75%,var(--text-muted))]" />
+        <FactStatusIcon pending={false} />
       </span>
 }
 

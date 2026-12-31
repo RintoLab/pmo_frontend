@@ -8,14 +8,16 @@ import { useI18n, useT } from '@/i18n/context'
 import { labelFilterPresentation, selectedLabels } from '@/lib/labelFilterPresentation'
 import { cn } from '@/lib/utils'
 import { RequirementLabelFilter } from '@/pages/requirements/RequirementLabelFilter'
+import { FactStatusIcon } from './FactStatusIcon'
 import { LibraryPanel } from './LibraryPanel'
 
 import type { useLibraryFilters } from './useLibraryFilters'
 
-export function LibraryFilterPanel({ filters, labels, children, effectiveOnly = false, facts = false }: {
+export function LibraryFilterPanel({ filters, labels, children, effectiveOnly = false, facts = false, pendingDisabled = false }: {
   children?: ReactNode
   effectiveOnly?: boolean
   facts?: boolean
+  pendingDisabled?: boolean
   filters: ReturnType<typeof useLibraryFilters>
   labels: LibraryLabel[] | null
 }) {
@@ -24,14 +26,34 @@ export function LibraryFilterPanel({ filters, labels, children, effectiveOnly = 
   return (
     <LibraryPanel>
       <div className="grid grid-cols-1 gap-3 border-t border-border px-3 py-4">
-        {(facts || !effectiveOnly) && <Field label={t('knowledge.confirmationFilter')}>
-          <Select className="w-full" aria-label={t('knowledge.confirmationFilter')}
-            value={filters.confirmed === undefined ? 'all' : String(filters.confirmed)}
-            onValueChange={value => filters.setFilter('confirmed', value)}
-            options={[
-              all, { value: 'false', label: t(facts ? 'knowledge.pending' : 'knowledge.notConfirmed') }, { value: 'true', label: t('knowledge.confirmed') },
-            ]} />
-        </Field>}
+        {(facts || !effectiveOnly) && <fieldset className="min-w-0">
+          <legend className="sr-only">
+            {t('knowledge.confirmationFilter')}
+          </legend>
+          <div className="grid grid-cols-2 gap-1">
+            {[
+              { confirmed: false, label: t(facts ? 'knowledge.pending' : 'knowledge.notConfirmed') },
+              { confirmed: true, label: t('knowledge.confirmed') },
+            ].map(({ confirmed, label }) => {
+              const selected = filters.confirmed === confirmed
+              return (
+                <button key={String(confirmed)} type="button" aria-label={label} title={label} aria-pressed={selected}
+                  disabled={!confirmed && pendingDisabled}
+                  onClick={() => filters.setFilter('confirmed', selected ? 'all' : String(confirmed))}
+                  className={cn(
+                    'flex min-h-9 cursor-pointer items-center justify-center rounded-md transition-colors',
+                    'disabled:cursor-not-allowed disabled:opacity-35',
+                    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    selected
+                      ? 'bg-primary-soft text-foreground ring-1 ring-inset ring-primary/20'
+                      : 'text-muted-foreground enabled:hover:bg-muted-hover enabled:hover:text-foreground',
+                  )}>
+                  <FactStatusIcon pending={!confirmed} size={16} />
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>}
         {!effectiveOnly && <Field label={t('knowledge.archiveFilter')}>
           <Select className="w-full" aria-label={t('knowledge.archiveFilter')}
             value={filters.archived === undefined ? 'all' : String(filters.archived)}

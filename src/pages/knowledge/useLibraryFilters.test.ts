@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readLibraryFilters, withLibraryLabels } from './useLibraryFilters'
+import { hasPendingFacts, readLibraryFilters, withLibraryLabels } from './useLibraryFilters'
 
 describe('library filter links', () => {
   it('opens unrestricted, including historical explicit all values', () => {
@@ -33,5 +33,24 @@ describe('library filter links', () => {
     expect(readLibraryFilters(new URLSearchParams('label_ids=A,B,A&label_id=C'))).toEqual({
       labelIds: ['A', 'B'], labelMatch: 'any', confirmed: undefined, archived: undefined,
     })
+  })
+})
+
+describe('pending fact availability', () => {
+  const records = [{ pending: null }]
+
+  it('uses the pending total even on an empty page', () => {
+    expect(hasPendingFacts(false, { records: [], total: 0 })).toBe(false)
+    expect(hasPendingFacts(false, { records: [], total: 1 })).toBe(true)
+  })
+
+  it('requires a separate check for confirmed or incomplete results', () => {
+    expect(hasPendingFacts(true, { records: [], total: 0 })).toBeUndefined()
+    expect(hasPendingFacts(undefined, { records, total: 2 })).toBeUndefined()
+  })
+
+  it('uses complete results or a visible pending revision directly', () => {
+    expect(hasPendingFacts(undefined, { records, total: 1 })).toBe(false)
+    expect(hasPendingFacts(undefined, { records: [{ pending: 'B' }], total: 2 })).toBe(true)
   })
 })
