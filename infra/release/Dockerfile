@@ -2,7 +2,7 @@ FROM gitea.kenton.wang/rinto/node@sha256:0fb0869210bff943c4f72e66bdeac3ef7552ee0
 WORKDIR /app
 RUN chown node:node /app
 USER node
-COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs ./
+COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack pnpm@11.18.0 install --frozen-lockfile
 COPY index.html tsconfig.json vite.config.ts ./
 COPY src/ src/
