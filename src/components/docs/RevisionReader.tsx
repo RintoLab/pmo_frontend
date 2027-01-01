@@ -133,6 +133,14 @@ export type RevisionReaderProps = {
   /** Portal host inside the page's single WorkbenchPanel for DocumentToc. */
   outlineTarget?: HTMLElement | null
   onOutlineJump?: () => void
+  /** A passive baseline beside the active revision. Only the active side owns annotations and the outline. */
+  comparison?: {
+    beforeOnly?: boolean
+    beforeLabel: string
+    afterLabel: string
+    before: { title: string; markdown: string } | null
+    emptyLabel: string
+  }
   /** Portal host inside the page's single WorkbenchPanel for collapsible aux sections. */
   auxTarget?: HTMLElement | null
   auxContent?: ReactNode
@@ -217,6 +225,7 @@ export function RevisionReader({
   headingRef,
   outlineTarget,
   onOutlineJump,
+  comparison,
   auxTarget,
   auxContent,
   actionsSlot,
@@ -707,10 +716,11 @@ export function RevisionReader({
     )
   }
 
+  const columnHeader = 'shrink-0 border-b border-border bg-muted/40 px-5 py-2 text-sm font-semibold text-heading'
   const articleNode = (
     <article
       ref={articleRef}
-      className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'min-h-full')}
+      className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'min-h-full', comparison && '!px-5')}
       style={readerStyle}
       onMouseUp={handleMouseUpSelection}
       onClick={(event) => {
@@ -937,7 +947,7 @@ export function RevisionReader({
         {updateSettings ? <ReaderSettings value={settings} onChange={updateSettings} /> : null}
       </WorkbenchStatusEnd>
 
-      {outlineTarget
+      {outlineTarget && !comparison?.beforeOnly
         ? createPortal(
             <DocumentToc
               headings={tocHeadings}
@@ -951,7 +961,7 @@ export function RevisionReader({
       {auxTarget && auxContent ? createPortal(auxContent, auxTarget) : null}
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden xl:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', comparison && '@container/revisions')}>
           <div
             data-slot="revision-actions"
             className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-5 py-2 empty:hidden sm:px-8"
@@ -959,110 +969,132 @@ export function RevisionReader({
             {actionsSlot}
           </div>
 
-          <div
-            ref={docColumnRef}
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background"
-          >
-            {(bannerSlot || readOnlyBanner) ? (
-              <div className="space-y-2 px-5 pt-4 empty:hidden sm:px-8">
-                {readOnlyBanner ? (
-                  <Alert variant="info">
-                    <span className="font-medium">{readOnlyBanner.label}</span>
-                    {readOnlyBanner.detail ? (
-                      <>
-                        {' · '}
-                        <span>{readOnlyBanner.detail}</span>
-                      </>
-                    ) : null}
-                  </Alert>
-                ) : null}
-                {bannerSlot}
-              </div>
-            ) : null}
-
-            {enableReferenceResolution ? (
-              <ReferenceResolutionProvider sources={blocks}>
-                {articleNode}
-              </ReferenceResolutionProvider>
-            ) : (
-              articleNode
+          <div className={comparison ? 'flex min-h-0 min-w-0 flex-1 flex-col @min-[38rem]/revisions:flex-row' : 'contents'}>
+            {comparison && (
+              <section aria-label={comparison.beforeLabel}
+                className={cn('flex min-h-0 min-w-0 flex-col border-b border-border @min-[38rem]/revisions:flex-1 @min-[38rem]/revisions:border-r @min-[38rem]/revisions:border-b-0',
+                  (comparison.before || comparison.beforeOnly) && 'flex-1', comparison.beforeOnly && 'border-0 @min-[38rem]/revisions:border-r-0')}>
+                <header className={columnHeader}>{comparison.beforeLabel}</header>
+                {comparison.before ? (
+                  <article className={cn(DOCUMENT_READER_SURFACE_CLASS_NAME, 'min-h-0 flex-1 overflow-auto !px-5 wrap-anywhere')} style={readerStyle}>
+                    <h2 className="mb-5 font-serif text-[1.85rem] font-medium text-heading">{comparison.before.title}</h2>
+                    {sourceMode
+                      ? <pre className="whitespace-pre-wrap">{comparison.before.markdown}</pre>
+                      : <BlockView block={{ content: comparison.before.markdown }} renderLinks={false} />}
+                  </article>
+                ) : <p className="px-5 py-5 text-sm text-muted-foreground">{comparison.emptyLabel}</p>}
+              </section>
             )}
+            <div key="active" className={comparison?.beforeOnly ? 'hidden' : 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'}>
+              {comparison && <header className={columnHeader}>{comparison.afterLabel}</header>}
+              <div
+                ref={docColumnRef}
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background"
+              >
+                {(bannerSlot || readOnlyBanner) ? (
+                  <div className="space-y-2 px-5 pt-4 empty:hidden sm:px-8">
+                    {readOnlyBanner ? (
+                      <Alert variant="info">
+                        <span className="font-medium">{readOnlyBanner.label}</span>
+                        {readOnlyBanner.detail ? (
+                          <>
+                            {' · '}
+                            <span>{readOnlyBanner.detail}</span>
+                          </>
+                        ) : null}
+                      </Alert>
+                    ) : null}
+                    {bannerSlot}
+                  </div>
+                ) : null}
+
+                {enableReferenceResolution ? (
+                  <ReferenceResolutionProvider sources={blocks}>
+                    {articleNode}
+                  </ReferenceResolutionProvider>
+                ) : (
+                  articleNode
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
-        <DocumentAnnotationRail
-          id={annotationRailId}
-          open={railOpen}
-          count={sortedAnnotations.length}
-          onToggle={() => {
-            if (railOpen) {
-              clearFocusedAnnotation()
-              setHoveredAnnotationId(null)
-            }
-            setRailOpen(!railOpen)
-          }}
-        >
-          <AnnotationSidebar
-            presentation="rail"
-            annotations={sortedAnnotations}
-            loading={annotationsLoading}
-            error={annotationsError}
-            activeId={focusedAnnotationId}
-            revealId={revealDiscussion?.id}
-            revealKey={revealDiscussion ? String(revealDiscussion.key) : undefined}
-            showCopyLinks={showCopyLinks}
-            enableReferenceResolution={enableReferenceResolution}
-            tools={sidebarTools}
-            composeLabel={composeLabel}
-            describeThread={describeThread}
-            isHistorical={isHistorical}
-            busyId={busyAnnotationId}
-            onSelectAnnotation={(ann) => focusAnnotation(ann, false)}
-            onHoverAnnotation={(ann) => setHoveredAnnotationId(ann?.id ?? null)}
-            onCreateDocLevel={
-              !readOnly && onCreateAnnotation
-                ? async (body) => {
-                    const createdId = await onCreateAnnotation({ kind: 'revision' }, body, 'comment')
-                    if (typeof createdId === 'string' && createdId) {
-                      setFocusedAnnotationId(createdId)
-                      setRevealDiscussion((prev) => ({ id: createdId, key: (prev?.key ?? 0) + 1 }))
+        <div className={comparison?.beforeOnly ? 'hidden' : 'contents'}>
+          <DocumentAnnotationRail
+            id={annotationRailId}
+            open={railOpen}
+            count={sortedAnnotations.length}
+            onToggle={() => {
+              if (railOpen) {
+                clearFocusedAnnotation()
+                setHoveredAnnotationId(null)
+              }
+              setRailOpen(!railOpen)
+            }}
+          >
+            <AnnotationSidebar
+              presentation="rail"
+              annotations={sortedAnnotations}
+              loading={annotationsLoading}
+              error={annotationsError}
+              activeId={focusedAnnotationId}
+              revealId={revealDiscussion?.id}
+              revealKey={revealDiscussion ? String(revealDiscussion.key) : undefined}
+              showCopyLinks={showCopyLinks}
+              enableReferenceResolution={enableReferenceResolution}
+              tools={sidebarTools}
+              composeLabel={composeLabel}
+              describeThread={describeThread}
+              isHistorical={isHistorical}
+              busyId={busyAnnotationId}
+              onSelectAnnotation={(ann) => focusAnnotation(ann, false)}
+              onHoverAnnotation={(ann) => setHoveredAnnotationId(ann?.id ?? null)}
+              onCreateDocLevel={
+                !readOnly && onCreateAnnotation
+                  ? async (body) => {
+                      const createdId = await onCreateAnnotation({ kind: 'revision' }, body, 'comment')
+                      if (typeof createdId === 'string' && createdId) {
+                        setFocusedAnnotationId(createdId)
+                        setRevealDiscussion((prev) => ({ id: createdId, key: (prev?.key ?? 0) + 1 }))
+                      }
                     }
-                  }
-                : undefined
-            }
-            onEdit={!readOnly ? onEditAnnotation : undefined}
-            onDelete={!readOnly && onDeleteAnnotation ? handleRequestDelete : undefined}
-            onReply={!readOnly ? onReplyAnnotation : undefined}
-            onEditReply={!readOnly ? onEditReply : undefined}
-            onDeleteReply={!readOnly ? onDeleteReply : undefined}
-            onConfirm={
-              !readOnly && onConfirmAnnotation
-                ? (ann) => {
-                    void Promise.resolve(onConfirmAnnotation(ann)).catch(() => undefined)
-                  }
-                : undefined
-            }
-            onUnconfirm={!readOnly && onUnconfirmAnnotation ? handleRequestUnconfirm : undefined}
-            onOpenChat={
-              onOpenChat
-                ? (ann) => {
-                    void Promise.resolve(onOpenChat({ kind: 'annotation', annotation: ann })).catch(
-                      () => undefined,
-                    )
-                  }
-                : undefined
-            }
-            renderAttachments={renderAttachments}
-            renderAttachmentPicker={!readOnly ? renderAttachmentPicker : undefined}
-            onDirtyChange={setSidebarDirty}
-          />
-        </DocumentAnnotationRail>
+                  : undefined
+              }
+              onEdit={!readOnly ? onEditAnnotation : undefined}
+              onDelete={!readOnly && onDeleteAnnotation ? handleRequestDelete : undefined}
+              onReply={!readOnly ? onReplyAnnotation : undefined}
+              onEditReply={!readOnly ? onEditReply : undefined}
+              onDeleteReply={!readOnly ? onDeleteReply : undefined}
+              onConfirm={
+                !readOnly && onConfirmAnnotation
+                  ? (ann) => {
+                      void Promise.resolve(onConfirmAnnotation(ann)).catch(() => undefined)
+                    }
+                  : undefined
+              }
+              onUnconfirm={!readOnly && onUnconfirmAnnotation ? handleRequestUnconfirm : undefined}
+              onOpenChat={
+                onOpenChat
+                  ? (ann) => {
+                      void Promise.resolve(onOpenChat({ kind: 'annotation', annotation: ann })).catch(
+                        () => undefined,
+                      )
+                    }
+                  : undefined
+              }
+              renderAttachments={renderAttachments}
+              renderAttachmentPicker={!readOnly ? renderAttachmentPicker : undefined}
+              onDirtyChange={setSidebarDirty}
+            />
+          </DocumentAnnotationRail>
+        </div>
       </div>
 
       <SelectionActionMenu
         fromSelection={actionMenuOpen}
         visible={
-          !readOnly &&
+          !comparison?.beforeOnly && !readOnly &&
           ((actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
             (!sourceMode &&
               Boolean(focusedAnnotationId) &&

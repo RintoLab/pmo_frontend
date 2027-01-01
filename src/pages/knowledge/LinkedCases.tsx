@@ -31,11 +31,15 @@ export function LinkedCases({ rows, kind, id, refresh, blocked, onNavigate, embe
     }
   }
   if (!rows) return null
-  return <section className={embedded ? 'space-y-2' : 'space-y-2 rounded border border-border p-3'}>
+  const factPanel = embedded && kind === 'fact'
+  return <section className={factPanel ? 'space-y-2 px-4 py-3 text-xs wrap-anywhere' : embedded ? 'space-y-2' : 'space-y-2 rounded border border-border p-3'}>
     {!embedded && <h2>{copy('Linked cases', '关联案例')}</h2>}
-    <p>{copy('Current case text. Links apply to the knowledge record, not to approval of this revision.', '此处为案例当前全文。关联整条知识，不代表为此版背书。')}</p>
+    {factPanel ? <h2 className="flex items-center justify-between gap-2 font-sans text-[13px] font-semibold text-heading">
+      {copy('Linked cases', '关联案例')}
+      <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground tabular-nums">{rows.length}</span>
+    </h2> : <p>{copy('Current case text. Links apply to the knowledge record, not to approval of this revision.', '此处为案例当前全文。关联整条知识，不代表为此版背书。')}</p>}
     {error !== undefined && <Alert variant="warning">{caseErrorText(error, copy, true)}</Alert>}
-    {rows.length === 0 && <p>{copy('No visible linked cases.', '没有可见的关联案例。')}</p>}
+    {!factPanel && rows.length === 0 && <p>{copy('No visible linked cases.', '没有可见的关联案例。')}</p>}
     {rows.map(row => <CaseFold key={row.id} title={<>{row.title}{row.pending_delete ? ` · ${copy('Pending deletion', '待删')}` : ''}</>}>
       <div className="space-y-2">
         <p><code>{row.revision_id}</code></p>

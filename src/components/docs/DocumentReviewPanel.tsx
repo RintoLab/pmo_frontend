@@ -4,6 +4,7 @@ import { previewPublication, publishPreview } from '@/api/proposals'
 import { confirmPublication, documentWriteFailure, invalidDocumentResponse, publicationEntry } from '@/lib/documentPolicy'
 import { previewPlan, publishedVersion, type Remaining } from './publicationReceipt'
 import type { ResolutionAccess } from './useResolutionAccess'
+import { ReviewToolbar } from './ReviewToolbar'
 import { SavedWorkingCopies } from './SavedWorkingCopies'
 import type { ContentContext, PublicationEntry, PublicationPreview, PublicationResult } from '@/types/documentPolicy'
 import { ApiError } from '@/api/errors'
@@ -123,11 +124,11 @@ export function DocumentReviewPanel({ docId, proposals, visibleRevision, base, l
       <p className="mb-4 text-sm text-muted-foreground">{t(readOnly ? 'pub.readOnly' : counts?.pending && !counts.proposals ? 'pub.untouched' : 'docReview.publishHint')}</p>
       <p className="text-sm [overflow-wrap:anywhere]">{base} · {counts ? <>{t('proposal.bar.changes', { n: counts.proposals })} · {t('pub.pending', { n: counts.pending })}</> : t('docs.changes.unknown')}</p>
       {validBase && <SavedWorkingCopies access={access} context={context} actors={actors} readOnly={readOnly} generation={generation} />}
-      <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-2 border-y border-border bg-background py-2">
+      <ReviewToolbar className="sticky top-0 z-20 mb-3 border-y border-border py-2">
         <Button variant="secondary" size="sm" disabled={loading || busy} onClick={() => { setPreview(null); setUncertain(false); void onRefresh() }}>{t('docReview.refresh')}</Button>
         {!readOnly && <Button variant="primary" size="sm" loading={busy} disabled={!entry || !!conflicts.size || loading || !!error}
           onClick={() => void publish()}>{confirmation ? t('docReview.publish', { n: active.length }) : t('pub.preview')}</Button>}
-      </div>
+      </ReviewToolbar>
       {confirmation && preview && <section className="my-3 space-y-3 rounded-lg border border-primary/40 p-3 text-sm [overflow-wrap:anywhere]" aria-live="polite">
         <h2 className="font-semibold">{t('pub.planned')} · {base}</h2>
         <div className="grid gap-2 sm:grid-cols-2">

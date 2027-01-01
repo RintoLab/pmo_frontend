@@ -177,6 +177,22 @@ describe('RevisionReader shell', () => {
     { id: 'blk-body', role: 'body' as const, content: '中文测试 body text' },
   ]
 
+  it.each([null, { title: 'Earlier title', markdown: 'Previous body' }])(
+    'keeps a single annotation rail for the active revision with baseline %j',
+    (before) => {
+      const html = renderWithProviders(
+        <RevisionReader title="Fallback" blocks={sampleBlocks} annotations={[makeAnnotation()]}
+          defaultRailOpen comparison={{ before, beforeLabel: 'Confirmed version', afterLabel: 'Pending review', emptyLabel: 'First draft' }} />,
+      )
+      expect(html).toContain('Confirmed version')
+      expect(html).toContain('Pending review')
+      expect(html).toContain(before ? 'Previous body' : 'First draft')
+      expect(html).toContain('Unified Document')
+      expect(html.match(/Check wording/g)).toHaveLength(1)
+      expect(html.match(/<aside\b/g)).toHaveLength(1)
+    },
+  )
+
   it('renders full-bleed .doc-reader with a single h1, actionsSlot, and annotation rail', () => {
     const html = renderWithProviders(
       <RevisionReader

@@ -8,6 +8,11 @@
 
   .workbench-activity { width: var(--wb-activity-width); }
   .workbench-context { width: var(--wb-context-width); }
+  .workbench-context > div:has(> .fact-linked-cases) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
   .workbench-topbar { height: var(--wb-topbar-height); }
   .workbench-status {
     height: var(--wb-status-height);
