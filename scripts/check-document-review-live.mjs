@@ -1,4 +1,12 @@
-// Run from pmo_frontend; see RINTO-185-document-review.md for the disposable backend setup.
+// Run from pmo_frontend against a disposable backend only:
+// start pgvector/pgvector:pg17, prepare a pmo_backend dev env (database, a test-only
+// RINTO_TOKEN, local placeholder storage), run `mix ecto.create`, `mix ecto.migrate`,
+// `mix rinto.actors.setup_human`, then seed from pmo_backend with
+// `mix run <pmo_frontend>/scripts/fixtures/document-review-live-seed.exs`.
+// Export RINTO185_ISOLATED_DB=yes, point RINTO185_FIXTURE at the seed file, and start
+// the isolated Phoenix instance at a loopback address (RINTO185_BACKEND). Optional:
+// CHROME_PATH, RINTO185_SCREENSHOTS, RINTO185_RESET_CACHE. Never use shared or
+// production instances.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile } from 'node:fs/promises'
