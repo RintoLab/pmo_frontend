@@ -17,8 +17,7 @@ defaults:
 jobs:
   compile:
     if: ${{ !github.event.deleted }}
-    runs-on: node-24.10
-    container: gitea.kenton.wang/rinto/node@sha256:0fb0869210bff943c4f72e66bdeac3ef7552ee0870f0191c0cad4e458f123961
+    runs-on: builder-x86_64
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -27,6 +26,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Select project toolchain
+        run: builder-prepare
 
       - name: Check VERSION and determine the image tag
         id: version
@@ -44,7 +46,7 @@ jobs:
 
   build:
     needs: compile
-    runs-on: image-builder
+    runs-on: image_builder-x86_64
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

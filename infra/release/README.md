@@ -7,7 +7,7 @@
 | [`Dockerfile`](Dockerfile) | 正式多阶段镜像定义（以仓库根目录为构建上下文） |
 | [`check-version.sh`](check-version.sh) | 在 `compile` job 中校验 `HEAD`、`VERSION`、`package.json` 与 Git ref，输出镜像 `version` 和 `tag` |
 | [`compile.sh`](compile.sh) | 在 `compile` job 中安装依赖、运行测试与构建，打包仅含编译产物和打包输入的 `image-input.tar` |
-| [`publish.sh`](publish.sh) | 在 `build` job（`image-builder`）中核对检出提交与 `main` 最新提交、登录仓库并推送镜像，输出不可变 digest |
+| [`publish.sh`](publish.sh) | 在 `build` job（`image_builder-x86_64`）中核对检出提交与 `main` 最新提交、登录仓库并推送镜像，输出不可变 digest |
 | [`nginx/`](nginx/) | 正式 Nginx 镜像使用的站点模板、上游配置及 `/config.json` 生成脚本 |
 
 从仓库根目录本地构建正式镜像：

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-corepack pnpm@11.18.0 install --frozen-lockfile
-corepack pnpm@11.18.0 test
-corepack pnpm@11.18.0 run build
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run build
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
