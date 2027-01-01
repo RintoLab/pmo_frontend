@@ -43,9 +43,9 @@ try {
       const data = secondPage ? [doc] : ['Zulu', 'Alpha'].map((title, i) => ({ ...doc, id: `first-${i}`, latest_revision: { ...doc.latest_revision, title } }))
       return route.fulfill({ json: { data, total: 21 } })
     }
-    if (pathname.endsWith('/documents/label-candidates')) {
+    if (pathname === '/api/v1/labels') {
       candidateReads++; assert.equal(searchParams.size, 0)
-      return route.fulfill({ json: { data: labels } })
+      return route.fulfill({ json: labels })
     }
     if (req.method() !== 'GET') {
       writes.push([req.method(), pathname])

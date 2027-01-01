@@ -1,3 +1,4 @@
+import { libraryPage, setLibraryPage, updatedTime } from './libraryPage'
 import { apiResponse, type RequestOptions } from './client'
 import { ApiError, parseApiError } from './errors'
 import { isId, isLabels, type Label } from './labels'
@@ -139,7 +140,7 @@ function writeReceipt(x: unknown, id?: string) {
   return { id: x.id, changed: x.changed }
 }
 
-export function listCases({ q, ids, match, pending, cursor }: CaseQuery, signal?: AbortSignal) {
+function caseParams({ q, ids, match, pending, cursor }: CaseQuery) {
   const p = new URLSearchParams()
   if (q?.trim()) p.set('q', q.trim())
   if (ids?.length) {
@@ -148,7 +149,28 @@ export function listCases({ q, ids, match, pending, cursor }: CaseQuery, signal?
   }
   if (pending !== undefined) p.set('pending_delete', String(pending))
   if (cursor) p.set('cursor', cursor)
-  return request(`${cases}${p.has('q') ? '/search' : ''}${p.size ? `?${p}` : ''}`, 200, x => page(x, summary), { signal })
+  return p
+}
+
+function caseListUrl(p: URLSearchParams) {
+  return `${cases}${p.has('q') ? '/search' : ''}${p.size ? `?${p}` : ''}`
+}
+
+export function listCases(query: CaseQuery, signal?: AbortSignal) {
+  return request(caseListUrl(caseParams(query)), 200, x => page(x, summary), { signal })
+}
+
+export function listCasePage(query: Omit<CaseQuery, 'cursor'>, pagination: URLSearchParams, signal: AbortSignal) {
+  const params = caseParams(query)
+  const requestedPage = setLibraryPage(params, pagination)
+  return request(caseListUrl(params), 200, wire => {
+    if (!object(wire)) invalidCaseResponse()
+    const records = array(wire.items, row => {
+      if (!object(row)) invalidCaseResponse()
+      return { ...summary(row), updated: updatedTime(row.updated_at) }
+    })
+    return { ...libraryPage(wire, requestedPage), records }
+  }, { signal })
 }
 
 export function getCase(id: string, signal?: AbortSignal) {

@@ -54,16 +54,13 @@ try {
       return reply(property)
     }
     if (path === '/labels') {
+      if (failCandidates) return send({ message: 'Candidate failure' }, 503)
       if (directoryGate) {
         const gate = directoryGate
         directoryGate = null
         if (await gate.promise === 'error') return send({}, 503)
       }
       return send(includeOther ? [...catalogue(), unrelated] : catalogue())
-    }
-    if (path.endsWith('/label-candidates')) {
-      if (failCandidates) return send({ message: 'Candidate failure' }, 503)
-      return reply(catalogue())
     }
     if (path === '/knowledge-library') return send({
       tab: new URL(request.url()).searchParams.get('tab'), records: [], labels: catalogue(),

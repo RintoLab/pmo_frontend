@@ -70,10 +70,12 @@ const SHORTCUT_ACTION: Record<string, SelectionAction> = Object.fromEntries(
  */
 export function SelectionActionMenu({
   visible,
+  fromSelection,
   anchorRect,
   busy = false,
   authorLoading = false,
   showChat = true,
+  showAnnotations = true,
   bottomInset = 0,
   onAction,
   onCopy,
@@ -81,11 +83,13 @@ export function SelectionActionMenu({
   onDelete,
 }: {
   visible: boolean
+  fromSelection: boolean
   anchorRect: DOMRect | null
   busy?: boolean
   authorLoading?: boolean
   /** 隐藏 AI 对话项（如未接入对话的宿主） */
   showChat?: boolean
+  showAnnotations?: boolean
   /** 底部需要避让的额外高度（如移动端展开态底部批注抽屉） */
   bottomInset?: number
   onAction: (kind: SelectionAction) => void
@@ -104,9 +108,7 @@ export function SelectionActionMenu({
   const onDeleteRef = useRef(onDelete)
   const busyRef = useRef(busy)
   const authorLoadingRef = useRef(authorLoading)
-  const showChatRef = useRef(showChat)
   authorLoadingRef.current = authorLoading
-  showChatRef.current = showChat
   onActionRef.current = onAction
   onCopyRef.current = onCopy
   onClearRef.current = onClear
@@ -114,16 +116,14 @@ export function SelectionActionMenu({
   busyRef.current = busy
 
   const showDelete = Boolean(onDelete)
-  const visibleItems = showChat
-    ? MENU_ITEMS
-    : MENU_ITEMS.filter((item) => item.kind !== 'chat')
+  const visibleItems = MENU_ITEMS.filter(item => item.kind === 'chat' ? showChat : showAnnotations)
 
   useEffect(() => {
     if (!visible) {
       setPos(null)
       return
     }
-    const baseWidth = showChat ? 258 : 220
+    const baseWidth = 48 + visibleItems.length * 38
     const width = showDelete ? baseWidth + 60 : baseWidth
     const statusClearance =
       typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
@@ -141,7 +141,29 @@ export function SelectionActionMenu({
     let left = anchorRect.left + anchorRect.width / 2 - width / 2
     left = Math.min(window.innerWidth - width - 12, Math.max(12, left))
     setPos({ top, left })
-  }, [visible, anchorRect, showDelete, showChat, bottomInset])
+  }, [visible, anchorRect, showDelete, visibleItems.length, bottomInset])
+
+  // 高亮重绘和隐藏输入框聚焦都会改变原生选区，不能靠选区是否折叠判断外部点击。
+  useEffect(() => {
+    if (!visible || !fromSelection) return
+    const dismissOutside = (event: PointerEvent) => {
+      if (menuRef.current?.contains(event.target as Node)) return
+      onClearRef.current()
+    }
+    // 焦点转移到快捷键输入框之前，Esc 也应能关闭选区菜单。
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      onClearRef.current()
+    }
+    document.addEventListener('pointerdown', dismissOutside, true)
+    document.addEventListener('keydown', dismissOnEscape, true)
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside, true)
+      document.removeEventListener('keydown', dismissOnEscape, true)
+    }
+  }, [visible, fromSelection])
 
   // 隐藏 input 持焦，菜单统一处理按键，Tab 移到按钮后快捷键仍可用。
   useEffect(() => {
@@ -188,7 +210,7 @@ export function SelectionActionMenu({
       }
 
       const kind = SHORTCUT_ACTION[e.code] ?? SHORTCUT_ACTION[e.key]
-      if (!kind || (kind === 'chat' && !showChatRef.current) || busyRef.current || authorLoadingRef.current) return
+      if (!kind || (kind === 'chat' ? !showChat : !showAnnotations) || busyRef.current || authorLoadingRef.current) return
 
       e.preventDefault()
       e.stopPropagation()
@@ -210,7 +232,7 @@ export function SelectionActionMenu({
       window.cancelAnimationFrame(id2)
       menu.removeEventListener('keydown', onKeyDown)
     }
-  }, [visible, pos, showDelete])
+  }, [visible, pos, showDelete, showChat, showAnnotations])
 
   if (!visible || !pos) return null
 

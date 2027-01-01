@@ -31,14 +31,13 @@ export function WorkbenchStatusEnd({ children }: { children: ReactNode }) {
   return target ? createPortal(children, target) : null
 }
 
-type TrailProps = { ancestors?: WorkbenchAncestor[]; current: string; onWorkspaceSelect?: () => void; rootLabel?: string }
+type TrailProps = { ancestors?: WorkbenchAncestor[]; current: string }
 
-export function WorkbenchTrail({ ancestors = [], current, onWorkspaceSelect, rootLabel }: TrailProps) {
+export function WorkbenchTrail({ ancestors = [], current }: TrailProps) {
   const t = useT()
-  const workspace: WorkbenchAncestor = { label: rootLabel ?? t('nav.workspace'), ...(onWorkspaceSelect ? { onSelect: onWorkspaceSelect } : { to: '/' }) }
   return <nav aria-label={t('nav.location')} className="workbench-trail" data-requirement-trail={ancestors.some(a => 'currentContext' in a) || undefined}>
     <ol>
-      {[workspace, ...ancestors].map((item, index) => <Fragment key={index}>
+      {ancestors.map((item, index) => <Fragment key={index}>
         <li className="workbench-crumb">{'to' in item
           ? <Link to={item.to} state={'state' in item ? item.state : undefined} title={item.label}>{item.label}</Link>
           : 'onSelect' in item ? <button type="button" title={item.label} disabled={item.disabled} onClick={item.onSelect}>{item.label}</button>

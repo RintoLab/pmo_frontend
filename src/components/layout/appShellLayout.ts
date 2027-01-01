@@ -17,7 +17,8 @@ export function classifyAppShellPath(pathname: string, search = '') {
   const factParams = pathname === '/facts' || pathname === '/facts/' ? new URLSearchParams(search) : null
   const isKnowledgeRecord = /^\/habits\/[^/]+\/?$/.test(pathname) ||
     Boolean(factParams?.get('fact'))
-  const isFullBleed = isRequirementList || isRequirementDetail || isKnowledgeRecord || isCaseDetail ||
+  const isLibraryList = /^\/(habits|facts|cases)\/?$/.test(pathname) && !isKnowledgeRecord
+  const isFullBleed = isRequirementList || isRequirementDetail || isLibraryList || isKnowledgeRecord || isCaseDetail ||
     isDocumentWorkspacePath(pathname) || /^\/conversations\/?$/.test(pathname)
   return {
     isWorksetList,

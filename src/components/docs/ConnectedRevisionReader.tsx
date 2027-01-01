@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState, type ReactNode, type Ref } from
 import { Paperclip } from 'lucide-react'
 import { ApiError } from '@/api/errors'
 import { extractAttachmentKeys, type RevisionRef } from '@/api/revisionDiscussion'
-import { RevisionReader, type RevisionReaderChatTarget } from '@/components/docs/RevisionReader'
+import { RevisionReader, type RevisionReaderChatTarget, type RevisionReaderProps } from '@/components/docs/RevisionReader'
 import type { AnnotationAttachmentPickerTarget } from '@/components/docs/annotationAttachments'
 import type { RevisionReaderBlock } from '@/components/docs/revisionReaderHelpers'
 import { Alert } from '@/components/ui/alert'
@@ -33,6 +33,7 @@ export type ConnectedRevisionReaderProps = {
   chatTargetKey?: string
   outlineTarget?: HTMLElement | null
   onOutlineJump?: () => void
+  comparison?: RevisionReaderProps['comparison']
   auxTarget?: HTMLElement | null
   auxContent?: ReactNode
   actionsSlot?: ReactNode
@@ -152,6 +153,7 @@ export function ConnectedRevisionReader({
   chatTargetKey,
   outlineTarget,
   onOutlineJump,
+  comparison,
   auxTarget,
   auxContent,
   actionsSlot,
@@ -355,6 +357,7 @@ export function ConnectedRevisionReader({
         headingRef={headingRef}
         outlineTarget={outlineTarget}
         onOutlineJump={onOutlineJump}
+        comparison={comparison}
         auxTarget={auxTarget}
         auxContent={auxContent}
         actionsSlot={actionsSlot}

@@ -1014,6 +1014,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
 
     try {
       await navigator.clipboard.writeText(text)
+      if (actionMenuOpen) clearComposeSelection()
       flash.success(t('ann.menu.copySuccess'), { duration: 2_000 })
     } catch {
       flash.error(t('ann.menu.copyFailed'))
@@ -2287,6 +2288,7 @@ function DocumentReader({ docId, reviewMode }: { docId: string; reviewMode: bool
       </ConversationDock>
 
       <SelectionActionMenu
+        fromSelection={actionMenuOpen}
         visible={!readOnly && (
           (actionMenuOpen && composeDrafts.length > 0 && !composerOpen) ||
           // 菜单的批注动作会「复用同一锚点新建同级批注」，只在能指到具体文字

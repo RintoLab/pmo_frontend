@@ -9,7 +9,8 @@ import { DraftBookWorkspaceContext, useDraftBookCredentialLoss } from '@/hooks/d
 import { useBusinessDraftChat } from '@/hooks/BusinessDraftChatContext'
 import { clearWorksetDrafts, storeWorksetDraft } from './worksetDraft'
 import { ReferenceCopyMenu } from '@/components/ReferenceCopyMenu'
-import { MarkdownContent } from '@/components/docs/MarkdownContent'
+import { worksetUri } from '@/lib/worksetLinks'
+import { MarkdownReader } from '@/components/docs/MarkdownReader'
 import { WorkbenchContext } from '@/components/layout/WorkbenchContext'
 import { WorkbenchLocation, WorkbenchPanel } from '@/components/layout/WorkbenchNavigation'
 import { workbenchListReturn } from '@/components/layout/workbenchListReturn'
@@ -360,7 +361,7 @@ function WorksetWorkspace({ worksetId }: { worksetId: string }) {
         ? <Alert variant="error">{prototypes.error.summary} <Button className="[@media(width<=640px)]:min-h-11" onClick={() => void prototypes.reload()}>{t('common.retry')}</Button></Alert>
         : <Alert>{t(prototypes.data?.length ? 'prototypes.missing' : 'prototypes.empty')}</Alert>
       : documentId ? <WorksetDocumentPanel key={`${documentId}:${readEpoch}`} worksetId={worksetId} documentId={documentId} archived={archived} headingRef={headingRef} outlineTarget={outlineTarget} onOutlineJump={workbench?.dismissMobilePanel} onSaved={reloadDirectory} />
-      : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownContent text={workset.description} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
+      : <section className="min-w-0 rounded-xl border border-border bg-card p-6"><h2 className="mb-4 text-lg font-semibold">{t('worksets.overview')}</h2>{workset.description ? <MarkdownReader text={workset.description} sourceUri={worksetUri(workset.id)} /> : <p className="text-muted-foreground">{t('worksets.noDescription')}</p>}<p className="mt-6 text-sm text-muted-foreground">{t('worksets.contentHint')}</p></section>}
     {!archived && upload?.path === pathname && (!upload.target || upload.target.id === selected?.id) && <PrototypeUpload
       book={worksetId} saved={upload.target} onClose={() => setUpload(null)}
       onCloseAutoFocus={event => onCreateCloseAutoFocus(event, upload.trigger, upload.path)} onSaved={item => {

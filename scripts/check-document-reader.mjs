@@ -131,7 +131,7 @@ try {
       return route.fulfill({ status: 404, json: { error: 'unexpected_write' } })
     }
     if (pathname === '/api/v1/documents/library') return route.fulfill({ json: { data: [{ id: doc.id, latest_revision: revision, pin: false, scope: 'native', scope_binding_id: null, locked: doc.status === 'formal', category_id: null, publish_mode: doc.publish_mode, archived_at: null }], total: 1 } })
-    if (pathname === '/api/v1/documents/label-candidates') return reply([])
+    if (pathname === '/api/v1/labels') return route.fulfill({ json: [] })
     if (pathname === '/api/v1/actors/me') return reply(actor)
     const context = { document_id: doc.id, scope: doc.scope, scope_binding_id: doc.scope_binding_id, requirement_id: doc.requirement_id,
       status: doc.status, current_revision_id: revision.id, publish_mode: doc.publish_mode, content_format: doc.content_format }

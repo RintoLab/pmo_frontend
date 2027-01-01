@@ -1,5 +1,6 @@
+import { labelCatalogue } from '@/api/labels'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { documentLabelCandidates, listDocumentLibrary } from '@/api/documentLibrary'
+import { listDocumentLibrary } from '@/api/documentLibrary'
 import { changeLibrarySearch, documentLibrarySearch, nativeLibrarySearch } from './documentLibrarySearch'
 
 const labels = ['0193a000-0000-7000-8000-000000000001', '0193a000-0000-7000-8000-000000000002']
@@ -25,11 +26,11 @@ describe('document library search', () => {
   })
   it('loads candidates independently of page and filters', async () => {
     const data = [{ id: labels[0], property_id: '00000000-0000-7000-8000-000000000010', position: 0, name: 'area', value: 'API' }]
-    const fetch = vi.fn(async () => json({ data }))
+    const fetch = vi.fn(async () => json(data))
     vi.stubGlobal('fetch', fetch)
     const signal = new AbortController().signal
-    await expect(documentLabelCandidates(signal)).resolves.toEqual({ data })
-    expect(fetch).toHaveBeenCalledWith('/api/v1/documents/label-candidates', expect.objectContaining({ method: 'GET', signal }))
+    await expect(labelCatalogue(signal)).resolves.toEqual(data)
+    expect(fetch).toHaveBeenCalledWith('/api/v1/labels', expect.objectContaining({ method: 'GET', signal }))
   })
   it.each(['general', 'rfc', 'spec', 'plan', 'task'])('supports standalone %s documents', kind => {
     expect(documentLibrarySearch(params(`kind=${kind}`)).kind).toBe(kind)
@@ -41,9 +42,9 @@ describe('document library search', () => {
     expect(changeLibrarySearch(original, { page:'3' }).get('fleeting')).toBe('0')
   })
   it('reports a missing total or malformed candidate as a failed read, not an empty result', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ data: [] })).mockResolvedValueOnce(json({ data: [{ label_id: 'old' }] })))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ data: [] })).mockResolvedValueOnce(json([{ label_id: 'old' }])))
     await expect(listDocumentLibrary(documentLibrarySearch(params('')))).rejects.toMatchObject({ code: 'invalid_response' })
-    await expect(documentLabelCandidates()).rejects.toMatchObject({ code: 'invalid_response' })
+    await expect(labelCatalogue()).rejects.toMatchObject({ code: 'invalid_response' })
   })
   it('omits unspecified filters and falls back safely on invalid pagination or sort', async () => {
     const fetch = vi.fn(async () => json({ data: [], total: 0 }))

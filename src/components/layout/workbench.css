@@ -8,6 +8,11 @@
 
   .workbench-activity { width: var(--wb-activity-width); }
   .workbench-context { width: var(--wb-context-width); }
+  .workbench-context > div:has(> .fact-linked-cases) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
   .workbench-topbar { height: var(--wb-topbar-height); }
   .workbench-status {
     height: var(--wb-status-height);
@@ -78,9 +83,9 @@
     white-space: nowrap;
   }
   .workbench-crumb { min-width: min(3.25rem, 14%); }
-  /* Keep the short workspace and section labels legible before truncating detail labels. */
+  /* Keep the short section labels legible before truncating detail labels. */
   .workbench-crumb:nth-child(3):not(.workbench-trail-current) { flex-shrink: 0.1; }
-  .workbench-crumb:first-child,
+  .workbench-crumb:first-child:not(.workbench-trail-current),
   .workbench-crumb:nth-child(-n+3):nth-last-child(-n+5):not(.workbench-trail-current) { flex-shrink: 0; }
   .workbench-trail-current {
     flex-shrink: 2;

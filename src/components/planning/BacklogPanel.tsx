@@ -1,7 +1,8 @@
+import { labelCatalogue } from '@/api/labels'
 import { useContext, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarX2 } from 'lucide-react'
-import { listRequirementLabels, searchRequirements } from '@/api/requirements'
+import { searchRequirements } from '@/api/requirements'
 import { formatPriority } from '@/components/board/format'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -39,7 +40,7 @@ export function BacklogPanel({ params, change, requirements, loading, error, rel
   const matches = useAsync(async signal => filtered ? {
     key: searchKey, ids: (await searchRequirements(filters, sort, signal)).data.map(row => row.id),
   } : null, [searchKey, requirements, revision])
-  const labels = useAsync(async signal => (await listRequirementLabels(signal)).data, [revision])
+  const labels = useAsync(labelCatalogue, [revision])
   function update(key: string, value: string | readonly string[]) {
     const next = new URLSearchParams(params)
     next.delete(key)

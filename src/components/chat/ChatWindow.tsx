@@ -9,7 +9,7 @@ import type { ComposerResourceRef, ResourceMentionContext } from '@/components/c
 import { openWithDraft, type DraftLinkMatch, type OpenWithDraftRequest, type OpenWithDraftResult } from '@/lib/openWithDraft'
 
 export type ChatWindowHandle = {
-  openWithReference: (resource: ComposerResourceRef, prompt?: string) => Promise<boolean>
+  openWithReference: (resource: ComposerResourceRef | undefined, prompt?: string) => Promise<boolean>
   openWithDraft: (request: OpenWithDraftRequest) => Promise<OpenWithDraftResult>
   clearDraftLink: (targetKey: DraftLinkMatch) => void
 }

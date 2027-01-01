@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { decideKnowledge, knowledgeRevisionPath, previewKnowledge, readFixedHabit,
-  readKnowledgeApproval, readKnowledgeEffective, readKnowledgeExact, readManagementRecord, submitKnowledge } from './knowledgeRevisions'
+  readKnowledgeApproval, readKnowledgeEffective, readKnowledgeExact, readManagementRecord, readKnowledgePage, submitKnowledge } from './knowledgeRevisions'
 import { readBusinessSearch } from './businessSearch'
 
 const F = { source: 'fact', id: 'F' } as const
@@ -218,5 +218,18 @@ describe('readKnowledgeExact with includeCases', () => {
     for (let i = 0; i < 6; i++) {
       await expect(readKnowledgeExact(B, signal(), { includeCases: true })).rejects.toMatchObject({ code: 'invalid_response' })
     }
+  })
+})
+
+it('requests a server-ordered page with label and pending filters together', async () => {
+  const row = { ...exact, title: 'First', pending_revision_id: 'B', updated_at: '2027-01-01T08:00:00Z' }
+  const fetch = stub(Response.json({ tab: 'fact', labels: [], records: [row], total: 21 }))
+  const filters = new URLSearchParams({ label_ids: 'one,two', label_match: 'all', confirmed: 'false' })
+  const result = await readKnowledgePage('fact', filters, new URLSearchParams('page=2'), signal())
+  expect(result.records[0].pending).toBe('B')
+  expect(result.pages).toBe(2)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(Object.fromEntries(new URL(fetch.mock.calls[0][0], 'https://example.org').searchParams)).toEqual({
+    label_ids: 'one,two', label_match: 'all', confirmed: 'false', sort: 'revision_desc', tab: 'fact', offset: '20', limit: '20',
   })
 })

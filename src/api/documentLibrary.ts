@@ -1,7 +1,6 @@
 import { api } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import { getActiveLocale, translate } from '@/i18n'
-import { isLabels, type Label } from './labels'
 import { scopePrecondition } from '@/lib/documentPolicy'
 import type { DocumentProjection } from '@/types/documentPolicy'
 import type { Document, DocumentKind } from '@/types/docs'
@@ -62,10 +61,4 @@ export async function listNativeDocumentLibrary(query: NativeLibraryQuery, signa
     typeof doc.latest_revision?.id === 'string' && typeof doc.latest_revision.title === 'string'
   )) throw invalidResponse()
   return page
-}
-
-export async function documentLabelCandidates(signal?: AbortSignal) {
-  const labels = await api.get<{ data: Label[] }>('/documents/label-candidates', signal)
-  if (!isLabels(labels?.data)) throw invalidResponse()
-  return labels
 }

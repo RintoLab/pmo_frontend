@@ -129,8 +129,8 @@ try {
     await button('添加标签', scope).click()
     await select('选择键', '用途')
     await button('选择值', scope).click()
-    assert.equal(await button('仅归档').count(), 0)
-    assert.equal(await button('未绑定').count(), 0)
+    assert.equal(await button('仅归档').count(), 1)
+    assert.equal(await button('未绑定').count(), 1)
     await button(value).click()
   }
   async function expectList(total, docs) {
@@ -174,6 +174,10 @@ try {
   await expectList(25)
   console.log('All sort orders preserve pin priority across pages and total=25; all five kinds and phase controls passed.')
 
+  await addLabel('未绑定')
+  await expectList(0, [])
+  await button(/^移除 .*未绑定/, scope).click()
+  await expectList(25)
   await addLabel('协作')
   await expectList(2, [first, formal])
   await addLabel('规范')

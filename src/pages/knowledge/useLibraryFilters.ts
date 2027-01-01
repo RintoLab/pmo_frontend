@@ -4,6 +4,17 @@ import type { LabelMatch, LibraryFilters } from '@/api/knowledge'
 
 const booleanFilter = (value: string | null) => value === 'true' ? true : value === 'false' ? false : undefined
 
+// A partial page without pending rows cannot rule out pending facts on other pages.
+export function hasPendingFacts(confirmed: boolean | undefined, page: {
+  total: number
+  records: { pending: string | null }[]
+}): boolean | undefined {
+  if (confirmed === false) return page.total > 0
+  if (confirmed === true) return undefined
+  if (page.records.some(row => row.pending !== null)) return true
+  return page.records.length === page.total ? false : undefined
+}
+
 export function readLibraryFilters(params: URLSearchParams): LibraryFilters {
   const status = { confirmed: booleanFilter(params.get('confirmed')), archived: booleanFilter(params.get('archived')) }
   const ids = params.get('label_ids')
@@ -18,7 +29,9 @@ export function readLibraryFilters(params: URLSearchParams): LibraryFilters {
 
 export function withLibraryLabels(params: URLSearchParams, ids: string[], mode: LabelMatch) {
   const next = new URLSearchParams(params)
+  next.delete('page')
   next.delete('label_id')
+  if (next.get('projection') === 'management') next.delete('cursor')
   if (ids.length) {
     next.set('label_ids', ids.join(','))
     next.set('label_match', mode)
@@ -37,6 +50,7 @@ export function useLibraryFilters() {
 
   function setFilter(key: 'confirmed' | 'archived', value: string) {
     const next = new URLSearchParams(params)
+    next.delete('page')
     if (value === 'true' || value === 'false') next.set(key, value)
     else next.delete(key)
     setParams(next)

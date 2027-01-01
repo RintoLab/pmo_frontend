@@ -1,5 +1,5 @@
 import { hasLifecycleFields, invalidLifecycleResponse, readData } from './requirementLifecycleResponse'
-import { isLabels, type Label } from './labels'
+import type { Label } from './labels'
 import { api } from '@/api/client'
 import { ApiError } from '@/api/errors'
 import type { DataResponse, ListResponse } from '@/types/api'
@@ -30,7 +30,7 @@ export type RequirementSearch = {
   labelIds: readonly string[]; match: 'any' | 'all'
 }
 
-// The complete matched tree (no limit) uses the same all-level scope as the candidates.
+// Search all levels without a limit to return the complete matched tree.
 export function searchRequirements(filters: RequirementSearch, sort: RequirementSort, signal?: AbortSignal) {
   const params = new URLSearchParams({ parent_id: 'all', sort })
   if (filters.name.trim()) params.set('name', filters.name.trim())
@@ -41,10 +41,6 @@ export function searchRequirements(filters: RequirementSearch, sort: Requirement
     params.set('label_match', filters.match)
   }
   return list(api.get<ListResponse<Requirement>>(`/requirements?${params}`, signal))
-}
-
-export function listRequirementLabels(signal?: AbortSignal) {
-  return readData(api.get<unknown>('/requirements/label-candidates?parent_id=all', signal), isLabels)
 }
 
 export function listRequirementReferences(id: string, signal?: AbortSignal) {

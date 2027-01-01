@@ -25,7 +25,7 @@ import { useAsync } from '@/hooks/useAsync'
 import { useI18n } from '@/i18n/context'
 import { formatDateTime } from '@/lib/format'
 import { RequirementBodyPanel, type BodyEditRequest, type EditField } from './RequirementBodyPanel'
-import { MarkdownContent } from '@/components/docs/MarkdownContent'
+import { MarkdownReader } from '@/components/docs/MarkdownReader'
 import { RequirementWorkflow } from './RequirementWorkflow'
 import { RequirementDocuments } from './RequirementDocuments'
 import { RequirementMulticaIssues } from './RequirementMulticaIssues'
@@ -171,12 +171,16 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
 
   if (restricted) {
     const result = <Alert>{t(restricted === 'committed' ? 'draftBusiness.committed' : 'draftBusiness.accessLost')}</Alert>
-    return page ? <div className="space-y-3 p-5"><WorkbenchLocation current={t('requirements.title')} onWorkspaceSelect={page.onBack} />{result}</div>
+    return page ? <div className="space-y-3 p-5">
+      <WorkbenchLocation current={t('requirements.title')} />
+      {result}
+      <Button onClick={page.onBack}>{t('common.backToList')}</Button>
+    </div>
       : <Modal open title={t('requirements.title')} onClose={cards.close} onCloseAutoFocus={cards.restoreFocus}>{result}</Modal>
   }
 
   if (!query.data && page) return <div className="space-y-3 p-5">
-    <WorkbenchLocation current={title || t('requirements.title')} rootLabel={t('requirements.title')} onWorkspaceSelect={page.onBack} />
+    <WorkbenchLocation current={title || t('requirements.title')} ancestors={[{ label: t('requirements.title'), onSelect: page.onBack }]} />
     {errorPanel ?? <Spinner />}
   </div>
 
@@ -237,7 +241,7 @@ export function RequirementCard({ target: { id, title }, page }: { target: Requi
                 aria-label={t('requirements.editDescription')} title={t('requirements.editDescription')}
                 disabled={busy || !!editRequest} onClick={() => openEditor('description')}><Pencil aria-hidden className="size-3.5" /></Button> : null}
             </div>
-            <MarkdownContent text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
+            <MarkdownReader text={requirement.description?.trim() ? requirement.description : t('common.noDescription')} />
           </section>
   const workflow = <RequirementWorkflow requirement={requirement} onOpenDocument={cards.close}
             shortcuts={shortcutsQuery.status === 'success' ? shortcutsQuery.data : []}

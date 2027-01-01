@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { MarkdownContent } from '@/components/docs/MarkdownContent'
+import { MarkdownReader } from '@/components/docs/MarkdownReader'
 import { Button } from '@/components/ui/button'
 import { config } from '@/config'
 import { useT } from '@/i18n/context'
@@ -29,7 +29,7 @@ export function SketchbookDocument({ markdown }: { markdown: string }) {
   const t = useT()
   const book = useMemo(() => readSketchbook(markdown), [markdown])
   const [index, select] = useState<number | null>(null)
-  if (!book.designs.length) return <MarkdownContent text={markdown} />
+  if (!book.designs.length) return <MarkdownReader text={markdown} />
   const origin = isolatedPreviewOrigin(config.sketchbookOrigin, window.location.origin)
   const active = index === null ? undefined : book.designs[index]
   return <>
@@ -43,6 +43,6 @@ export function SketchbookDocument({ markdown }: { markdown: string }) {
       {!origin && <p role="status">{t('sketchbook.disabled')}</p>}
       {origin && active && <DesignFrame key={index} title={active.title} html={active.html} origin={origin} />}
     </section>
-    <MarkdownContent text={book.markdown} />
+    <MarkdownReader text={book.markdown} />
   </>
 }

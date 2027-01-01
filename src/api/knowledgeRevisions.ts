@@ -1,3 +1,4 @@
+import { libraryPage, setLibraryPage, updatedTime } from './libraryPage'
 import { api, apiRequest } from './client'
 import { caseText, type CaseText } from './cases'
 import { ApiError } from './errors'
@@ -110,14 +111,33 @@ export async function readKnowledgeEffective(target: KnowledgeObject, signal: Ab
   return { detail, labels: labels(wire.labels), changes }
 }
 
-export async function readKnowledgeManagement(source: KnowledgeObject['source'], cursor: string | null, signal: AbortSignal) {
+export async function readKnowledgeManagement(source: KnowledgeObject['source'], cursor: string | null, signal: AbortSignal, filters?: URLSearchParams) {
   const query = new URLSearchParams({ tab: source, projection: 'management', limit: '20' })
+  for (const key of ['label_ids', 'label_match']) {
+    const value = filters?.get(key)
+    if (value) query.set(key, value)
+  }
   if (cursor !== null) query.set('cursor', cursor)
   const wire = await read(`/knowledge-library?${query}`, signal)
   if (wire.tab !== source || wire.projection !== 'management') return invalid()
   const rows = list(wire.records).map(r => management(r, source))
   if (rows.some(r => r.pending === null)) return invalid()
   return { rows, next: cursorValue(wire.next_cursor) }
+}
+
+export async function readKnowledgePage(source: KnowledgeObject['source'], filters: URLSearchParams, pagination: URLSearchParams, signal: AbortSignal) {
+  const query = new URLSearchParams(filters)
+  query.set('tab', source)
+  const requestedPage = setLibraryPage(query, pagination)
+  const wire = await read(`/knowledge-library?${query}`, signal)
+  if (wire.tab !== source || wire.projection !== undefined) return invalid()
+  const records = list(wire.records).map(raw => {
+    const { pending_revision_id, updated_at, ...fields } = record(raw)
+    const pending = maybeId(pending_revision_id)
+    if (source === 'habit' && pending) return invalid()
+    return { ...effective(fields, source), pending, updated: updatedTime(updated_at) }
+  })
+  return { ...libraryPage(wire, requestedPage), records, labels: labels(wire.labels) }
 }
 
 export async function readManagementRecord(target: KnowledgeObject, signal: AbortSignal) {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Bell, BookOpen, ClipboardList, Files, Layers, MessagesSquare, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ChatWindow } from '@/components/chat'
@@ -43,7 +43,7 @@ const isDrawerViewport = () => window.matchMedia(drawerMedia).matches
 export function AppShell() {
   const chatRef = useRef<ChatWindowHandle>(null)
   const [chatOpen, setChatOpen] = useState(false)
-  const openConversation = useCallback(async (resource: ComposerResourceRef, prompt?: string) => {
+  const openConversation = useCallback(async (resource: ComposerResourceRef | undefined, prompt?: string) => {
     return await chatRef.current?.openWithReference(resource, prompt) ?? false
   }, [])
   const businessDraftChat = useMemo(() => ({
@@ -146,9 +146,11 @@ export function AppShell() {
               <div className="workbench flex h-dvh flex-col overflow-hidden bg-background text-[13px]">
                 <div className="flex min-h-0 flex-1">
                   <aside className="workbench-activity z-25 flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-border bg-muted">
-                    <div className="workbench-topbar flex shrink-0 items-center justify-center border-b border-border">
-                      <span role="img" aria-label="Rinto PMO" className="font-serif text-base font-bold tracking-wide text-primary">PMO</span>
-                    </div>
+                    <Link to="/" title={t('nav.workspace')} aria-label={`Rinto PMO · ${t('nav.workspace')}`}
+                      onClick={dismissMobilePanel}
+                      className="workbench-topbar flex shrink-0 items-center justify-center border-b border-border font-serif text-base font-bold tracking-wide text-primary no-underline hover:bg-muted-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                      PMO
+                    </Link>
                     <nav aria-label={t('nav.main')} className="flex flex-col pb-1">
                       <NavLink to="/" end title={t('requirements.title')} className={cn('workbench-activity-item', isRequirementDetail && 'is-current')}>
                         <ClipboardList aria-hidden />
