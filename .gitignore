@@ -32,3 +32,8 @@ yarn-error.log*
 
 # Local documentation is maintained outside Git history.
 /docs/
+
+# Worktree-local coding agent configuration
+/.agents/mcp_config.json
+/.codex/config.toml
+/opencode.jsonc
