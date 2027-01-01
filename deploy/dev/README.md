@@ -26,7 +26,7 @@ PMO_DEV_FRONTEND_CONTEXT=/absolute/path/to/selected-frontend-worktree
 PMO_DEV_FRONTEND_DOCKERFILE=/absolute/path/to/template-checkout/deploy/dev/Dockerfile
 ```
 
-镜像加载旧 checkout **自己的** `vite.config.ts` 和锁文件；该 checkout 必须有根 Vite 配置。旧版本可能加载额外的开发插件、使用旧 Tidewave/TypeScript 组合，或放宽 Vite Host/CORS 限制；只能用于受信回环联调，不能把新版本的源码工具验收结论套用到旧版本。不为旧版本挂载另一份配置或悄悄换 ref。
+镜像加载旧 checkout **自己的** `vite.config.ts` 和锁文件；该 checkout 必须有根 Vite 配置。若旧锁文件包含 `pnpmfileChecksum`，联调 Dockerfile 也会复制该 checkout 的 `.pnpmfile.cjs`，以便冻结安装。旧版本可能加载额外的开发插件、使用旧 Tidewave/TypeScript 组合，或放宽 Vite Host/CORS 限制；只能用于受信回环联调，不能把新版本的源码工具验收结论套用到旧版本。不为旧版本挂载另一份配置或悄悄换 ref。
 
 ## 在任务的 MCP 客户端中注册与验收
 
@@ -36,7 +36,7 @@ PMO_DEV_FRONTEND_DOCKERFILE=/absolute/path/to/template-checkout/deploy/dev/Docke
 
 - 先用各自的 `project_eval` 核对身份。前端核对交接中的容器 hostname（例如执行 `return process.env.HOSTNAME`），与提供方记录的 worktree/SHA 对照；后端按其交接核对 `RINTO_INSTANCE_ID`、`RINTO_WORKTREE_SHA`，如有容器标识也应核对。身份不符立刻停止。
 - 前端分别调用 `tw_frontend.get_source_location`、`tw_frontend.get_docs`，参数均为 `{"reference":"src/lib/annotations.ts:normalizeSelectionText"}`。应定位到该函数并读回「折叠选区空白，保留词间单空格」。后端查交接中目标独有的函数或实现。仅看到工具列表不算通过。
-- Tidewave 0.8.1 的源码工具需要 TS 5 的编译器 API；`.pnpmfile.cjs` 将该 peer 改为插件专用的 `5.9.3`，项目仍使用 TS 7。复验时从干净 checkout 执行 `pnpm install --frozen-lockfile`（联调镜像和 CI 使用 pnpm 11.18.0），再作上述两次实际调用，无需手改 `node_modules`。
+- Tidewave 0.10.0 的源码工具自带 TS 6 依赖，项目仍使用 TS 7，不再需要 pnpm hook。Builder 会忽略项目 hook，锁文件不应依赖它。复验时从干净 checkout 执行 `pnpm install --frozen-lockfile`（联调镜像和 CI 使用 pnpm 11.18.0），再作上述两次实际调用。
 - Mix proxy 是需要每次调用显式选端口时的备选，不是上述 HTTP 注册的前置条件；用法见后端指南。
 
 ## 重建与清理

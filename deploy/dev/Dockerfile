@@ -2,7 +2,7 @@ FROM gitea.kenton.wang/rinto/node@sha256:0fb0869210bff943c4f72e66bdeac3ef7552ee0
 WORKDIR /app
 RUN chown node:node /app
 USER node
-# The .pnpmfile.cjs glob is optional for pre-RINTO-35 worktrees.
+# Only older checkouts with a pnpmfileChecksum need their own hook.
 COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cj[s] ./
 RUN corepack pnpm@11.18.0 install --frozen-lockfile
 COPY --chown=node:node index.html tsconfig.json vite.config.ts ./
